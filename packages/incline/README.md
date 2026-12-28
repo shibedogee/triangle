@@ -52,20 +52,15 @@ table says which do. `tsc -p packages/incline` checks the definitions and the sa
 - Shaders are files, written once in WGSL. The editor makes the GLSL, so it can't be done while the
   game runs.
 
-## The four languages
+## The three languages
 
 - **TypeScript** has everything.
 - **JavaScript** has everything, with `static exposed` instead of `@expose`.
 - **CoffeeScript** has everything, also with `@exposed`. The checker reports fields such as
   `interval: 2` in a class body as unknown when it reads the compiled code ("Property 'interval'
   does not exist"). The script editor has to leave that message out for CoffeeScript.
-- **AssemblyScript** runs as WebAssembly and gets a smaller version. **It isn't written yet.** Plan:
-  - Files with functions on numbers and arrays, which other scripts import. This needs nothing
-    from Incline.
-  - Node scripts with the same hooks. The compiler has no closures, so listeners become methods:
-    `onContact(other)`, `onContactEnd(other)`, `onEvent(name)`.
-  - They reach places, tags, `find`, `destroy`, basic sprite and body values, `Mover`, input actions,
-    rays, `spawn` by path, `playOneShot`, `Time`, `Random`, `Calc` and tiles.
+
+All three run as JavaScript.
 
 ## Notes for the engine
 
@@ -76,6 +71,5 @@ table says which do. `tsc -p packages/incline` checks the definitions and the sa
 
 ## Unfinished
 
-- The AssemblyScript version.
 - An automatic check that the engine and these definitions agree.
 - A CoffeeScript sample is only checked by hand, with the known message above.

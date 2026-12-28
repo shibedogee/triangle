@@ -11,7 +11,7 @@ playable core: sprites, physics and one script language, working together in a b
   visual editor will later write the same files that the player reads now.
 
 Not part of this step: the editor, audio, animation, tilemaps, joints, export, hot reload, and
-scripts in JavaScript, CoffeeScript and AssemblyScript.
+scripts in JavaScript and CoffeeScript.
 
 ## Parts
 
@@ -72,8 +72,9 @@ scene's node *is* an instance of it. `onReady`, `onUpdate(dt)` and `onFixedUpdat
 hooks, and `@expose` marks fields that the scene file, and later the inspector, can set.
 
 The engine gets scripts through one function, `loadScript(path)`, which returns the module. Today
-the bundler provides it. The editor can later provide modules it compiled itself, and an
-AssemblyScript module can be wrapped to look the same.
+the bundler provides it. The editor can later provide modules it compiled itself.
+
+Scripts are TypeScript, JavaScript or CoffeeScript, and all of them run as JavaScript.
 
 ### Fixed physics steps, free frame rate
 

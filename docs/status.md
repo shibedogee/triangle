@@ -40,5 +40,5 @@ and TypeScript scripts use the Incline API. `games/first-playable` uses all of i
 5. From melonJS: object pooling, a layer mask per camera, a light pass between world and UI, a short
    freeze and frame stepping. Later: sprite animation, tweens, trails, save data.
 6. Audio (zvuk with our own effects), the visual editor, joints, tilemaps, export, and scripts in
-   CoffeeScript and AssemblyScript.
+   JavaScript and CoffeeScript.
 7. A credits page in the editor. The build already writes `licenses.txt` beside the game.
