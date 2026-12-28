@@ -29,7 +29,7 @@ table says which do. `tsc -p packages/incline` checks the definitions and the sa
 | Particles | `particles` | `Particles` | no |
 | Tile maps | `tilemap` | `Tilemap` | no |
 | Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` | no |
-| Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` | no |
+| Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` | `Audio`, without emitters and effects from scripts |
 | User interface | `ui` | `UiElement`, `Ui` | no |
 | Files | `assets` | `Assets` | partly |
 | Saved games | `save` | `Save`, `Settings` | no |

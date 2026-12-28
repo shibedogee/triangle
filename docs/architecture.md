@@ -1,7 +1,7 @@
 # Triangle architecture
 
 Triangle is a 2D-only, visual-first game engine for the web. This is the design of its first
-playable core: sprites, physics and one script language, working together in a browser.
+playable core: sprites, physics, sound and one script language, working together in a browser.
 
 ## Goals of this step
 
@@ -10,7 +10,7 @@ playable core: sprites, physics and one script language, working together in a b
 - A game is data plus scripts: `project.triangle`, `.scene` files, images and script files. The
   visual editor will later write the same files that the player reads now.
 
-Not part of this step: the editor, audio, animation, tilemaps, joints, export, hot reload, and
+Not part of this step: the editor, animation, tilemaps, joints, export, hot reload, and
 scripts in JavaScript and CoffeeScript.
 
 ## Parts
@@ -20,11 +20,12 @@ scripts in JavaScript and CoffeeScript.
 | `packages/box2d` | Upstream Box2D as WebAssembly, with a small C layer on top. | nothing |
 | `packages/engine/src/render` | Draws a list of sprites on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
 | `packages/engine/src/physics` | Bodies, shapes, contacts and rays, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
-| `packages/engine/src/runtime` | Scene tree, scripts, input, the game loop, and loading of game files. | the `types.ts` of the other two, and their `create…` functions |
+| `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
+| `packages/engine/src/runtime` | Scene tree, scripts, input, the game loop, and loading of game files. | the `types.ts` of the other three, and their `create…` functions |
 | `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` defines the full plan. | `triangle/incline` |
 | `games/first-playable` | A small game that uses all of it. | `triangle/player`, and `incline` in scripts |
 
-`render/types.ts` and `physics/types.ts` are the contracts between the parts.
+`render/types.ts`, `physics/types.ts` and `audio/types.ts` are the contracts between the parts.
 
 ## Conventions
 
@@ -64,6 +65,21 @@ a game needs no special server headers. Browsers offer no AVX2 to WebAssembly. F
 
 The npm package `box2d3-wasm` was the alternative. Its SIMD build also has threads, which need
 cross-origin isolation headers, and it carries a fork's patches.
+
+### zvuk plays, our effects plug into it
+
+The developer picked zvuk with our own effects on 2026-12-28, over a full mixer of our own. zvuk is young
+and has one maintainer, so its version is pinned and none of its objects leave `audio/`.
+
+- The project file lists the clips and the buses (`audio` in `project-file.ts`). Buses can have
+  effects, and one bus can turn another one down (ducking).
+- Reverb, echo and ducking are ours (`effects.ts`) and run on the browser's audio thread
+  (`effects.worklet.ts`). zvuk has no echo, and its own ducking sticks while the game's thread is
+  busy.
+- Sound starts with the first click or key press, because browsers demand it. Music and loops wait
+  for that, other sounds are left out.
+- A sound that fails to load gives a warning in the console, and the game goes on without it.
+- MP3 and WAV play in every browser. Ogg does not in Safari before 18.4.
 
 ### Scripts are node classes
 
