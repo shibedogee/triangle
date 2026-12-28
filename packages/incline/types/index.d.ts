@@ -1,0 +1,26 @@
+/** Incline: everything of the Triangle engine that game scripts can reach. */
+export type * from './names.js';
+export * from './node.js';
+export * from './script.js';
+export * from './scene.js';
+export * from './game.js';
+export * from './time.js';
+export * from './events.js';
+export * from './input.js';
+export * from './physics.js';
+export * from './graphics.js';
+export * from './effects.js';
+export * from './lighting.js';
+export * from './camera.js';
+export * from './animation.js';
+export * from './tween.js';
+export * from './particles.js';
+export * from './tilemap.js';
+export * from './navigation.js';
+export * from './audio.js';
+export * from './ui.js';
+export * from './assets.js';
+export * from './save.js';
+export * from './display.js';
+export * from './debug.js';
+export * from './math.js';

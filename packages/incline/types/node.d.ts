@@ -1,0 +1,300 @@
+import type { Agent, AgentDef } from './navigation.js';
+import type { AnimatorDef, Animator } from './animation.js';
+import type { AudioEmitter, AudioEmitterDef } from './audio.js';
+import type { Body, BodyDef, Mover, MoverDef } from './physics.js';
+import type { Camera, CameraDef } from './camera.js';
+import type { EffectList } from './effects.js';
+import type { LayerName, TagName } from './names.js';
+import type { LivePoint, Vec2 } from './math.js';
+import type { Owned } from './events.js';
+import type { Particles, ParticlesDef } from './particles.js';
+import type { PointerArea, PointerAreaDef } from './input.js';
+import type { Scene } from './scene.js';
+import type { Drawing, DrawingDef, Parallax, ParallaxDef, Sprite, SpriteDef, Text, TextDef, Trail, TrailDef } from './graphics.js';
+import type { Light, LightDef, Occluder, OccluderDef } from './lighting.js';
+import type { Tilemap, TilemapDef } from './tilemap.js';
+import type { Timer } from './time.js';
+import type { Tween, TweenOptions, TweenValues } from './tween.js';
+import type { UiDef, UiElement } from './ui.js';
+
+/** The parts that a node can have, by name. A node has at most one of each. */
+export interface Components {
+  /** An image. */
+  sprite: Sprite;
+  /** Text in the world. */
+  text: Text;
+  /** Lines and shapes drawn by a script. */
+  drawing: Drawing;
+  /** Plays the sprite's animations. */
+  animator: Animator;
+  /** A physics body. */
+  body: Body;
+  /** Walks along the ground and walls without being pushed around by physics. */
+  mover: Mover;
+  /** Shows the world around the node. */
+  camera: Camera;
+  /** Plays a sound at the node. */
+  audio: AudioEmitter;
+  /** Sends out particles. */
+  particles: Particles;
+  /** A ribbon behind the moving node. */
+  trail: Trail;
+  /** A grid of tiles. */
+  tilemap: Tilemap;
+  /** Moves more slowly or faster than the world, to look farther away or nearer. */
+  parallax: Parallax;
+  /** Lights up the world around the node. */
+  light: Light;
+  /** Casts a shadow. */
+  occluder: Occluder;
+  /** An element of the game's user interface. */
+  ui: UiElement;
+  /** Reacts to the mouse and to touch. */
+  pointer: PointerArea;
+  /** Finds its way to a place. */
+  agent: Agent;
+}
+
+/** What each part is made from, in scene files and in `addComponent`. */
+export interface ComponentDefs {
+  /** Makes a `Sprite`. */
+  sprite: SpriteDef;
+  /** Makes a `Text`. */
+  text: TextDef;
+  /** Makes a `Drawing`. */
+  drawing: DrawingDef;
+  /** Makes an `Animator`. */
+  animator: AnimatorDef;
+  /** Makes a `Body`. */
+  body: BodyDef;
+  /** Makes a `Mover`. */
+  mover: MoverDef;
+  /** Makes a `Camera`. */
+  camera: CameraDef;
+  /** Makes an `AudioEmitter`. */
+  audio: AudioEmitterDef;
+  /** Makes `Particles`. */
+  particles: ParticlesDef;
+  /** Makes a `Trail`. */
+  trail: TrailDef;
+  /** Makes a `Tilemap`. */
+  tilemap: TilemapDef;
+  /** Makes a `Parallax`. */
+  parallax: ParallaxDef;
+  /** Makes a `Light`. */
+  light: LightDef;
+  /** Makes an `Occluder`. */
+  occluder: OccluderDef;
+  /** Makes a `UiElement`. */
+  ui: UiDef;
+  /** Makes a `PointerArea`. */
+  pointer: PointerAreaDef;
+  /** Makes an `Agent`. */
+  agent: AgentDef;
+}
+
+/** The name of a part, such as `sprite` or `body`. */
+export type ComponentName = keyof Components;
+
+/** Which nodes `findAll` returns. A node has to fit everything that is given. */
+export interface NodeFilter<T extends Node2D = Node2D> {
+  /** Has this tag. */
+  readonly tag?: TagName;
+  /** Has this part. */
+  readonly component?: ComponentName;
+  /** Has this script, or one that extends it. */
+  readonly script?: abstract new (...args: never[]) => T;
+}
+
+/**
+ * One thing in a scene. A script's default export is a class that extends this one, and the node
+ * in the scene is an instance of it.
+ *
+ * The parts of a node, such as `sprite` and `body`, are properties. Reading one that the node
+ * doesn't have throws an error that names it. `has` checks first.
+ *
+ * A script that throws doesn't stop the game: the error is reported and the other nodes go on.
+ */
+export declare class Node2D {
+  /** Makes a node that isn't in the scene yet. `parent.add(node)` puts it there. */
+  constructor(name?: string);
+
+  // ---- Hooks: write a method with this name to use one ----
+
+  /** Called once, when all nodes of the scene exist. Nodes below this one come first. */
+  onReady(): void;
+  /** Called before each picture. `dt` is the time since the last one, in seconds. */
+  onUpdate(dt: number): void;
+  /** Called before each physics step. `dt` is always 1/60 s. */
+  onFixedUpdate(dt: number): void;
+  /**
+   * Called when the node is destroyed or its scene ends, if `onReady` was called. Nodes below
+   * this one come first. The body and the parent can still be used here.
+   */
+  onDestroy(): void;
+  /**
+   * Called instead of `onReady` when the script was changed while the game plays in the editor.
+   * The new instance already has the values of the old one's fields, except `#private` ones.
+   * Listeners and timers of the old one are gone, so by default this calls `onReady`.
+   */
+  onHotReload(): void;
+
+  // ---- Who it is ----
+
+  /** Doesn't have to be unique. It must not contain `/`. */
+  name: string;
+  /** Labels for finding and telling apart nodes. */
+  readonly tags: Set<TagName>;
+  /** Whether the node has this tag. */
+  hasTag(tag: TagName): boolean;
+  /** False from the call to `destroy()` on. */
+  readonly alive: boolean;
+
+  // ---- Where it is ----
+
+  /** Meters from the parent. Moving a node takes its body along at once, without colliding. */
+  readonly position: LivePoint;
+  /** Radians, clockwise on screen, relative to the parent. */
+  rotation: number;
+  /** Scales the picture and the nodes below. The shapes of bodies keep their size. */
+  readonly scale: LivePoint;
+  /** Where the node is in the world, as a new point that doesn't follow the node. */
+  readonly worldPosition: Vec2;
+  /** The rotation in the world, in radians. */
+  readonly worldRotation: number;
+  /** Puts the node at a place in the world, whatever its parent is. */
+  setWorldPosition(x: number, y: number): void;
+  /** Turns the node so that its right side points to a place in the world. */
+  lookAt(x: number, y: number): void;
+  /** Changes a point in the world into one relative to this node. */
+  toLocal(x: number, y: number): Vec2;
+  /** Changes a point relative to this node into one in the world. */
+  toWorld(x: number, y: number): Vec2;
+
+  // ---- How it is drawn ----
+
+  /** A hidden node hides the nodes below it too. Scripts and bodies go on. */
+  visible: boolean;
+  /** Fades the node and everything below it as one picture. 0 is invisible, 1 is solid. */
+  opacity: number;
+  /** The drawing layer, or null to be on the one of the parent. */
+  layer: LayerName | null;
+  /**
+   * Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
+   * At equal z, a node is drawn after its parent and its earlier siblings.
+   */
+  z: number;
+  /** Changes how the node and everything below it look, such as a glow. The first runs first. */
+  readonly effects: EffectList;
+  /** Draws this node and those below only where the picture of another node is. */
+  mask: Node2D | null;
+
+  // ---- What it does ----
+
+  /** False stops `onUpdate`, `onFixedUpdate`, timers and tweens here and below. It stays visible. */
+  enabled: boolean;
+  /** True lets this node and those below go on while the game is paused, as a pause menu must. */
+  runsWhenPaused: boolean;
+  /** Calls the function once, after this many seconds, unless the node is destroyed before. */
+  after(seconds: number, callback: () => void): Timer;
+  /** Calls the function every so many seconds, for as long as the node exists. */
+  every(seconds: number, callback: () => void): Timer;
+  /**
+   * `await this.wait(2)` goes on after two seconds of play. If the node is destroyed before that,
+   * the code after it never runs.
+   */
+  wait(seconds: number): Promise<void>;
+  /** `await this.nextFrame()` goes on in the next frame. Ends with the node, as `wait` does. */
+  nextFrame(): Promise<void>;
+  /** Changes numbers smoothly: `this.tween(this.position, { x: 5 }, { duration: 0.3 })`. */
+  tween<T extends object>(target: T, to: TweenValues<T>, options?: TweenOptions): Tween;
+  /**
+   * Ends something together with this node: a listener, a tween, a voice, another node.
+   * `this.own(Events.on('coin', …))`. Returns what it was given.
+   */
+  own<T extends Owned>(thing: T): T;
+
+  // ---- Other nodes ----
+
+  /** The scene that the node is in. Throws in a constructor, where there is none yet. */
+  readonly scene: Scene;
+  /** The node above, or null at the top. */
+  readonly parent: Node2D | null;
+  /** A copy of the list, so nodes can be added and destroyed while going through it. */
+  readonly children: readonly Node2D[];
+  /**
+   * Puts a node below this one, taking it from its present parent if it has one. Its position,
+   * rotation and scale stay the same numbers, now relative to this node. If this node is in a
+   * scene and the other wasn't, its `onReady` runs before `add` returns.
+   */
+  add<T extends Node2D>(child: T): T;
+  /**
+   * Finds a node below this one. A name is looked for on all levels, and the nodes below a node
+   * come before its next sibling. A path such as `Door/Handle` starts at this node's children.
+   */
+  find<T extends Node2D = Node2D>(nameOrPath: string): T | null;
+  /** All nodes below this one that fit, in the order of the scene tree. */
+  findAll<T extends Node2D = Node2D>(filter: NodeFilter<T>): T[];
+  /**
+   * Destroys the node, its body and all nodes below it. From now on `alive` is false, no more
+   * `onUpdate` or `onFixedUpdate` is called on them, and `find` doesn't find them. They leave the
+   * scene, with `onDestroy`, when all nodes have had their turn.
+   */
+  destroy(): void;
+
+  // ---- Its parts ----
+
+  /** Whether the node has this part. */
+  has(component: ComponentName): boolean;
+  /** Gives the node a part, in place of the one of that kind that it has. */
+  addComponent<K extends ComponentName>(component: K, def?: ComponentDefs[K]): Components[K];
+  /** Takes a part away. Does nothing if the node doesn't have it. */
+  removeComponent(component: ComponentName): void;
+
+  /** The node's image. */
+  readonly sprite: Sprite;
+  /** The node's text. */
+  readonly text: Text;
+  /** The lines and shapes that scripts draw at the node. */
+  readonly drawing: Drawing;
+  /** Plays the animations of the node's sprite. */
+  readonly animator: Animator;
+  /** The node's physics body. Bodies exist from `onReady` on. */
+  readonly body: Body;
+  /** Moves a character along the ground and walls. */
+  readonly mover: Mover;
+  /** The node's camera. */
+  readonly camera: Camera;
+  /** The sound at the node. For sounds without a place, use `Audio`. */
+  readonly audio: AudioEmitter;
+  /** The node's particles. */
+  readonly particles: Particles;
+  /** The ribbon behind the node. */
+  readonly trail: Trail;
+  /** The node's grid of tiles. */
+  readonly tilemap: Tilemap;
+  /** How the node moves against the camera. */
+  readonly parallax: Parallax;
+  /** The node's light. */
+  readonly light: Light;
+  /** What casts the node's shadow. */
+  readonly occluder: Occluder;
+  /** The node as an element of the user interface. */
+  readonly ui: UiElement;
+  /** Clicks, touches and drags on the node. */
+  readonly pointer: PointerArea;
+  /** Finds the node's way to a place. */
+  readonly agent: Agent;
+
+  // ---- For the class itself ----
+
+  /**
+   * The fields that the inspector and scene files can set, as a list of names or as an object with
+   * `ExposeOptions` for each. It does what the decorator `@expose` does, for languages without
+   * decorators:
+   *
+   *     static exposed = ['speed', 'jumpForce'];              // JavaScript
+   *     @exposed: { speed: { min: 0, max: 20 } }              # CoffeeScript, in the class body
+   */
+  static exposed?: readonly string[] | Readonly<Record<string, object>>;
+}
