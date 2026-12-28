@@ -17,7 +17,17 @@ export async function createRenderer(
     return await createWebGpuRenderer(canvas);
   } catch (error) {
     if (preference === 'webgpu' || !(error instanceof RendererUnavailableError)) throw error;
-    return createWebGl2Renderer(canvas);
+  }
+  try {
+    return await createWebGl2Renderer(canvas);
+  } catch (error) {
+    if (!(error instanceof RendererUnavailableError)) throw error;
+    // Players read this one. There is no Canvas 2D fallback, on purpose.
+    throw new RendererUnavailableError(
+      'This game needs WebGPU or WebGL2, and this browser offers neither. Update the browser, or ' +
+        'turn on hardware acceleration in its settings.',
+      { cause: error },
+    );
   }
 }
 

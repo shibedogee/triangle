@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Triangle: first playable</title>
+    <meta name="claude:search" content="A small pixel-art platform game set at night. Run and jump across platforms, collect coins and push crates, with the keyboard or touch buttons. It can draw with WebGPU or WebGL2.">
     <link rel="icon" href="data:," />
     <style>
       * { box-sizing: border-box; }
@@ -25,7 +26,7 @@
     <footer>
       <span>Move with A and D or the arrow keys, jump with Space</span>
       <button id="restart">Restart</button>
-      <span>Renderer: <a href="?">auto</a> <a href="?renderer=webgpu">WebGPU</a> <a href="?renderer=webgl2">WebGL2</a></span>
+      <button id="switch" hidden></button>
       <span id="status">Loading</span>
     </footer>
     <div id="touch">

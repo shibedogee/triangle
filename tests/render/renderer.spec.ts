@@ -87,7 +87,10 @@ test.describe('choosing a backend', () => {
       message: expect.stringContaining('WebGL2'),
     };
     expect(await createRenderer(page, 'webgl2')).toEqual(unavailable);
-    expect(await createRenderer(page, 'auto')).toEqual(unavailable);
+    expect(await createRenderer(page, 'auto')).toEqual({
+      ...unavailable,
+      message: expect.stringContaining('This game needs WebGPU or WebGL2'),
+    });
   });
 
   test('webgpu rejects a canvas that is used in another way', async ({ page }) => {

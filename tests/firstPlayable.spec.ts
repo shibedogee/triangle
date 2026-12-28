@@ -72,3 +72,13 @@ for (const renderer of ['webgpu', 'webgl2']) {
     expect(problems).toEqual([]);
   });
 }
+
+test('the game can switch between WebGPU and WebGL2 while it runs', async ({ page }) => {
+  const problems = await open(page, 'webgpu');
+  for (const [name, backend] of [['WebGL2', 'webgl2'], ['WebGPU', 'webgpu']]) {
+    await page.getByRole('button', { name: `Switch to ${name}` }).click();
+    await page.waitForFunction((expected) => window.game.backend === expected, backend);
+    expect((await play(page, 1)).y).toBeCloseTo(19 - 0.875, 1);
+  }
+  expect(problems).toEqual([]);
+});
