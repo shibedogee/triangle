@@ -1,9 +1,11 @@
 /** What a page that runs a game imports, as `triangle/player`. */
+import { createAudio } from './audio/index.ts';
 import { createPhysicsWorld } from './physics/index.ts';
 import { createRenderer } from './render/index.ts';
 import type { Game } from './runtime/game.ts';
 import { type GameOptions, launchGame } from './runtime/launch.ts';
 
+export type { AudioPlayer, Bus } from './audio/types.ts';
 export type { PhysicsStats } from './physics/types.ts';
 export { RendererUnavailableError } from './render/types.ts';
 export type { RendererBackend, RendererPreference } from './render/types.ts';
@@ -30,5 +32,6 @@ export function startGame(options: GameOptions): Promise<Game> {
       createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
     createRenderer,
     createPhysicsWorld,
+    createAudio,
   });
 }

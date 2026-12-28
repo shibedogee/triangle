@@ -1,4 +1,4 @@
-import { expose, Input, Node2D, Physics } from 'incline';
+import { Audio, expose, Input, Node2D, Physics } from 'incline';
 
 const IDLE = { x: 0, y: 0, width: 32, height: 56 };
 const RUN = [
@@ -11,6 +11,8 @@ const AIR = { x: 96, y: 0, width: 32, height: 56 };
 const SOLID = ['World', 'Crate'];
 /** Meters from the center of the body to its feet. */
 const FEET = 0.875;
+/** m/s. Coming down slower than this is no landing. */
+const SOFTEST_LANDING = 3;
 
 export default class Player extends Node2D {
   /** m/s. */
@@ -35,7 +37,11 @@ export default class Player extends Node2D {
 
   override onFixedUpdate(dt: number) {
     const { velocity } = this.body;
+    const flying = this.ground === null;
     this.ground = this.findGround();
+    if (flying && this.ground !== null && velocity.y > SOFTEST_LANDING) {
+      Audio.playOneShot('sounds/land.wav', Math.min(velocity.y / 15, 1));
+    }
     const carried = this.ground?.has('body') ? this.ground.body.velocity.x : 0;
     const missing = Input.axis('move_x') * this.speed + carried - velocity.x;
     const most = this.acceleration * dt;
@@ -44,6 +50,7 @@ export default class Player extends Node2D {
     if (this.ground !== null && Input.pressed('jump')) {
       velocity.y = 0;
       this.body.applyImpulse(0, -this.jumpForce);
+      Audio.play('sounds/jump.wav', { vary: { pitch: 0.05 } });
     }
     if (this.position.y > this.fallLimit) {
       this.body.teleport(this.start.x, this.start.y);
@@ -55,7 +62,12 @@ export default class Player extends Node2D {
   override onUpdate(dt: number) {
     const direction = Input.axis('move_x');
     if (direction !== 0) this.sprite.flipX = direction < 0;
+    const stride = Math.floor(this.strides);
     this.strides += Math.abs(this.body.velocity.x) * dt;
+    // Every other picture has a foot on the ground.
+    if (this.ground !== null && direction !== 0 && Math.floor(this.strides / 2) > Math.floor(stride / 2)) {
+      Audio.play('sounds/step.wav', { vary: { pitch: 0.2, volume: 0.3 }, volume: 0.7 });
+    }
     if (this.ground === null) this.sprite.frame = AIR;
     else if (direction === 0) this.sprite.frame = IDLE;
     else this.sprite.frame = RUN[Math.floor(this.strides) % RUN.length]!;
@@ -74,6 +86,7 @@ export default class Player extends Node2D {
   /** Lights up the next coin at the top of the screen. */
   private collect(coin: Node2D) {
     coin.destroy();
+    Audio.playOneShot('sounds/coin.wav');
     const slot = this.scene.find('Coins')?.children.find(({ sprite }) => sprite.alpha < 1);
     if (slot) slot.sprite.alpha = 1;
   }

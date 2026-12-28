@@ -8,7 +8,7 @@ function gameFiles(): Plugin {
     apply: 'build',
     generateBundle() {
       const cwd = import.meta.dirname;
-      for (const file of globSync(['project.triangle', 'scenes/**/*.scene', 'sprites/**/*.png'], { cwd })) {
+      for (const file of globSync(['project.triangle', 'scenes/**/*.scene', 'sprites/**/*.png', 'sounds/**/*.{mp3,wav}'], { cwd })) {
         this.emitFile({
           type: 'asset',
           fileName: file.replaceAll('\\', '/'),
@@ -31,7 +31,7 @@ function licenses(): Plugin {
     name: 'triangle-licenses',
     apply: 'build',
     generateBundle() {
-      const texts = dependencies('pixi.js').map((name) => {
+      const texts = [...dependencies('pixi.js'), '@schmooky/zvuk'].map((name) => {
         const [file] = globSync('{license,licence,LICENSE,LICENCE}*', { cwd: new URL(`node_modules/${name}/`, root) });
         if (file === undefined) throw new Error(`${name} has no license file`);
         return `${name}\n\n${readFileSync(new URL(`node_modules/${name}/${file}`, root), 'utf8')}`;

@@ -1,10 +1,13 @@
+import type { BusDef, ClipDef, DuckDef, EffectDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import {
   arrayOf,
   byKind,
   type Check,
   color,
+  fraction,
   integer,
+  notNegative,
   number,
   object,
   oneOf,
@@ -74,6 +77,12 @@ export interface ProjectFile {
     readonly subSteps?: number;
   };
   readonly layers?: readonly LayerDef[];
+  readonly audio?: {
+    /** The sounds of the game by path. Scripts can play only these. */
+    readonly clips?: Readonly<Record<string, ClipDef>>;
+    /** The mixer. "Music" and "SFX" are always there. */
+    readonly buses?: Readonly<Record<string, BusDef>>;
+  };
   readonly input?: {
     readonly actions?: Readonly<Record<string, InputAction>>;
   };
@@ -100,6 +109,7 @@ export interface Project {
   };
   /** The z of each layer. */
   readonly layers: ReadonlyMap<string, number>;
+  readonly audio: MixerDef;
   readonly actions: Readonly<Record<string, InputAction>>;
 }
 
@@ -109,6 +119,36 @@ const keyCode: Check = (value, at) => {
     at.fail('must be a KeyboardEvent.code such as "KeyA", "ArrowLeft" or "Space"');
   }
 };
+
+const checkBus = object<BusDef>({
+  volume: optional(fraction),
+  maxVoices: optional(integer(1, Infinity)),
+  effects: optional(
+    arrayOf(
+      byKind({
+        reverb: object<Extract<EffectDef, { kind: 'reverb' }>>({
+          kind: text,
+          size: optional(fraction),
+          mix: optional(fraction),
+        }),
+        delay: object<Extract<EffectDef, { kind: 'delay' }>>({
+          kind: text,
+          time: optional(positive),
+          feedback: optional(fraction),
+          mix: optional(fraction),
+        }),
+      }),
+    ),
+  ),
+  duck: optional(
+    object<DuckDef>({
+      by: text,
+      db: optional(notNegative),
+      attack: optional(notNegative),
+      release: optional(notNegative),
+    }),
+  ),
+});
 
 const checkProject = object<ProjectFile>({
   format: oneOf(1),
@@ -135,6 +175,12 @@ const checkProject = object<ProjectFile>({
     }),
   ),
   layers: optional(arrayOf(object<LayerDef>({ name: text, z: number }))),
+  audio: optional(
+    object<NonNullable<ProjectFile['audio']>>({
+      clips: optional(record(object<ClipDef>({ bus: optional(text) }))),
+      buses: optional(record(checkBus)),
+    }),
+  ),
   input: optional(
     object<NonNullable<ProjectFile['input']>>({
       actions: optional(
@@ -158,11 +204,36 @@ const checkProject = object<ProjectFile>({
   ),
 });
 
+/** Fills in the two buses that are always there, and checks the names of buses. */
+function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
+  const clips = audio?.clips ?? {};
+  const buses: Readonly<Record<string, BusDef>> = { Music: {}, SFX: {}, ...audio?.buses };
+  const checkName = (name: string | undefined, place: Place): void => {
+    if (name !== undefined && !Object.hasOwn(buses, name)) {
+      place.fail(`is "${name}", but the buses are: ${Object.keys(buses).join(', ')}`);
+    }
+  };
+  for (const [path, { bus }] of Object.entries(clips)) {
+    checkName(bus, at.key('clips').key(path).key('bus'));
+  }
+  for (const [name, { duck }] of Object.entries(buses)) {
+    const place = at.key('buses').key(name).key('duck').key('by');
+    checkName(duck?.by, place);
+    // Sound that goes round in a circle is silent in browsers.
+    const passed = new Set([name]);
+    for (let by = duck?.by; by !== undefined; by = buses[by]?.duck?.by) {
+      if (passed.has(by)) place.fail(`leads back to "${by}"`);
+      passed.add(by);
+    }
+  }
+  return { clips, buses };
+}
+
 /** Checks a parsed project file and fills in the default values. `file` is for messages. */
 export function readProject(json: unknown, file = 'project.triangle'): Project {
   const at = new Place(file);
   checkProject(json, at);
-  const { name, startScene, display, rendering, world, layers, input } = json as ProjectFile;
+  const { name, startScene, display, rendering, world, layers, audio, input } = json as ProjectFile;
   const layerZ = new Map<string, number>();
   for (const [index, layer] of (layers ?? []).entries()) {
     if (layerZ.has(layer.name)) {
@@ -188,6 +259,7 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       subSteps: world?.subSteps ?? 4,
     },
     layers: layerZ,
+    audio: readMixer(audio, at.key('audio')),
     actions: input?.actions ?? {},
   };
 }

@@ -6,7 +6,9 @@ const names = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
 const status = document.querySelector<HTMLElement>('#status')!;
 const message = document.querySelector<HTMLElement>('#message')!;
 const switchButton = document.querySelector<HTMLButtonElement>('#switch')!;
+const muteButton = document.querySelector<HTMLButtonElement>('#mute')!;
 let game: Game | null = null;
+let muted = false;
 
 function show(error: unknown): void {
   console.error(error);
@@ -40,6 +42,7 @@ async function start(renderer: RendererPreference | undefined): Promise<void> {
       onError: show,
       ...(renderer && { renderer }),
     });
+    game.audio.master.muted = muted;
     canvas.focus();
     // For the browser console and the tests.
     Object.assign(window, { game });
@@ -58,11 +61,19 @@ async function start(renderer: RendererPreference | undefined): Promise<void> {
 setInterval(() => {
   if (game === null) return;
   const { fps, bodies, sprites } = game.stats;
-  status.textContent = `${names[game.backend]} · ${Math.round(fps)} fps · ${sprites} sprites · ${bodies} bodies`;
+  const sound = game.audio.unlocked ? `${game.audio.playing.length} sounds` : 'Sound starts with a key or click';
+  status.textContent = `${names[game.backend]} · ${Math.round(fps)} fps · ${sprites} sprites · ${bodies} bodies · ${sound}`;
 }, 500);
 document.querySelector('#restart')!.addEventListener('click', () => {
   message.hidden = true;
   void game?.restart();
+  document.querySelector('canvas')!.focus();
+});
+muteButton.addEventListener('click', () => {
+  muted = !muted;
+  muteButton.textContent = muted ? 'Unmute' : 'Mute';
+  muteButton.setAttribute('aria-pressed', String(muted));
+  if (game !== null) game.audio.master.muted = muted;
   document.querySelector('canvas')!.focus();
 });
 for (const button of document.querySelectorAll<HTMLElement>('[data-action]')) {

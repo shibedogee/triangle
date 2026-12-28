@@ -1,0 +1,139 @@
+import type { Voice as ZvukVoice } from '@schmooky/zvuk';
+import type { Vec2 } from '../math.ts';
+import type { SoundPlace, Voice } from './types.ts';
+
+/** Seconds in which a sound follows its place. Without them, moving would crackle. */
+const GLIDE = 0.05;
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value));
+
+/** Where a sound is in the world and how far it carries. */
+export interface Reach {
+  readonly at: SoundPlace | Readonly<Vec2>;
+  readonly minDistance: number;
+  readonly maxDistance: number;
+}
+
+/** How a sound arrives at the ear. */
+export interface Heard {
+  readonly gain: number;
+  readonly pan: number;
+}
+
+export function hear({ at, minDistance, maxDistance }: Reach, ear: Readonly<Vec2>): Heard {
+  const { x, y } = 'worldPosition' in at ? at.worldPosition : at;
+  const beyond = Math.hypot(x - ear.x, y - ear.y) - minDistance;
+  return {
+    gain: 1 - clamp(beyond / Math.max(maxDistance - minDistance, 1e-6), 0, 1),
+    pan: clamp((x - ear.x) / Math.max(maxDistance, 1e-6), -1, 1),
+  };
+}
+
+export interface VoiceParts {
+  readonly clip: string;
+  readonly duration: number;
+  /** Null for a sound that doesn't play. */
+  readonly source: ZvukVoice | null;
+  readonly volume: number;
+  readonly pitch: number;
+  /** Null for a sound that isn't in the world. */
+  readonly reach: Reach | null;
+  readonly heard: Heard;
+  /** Seconds, on the clock of `now`. Until then the volume is on its way. */
+  readonly fadedAt: number;
+  readonly now: () => number;
+}
+
+export class PlayingVoice implements Voice {
+  readonly clip: string;
+  readonly duration: number;
+  readonly #source: ZvukVoice | null;
+  readonly #reach: Reach | null;
+  readonly #now: () => number;
+  #volume: number;
+  #pitch: number;
+  #heard: Heard;
+  #fadedAt: number;
+  #stopped = false;
+
+  constructor(parts: VoiceParts) {
+    this.clip = parts.clip;
+    this.duration = parts.duration;
+    this.#source = parts.source;
+    this.#volume = parts.volume;
+    this.#pitch = parts.pitch;
+    this.#reach = parts.reach;
+    this.#heard = parts.heard;
+    this.#fadedAt = parts.fadedAt;
+    this.#now = parts.now;
+  }
+
+  get playing(): boolean {
+    return this.#source !== null && !this.#stopped && !this.#source.isDone;
+  }
+
+  get paused(): boolean {
+    return this.#source?.isPaused ?? false;
+  }
+
+  set paused(paused: boolean) {
+    if (paused) this.#source?.pause();
+    else this.#source?.resume();
+  }
+
+  get volume(): number {
+    return this.#volume;
+  }
+
+  set volume(volume: number) {
+    this.fadeTo(volume, 0);
+  }
+
+  get pitch(): number {
+    return this.#pitch;
+  }
+
+  set pitch(pitch: number) {
+    this.#pitch = pitch;
+    this.#source?.setPlaybackRate(pitch);
+  }
+
+  get pan(): number {
+    return this.#heard.pan;
+  }
+
+  set pan(pan: number) {
+    this.#heard = { gain: this.#heard.gain, pan };
+    this.#source?.spatializer?.setPan(pan);
+  }
+
+  get finished(): Promise<void> {
+    return this.#source?.ended ?? Promise.resolve();
+  }
+
+  fadeTo(volume: number, seconds: number): void {
+    this.#volume = clamp(volume, 0, 1);
+    this.#fadedAt = this.#now() + seconds;
+    void this.#source?.fade({ to: this.#volume * this.#heard.gain, duration: seconds });
+  }
+
+  stop(fadeSeconds?: number): void {
+    this.#stopped = true;
+    this.#source?.stop(fadeSeconds === undefined ? {} : { fade: fadeSeconds });
+  }
+
+  /** Makes a sound in the world louder or quieter as it and the ear move. */
+  follow(ear: Readonly<Vec2>): void {
+    const reach = this.#reach;
+    if (reach === null || !this.playing || this.#now() < this.#fadedAt) return;
+    // What is left of a node that is gone is heard where the node was last.
+    if ('alive' in reach.at && !reach.at.alive) return;
+    const { gain, pan } = this.#heard;
+    const heard = hear(reach, ear);
+    if (Math.abs(heard.gain - gain) + Math.abs(heard.pan - pan) < 0.005) return;
+    this.#heard = heard;
+    this.#source?.spatializer?.setPan(heard.pan);
+    void this.#source?.fade({ to: this.#volume * heard.gain, duration: GLIDE });
+  }
+}

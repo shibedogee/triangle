@@ -11,6 +11,21 @@
     { "name": "Entities", "z": 20 },
     { "name": "UI", "z": 30 }
   ],
+  "audio": {
+    "buses": {
+      "Music": { "volume": 0.7, "duck": { "by": "Pickups", "db": 8, "release": 0.6 } },
+      "SFX": { "effects": [{ "kind": "reverb", "size": 0.3, "mix": 0.15 }] },
+      "Pickups": { "effects": [{ "kind": "delay", "time": 0.19, "feedback": 0.4, "mix": 0.35 }] }
+    },
+    "clips": {
+      "sounds/night.mp3": { "bus": "Music" },
+      "sounds/coin.wav": { "bus": "Pickups" },
+      "sounds/jump.wav": {},
+      "sounds/land.wav": {},
+      "sounds/step.wav": {},
+      "sounds/knock.wav": {}
+    }
+  },
   "input": {
     "actions": {
       "move_x": {

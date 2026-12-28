@@ -9,6 +9,8 @@ const softwareGpu = [
   '--use-vulkan=swiftshader',
   '--use-angle=vulkan',
   '--disable-vulkan-surface',
+  // Like in a normal window. Without it, headless Chrome allows sound before the first click.
+  '--autoplay-policy=document-user-activation-required',
 ];
 
 const chrome = process.env.CHROME_PATH ?? '/usr/bin/google-chrome';

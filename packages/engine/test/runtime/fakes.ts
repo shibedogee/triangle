@@ -1,3 +1,4 @@
+import type { AudioSystem, Bus, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
   CameraView,
@@ -225,6 +226,71 @@ export class FakeCanvas {
   }
 }
 
+/** Writes down what it is told, in words. */
+export class FakeAudio implements AudioSystem {
+  readonly log: string[] = [];
+  readonly playing: readonly Voice[] = [];
+  readonly unlocked = true;
+  ear = { x: NaN, y: NaN };
+
+  get master(): Bus {
+    return this.bus('Master');
+  }
+
+  bus(name: string): Bus {
+    return { name, volume: 1, muted: false, level: 0, fadeTo: () => {} };
+  }
+
+  play(clip: string): Voice {
+    this.log.push(`play ${clip}`);
+    return {
+      clip,
+      playing: true,
+      duration: 1,
+      paused: false,
+      volume: 1,
+      pitch: 1,
+      pan: 0,
+      finished: Promise.resolve(),
+      fadeTo: () => {},
+      stop: () => {},
+    };
+  }
+
+  playOneShot(clip: string): void {
+    this.play(clip);
+  }
+
+  playMusic(clip: string | null): Voice | null {
+    return clip === null ? null : this.play(clip);
+  }
+
+  onUnlock(listener: () => void): () => void {
+    listener();
+    return () => {};
+  }
+
+  stopAll(): void {
+    this.log.push('stop');
+  }
+
+  update({ x, y }: { readonly x: number; readonly y: number }): void {
+    this.ear = { x, y };
+  }
+
+  pause(): void {
+    this.log.push('pause');
+  }
+
+  resume(): void {
+    this.log.push('resume');
+  }
+
+  destroy(): void {
+    this.log.push('destroy');
+  }
+}
+
 export interface TestGame {
   readonly game: Game;
   readonly renderer: FakeRenderer;
@@ -296,6 +362,7 @@ export function createPlatform(setup: TestSetup) {
       worlds.push(world);
       return world;
     },
+    createAudio: async () => new FakeAudio(),
     ...setup.platform,
   };
   return { clock, window, requests, renderers, worlds, platform };

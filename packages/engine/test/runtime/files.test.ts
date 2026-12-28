@@ -118,6 +118,7 @@ describe('project files', () => {
     expect(readProject(projectFile())).toEqual({
       name: 'Test',
       startScene: 'scenes/test.scene',
+      audio: { clips: {}, buses: { Music: {}, SFX: {} } },
       display: { width: 1280, height: 720, background: 0 },
       rendering: { renderer: 'auto', textureFilter: 'nearest' },
       world: { pixelsPerMeter: 32, gravity: [0, 9.81], subSteps: 4 },

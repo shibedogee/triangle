@@ -1,6 +1,7 @@
+import type { AudioOptions, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
 import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
-import { Assets, fetchJson, type LoadScript, urlOf } from './assets.ts';
+import { Assets, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './dom-input.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
@@ -41,6 +42,7 @@ export interface Platform {
     preference: RendererPreference,
   ) => Promise<Renderer>;
   readonly createPhysicsWorld: (options: PhysicsWorldOptions) => Promise<PhysicsWorld<Node2D>>;
+  readonly createAudio: (options: AudioOptions) => Promise<AudioSystem>;
 }
 
 function folderUrl(url: string | URL, pageUrl: string): string {
@@ -94,13 +96,20 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     );
     cleanup.push(() => assets.destroy());
 
-    const [worldResult, filesResult] = await Promise.allSettled([
+    const [worldResult, audioResult, filesResult] = await Promise.allSettled([
       createWorld(),
+      platform.createAudio({
+        mixer: project.audio,
+        loadFile: async (path) =>
+          (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
+      }),
       assets.loadFor(startScene.nodes, `${project.startScene}: nodes`),
     ]);
     if (worldResult.status === 'fulfilled') cleanup.push(() => worldResult.value.destroy());
+    if (audioResult.status === 'fulfilled') cleanup.push(() => audioResult.value.destroy());
     if (filesResult.status === 'rejected') throw filesResult.reason;
     if (worldResult.status === 'rejected') throw worldResult.reason;
+    if (audioResult.status === 'rejected') throw audioResult.reason;
 
     const connection = connectInput(input, window);
     cleanup.push(() => {
@@ -114,6 +123,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       renderer,
       world: worldResult.value,
       createWorld,
+      audio: audioResult.value,
       assets,
       input,
       pollInput: () => connection.poll(),

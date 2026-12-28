@@ -1,6 +1,8 @@
+import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { Renderer, RendererBackend } from '../render/types.ts';
 import type { Assets } from './assets.ts';
+import { bindAudio, unbindAudio } from './audio.ts';
 import { CameraOperator } from './camera.ts';
 import { DrawList } from './draw-list.ts';
 import type { Project } from './files/project-file.ts';
@@ -34,6 +36,7 @@ export interface GameParts {
   readonly world: PhysicsWorld<Node2D>;
   /** Makes another empty world, for a restart. */
   readonly createWorld: () => Promise<PhysicsWorld<Node2D>>;
+  readonly audio: AudioSystem;
   readonly assets: Assets;
   readonly input: InputState;
   /** Reads devices that have no events. Called at the start of each frame. */
@@ -44,7 +47,7 @@ export interface GameParts {
   readonly disconnect: () => void;
 }
 
-/** A running game. It owns the renderer, the world and the assets that it was given. */
+/** A running game. It owns the renderer, the world, the sound and the assets that it was given. */
 export class Game {
   readonly #parts: GameParts;
   readonly #errors: ScriptErrors;
@@ -78,6 +81,7 @@ export class Game {
     this.#errors = new ScriptErrors(onError);
     this.#camera = new CameraOperator(width / pixelsPerMeter, height / pixelsPerMeter);
     this.#loop = new GameLoop(parts.clock, this.#frame, (error) => {
+      parts.audio.pause();
       onError(new Error('The game has stopped because of an error', { cause: error }));
     });
     renderer.onLost = (reason) => {
@@ -104,6 +108,7 @@ export class Game {
   #bind(): void {
     bindInput(this.#parts.input);
     bindPhysics(this.#world);
+    bindAudio(this.#parts.audio);
   }
 
   /** Runs something that calls scripts. If they end the game, that waits until it is done. */
@@ -141,6 +146,7 @@ export class Game {
     this.#tree.update(dt);
     const simulated = clock.now();
     this.#look(dt, alpha);
+    this.#parts.audio.update(this.#camera.view);
     this.#draw();
     const drawn = clock.now();
 
@@ -181,19 +187,26 @@ export class Game {
     return this.#scene;
   }
 
+  /** The mixer, for example for a page that has a button to mute the game. */
+  get audio(): AudioPlayer {
+    return this.#parts.audio;
+  }
+
   get paused(): boolean {
     return !this.#loop.running;
   }
 
-  /** Stops time. The last picture stays. */
+  /** Stops time and sound. The last picture stays. */
   pause(): void {
     this.#loop.stop();
+    this.#parts.audio.pause();
   }
 
   /** Goes on where the game was paused, without the time and key presses in between. */
   resume(): void {
     if (this.#state !== 'alive' || !this.paused) return;
     this.#parts.input.forgetChanges();
+    this.#parts.audio.resume();
     this.#loop.start();
   }
 
@@ -228,6 +241,7 @@ export class Game {
       world.destroy();
       return;
     }
+    this.#parts.audio.stopAll();
     this.#world.destroy();
     this.#world = world;
     this.#errors.forget();
@@ -269,11 +283,13 @@ export class Game {
 
   #end(): void {
     this.#state = 'destroyed';
-    const { renderer, assets, input, disconnect } = this.#parts;
+    const { renderer, audio, assets, input, disconnect } = this.#parts;
     disconnect();
     this.#tree.close();
     unbindPhysics(this.#world);
     this.#world.destroy();
+    unbindAudio(audio);
+    audio.destroy();
     assets.destroy();
     renderer.onLost = null;
     renderer.destroy();

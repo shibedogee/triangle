@@ -1,4 +1,5 @@
 /** What the engine gives to game scripts, which import it as `incline`. */
+export type { Bus, MusicOptions, PlayOptions, Voice } from './audio/types.ts';
 export type { Vec2 } from './math.ts';
 export type {
   Body,
@@ -10,6 +11,7 @@ export type {
   ShapeDef,
 } from './physics/types.ts';
 export type { Frame, Texture } from './render/types.ts';
+export { Audio } from './runtime/audio.ts';
 export type { Camera, Rect } from './runtime/camera.ts';
 export { expose, type Exposed, exposedFields } from './runtime/expose.ts';
 export type { CameraDef, NodeDef, ScriptDef, SpriteDef } from './runtime/files/scene-file.ts';
