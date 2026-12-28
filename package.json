@@ -1,0 +1,32 @@
+{
+  "name": "triangle-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Triangle, a 2D-only, visual-first game engine for the web.",
+  "workspaces": [
+    "packages/*",
+    "games/*"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "npm run dev -w first-playable",
+    "build": "npm run build -w first-playable",
+    "preview": "npm run preview -w first-playable",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "check": "npm run typecheck && npm test && npm run build && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@webgpu/types": "^0.1.74",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

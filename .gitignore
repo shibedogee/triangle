@@ -1,0 +1,8 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+.cache/
+# The built Box2D modules are committed on purpose, so nobody needs Emscripten to run the engine.
+!packages/box2d/dist/
