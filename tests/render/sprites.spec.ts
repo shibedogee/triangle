@@ -250,7 +250,7 @@ for (const backend of BACKENDS) {
       expect(picture.asLetters(LETTERS)).toEqual(['RGBRR']);
     });
 
-    test('draws sprites that follow each other with one texture in one call', async ({ page }) => {
+    test('draws sprites with different textures in one call', async ({ page }) => {
       const picture = await draw(page, backend, {
         width: 7,
         height: 1,
@@ -266,7 +266,7 @@ for (const backend of BACKENDS) {
         ],
       });
       expect(picture.asLetters(LETTERS)).toEqual(['RRGBYR.']);
-      expect(picture.drawn.stats).toEqual({ drawCalls: 3, sprites: 6 });
+      expect(picture.drawn.stats).toEqual({ drawCalls: 1, sprites: 6 });
     });
 
     test('keeps the edges between nearest pixels sharp', async ({ page }) => {

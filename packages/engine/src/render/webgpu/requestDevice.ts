@@ -1,7 +1,7 @@
 import { RendererUnavailableError } from '../types.ts';
 
 /** Gets a WebGPU device without touching the canvas, so that WebGL2 can still use it. */
-export async function requestDevice(): Promise<GPUDevice> {
+export async function requestDevice(): Promise<{ adapter: GPUAdapter; device: GPUDevice }> {
   // Typed as always there, but older browsers and insecure pages don't have it.
   const gpu = navigator.gpu as GPU | undefined;
   if (gpu === undefined) {
@@ -29,7 +29,7 @@ export async function requestDevice(): Promise<GPUDevice> {
   // A request can also "succeed" with a device that is lost from the start.
   const lost = await Promise.race([device.lost, null]);
   if (lost !== null) throw deviceError(lost.message);
-  return device;
+  return { adapter, device };
 }
 
 function deviceError(cause: unknown): RendererUnavailableError {

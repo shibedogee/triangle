@@ -8,6 +8,7 @@
     "./player": "./src/player.ts"
   },
   "dependencies": {
-    "@triangle/box2d": "^0.1.0"
+    "@triangle/box2d": "^0.1.0",
+    "pixi.js": "^8.24.0"
   }
 }

@@ -1,31 +1,62 @@
-import type { Texture, TextureFilter } from './types.ts';
+import { BufferImageSource, ImageSource, Texture as PixiTexture } from 'pixi.js';
+import type { PixiBackend } from './pixiBackend.ts';
+import { isPixelSource, premultiply } from './pixels.ts';
+import type { Texture, TextureFilter, TextureSource } from './types.ts';
 
-/** The texture of both backends. `Handle` is what the backend needs to draw it. */
-export class SpriteTexture<Handle> implements Texture {
+/** An image on the GPU, as a PixiJS texture. */
+export class SpriteTexture implements Texture {
   destroyed = false;
   readonly width: number;
   readonly height: number;
   readonly filter: TextureFilter;
-  readonly handle: Handle;
-  readonly #release: (texture: SpriteTexture<Handle>) => void;
+  readonly pixi: PixiTexture;
+  readonly #release: (texture: SpriteTexture) => void;
 
   constructor(
-    width: number,
-    height: number,
+    source: TextureSource,
     filter: TextureFilter,
-    handle: Handle,
-    release: (texture: SpriteTexture<Handle>) => void,
+    backend: PixiBackend,
+    release: (texture: SpriteTexture) => void,
   ) {
-    this.width = width;
-    this.height = height;
+    this.width = source.width;
+    this.height = source.height;
     this.filter = filter;
-    this.handle = handle;
     this.#release = release;
+
+    const options = {
+      width: source.width,
+      height: source.height,
+      format: 'rgba8unorm',
+      scaleMode: filter,
+      // The game decides how long a texture lives.
+      autoGarbageCollect: false,
+    } as const;
+    const pixiSource = isPixelSource(source)
+      ? new BufferImageSource({
+          ...options,
+          resource: premultiply(source.data),
+          alphaMode: 'premultiplied-alpha',
+        })
+      : new ImageSource({
+          ...options,
+          resource: backend.toUploadable(source),
+          alphaMode: 'premultiply-alpha-on-upload',
+        });
+    this.pixi = new PixiTexture({ source: pixiSource });
+    // The caller may close the bitmap or change the pixels after this, so they can't wait for the
+    // first frame that shows them.
+    if (!backend.isLost()) backend.renderer.texture.initSource(pixiSource);
+    // PixiJS keeps the pixels, to upload them again if the GPU comes back after it was lost.
+    pixiSource.uploadMethodId = 'unknown';
+    pixiSource.resource = null!;
   }
 
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    // This frees the GPU memory. `destroy` would also do that, but PixiJS then warns about every
+    // texture that was ever drawn, because its cache of bind groups still knows it.
+    this.pixi.source.unload();
     this.#release(this);
   }
 }

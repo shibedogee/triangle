@@ -20,7 +20,7 @@ test.describe('choosing a backend', () => {
   function watchBackendModules(page: Page): string[] {
     const modules: string[] = [];
     page.on('request', (request) => {
-      const name = /(webGpuBackend|webGl2Backend|sprite\.wgsl|sprite\.glsl)\.ts/;
+      const name = /(webGpuBackend|webGl2Backend)\.ts/;
       const match = name.exec(request.url());
       if (match) modules.push(match[1]!);
     });
@@ -31,7 +31,7 @@ test.describe('choosing a backend', () => {
     const modules = watchBackendModules(page);
     await openPage(page);
     expect(await createRenderer(page, 'auto')).toEqual({ backend: 'webgpu' });
-    expect(modules).toEqual(['webGpuBackend', 'sprite.wgsl']);
+    expect(modules).toEqual(['webGpuBackend']);
   });
 
   const failures: Record<string, () => void> = {
@@ -63,7 +63,7 @@ test.describe('choosing a backend', () => {
       await openPage(page);
       await page.evaluate(breakWebGpu);
       expect(await createRenderer(page, 'auto')).toEqual({ backend: 'webgl2' });
-      expect(modules).toEqual(['webGl2Backend', 'sprite.glsl']);
+      expect(modules).toEqual(['webGl2Backend']);
     });
 
     test(`webgpu rejects when ${reason}`, async ({ page }) => {

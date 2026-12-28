@@ -1,0 +1,39 @@
+import { Ticker, type RenderTexture, type WebGLRenderer, type WebGPURenderer } from 'pixi.js';
+// Games can run under a content security policy that forbids `new Function`, which PixiJS uses
+// without this. It must come with the first import of PixiJS, so that both share one copy of it.
+import 'pixi.js/unsafe-eval';
+import type { RendererBackend } from './types.ts';
+
+// PixiJS starts a `requestAnimationFrame` loop of its own with each renderer, for housekeeping.
+// The game has its loop already, and `PixiRenderer` does the housekeeping.
+Ticker.system.autoStart = false;
+
+/** What differs between WebGPU and WebGL2, on top of what PixiJS hides. */
+export interface PixiBackend {
+  readonly name: RendererBackend;
+  readonly renderer: WebGLRenderer | WebGPURenderer;
+  readonly maxTextureSize: number;
+  /** Called when the browser takes the GPU away, or when `destroy` gives it back. */
+  onLost: ((reason: string) => void) | null;
+  /** True from the moment that drawing makes no sense any more, which can be before `onLost`. */
+  isLost(): boolean;
+  /** Makes an image that PixiJS uploads with premultiplied alpha. */
+  toUploadable(bitmap: ImageBitmap): ImageBitmap | HTMLCanvasElement;
+  /** RGBA, top row first. */
+  readPixels(texture: RenderTexture): Promise<Uint8Array<ArrayBuffer>>;
+  destroy(): void;
+}
+
+/** Options for both PixiJS renderers. */
+export function commonOptions(canvas: HTMLCanvasElement) {
+  return {
+    canvas,
+    width: canvas.width,
+    height: canvas.height,
+    antialias: false,
+    // Leaves out what PixiJS adds by itself: events, accessibility, DOM elements and filters.
+    skipExtensionImports: true,
+    // Its garbage collector would run on the ticker. See `PixiRenderer`.
+    gcActive: false,
+  } as const;
+}
