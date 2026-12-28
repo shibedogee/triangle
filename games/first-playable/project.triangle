@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "name": "First playable",
+  "startScene": "scenes/level_01.scene",
+  "display": { "width": 1280, "height": 720, "background": "#161C2E" },
+  "rendering": { "renderer": "auto", "textureFilter": "nearest" },
+  "world": { "pixelsPerMeter": 32, "gravity": [0, 24] },
+  "layers": [
+    { "name": "Background", "z": 0 },
+    { "name": "World", "z": 10 },
+    { "name": "Entities", "z": 20 },
+    { "name": "UI", "z": 30 }
+  ],
+  "input": {
+    "actions": {
+      "move_x": {
+        "kind": "axis",
+        "negative": ["KeyA", "ArrowLeft"],
+        "positive": ["KeyD", "ArrowRight"],
+        "gamepadAxis": 0
+      },
+      "jump": {
+        "kind": "button",
+        "keys": ["Space", "KeyW", "ArrowUp"],
+        "gamepadButtons": [0]
+      }
+    }
+  }
+}

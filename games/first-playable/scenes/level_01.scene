@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "name": "Level01",
+  "nodes": [
+    {"name": "MainCamera", "position": [20, 11.25], "camera": {"follow": "Player", "smoothing": 0.15, "limits": {"x": 0, "y": 0, "width": 62, "height": 22.5}}, "children": [
+      {"name": "Sky", "layer": "Background", "sprite": {"texture": "sprites/sky.png", "size": [40, 22.5]}},
+      {"name": "Coins", "position": [-19, -10.3], "layer": "UI", "children": [
+        {"name": "Slot 1", "position": [0, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 2", "position": [1, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 3", "position": [2, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 4", "position": [3, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 5", "position": [4, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 6", "position": [5, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 7", "position": [6, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}},
+        {"name": "Slot 8", "position": [7, 0], "sprite": {"texture": "sprites/coin.png", "alpha": 0.25}}
+      ]}
+    ]},
+    {"name": "Hills", "layer": "Background", "z": 1, "children": [
+      {"name": "Hills 1", "position": [10, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
+      {"name": "Hills 2", "position": [30, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
+      {"name": "Hills 3", "position": [50, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
+      {"name": "Hills 4", "position": [70, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}}
+    ]},
+    {"name": "Ground left", "tags": ["ground"], "position": [12, 20.75], "layer": "World", "body": {"type": "static", "shapes": [{"kind": "box", "width": 24, "height": 3.5, "category": "World"}]}, "children": [
+      {"name": "Tile 1", "position": [-10, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 2", "position": [-6, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 3", "position": [-2, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 4", "position": [2, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 5", "position": [6, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 6", "position": [10, 0], "sprite": {"texture": "sprites/ground.png"}}
+    ]},
+    {"name": "Ground right", "tags": ["ground"], "position": [46, 20.75], "layer": "World", "body": {"type": "static", "shapes": [{"kind": "box", "width": 32, "height": 3.5, "category": "World"}]}, "children": [
+      {"name": "Tile 1", "position": [-14, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 2", "position": [-10, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 3", "position": [-6, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 4", "position": [-2, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 5", "position": [2, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 6", "position": [6, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 7", "position": [10, 0], "sprite": {"texture": "sprites/ground.png"}},
+      {"name": "Tile 8", "position": [14, 0], "sprite": {"texture": "sprites/ground.png"}}
+    ]},
+    {"name": "Walls", "body": {"type": "static", "shapes": [{"kind": "box", "width": 1, "height": 60, "offset": [-0.5, 0], "category": "World"}, {"kind": "box", "width": 1, "height": 60, "offset": [62.5, 0], "category": "World"}]}},
+    {"name": "Platform 1", "tags": ["ground"], "position": [10, 15.5], "layer": "World", "sprite": {"texture": "sprites/platform.png"}, "body": {"type": "static", "shapes": [{"kind": "box", "width": 4, "height": 0.5, "category": "World"}]}},
+    {"name": "Platform 2", "tags": ["ground"], "position": [22, 14.5], "layer": "World", "sprite": {"texture": "sprites/platform.png"}, "body": {"type": "static", "shapes": [{"kind": "box", "width": 4, "height": 0.5, "category": "World"}]}},
+    {"name": "Platform 3", "tags": ["ground"], "position": [27, 12], "layer": "World", "sprite": {"texture": "sprites/platform.png"}, "body": {"type": "static", "shapes": [{"kind": "box", "width": 4, "height": 0.5, "category": "World"}]}},
+    {"name": "Platform 4", "tags": ["ground"], "position": [35.5, 10], "layer": "World", "sprite": {"texture": "sprites/platform.png"}, "body": {"type": "static", "shapes": [{"kind": "box", "width": 4, "height": 0.5, "category": "World"}]}},
+    {"name": "Ramp", "tags": ["ground"], "position": [42, 14], "layer": "World", "sprite": {"texture": "sprites/ramp.png"}, "body": {"type": "static", "shapes": [{"kind": "box", "width": 7, "height": 0.375, "category": "World"}]}, "rotation": 0.35},
+    {"name": "Crate 1", "tags": ["ground"], "position": [15.5, 18.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 2", "tags": ["ground"], "position": [16.6, 18.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 3", "tags": ["ground"], "position": [16.05, 17.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 4", "tags": ["ground"], "position": [49, 18.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 5", "tags": ["ground"], "position": [50.1, 18.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 6", "tags": ["ground"], "position": [49.5, 17.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Crate 7", "tags": ["ground"], "position": [49.5, 16.5], "layer": "Entities", "sprite": {"texture": "sprites/crate.png"}, "body": {"shapes": [{"kind": "box", "width": 1, "height": 1, "density": 0.5, "category": "Crate"}]}},
+    {"name": "Ball", "position": [39.6, 11], "layer": "Entities", "sprite": {"texture": "sprites/ball.png"}, "body": {"shapes": [{"kind": "circle", "radius": 0.625, "density": 0.5, "bounce": 0.4, "category": "Crate"}]}},
+    {"name": "Coin 1", "tags": ["coin"], "position": [9, 14.2], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 2", "tags": ["coin"], "position": [11, 14.2], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 3", "tags": ["coin"], "position": [16.5, 15.2], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 4", "tags": ["coin"], "position": [27, 10.5], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 5", "tags": ["coin"], "position": [34, 8.6], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 6", "tags": ["coin"], "position": [37, 8.6], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 7", "tags": ["coin"], "position": [46, 17.8], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Coin 8", "tags": ["coin"], "position": [57, 17.8], "layer": "Entities", "sprite": {"texture": "sprites/coin.png"}, "body": {"type": "static", "shapes": [{"kind": "circle", "radius": 0.4, "trigger": true, "category": "Pickup"}]}},
+    {"name": "Player", "tags": ["player"], "position": [4, 17], "layer": "Entities", "z": 1, "sprite": {"texture": "sprites/player.png", "frame": {"x": 0, "y": 0, "width": 32, "height": 56}}, "body": {"fixedRotation": true, "canSleep": false, "shapes": [{"kind": "capsule", "radius": 0.44, "height": 1.69, "offset": [0, 0.03], "friction": 0, "category": "Player"}]}, "script": {"file": "scripts/player.ts", "props": {"speed": 6.9, "jumpForce": 20}}}
+  ]
+}

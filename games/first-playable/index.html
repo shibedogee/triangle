@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Triangle: first playable</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #12141a; color: #c9ceda; font: 14px/1.4 system-ui, sans-serif; }
+      canvas { width: 100%; height: 100%; min-height: 0; display: block; outline: none; image-rendering: pixelated; }
+      footer { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 6px 12px; }
+      #status { margin-left: auto; font-variant-numeric: tabular-nums; }
+      a { color: #ffb224; }
+      button { font: inherit; color: #e6e8ee; background: #252933; border: 1px solid #323845; border-radius: 6px; padding: 4px 12px; }
+      #message { position: fixed; inset: 0; margin: auto; width: min(90vw, 480px); height: fit-content; padding: 20px; background: #2a181b; color: #ffd9d9; border-radius: 8px; }
+      #touch { display: none; position: fixed; inset: auto 12px 56px; justify-content: space-between; pointer-events: none; }
+      #touch button { width: 64px; height: 64px; margin-right: 8px; font-size: 24px; opacity: 0.7; pointer-events: auto; touch-action: none; user-select: none; }
+      @media (pointer: coarse) { #touch { display: flex; } }
+    </style>
+  </head>
+  <body>
+    <canvas tabindex="0" aria-label="The game"></canvas>
+    <footer>
+      <span>Move with A and D or the arrow keys, jump with Space</span>
+      <button id="restart">Restart</button>
+      <span>Renderer: <a href="?">auto</a> <a href="?renderer=webgpu">WebGPU</a> <a href="?renderer=webgl2">WebGL2</a></span>
+      <span id="status">Loading</span>
+    </footer>
+    <div id="touch">
+      <span><button data-action="move_x" data-value="-1" aria-label="Left">◀</button><button data-action="move_x" data-value="1" aria-label="Right">▶</button></span>
+      <button data-action="jump" data-value="1" aria-label="Jump">▲</button>
+    </div>
+    <p id="message" role="alert" hidden></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
