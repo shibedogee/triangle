@@ -8,6 +8,7 @@ import type { SceneFile } from './files/scene-file.ts';
 import { type Clock, type FrameTiming, GameLoop, STEP } from './game-loop.ts';
 import { bindInput, type InputState, unbindInput } from './input.ts';
 import { type Node2D, stateOf } from './node.ts';
+import { bindPhysics, unbindPhysics } from './physics.ts';
 import { openScene, Scene } from './scene.ts';
 import { SceneTree } from './scene-tree.ts';
 import { ScriptErrors } from './script-errors.ts';
@@ -87,8 +88,8 @@ export class Game {
   }
 
   #open(): void {
-    const { project, startScene, assets, input } = this.#parts;
-    bindInput(input);
+    const { project, startScene, assets } = this.#parts;
+    this.#bind();
     const context = { assets, project };
     this.#tree = new SceneTree(() => this.#scene, this.#world, this.#errors);
     this.#scene = new Scene(startScene.name, this.#tree, this.#world, context);
@@ -97,6 +98,12 @@ export class Game {
       this.#tree.removeDestroyed();
       this.#look(0, 0);
     });
+  }
+
+  /** Makes what scripts import, such as `Input`, mean this game. */
+  #bind(): void {
+    bindInput(this.#parts.input);
+    bindPhysics(this.#world);
   }
 
   /** Runs something that calls scripts. If they end the game, that waits until it is done. */
@@ -119,7 +126,7 @@ export class Game {
   #simulateAndDraw({ dt, steps, alpha }: Readonly<FrameTiming>): void {
     const { clock, input, pollInput } = this.#parts;
     const started = clock.now();
-    bindInput(input);
+    this.#bind();
     pollInput();
     input.beginFrame();
     let physicsMs = 0;
@@ -265,6 +272,7 @@ export class Game {
     const { renderer, assets, input, disconnect } = this.#parts;
     disconnect();
     this.#tree.close();
+    unbindPhysics(this.#world);
     this.#world.destroy();
     assets.destroy();
     renderer.onLost = null;

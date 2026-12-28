@@ -1,4 +1,4 @@
-import { expose, exposedFields, Input, Node2D } from 'triangle';
+import { expose, type Exposed, exposedFields, Input, Node2D, Physics } from 'incline';
 import { expect, test } from 'vitest';
 import { STEP, startTestGame } from './fakes.ts';
 
@@ -86,6 +86,47 @@ test('exposed fields are listed with those of the classes above first, each once
   expect(exposedFields(Plain)).toEqual(['speed', 'jumpForce', 'stamina']);
   expect(exposedFields(Node2D)).toEqual([]);
   expect(new Runner().speed).toBe(9);
+});
+
+test('static exposed works without decorators, as a list or with settings, beside @expose', async () => {
+  class Listed extends Node2D {
+    static override exposed: Exposed = ['speed'];
+    speed = 1;
+  }
+  class Mixed extends Listed {
+    static override exposed: Exposed = { range: { min: 0, max: 10 } };
+    range = 2;
+    @expose lives = 3;
+  }
+  class Plain extends Mixed {}
+  expect(exposedFields(Listed)).toEqual(['speed']);
+  expect(exposedFields(Mixed)).toEqual(['speed', 'lives', 'range']);
+  expect(exposedFields(Plain)).toEqual(['speed', 'lives', 'range']);
+
+  const { game } = await startTestGame({
+    scripts: { 'mixed.js': Mixed },
+    nodes: [{ name: 'M', script: { file: 'mixed.js', props: { speed: 5, range: 7 } } }],
+  });
+  expect(game.scene.find('M')).toMatchObject({ speed: 5, range: 7, lives: 3 });
+});
+
+test('static exposed with something else in it says what it must be', () => {
+  for (const exposed of ['speed', [1], 5]) {
+    class Wrong extends Node2D {
+      static override exposed = exposed as never;
+    }
+    expect(() => exposedFields(Wrong)).toThrow('"static exposed" of Wrong must be a list');
+  }
+});
+
+test('Physics is the world of the running scene, also after a restart', async () => {
+  const { game, worlds } = await startTestGame();
+  expect(Physics.gravity).toBe(worlds[0]!.gravity);
+  expect(Physics.raycast(0, 0, 1, 0)).toBeNull();
+  await game.restart();
+  expect(Physics.gravity).toBe(worlds[1]!.gravity);
+  game.destroy();
+  expect(() => Physics.gravity).toThrow('Physics can only be used while a game runs');
 });
 
 test('@expose refuses what a scene file could not set', () => {

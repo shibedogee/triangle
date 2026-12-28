@@ -169,7 +169,7 @@ describe('the tree', () => {
   test('sprite, body and camera say what is missing, and can be asked for', async () => {
     const { game } = await start([{ name: 'Bare' }]);
     const bare = game.scene.find('Bare')!;
-    expect([bare.hasBody, bare.hasSprite, bare.hasCamera]).toEqual([false, false, false]);
+    expect([bare.has('body'), bare.has('sprite'), bare.has('camera')]).toEqual([false, false, false]);
     expect(() => bare.body).toThrow('"Bare" has no body');
     expect(() => bare.sprite).toThrow('"Bare" has no sprite');
     expect(() => bare.camera).toThrow('"Bare" has no camera');
@@ -178,7 +178,7 @@ describe('the tree', () => {
   test('a body that is used too early says when it exists', async () => {
     class Hasty extends Node2D {
       override onReady() {
-        log.push(String(this.hasBody));
+        log.push(String(this.has('body')));
       }
     }
     await start(
@@ -215,7 +215,7 @@ describe('spawning', () => {
     class Spawner extends Node2D {
       override onReady() {
         this.scene.spawn(logger('Top'));
-        this.scene.spawn(logger('Below'), this);
+        this.scene.spawn(logger('Below'), { parent: this });
         this.parent?.add(new Logger('Sibling'));
         log.push('ready S');
       }
@@ -227,6 +227,17 @@ describe('spawning', () => {
     expect(log).toEqual(['ready Top', 'ready Below', 'ready Sibling', 'ready S', 'ready Last']);
     expect(game.scene.find('S/Below')).not.toBeNull();
     expect(errors).toEqual([]);
+  });
+
+  test('spawn puts the node where its options say, and leaves the description alone', async () => {
+    const { game } = await start([{ name: 'Holder', position: [5, 0] }]);
+    const parent = game.scene.find('Holder')!;
+    const def: NodeDef = { name: 'Coin', position: [9, 9], rotation: 1 };
+    const node = game.scene.spawn(def, { parent, position: { x: 1, y: 2 }, rotation: 0.5 });
+    expect(node.parent).toBe(parent);
+    expect(node.worldPosition).toEqual({ x: 6, y: 2 });
+    expect(node.rotation).toBe(0.5);
+    expect(game.scene.spawn(def).worldPosition).toEqual({ x: 9, y: 9 });
   });
 
   test('a description with a mistake is refused and leaves nothing behind', async () => {

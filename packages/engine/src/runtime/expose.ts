@@ -9,7 +9,15 @@ const metadataKey: symbol = (() => {
   return symbols.metadata;
 })();
 
-/** The fields that each class exposes itself, by the metadata object of the class. */
+/**
+ * What `static exposed` of a script holds: the names of fields, or an object with a key for each
+ * field and settings for the inspector as its value.
+ *
+ *     static exposed = ['speed'];
+ */
+export type Exposed = readonly string[] | Readonly<Record<string, object>>;
+
+/** The fields that each class exposes with `@expose`, by the metadata object of the class. */
 const ownFields = new WeakMap<object, string[]>();
 
 /**
@@ -39,12 +47,28 @@ export function expose<This extends Node2D, Value>(
  */
 export function exposedFields(script: typeof Node2D): readonly string[] {
   const names = new Set<string>();
-  const collect = (metadata: object | null | undefined): void => {
-    if (metadata === null || metadata === undefined) return;
-    // The metadata of a class has that of the class it extends as its prototype.
-    collect(Object.getPrototypeOf(metadata) as object | null);
-    for (const name of ownFields.get(metadata) ?? []) names.add(name);
+  const collect = (script: typeof Node2D | null): void => {
+    if (script === null) return;
+    collect(Object.getPrototypeOf(script) as typeof Node2D | null);
+    // Both are also inherited, so what a class doesn't have itself is skipped.
+    if (Object.hasOwn(script, metadataKey)) {
+      const metadata = (script as unknown as Record<symbol, object>)[metadataKey]!;
+      for (const name of ownFields.get(metadata) ?? []) names.add(name);
+    }
+    if (Object.hasOwn(script, 'exposed')) {
+      for (const name of listed(script)) names.add(name);
+    }
   };
-  collect((script as unknown as Record<symbol, object | undefined>)[metadataKey]);
+  collect(script);
   return [...names];
+}
+
+function listed({ name, exposed = [] }: typeof Node2D): readonly string[] {
+  const names: unknown = Array.isArray(exposed) ? exposed : Object.keys(Object(exposed));
+  if ((names as unknown[]).every((field) => typeof field === 'string') && typeof exposed === 'object') {
+    return names as readonly string[];
+  }
+  throw new TypeError(
+    `"static exposed" of ${name} must be a list of field names, or an object with them as keys`,
+  );
 }

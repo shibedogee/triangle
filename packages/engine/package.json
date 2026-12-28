@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
+    "./incline": "./src/incline.ts",
     "./player": "./src/player.ts"
   },
   "dependencies": {
     "@triangle/box2d": "^0.1.0",
-    "pixi.js": "^8.24.0"
+    "pixi.js": "8.24.0"
   }
 }

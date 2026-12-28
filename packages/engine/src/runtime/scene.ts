@@ -1,13 +1,21 @@
-import type { PhysicsWorld } from '../physics/types.ts';
+import type { Vec2 } from '../math.ts';
 import type { Texture } from '../render/types.ts';
 import { buildNode, type NodeContext } from './build-node.ts';
 import { Place } from './files/check.ts';
 import { type NodeDef, readNode, type SceneFile } from './files/scene-file.ts';
 import { type Node2D, stateOf } from './node.ts';
+import type { ScenePhysics } from './physics.ts';
 import type { SceneTree } from './scene-tree.ts';
 
-/** What scripts can use of the physics world: gravity, and rays that find nodes. */
-export type ScenePhysics = Pick<PhysicsWorld<Node2D>, 'gravity' | 'raycast'>;
+/** Where to put a new node, in place of what its description says. */
+export interface SpawnOptions {
+  /** Default the top of the scene. */
+  readonly parent?: Node2D;
+  /** Meters from the parent. */
+  readonly position?: Readonly<Vec2>;
+  /** Radians, relative to the parent. */
+  readonly rotation?: number;
+}
 
 /** The running scene, as scripts see it: `this.scene`. */
 export class Scene {
@@ -39,13 +47,17 @@ export class Scene {
   }
 
   /**
-   * Makes a node from a description like those in scene files, below `parent` or at the top. Its
-   * `onReady` has run when this returns, and its first `onUpdate` comes in the next frame. Images
+   * Makes a node from a description like those in scene files. Its `onReady` has run when this returns, and its first `onUpdate` comes in the next frame. Images
    * and scripts that the scene file doesn't use have to be loaded with `preload` before.
    */
-  spawn(def: NodeDef, parent: Node2D = this.root): Node2D {
+  spawn(def: NodeDef, { parent = this.root, position, rotation }: SpawnOptions = {}): Node2D {
     const at = new Place('scene.spawn');
-    return parent.add(buildNode(readNode(def, at), at, this.#context));
+    const placed = {
+      ...def,
+      ...(position && { position: [position.x, position.y] }),
+      ...(rotation !== undefined && { rotation }),
+    };
+    return parent.add(buildNode(readNode(placed, at), at, this.#context));
   }
 
   /** Loads the images and scripts that these nodes and those below them use. */

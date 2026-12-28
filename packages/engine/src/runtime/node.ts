@@ -1,6 +1,7 @@
 import type { Body } from '../physics/types.ts';
 import type { Vec2 } from '../math.ts';
 import type { Camera } from './camera.ts';
+import type { Exposed } from './expose.ts';
 import { NodeState } from './node-state.ts';
 import type { Scene } from './scene.ts';
 import type { Sprite } from './sprite.ts';
@@ -80,6 +81,9 @@ class Scale implements LivePoint {
   }
 }
 
+/** What a node can have besides its place in the scene. */
+export type NodePart = 'sprite' | 'body' | 'camera';
+
 /** The engine's side of a node. Not exported to scripts. */
 export let stateOf: (node: Node2D) => NodeState;
 
@@ -96,6 +100,9 @@ export class Node2D {
   readonly position: LivePoint;
   /** Scales the sprite and the nodes below. The shapes of bodies keep their size. */
   readonly scale: LivePoint;
+
+  /** Exposes fields like `@expose`, for languages without decorators. */
+  static readonly exposed?: Exposed;
 
   static {
     stateOf = (node) => node.#state;
@@ -180,34 +187,27 @@ export class Node2D {
     this.#state.visible = visible;
   }
 
-  get hasSprite(): boolean {
-    return this.#state.sprite !== null;
+  /** Whether the node has this part. Bodies exist from `onReady` on. */
+  has(part: NodePart): boolean {
+    return this.#state[part] !== null;
   }
 
   /** Throws if the node has no sprite. */
   get sprite(): Sprite {
-    return this.#state.sprite ?? this.#missing('sprite', 'hasSprite');
-  }
-
-  get hasBody(): boolean {
-    return this.#state.body !== null;
+    return this.#state.sprite ?? this.#missing('sprite');
   }
 
   /** Throws if the node has no body. Bodies exist from `onReady` on. */
   get body(): Body<Node2D> {
-    return this.#state.body ?? this.#missing('body', 'hasBody');
-  }
-
-  get hasCamera(): boolean {
-    return this.#state.camera !== null;
+    return this.#state.body ?? this.#missing('body');
   }
 
   /** Throws if the node has no camera. */
   get camera(): Camera {
-    return this.#state.camera ?? this.#missing('camera', 'hasCamera');
+    return this.#state.camera ?? this.#missing('camera');
   }
 
-  #missing(part: string, check: string): never {
+  #missing(part: NodePart): never {
     if (this.#state.tree === null) {
       throw new Error(
         `"${this.name}" has no ${part} yet. Use it in onReady or later, not in a constructor or ` +
@@ -215,7 +215,7 @@ export class Node2D {
       );
     }
     throw new Error(
-      `"${this.name}" has no ${part}. Add one to the node in the scene, or check ${check} first`,
+      `"${this.name}" has no ${part}. Add one to the node in the scene, or check has('${part}') first`,
     );
   }
 
