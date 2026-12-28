@@ -6,7 +6,7 @@ import type { Unsubscribe } from './events.js';
 
 /** The script of a node in a scene file. */
 export interface ScriptDef {
-  /** Path of the script, in any of the four languages. */
+  /** Path of the script, in any of the three languages. */
   readonly file: AssetPath;
   /** Values for the fields that the script exposes. */
   readonly props?: Readonly<Record<string, unknown>>;
