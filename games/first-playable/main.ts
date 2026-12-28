@@ -46,7 +46,7 @@ async function start(renderer: RendererPreference | undefined): Promise<void> {
   } catch (error) {
     show(error);
   }
-  const other = game?.backend === 'webgpu' ? 'webgl2' : 'webgpu';
+  const other = (game?.backend ?? renderer) === 'webgl2' ? 'webgpu' : 'webgl2';
   switchButton.textContent = `Switch to ${names[other]}`;
   switchButton.onclick = () => {
     switchButton.hidden = true;
