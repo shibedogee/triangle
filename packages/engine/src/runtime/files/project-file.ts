@@ -1,0 +1,193 @@
+import type { RendererPreference, TextureFilter } from '../../render/types.ts';
+import {
+  arrayOf,
+  byKind,
+  type Check,
+  color,
+  integer,
+  number,
+  object,
+  oneOf,
+  optional,
+  pair,
+  Place,
+  parseColor,
+  positive,
+  record,
+  text,
+} from './check.ts';
+
+/** Several keys can do the same. All of them are values of `KeyboardEvent.code`. */
+export interface ButtonActionDef {
+  readonly kind: 'button';
+  readonly keys?: readonly string[];
+  /**
+   * Buttons of the standard gamepad: 0 to 3 are the bottom, right, left and top button, 4 to 7
+   * the shoulders, 9 is start, and 12 to 15 are up, down, left and right.
+   */
+  readonly gamepadButtons?: readonly number[];
+}
+
+export interface AxisActionDef {
+  readonly kind: 'axis';
+  /** Keys for -1, which is left or up. */
+  readonly negative?: readonly string[];
+  /** Keys for 1, which is right or down. */
+  readonly positive?: readonly string[];
+  /** Of the standard gamepad: 0 and 1 are x and y of the left stick, 2 and 3 of the right one. */
+  readonly gamepadAxis?: number;
+}
+
+export type InputAction = ButtonActionDef | AxisActionDef;
+
+export interface LayerDef {
+  readonly name: string;
+  /** Nodes on a layer start at this z. Higher is drawn later. */
+  readonly z: number;
+}
+
+/** What `project.triangle` holds, as JSON. */
+export interface ProjectFile {
+  readonly format: 1;
+  readonly name: string;
+  /** Path of the first scene. Paths in game files start at the folder of the project. */
+  readonly startScene: string;
+  readonly display?: {
+    /** The size of the picture in pixels at zoom 1. Default 1280 x 720. */
+    readonly width?: number;
+    readonly height?: number;
+    /** `#RRGGBB`. Default black. */
+    readonly background?: string;
+  };
+  readonly rendering?: {
+    /** Default `auto`. */
+    readonly renderer?: RendererPreference;
+    /** Default `nearest`. */
+    readonly textureFilter?: TextureFilter;
+  };
+  readonly world?: {
+    /** How many pixels of an image, or of the picture at zoom 1, make a meter. Default 32. */
+    readonly pixelsPerMeter?: number;
+    /** m/s². Default [0, 9.81]: y points down. */
+    readonly gravity?: readonly [number, number];
+    /** Default 4. */
+    readonly subSteps?: number;
+  };
+  readonly layers?: readonly LayerDef[];
+  readonly input?: {
+    readonly actions?: Readonly<Record<string, InputAction>>;
+  };
+}
+
+/** A checked project with nothing left out. */
+export interface Project {
+  readonly name: string;
+  readonly startScene: string;
+  readonly display: {
+    readonly width: number;
+    readonly height: number;
+    /** 0xRRGGBB. */
+    readonly background: number;
+  };
+  readonly rendering: {
+    readonly renderer: RendererPreference;
+    readonly textureFilter: TextureFilter;
+  };
+  readonly world: {
+    readonly pixelsPerMeter: number;
+    readonly gravity: readonly [number, number];
+    readonly subSteps: number;
+  };
+  /** The z of each layer. */
+  readonly layers: ReadonlyMap<string, number>;
+  readonly actions: Readonly<Record<string, InputAction>>;
+}
+
+const keyCode: Check = (value, at) => {
+  // The full list of codes is long and grows, but none of them is a single character like "a".
+  if (typeof value !== 'string' || !/^[A-Z][A-Za-z0-9]+$/.test(value)) {
+    at.fail('must be a KeyboardEvent.code such as "KeyA", "ArrowLeft" or "Space"');
+  }
+};
+
+const checkProject = object<ProjectFile>({
+  format: oneOf(1),
+  name: text,
+  startScene: text,
+  display: optional(
+    object<NonNullable<ProjectFile['display']>>({
+      width: optional(positive),
+      height: optional(positive),
+      background: optional(color),
+    }),
+  ),
+  rendering: optional(
+    object<NonNullable<ProjectFile['rendering']>>({
+      renderer: optional(oneOf('auto', 'webgpu', 'webgl2')),
+      textureFilter: optional(oneOf('nearest', 'linear')),
+    }),
+  ),
+  world: optional(
+    object<NonNullable<ProjectFile['world']>>({
+      pixelsPerMeter: optional(positive),
+      gravity: optional(pair(number)),
+      subSteps: optional(integer(1, Infinity)),
+    }),
+  ),
+  layers: optional(arrayOf(object<LayerDef>({ name: text, z: number }))),
+  input: optional(
+    object<NonNullable<ProjectFile['input']>>({
+      actions: optional(
+        record(
+          byKind({
+            button: object<ButtonActionDef>({
+              kind: text,
+              keys: optional(arrayOf(keyCode)),
+              gamepadButtons: optional(arrayOf(integer(0, 16))),
+            }),
+            axis: object<AxisActionDef>({
+              kind: text,
+              negative: optional(arrayOf(keyCode)),
+              positive: optional(arrayOf(keyCode)),
+              gamepadAxis: optional(integer(0, 3)),
+            }),
+          }),
+        ),
+      ),
+    }),
+  ),
+});
+
+/** Checks a parsed project file and fills in the default values. `file` is for messages. */
+export function readProject(json: unknown, file = 'project.triangle'): Project {
+  const at = new Place(file);
+  checkProject(json, at);
+  const { name, startScene, display, rendering, world, layers, input } = json as ProjectFile;
+  const layerZ = new Map<string, number>();
+  for (const [index, layer] of (layers ?? []).entries()) {
+    if (layerZ.has(layer.name)) {
+      at.key('layers').index(index).key('name').fail(`"${layer.name}" is used twice`);
+    }
+    layerZ.set(layer.name, layer.z);
+  }
+  return {
+    name,
+    startScene,
+    display: {
+      width: display?.width ?? 1280,
+      height: display?.height ?? 720,
+      background: parseColor(display?.background ?? '#000000'),
+    },
+    rendering: {
+      renderer: rendering?.renderer ?? 'auto',
+      textureFilter: rendering?.textureFilter ?? 'nearest',
+    },
+    world: {
+      pixelsPerMeter: world?.pixelsPerMeter ?? 32,
+      gravity: world?.gravity ?? [0, 9.81],
+      subSteps: world?.subSteps ?? 4,
+    },
+    layers: layerZ,
+    actions: input?.actions ?? {},
+  };
+}

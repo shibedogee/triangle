@@ -38,7 +38,10 @@ scripts in JavaScript, CoffeeScript and AssemblyScript.
 
 ## Decisions
 
-### Our own sprite renderer, not PixiJS
+### Our own sprite renderer, not PixiJS (superseded)
+
+> The developer approved PixiJS as the renderer on 2026-12-28, after this was written, and is also weighing
+> melonJS as a base for the whole engine. The code in `render/` is the version described here.
 
 A 2D engine needs one well-understood thing from the GPU: many textured quads in order. That is a
 small amount of code when both APIs share the sorting, culling and vertex data. PixiJS would add
