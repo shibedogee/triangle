@@ -21,7 +21,8 @@ scripts in JavaScript, CoffeeScript and AssemblyScript.
 | `packages/engine/src/render` | Draws a list of sprites on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
 | `packages/engine/src/physics` | Bodies, shapes, contacts and rays, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
 | `packages/engine/src/runtime` | Scene tree, scripts, input, the game loop, and loading of game files. | the `types.ts` of the other two, and their `create…` functions |
-| `games/first-playable` | A small game that uses all of it. | `triangle` |
+| `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` defines the full plan. | `triangle/incline` |
+| `games/first-playable` | A small game that uses all of it. | `triangle/player`, and `incline` in scripts |
 
 `render/types.ts` and `physics/types.ts` are the contracts between the parts.
 
@@ -38,15 +39,20 @@ scripts in JavaScript, CoffeeScript and AssemblyScript.
 
 ## Decisions
 
-### Our own sprite renderer, not PixiJS (superseded)
+### PixiJS draws, behind our own interface
 
-> The developer approved PixiJS as the renderer on 2026-12-28, after this was written, and is also weighing
-> melonJS as a base for the whole engine. The code in `render/` is the version described here.
+The developer picked PixiJS on 2026-12-28, on the condition that we take the best ideas from melonJS and
+patch PixiJS's WebGPU renderer ourselves where needed. All PixiJS code is in `render/`. The rest of
+the engine only sees `render/types.ts`, so another renderer could still replace it.
 
-A 2D engine needs one well-understood thing from the GPU: many textured quads in order. That is a
-small amount of code when both APIs share the sorting, culling and vertex data. PixiJS would add
-about 160 KB gzipped and a second scene graph beside ours, and its documentation still calls its
-WebGPU renderer experimental. The `Renderer` interface keeps the choice reversible.
+- `auto` tries WebGPU first and then WebGL2. The WebGPU device is requested before anything touches
+  the canvas, because a canvas can't change its graphics API afterwards.
+- There is no Canvas 2D fallback, on purpose. PixiJS falls back to it silently, so its renderers are
+  constructed directly and never through `autoDetectRenderer`. A player whose browser has neither
+  API gets a message that says so.
+- The scene tree is ours. PixiJS gets one container with our own batcher and shader, which draws a
+  list of sprites. Our shader keeps the neighboring frames of a sprite sheet from bleeding in.
+- The PixiJS version is pinned, because the custom batcher uses its internals.
 
 ### Upstream Box2D, built here
 
