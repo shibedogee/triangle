@@ -1,12 +1,12 @@
 /** The Audio sheet: the sounds of the project, and the mixer that they play through. It is heard as the game will sound. */
 import { effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type AudioSystem, type BusDef, type ClipDef, createAudio, EFFECT_SETTINGS, type EffectDef, type MasterDef, type MixerDef, type Voice } from 'triangle/editor';
+import { type AudioSystem, type BusDef, type ClipDef, createAudio, EFFECT_SETTINGS, type EffectDef, type MasterDef, type MixerDef, type Tempo, type TempoChange, TempoMap, tempoOf, type Voice } from 'triangle/editor';
 import { addFiles, chooseFiles, listClip } from '../files.ts';
 import { game, state } from '../play/play.ts';
 import { withKey } from '../project/nodes.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { askName, attempt, chosenFile, confirm, project, view } from '../state.ts';
+import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
 import { Button, Check, NumberField, Row, Select, Split } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { fileMenu } from './files.tsx';
@@ -17,7 +17,10 @@ const UNITS: Readonly<Record<string, string>> = { cutoff: 'Hz', time: 's', thres
 const COLORS = ['#FFB224', '#B79CFF', '#4CC9F0', '#7BC96F', '#E97B5A', '#C9CEDA'];
 
 const chosenBus = signal('SFX');
-const playing = signal<{ readonly path: string; readonly voice: Voice } | null>(null);
+/** `beats` is the tempo that beats along, if one does. */
+const playing = signal<{ readonly path: string; readonly voice: Pick<Voice, 'playing' | 'time' | 'stop'>; readonly beats: string | null } | null>(null);
+/** Whether clips that have a tempo are played with a sound on each beat. */
+const withBeats = signal(false);
 /** Counts pictures while something plays, for the meters. */
 const beat = signal(0);
 const soloed = signal<string | null>(null);
@@ -43,7 +46,7 @@ function sound(): Promise<AudioSystem> {
   const key = JSON.stringify(mixer);
   if (system?.key === key) return system.made;
   void system?.made.then((old) => old.destroy());
-  const made = createAudio({ mixer, loadFile: async (path) => (open.bytes(path) ?? new Uint8Array()).slice().buffer });
+  const made = createAudio({ mixer, loadFile: async (path) => (path.startsWith(BEATS) ? beatsAsSound(path) : (open.bytes(path) ?? new Uint8Array()).slice().buffer) });
   system = { made, key };
   return made;
 }
@@ -54,16 +57,64 @@ function closeSound(): void {
   system = null;
 }
 
-export async function playClip(path: string, loop = false): Promise<void> {
+/** The name of a clip that is made here begins with this. What to make follows. */
+const BEATS = 'beats:';
+const BEATS_RATE = 24_000;
+
+/** Null if the clip has no tempo, or one that can't be. */
+function tempoMapOf(def: ClipDef): TempoMap | null {
+  try {
+    const tempo = tempoOf(def);
+    return tempo && new TempoMap(tempo);
+  } catch {
+    return null;
+  }
+}
+
+/** The tempo to beat along with, or null if the clip has none or nobody wants to hear it. */
+const tempoToHear = (path: string): string | null => {
+  const def = project.peek()!.settings.value.peek().audio?.clips?.[path] ?? {};
+  return withBeats.peek() && tempoMapOf(def) !== null ? JSON.stringify(tempoOf(def)) : null;
+};
+
+/** A short sound on each beat, and a higher one where a bar begins. */
+function beatsAsSound(name: string): ArrayBuffer {
+  const { seconds, ...rest } = JSON.parse(name.slice(BEATS.length)) as Tempo & { readonly seconds: number };
+  const tempo = new TempoMap(rest);
+  // Not longer than the clip, which could repeat.
+  const samples = new Float32Array(Math.floor(seconds * BEATS_RATE));
+  const bars = new Set(tempo.barsBetween(0, seconds).map((bar) => Math.round(tempo.timeOfBar(bar) * BEATS_RATE)));
+  for (const beat of tempo.beatsBetween(0, seconds, 1)) {
+    const start = Math.round(tempo.timeOf(beat) * BEATS_RATE);
+    const pitch = bars.has(start) ? 1760 : 1175;
+    for (let index = 0; index < BEATS_RATE * 0.05; index++) {
+      const time = index / BEATS_RATE;
+      if (start + index < samples.length) samples[start + index] = 0.5 * Math.sin(2 * Math.PI * pitch * time) * Math.min(time * 1000, 1) * Math.exp(-time * 90);
+    }
+  }
+  return toWav([samples], BEATS_RATE).buffer;
+}
+
+export async function playClip(path: string, loop = false, from = 0): Promise<void> {
   const open = project.peek()!;
   const audio = await sound();
   playing.peek()?.voice.stop();
-  await audio.load(path);
   const bus = open.settings.value.peek().audio?.clips?.[path]?.bus ?? 'SFX';
-  const voice = audio.play(path, { bus, loop });
-  playing.value = { path, voice };
-  const step = (): void => {
+  await audio.load(path);
+  const beats = tempoToHear(path);
+  let voice: NonNullable<typeof playing.value>['voice'];
+  if (beats === null) voice = audio.play(path, { bus, loop, from });
+  else {
+    const alone = audio.playSynced([path], { paused: true });
+    const clip = BEATS + JSON.stringify({ ...JSON.parse(beats), seconds: alone.duration });
+    alone.stop();
+    await audio.load(clip);
+    voice = audio.playSynced([{ clip: path, bus }, { clip, bus: 'SFX' }], { from, loop });
+  }
+  playing.value = { path, voice, beats };
+  const step = (ms = performance.now()): void => {
     if (playing.peek()?.voice !== voice) return;
+    audio.beginFrame(ms);
     audio.update({ x: 0, y: 0 });
     beat.value += 1;
     if (voice.playing) requestAnimationFrame(step);
@@ -87,8 +138,14 @@ export function AudioSheet() {
     // What is changed while a sound plays is heard at once.
     const end = effect(() => {
       void open.settings.value.value;
+      void withBeats.value;
       const now = playing.peek();
-      if (now !== null && system !== null) setTimeout(() => { if (playing.peek()?.voice === now.voice && system?.key !== JSON.stringify(mixerOf(open))) void playClip(now.path, true); }, 250);
+      if (now === null || system === null) return;
+      setTimeout(() => {
+        if (playing.peek()?.voice !== now.voice) return;
+        const isNewMixer = system?.key !== JSON.stringify(mixerOf(open));
+        if (isNewMixer || tempoToHear(now.path) !== now.beats) void playClip(now.path, true, isNewMixer ? 0 : Math.max(now.voice.time, 0));
+      }, 250);
     });
     return () => { end(); closeSound(); };
   }, [open]);
@@ -105,7 +162,10 @@ export function AudioSheet() {
   const { clips: listed = {} } = open.settings.value.value.audio ?? {};
   const buses = busesOf(open);
   const setBus = (name: string, next: BusDef & MasterDef, label = `Change ${name}`, key: string | null = null): void => change(label, { buses: { ...open.settings.value.peek().audio?.buses, [name]: next } }, key);
-  const setClip = (next: ClipDef, key: string | null = null): void => change(`Change ${nameOf(file!)}`, { clips: { ...listed, [file!]: next } }, key);
+  const setClip = (next: ClipDef, key: string | null = null): void => {
+    if (next.bpm !== undefined && tempoMapOf(next) === null) return toast('info', 'The tempo stays as it was', 'With that, a tempo change would come before the one in front of it.');
+    change(`Change ${nameOf(file!)}`, { clips: { ...listed, [file!]: next } }, key);
+  };
   const bus = Object.hasOwn(buses, chosenBus.value) || chosenBus.value === 'Master' ? chosenBus.value : 'SFX';
   return (
     <div class="body">
@@ -139,8 +199,8 @@ export function AudioSheet() {
             <>
               <div class="section">Clip · <span class="cut">{nameOf(file)}</span></div>
               <Row label="Bus"><Select label="Bus of the clip" value={listed[file]!.bus ?? 'SFX'} options={Object.keys(buses).filter((name) => name !== 'Master')} onChange={(name) => setClip(withKey(listed[file]!, 'bus', name === 'SFX' ? undefined : name))} /></Row>
-              <Row label="Beats a minute" title="For music, so that it can change on a beat"><NumberField label="Beats per minute" step={1} min={1} placeholder="none" value={listed[file]!.bpm} onChange={(value, dragging) => setClip(withKey(listed[file]!, 'bpm', value ?? undefined), dragging ? 'bpm' : null)} /></Row>
-              {listed[file]!.bpm !== undefined && <><Row label="Beats a bar"><NumberField label="Beats per bar" step={1} min={1} value={listed[file]!.beatsPerBar ?? 4} onChange={(value) => setClip(withKey(listed[file]!, 'beatsPerBar', value === null || value === 4 ? undefined : Math.round(value)))} /></Row><Row label="First beat"><NumberField label="First beat" unit="s" step={0.01} min={0} value={listed[file]!.firstBeat ?? 0} onChange={(value, dragging) => setClip(withKey(listed[file]!, 'firstBeat', value || undefined), dragging ? 'firstBeat' : null)} /></Row></>}
+              <Row label="Beats a minute" title="For music, so that it can change on a beat"><NumberField label="Beats per minute" step={1} min={1} placeholder="none" value={listed[file]!.bpm} onChange={(value, dragging) => setClip(withKey(value === null ? withKey(listed[file]!, 'tempoChanges', undefined) : listed[file]!, 'bpm', value ?? undefined), dragging ? 'bpm' : null)} /></Row>
+              {listed[file]!.bpm !== undefined && <><Row label="Beats a bar"><NumberField label="Beats per bar" step={1} min={1} value={listed[file]!.beatsPerBar ?? 4} onChange={(value) => setClip(withKey(listed[file]!, 'beatsPerBar', value === null || value === 4 ? undefined : Math.round(value)))} /></Row><Row label="First beat"><NumberField label="First beat" unit="s" step={0.01} min={0} value={listed[file]!.firstBeat ?? 0} onChange={(value, dragging) => setClip(withKey(listed[file]!, 'firstBeat', value || undefined), dragging ? 'firstBeat' : null)} /></Row><TempoChanges def={listed[file]!} onChange={setClip} /></>}
             </>
           )}
           <div class="row mut" style="padding-top: 12px">Browsers allow no sound before the first click or key press. The game waits for it by itself.</div>
@@ -242,6 +302,35 @@ function Bus({ name, def, buses, onChange, onRemove }: { name: string; def: BusD
 
 // One clip
 
+/** The places where the music gets faster or slower. */
+function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDef, key: string | null) => void }) {
+  const { tempoChanges: changes = [] } = def;
+  const map = tempoMapOf(def);
+  if (map === null) return <div class="note bad">The tempo changes of this clip in the project file aren’t in their order.</div>;
+  const set = (next: readonly TempoChange[], key: string | null = null): void => onChange(withKey(def, 'tempoChanges', next.length === 0 ? undefined : next), key);
+  const last = changes.at(-1);
+  const beatOf = (change: TempoChange): number => change.beat ?? map.beatAt(change.time);
+  const timeOf = (change: TempoChange): number => change.time ?? map.timeOf(change.beat);
+  /** They stay in their order, so none goes past its neighbors. */
+  const limits = (index: number, place: (change: TempoChange) => number, first: number) => ({ min: index === 0 ? first : place(changes[index - 1]!), max: index + 1 < changes.length ? place(changes[index + 1]!) : Infinity });
+  return (
+    <>
+      <div class="section"><span class="grow">Tempo changes</span><Button small flat title="Where the music gets faster or slower" onClick={() => set([...changes, { beat: last === undefined ? 4 * (def.beatsPerBar ?? 4) : Math.round(beatOf(last)) + 4 * map.beatsPerBarAt(beatOf(last)), bpm: last?.bpm ?? def.bpm! }])}>+ Change</Button></div>
+      {changes.map((change, index) => (
+        <div key={index} class="row" role="group" aria-label={`Tempo change ${index + 1}`}>
+          {change.beat === undefined
+            ? <NumberField label="From this time on" unit="s" step={0.01} {...limits(index, timeOf, def.firstBeat ?? 0)} value={change.time} onChange={(time, dragging) => { if (time !== null) set(changes.with(index, { ...change, time }), dragging ? `change ${index}` : null); }} />
+            : <NumberField label="From this beat on" unit="beat" step={1} {...limits(index, beatOf, 0)} value={change.beat} onChange={(beat, dragging) => { if (beat !== null) set(changes.with(index, { ...change, beat }), dragging ? `change ${index}` : null); }} />}
+          <NumberField label="Beats per minute from there on" unit="bpm" step={1} min={1} value={change.bpm} onChange={(bpm, dragging) => { if (bpm !== null) set(changes.with(index, { ...change, bpm }), dragging ? `change ${index}` : null); }} />
+          <NumberField label="Beats per bar from there on" unit="/ bar" step={1} min={1} placeholder="same" value={change.beatsPerBar} onChange={(beats) => set(changes.with(index, withKey(change, 'beatsPerBar', beats === null ? undefined : Math.round(beats))))} />
+          <Button small flat title="Take it out" onClick={() => set(changes.toSpliced(index, 1))}>✕</Button>
+        </div>
+      ))}
+      {changes.length === 0 && <div class="row mut">None. The tempo stays the same.</div>}
+    </>
+  );
+}
+
 function Clip({ path, def }: { path: string; def: ClipDef }) {
   const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
   const [failed, setFailed] = useState(false);
@@ -276,9 +365,15 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
       for (let index = Math.floor(x * step); index < (x + 1) * step; index += Math.max(Math.floor(step / 40), 1)) { const value = data[index] ?? 0; if (value < low) low = value; if (value > high) high = value; }
       context.fillRect(x, height / 2 - high * height * 0.47, 1, Math.max((high - low) * height * 0.47, 1));
     }
-    if (def.bpm !== undefined) {
-      const beatLength = 60 / def.bpm;
-      if ((beatLength / buffer.duration) * width > 4) for (let time = def.firstBeat ?? 0, index = 0; time < buffer.duration; time += beatLength, index++) { context.fillStyle = index % (def.beatsPerBar ?? 4) === 0 ? 'rgb(183 156 255 / .8)' : 'rgb(183 156 255 / .3)'; context.fillRect((time / buffer.duration) * width, 0, 1, height); }
+    const map = tempoMapOf(def);
+    if (map !== null) {
+      const lines = (times: readonly number[], color: string, wide = 1): void => { context.fillStyle = color; for (const time of times) context.fillRect((time / buffer.duration) * width, 0, wide, height); };
+      const beats = map.beatsBetween(0, buffer.duration, 1);
+      const bars = map.barsBetween(0, buffer.duration);
+      // Closer than this they are only a haze.
+      if (width / beats.length > 4) lines(beats.map((each) => map.timeOf(each)), 'rgb(183 156 255 / .3)');
+      if (width / bars.length > 4) lines(bars.map((each) => map.timeOfBar(each)), 'rgb(183 156 255 / .8)');
+      lines((def.tempoChanges ?? []).map((each) => each.time ?? map.timeOf(each.beat)), '#4CC9F0', 2);
     }
     if (now) { context.fillStyle = '#FFB224'; context.fillRect(((now.time % buffer.duration) / buffer.duration) * width, 0, 2, height); }
   });
@@ -299,6 +394,7 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
         <span class="grow" />
         {now ? <Button small onClick={() => { now.stop(); playing.value = null; }}>■ Stop</Button> : <Button small kind="primary" onClick={() => void attempt('Could not play it', () => playClip(path, isLooping))}>▶ Preview</Button>}
         <Check value={isLooping} onChange={setLooping}>Loop</Check>
+        {def.bpm !== undefined && <Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check>}
         <Button small disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
         <Button small disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
       </div>

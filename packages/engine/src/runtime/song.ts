@@ -1,7 +1,7 @@
 import type { AudioSystem, PlayOptions, SyncedOptions, SyncedTrack, SyncedTracks, Voice } from '../audio/types.ts';
+import { type Tempo, TempoMap } from '../audio/tempo.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
-import { type Tempo, TempoMap } from './tempo.ts';
 
 /** How to play a song. */
 export interface SongOptions extends SyncedOptions {

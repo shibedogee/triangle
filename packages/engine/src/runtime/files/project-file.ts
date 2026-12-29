@@ -2,7 +2,7 @@ import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
-import { tempoOf, TempoMap } from '../tempo.ts';
+import { tempoOf, TempoMap } from '../../audio/tempo.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
   arrayOf,

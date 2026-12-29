@@ -319,7 +319,7 @@ export type TempoChange = (
 export interface ClipDef {
   /** The bus that it plays on. Default "SFX". */
   readonly bus?: string;
-  /** For music: beats per minute, so that it can be changed on a beat. */
+  /** For music: beats per minute, so that songs count their beats and music can change on one. */
   readonly bpm?: number;
   /** Default 4. */
   readonly beatsPerBar?: number;

@@ -9,8 +9,9 @@ import { SceneView } from './runtime/scene-view.ts';
 
 export { crossingOf, cutHoles, type Outline } from './outline.ts';
 export { createAudio } from './audio/index.ts';
+export { type Tempo, TempoMap, tempoOf } from './audio/tempo.ts';
 export { EFFECT_SETTINGS } from './audio/effects.ts';
-export type { AudioSystem, BusDef, ClipDef, EffectDef, MasterDef, MixerDef, Voice } from './audio/types.ts';
+export type { AudioSystem, BusDef, ClipDef, EffectDef, MasterDef, MixerDef, TempoChange, Voice } from './audio/types.ts';
 export type { Affine } from './runtime/affine.ts';
 export { exposedOptions } from './runtime/expose.ts';
 export type { ExposeOptions } from './runtime/expose.ts';

@@ -1,9 +1,9 @@
+import { tempoOf } from '../audio/tempo.ts';
 import type { AudioPlayer, Bus, MasterBus, MusicOptions, PlayOptions as MixerPlayOptions, SyncedTrackDef, Voice } from '../audio/types.ts';
 import { type Point, toVec2 } from '../math.ts';
 import { Node2D } from './node.ts';
 import { api, current } from './running.ts';
 import { Song, type SongOptions } from './song.ts';
-import { tempoOf } from './tempo.ts';
 
 export interface PlayOptions extends Omit<MixerPlayOptions, 'at'> {
   /** Plays it at a place in the world, or at a node and follows it. Far away it is quieter. */

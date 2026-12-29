@@ -8,6 +8,7 @@ import { HeardClock } from './heard-clock.ts';
 import { insertOnMaster, openMaster } from './master.ts';
 import { SilentAudio } from './silent-audio.ts';
 import { PlayingTracks, type TrackParts } from './synced.ts';
+import { TempoMap, tempoOf } from './tempo.ts';
 import type {
   AudioOptions,
   AudioSystem,
@@ -295,15 +296,16 @@ class ZvukAudio implements AudioSystem {
   }
 
   #untilBeat(music: PlayingVoice, when: 'beat' | 'bar'): number {
-    const { bpm, beatsPerBar = 4, firstBeat = 0 } = this.#mixer.clips[music.clip] ?? {};
-    if (bpm === undefined) {
+    const tempo = tempoOf(this.#mixer.clips[music.clip] ?? {});
+    if (tempo === null) {
       this.#warnOnce(
         `${music.clip}: bpm`,
         `The music after "${music.clip}" can't wait for a ${when}, because audio.clips in the project doesn't say its bpm`,
       );
       return 0;
     }
-    return music.secondsUntil(firstBeat, (60 / bpm) * (when === 'bar' ? beatsPerBar : 1));
+    const map = new TempoMap(tempo);
+    return music.secondsUntil((time) => map.timeOfNext(when, time));
   }
 
   /** `waits` is whether it starts later if there can be no sound now, or else is left out. */

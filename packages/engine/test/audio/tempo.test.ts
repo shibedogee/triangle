@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { TempoMap } from '../../src/runtime/tempo.ts';
+import { TempoMap } from '../../src/audio/tempo.ts';
 
 test('beats come evenly from the first one on', () => {
   const tempo = new TempoMap({ bpm: 120, firstBeat: 0.25 });
@@ -24,6 +24,12 @@ test('a change of the beats in a bar begins a new bar', () => {
   // The second bar is cut short after two beats.
   expect([0, 4, 6, 9, 12].map((beat) => tempo.barAt(beat))).toEqual([0, 1, 2, 3, 4]);
   expect([1, 2, 3, 4, 5].map((bar) => tempo.timeOfBar(bar))).toEqual([4, 6, 9, 12, 13.5]);
+});
+
+test('it knows the next beat and bar, also over a change', () => {
+  const tempo = new TempoMap({ bpm: 120, firstBeat: 0.25, changes: [{ beat: 6, bpm: 60 }] });
+  expect([-3, 0.2, 0.25, 0.7, 3.24, 3.25, 3.3].map((time) => tempo.timeOfNext('beat', time))).toEqual([0.25, 0.25, 0.75, 0.75, 3.25, 4.25, 4.25]);
+  expect([-Infinity, 0.25, 2.3, 5.5].map((time) => tempo.timeOfNext('bar', time))).toEqual([0.25, 2.25, 5.25, 9.25]);
 });
 
 test('beats and bars between two times are found once, whatever the frames are', () => {

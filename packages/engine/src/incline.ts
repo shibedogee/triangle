@@ -52,7 +52,7 @@ export { Save, type SaveInfo, Settings } from './runtime/save.ts';
 export type { Scene, SpawnOptions } from './runtime/scene.ts';
 export { type LoadSceneOptions, Scenes } from './runtime/scenes.ts';
 export type { Song, SongOptions, SongSoundOptions } from './runtime/song.ts';
-export type { Tempo } from './runtime/tempo.ts';
+export type { Tempo } from './audio/tempo.ts';
 export { Signal, type Unsubscribe } from './runtime/signal.ts';
 export type { PointerArea, PointerAreaDef } from './runtime/pointer-area.ts';
 export type { Edges, Sprite, SpriteDef, SpriteFit } from './runtime/sprite.ts';

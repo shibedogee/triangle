@@ -139,3 +139,52 @@ export async function commands() {
   end();
   return { seen, stood, wentTo, ended, silent: Math.abs(left.at(-1)!) };
 }
+
+/** The start, mute, and other sounds at a place of the song. Times are samples. */
+export async function details() {
+  const { audio, context, sleep, take, end } = await listen();
+  await sleep(0.3);
+  take();
+  /** The sample at which silence ends for the first time. */
+  const onset = (first: number, samples: Float32Array): number => first + samples.findIndex((sample) => Math.abs(sample) > 0.01);
+
+  const song = audio.playSynced(['a.wav', { clip: 'short.wav', name: 'short' }], { delay: 0.4, loop: true });
+  song.tracks[0]!.pan = -1;
+  song.tracks[1]!.pan = 1;
+  const before = song.time;
+  const start = song.whenAt(0)!;
+  await sleep(0.7);
+  const begun = take();
+  const starts = onset(begun.first, begun.left) - start * RATE;
+
+  // Both are silenced and opened again.
+  for (const track of song.tracks) track.muted = true;
+  await sleep(0.2);
+  const closed = take();
+  const click = song.whenAt(1)!;
+  audio.play('click.wav', { when: click });
+  await sleep(click - context.currentTime + 0.15);
+  const clicked = take();
+  const clicks = onset(clicked.first, clicked.left) - click * RATE;
+  for (const track of song.tracks) track.muted = false;
+  await sleep(0.2);
+  const opened = take();
+
+  // The short one is over at 2 seconds, and waits for the long one.
+  const [alone, again] = [song.whenAt(2.5)!, song.whenAt(0.3)!];
+  await sleep(again - context.currentTime + 0.15);
+  const { first, left, right } = take();
+  const at = (when: number): [number, number] => [placeOf(left[Math.round(when * RATE) - first]!), right[Math.round(when * RATE) - first]!];
+  const round = Math.round(again * RATE) - first;
+  end();
+  return {
+    before,
+    starts,
+    together: apart(begun.left, begun.right),
+    steepest: { closed: steepest(closed.left), opened: steepest(opened.left) },
+    silent: Math.abs(closed.left.at(-1)!),
+    clicks,
+    alone: at(alone),
+    again: apart(left.subarray(round), right.subarray(round)),
+  };
+}

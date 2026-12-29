@@ -1,5 +1,5 @@
 /** Counts the beats of a song whose tempo can change. */
-import type { ClipDef, TempoChange } from '../audio/types.ts';
+import type { ClipDef, TempoChange } from './types.ts';
 
 /** How fast a song is. */
 export interface Tempo {
@@ -80,6 +80,10 @@ export class TempoMap {
     return this.#find('time', time).bpm;
   }
 
+  beatsPerBarAt(beat: number): number {
+    return this.#find('beat', beat).beatsPerBar;
+  }
+
   /** The beats before a time, with parts of one. Negative before the first beat. */
   beatAt(time: number): number {
     return beatIn(this.#find('time', time), time);
@@ -106,6 +110,13 @@ export class TempoMap {
   beatsBetween(from: number, to: number, every: number): number[] {
     const [first, last] = [this.beatAt(from) / every, this.beatAt(to) / every];
     return wholes(first, last).map((count) => count * every).filter((beat) => isIn(this.timeOf(beat), from, to));
+  }
+
+  /** When the next beat or bar begins. The one that has just begun doesn't count, and none comes before the first. */
+  timeOfNext(what: 'beat' | 'bar', time: number): number {
+    const beat = this.beatAt(time);
+    const next = Math.max(Math.floor((what === 'beat' ? beat : this.barAt(beat)) + 1e-3) + 1, 0);
+    return what === 'beat' ? this.timeOf(next) : this.timeOfBar(next);
   }
 
   barsBetween(from: number, to: number): number[] {
