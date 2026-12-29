@@ -48,6 +48,11 @@ export interface TilesetFile {
   readonly format: 1;
   /** Path of the image, relative to this file. */
   readonly image: string;
+  /**
+   * Path of an image whose colors say which way the tiles face, for lights, relative to this file. It
+   * is laid out like the other image, and can have another size. Green is up.
+   */
+  readonly normalMap?: string;
   /** Where the tiles are in the image. They are counted row by row, starting at 0. */
   readonly grid: GridDef;
   /** By the number of the tile. */
@@ -89,6 +94,7 @@ const checkValue: Check = (value, at) => {
 const checkTileset = object<TilesetFile>({
   format: oneOf(1),
   image: text,
+  normalMap: optional(text),
   grid: checkGrid,
   tiles: optional(
     record(
@@ -117,6 +123,8 @@ const checkTilemapFile = object<TilemapFile>({
 export interface TilesetSource {
   /** Path of the image. */
   readonly image: string;
+  /** Path of its normal map. */
+  readonly normalMap: string | null;
   readonly grid: GridDef;
   readonly tiles: ReadonlyMap<number, TileDef>;
 }
@@ -138,9 +146,10 @@ type ReadJson = (path: string) => unknown;
 export function readTileset(json: unknown, file: string): TilesetSource {
   if (isTiled(json, 'tileset')) return readTiledSet(json, file, new Place(file));
   checkTileset(json, new Place(file));
-  const { image, grid, tiles = {} } = json as TilesetFile;
+  const { image, normalMap, grid, tiles = {} } = json as TilesetFile;
   return {
     image: relativePath(file, image),
+    normalMap: normalMap === undefined ? null : relativePath(file, normalMap),
     grid,
     tiles: new Map(Object.entries(tiles).map(([id, tile]) => [Number(id), tile])),
   };
@@ -160,16 +169,22 @@ export function readTilemap(json: unknown, file: string, readJson: ReadJson, lay
 
 // Files of the program Tiled, saved as JSON. Only what is used here is described.
 
+interface TiledProperty {
+  readonly name: string;
+  readonly value: unknown;
+}
+
 interface TiledSet {
   readonly type?: string;
   readonly image?: string;
+  readonly properties?: readonly TiledProperty[];
   readonly tilewidth: number;
   readonly tileheight: number;
   readonly spacing?: number;
   readonly margin?: number;
   readonly tiles?: readonly {
     readonly id: number;
-    readonly properties?: readonly { readonly name: string; readonly value: unknown }[];
+    readonly properties?: readonly TiledProperty[];
     readonly animation?: readonly { readonly tileid: number; readonly duration: number }[];
     readonly objectgroup?: { readonly objects: readonly TiledObject[] };
   }[];
@@ -216,6 +231,14 @@ function isTiled(json: unknown, type: string): boolean {
   return file.type === type || ('tilewidth' in json && (type === 'map') === 'layers' in json);
 }
 
+/** Tiled has no place for a normal map, so a property of the tileset with this name says it. */
+export function normalMapOf(set: { readonly properties?: unknown }): string | null {
+  const { properties = [] } = set as TiledSet;
+  const value = Array.isArray(properties) ? properties.find(({ name }) => name === 'normalMap')?.value : undefined;
+  // A property for a file that nobody has chosen yet is empty.
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
 function readTiledSet(set: TiledSet, file: string, at: Place): TilesetSource {
   const { image, tilewidth: width, tileheight: height, spacing = 0, margin = 0 } = set;
   if (image === undefined) return at.fail('is a collection of images. Use a tileset that is based on one image');
@@ -257,7 +280,13 @@ function readTiledSet(set: TiledSet, file: string, at: Place): TilesetSource {
       );
     }
   }
-  return { image: relativePath(file, image), grid: { width, height, spacing, margin }, tiles };
+  const normalMap = normalMapOf(set);
+  return {
+    image: relativePath(file, image),
+    normalMap: normalMap === null ? null : relativePath(file, normalMap),
+    grid: { width, height, spacing, margin },
+    tiles,
+  };
 }
 
 export function rectangle(x: number, y: number, width: number, height: number): [number, number][] {

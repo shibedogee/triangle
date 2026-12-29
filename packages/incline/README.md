@@ -47,8 +47,12 @@ script changes both in the same way in all three languages:
     this.sprite.normalMap = Assets.texture('sprites/wall_n.png')
 
 Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
-shader of the project changes only the colors: light falls as if the shader wasn't there. Only sprites
-have normal maps, so light falls evenly on tilemaps, text and shapes.
+shader of the project changes only the colors: light falls as if the shader wasn't there.
+
+The tiles of a tilemap have the normal map that their tileset names, turned and mirrored as each tile is.
+In a `.tileset` file it is `normalMap`, a path relative to the file, which the Tile palette of the editor
+sets too. A tileset from Tiled gets one with a property called `normalMap`, best of the type `file`.
+Scripts choose it with the tileset. Text and shapes have no normal maps, so light falls on them evenly.
 
 ## Rules that hold everywhere
 

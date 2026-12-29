@@ -41,7 +41,7 @@ export interface TilemapDef {
   readonly map?: AssetPath;
   /** Which layer of a map from Tiled. Default the first one with tiles. */
   readonly layer?: string;
-  /** The tiles, for a map that a script fills. */
+  /** The tiles, for a map that a script fills. Lights use the normal map that the file names. */
   readonly tileset?: AssetPath;
   /** Width and height of a tile in meters. Default from its pixels and `pixelsPerMeter`. */
   readonly tileSize?: readonly [width: number, height: number];
@@ -70,7 +70,8 @@ export interface TilemapDef {
 
 /**
  * A grid of tiles. The node is at the top left corner of the cell (0, 0), and in an isometric map
- * at its upper corner. Its colliders follow when tiles change, at the next physics step.
+ * at its upper corner. Its colliders follow when tiles change, at the next physics step. Lights use the
+ * normal map of the tileset, if it has one.
  */
 export interface Tilemap {
   /** The form of the grid. */

@@ -116,6 +116,7 @@ interface Tileset {
   readonly count: number;
   readonly source: TilesetSource;
   readonly texture: Texture;
+  readonly normalMap: Texture | null;
 }
 
 /** What the map knows of a tile. */
@@ -197,7 +198,7 @@ export class Tilemap implements Visual, PartHooks {
 
   constructor(
     owner: NodeState,
-    sets: readonly { readonly first: number; readonly source: TilesetSource; readonly texture: Texture }[],
+    sets: readonly Omit<Tileset, 'count'>[],
     { shape, tileSize, cellPixels }: Pick<TilemapSource, 'shape' | 'cellPixels'> & { readonly tileSize: Vec2 },
     material: Omit<ShapeDef, 'kind'> | null,
   ) {
@@ -205,11 +206,11 @@ export class Tilemap implements Visual, PartHooks {
     this.shape = shape;
     this.tileSize = tileSize;
     this.#material = material;
-    this.#sets = sets.map(({ first, source, texture }) => {
+    this.#sets = sets.map(({ first, source, texture, normalMap }) => {
       const { width, height, spacing = 0, margin = 0 } = source.grid;
       const columns = Math.max(Math.floor((texture.width - 2 * margin + spacing) / (width + spacing)), 1);
       const rows = Math.max(Math.floor((texture.height - 2 * margin + spacing) / (height + spacing)), 1);
-      return { first, count: columns * rows, source, texture };
+      return { first, count: columns * rows, source, texture, normalMap };
     });
     this.#tileCount = this.#sets.reduce((most, { first, count }) => Math.max(most, first + count), 0);
     const { width, height } = this.#sets[0]!.source.grid;
@@ -700,7 +701,9 @@ export class Tilemap implements Visual, PartHooks {
       const middle = this.#centerOf((chunk.column + 0.5) * SIZE, (chunk.row + 0.5) * SIZE);
       if (Math.abs(middle.x - x) > reach + size || Math.abs(middle.y - y) > reach + size) continue;
       this.#build(chunk);
-      for (const mesh of chunk.meshes) list.mesh(mesh, at, z, this.tint, this.alpha, this.blend);
+      chunk.meshes.forEach((mesh, index) =>
+        list.mesh(mesh, at, z, this.tint, this.alpha, this.blend, this.#sets[index]!.normalMap),
+      );
     }
   }
 
@@ -774,7 +777,12 @@ export function makeTilemap(def: TilemapDef, owner: NodeState, at: Place, { asse
   const tilemap = new Tilemap(
     owner,
     // The first tile of a file has the number 1 in its cells, because 0 is empty.
-    source.tilesets.map((set) => ({ ...set, first: set.first - 1, texture: assets.texture(set.source.image) })),
+    source.tilesets.map(({ first, source: set }) => ({
+      first: first - 1,
+      source: set,
+      texture: assets.texture(set.image),
+      normalMap: set.normalMap === null ? null : assets.texture(set.normalMap),
+    })),
     { shape: def.shape ?? source.shape, tileSize: { x, y }, cellPixels: source.cellPixels },
     def.collides === false ? null : material,
   );
