@@ -1,5 +1,6 @@
 /** What lies over the editor: menus, dialogs, the command palette and messages. */
 import { signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
 import { nameOf } from '../project/project.ts';
@@ -8,7 +9,7 @@ import { commands, dialog, dropToast, type OpenDialog, project, runCommand, toas
 import { Button } from './controls.tsx';
 
 export type MenuEntry =
-  | { readonly label: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
+  | { readonly label: string; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
   | null;
 
 const menu = signal<{ readonly x: number; readonly y: number; readonly entries: readonly MenuEntry[]; readonly from: Element | null } | null>(null);
@@ -66,7 +67,7 @@ export function Menu() {
     }}>
       {open.entries.map((entry, index) => entry === null ? <hr key={index} /> : (
         <button key={index} type="button" role="menuitem" class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
-          <span class="grow">{entry.checked === undefined ? '' : entry.checked ? '✓ ' : '   '}{entry.label}</span><span class="mono mut">{entry.key}</span>
+          {entry.color && <span class="dot round" style={`background: ${entry.color}`} />}<span class="grow">{entry.checked === undefined ? '' : entry.checked ? '✓ ' : '   '}{entry.label}</span><span class="mono mut">{entry.key}</span>
         </button>
       ))}
     </div>
@@ -83,9 +84,34 @@ function DialogBox({ open }: { open: OpenDialog }) {
   const [picked, setPicked] = useState(picks?.items.map((each) => each.value) ?? []);
   const answer = (button: string | null, value: string): void => open.answer(button, value, picked);
   const [value, setValue] = useState(input?.value ?? choices?.[0]?.value ?? '');
-  const box = useRef<HTMLFormElement>(null);
   const problem = input?.check?.(value) ?? null;
   const main = buttons.find(({ kind }) => kind === 'primary');
+  return (
+    <Modal title={title} onClose={() => answer(null, value)} onSubmit={() => { if (main && problem === null) answer(main.value, value); }}
+      buttons={buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{each.label}</Button>)}>
+      {text && <span class="mut" style="white-space: pre-line">{text}</span>}
+      {input && <label style="display: grid; gap: 5px"><span class="mut">{input.label}</span><input type="text" class={`field ${problem ? 'bad' : ''}`} value={value} onInput={(event) => setValue(event.currentTarget.value)} />{problem ? <span style="color: var(--bad-text)">{problem}</span> : input.about && <span class="mut">{input.about(value)}</span>}</label>}
+      {choices?.map((each) => (
+        <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>
+      ))}
+      {picks && <fieldset style="border: 0; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 45vh; overflow: auto">
+        <legend class="mut" style="padding: 0 0 6px">{picks.title}</legend>
+        {picks.items.map(({ label, color }, index) => (
+          <label key={index} class="row" style="gap: 8px"><span style={`flex: none; width: 12px; height: 12px; border-radius: 3px; background: ${color}`} /><span class="grow cut">{label}</span>
+            <select class="field" style="width: 150px" value={picked[index]} onChange={(event) => setPicked(picked.with(index, event.currentTarget.value))}>{picks.options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+        ))}
+      </fieldset>}
+    </Modal>
+  );
+}
+
+/** What every dialog has: a title, buttons with Cancel before them, and the keys. */
+export function Modal({ title, buttons, onClose, onSubmit, focus = 'input', width, children }: {
+  title: string; buttons: ComponentChildren; onClose: () => void; onSubmit: () => void;
+  /** Which field to begin with. Without it, Cancel. */
+  focus?: string; width?: number; children: ComponentChildren;
+}) {
+  const box = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     // Afterwards, one goes on where one was.
     const { activeElement: before } = document;
@@ -93,32 +119,21 @@ function DialogBox({ open }: { open: OpenDialog }) {
   }, []);
   // Before the next key arrives, which would otherwise press the button behind the dialog again.
   useLayoutEffect(() => {
-    const field = box.current!.querySelector('input');
+    const field = box.current!.querySelector<HTMLElement>(focus);
     if (field === null) return box.current!.querySelector<HTMLElement>('.cancel')!.focus();
     field.focus();
+    if (!(field instanceof HTMLInputElement) || field.type !== 'text') return;
     // The name without the ending, which mostly stays.
-    if (field.type === 'text') field.setSelectionRange(value.lastIndexOf('/') + 1, value.includes('.') ? value.lastIndexOf('.') : value.length);
+    const ending = field.value.search(/\.[a-z]\w*$/i);
+    field.setSelectionRange(field.value.lastIndexOf('/') + 1, ending < 0 ? field.value.length : ending);
   }, []);
   return (
-    <div class="veil" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') answer(null, value); }}>
-      <form ref={box} class="dialog" {...{ role: 'dialog' as 'form' }} aria-modal="true" aria-label={title} onSubmit={(event) => { event.preventDefault(); if (main && problem === null) answer(main.value, value); }}>
+    <div class="veil" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') onClose(); }}>
+      {/* The browser's own checks would stop a slider that is between two steps. */}
+      <form ref={box} class="dialog" noValidate {...{ role: 'dialog' as 'form' }} aria-modal="true" aria-label={title} style={width === undefined ? undefined : `width: min(${width}px, 92vw)`} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
         <b>{title}</b>
-        {text && <span class="mut" style="white-space: pre-line">{text}</span>}
-        {input && <label style="display: grid; gap: 5px"><span class="mut">{input.label}</span><input type="text" class={`field ${problem ? 'bad' : ''}`} value={value} onInput={(event) => setValue(event.currentTarget.value)} />{problem && <span style="color: var(--bad-text)">{problem}</span>}</label>}
-        {choices?.map((each) => (
-          <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>
-        ))}
-        {picks && <fieldset style="border: 0; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 45vh; overflow: auto">
-          <legend class="mut" style="padding: 0 0 6px">{picks.title}</legend>
-          {picks.items.map(({ label, color }, index) => (
-            <label key={index} class="row" style="gap: 8px"><span style={`flex: none; width: 12px; height: 12px; border-radius: 3px; background: ${color}`} /><span class="grow cut">{label}</span>
-              <select class="field" style="width: 150px" value={picked[index]} onChange={(event) => setPicked(picked.with(index, event.currentTarget.value))}>{picks.options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
-          ))}
-        </fieldset>}
-        <div class="buttons">
-          <Button class="button cancel" onClick={() => answer(null, value)}>Cancel</Button>
-          {buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{each.label}</Button>)}
-        </div>
+        {children}
+        <div class="buttons"><Button class="button cancel" onClick={onClose}>Cancel</Button>{buttons}</div>
       </form>
     </div>
   );

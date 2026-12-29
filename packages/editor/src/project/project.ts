@@ -453,6 +453,11 @@ export class OpenProject {
     return count;
   }
 
+  /** The files as they are where the project is kept, without changes that aren't saved yet. */
+  get stored(): ReadonlyMap<string, Bytes> {
+    return this.#files;
+  }
+
   /** Everything as it is now, such as for a zip. */
   snapshot(): Map<string, Bytes> {
     return new Map([...this.#files.keys()].map((path) => [path, this.bytes(path)!]));

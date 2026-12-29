@@ -21,6 +21,7 @@ class SlowStore implements FileStore {
     for (const each of this.#gates.splice(0)) each();
   }
   readAll = async (): Promise<Map<string, Bytes>> => new Map(this.files);
+  read = async (path: string): Promise<Bytes | null> => this.files.get(path) ?? null;
   async writeAll(files: ReadonlyMap<string, Bytes>): Promise<void> {
     await this.#pass();
     for (const [path, data] of files) this.files.set(path, data);

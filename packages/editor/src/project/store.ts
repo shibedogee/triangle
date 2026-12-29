@@ -2,16 +2,28 @@
 
 export type Bytes = Uint8Array<ArrayBuffer>;
 
+/** What projects are sorted into. It is there as long as a project has it. */
+export interface Category {
+  readonly name: string;
+  /** As in `#FFB224`. */
+  readonly color: string;
+}
+
 export interface ProjectInfo {
   readonly id: string;
   readonly name: string;
   /** `folder` is one on the disk, which only some browsers can open. */
   readonly kind: 'browser' | 'folder';
-  /** Milliseconds since 1970. */
+  /** When it was opened or changed last, in milliseconds since 1970. */
   readonly opened: number;
   readonly renderer: string;
-  /** A small picture of the scene, as a `data:` address. */
+  /** A small picture of the first scene, as a `data:` address. The editor makes it. */
   readonly picture?: string;
+  /** Someone's own picture, which is shown in place of the other. */
+  readonly ownPicture?: string;
+  readonly category?: Category;
+  /** When it was deleted, in milliseconds since 1970. It can be restored for some time. */
+  readonly deleted?: number;
   readonly folder?: FileSystemDirectoryHandle;
   /** The state from before the editor has converted the project, which is kept beside it. */
   readonly isOld?: boolean;
@@ -20,6 +32,7 @@ export interface ProjectInfo {
 /** The files of one project. */
 export interface FileStore {
   readAll(): Promise<Map<string, Bytes>>;
+  read(path: string): Promise<Bytes | null>;
   /** In the browser, either all of them are written or none. */
   writeAll(files: ReadonlyMap<string, Bytes>): Promise<void>;
   remove(path: string): Promise<void>;
@@ -33,6 +46,9 @@ export const isSkipped = (path: string): boolean => SKIPPED.test(path);
 interface Database {
   projects(): Promise<ProjectInfo[]>;
   putProject(info: ProjectInfo): Promise<void>;
+  /** Changes what is known of some projects, all of them or none. Those that aren't there any more are left out. */
+  changeProjects(ids: readonly string[], change: (info: ProjectInfo) => ProjectInfo): Promise<void>;
+  /** Also takes away its files. */
   removeProject(id: string): Promise<void>;
   files(id: string): FileStore;
   /** Whether projects are still there after the page is closed. */
@@ -69,6 +85,17 @@ class BrowserDatabase implements Database {
     return finished(change);
   }
 
+  changeProjects(ids: readonly string[], change: (info: ProjectInfo) => ProjectInfo): Promise<void> {
+    const transaction = this.#db.transaction('projects', 'readwrite');
+    const projects = transaction.objectStore('projects');
+    // Reading and writing are one step, so that another window can't change it in between.
+    for (const id of ids) {
+      const request: IDBRequest<ProjectInfo | undefined> = projects.get(id);
+      request.onsuccess = () => { if (request.result !== undefined) projects.put(change(request.result)); };
+    }
+    return finished(transaction);
+  }
+
   removeProject(id: string): Promise<void> {
     const change = this.#db.transaction(['projects', 'files'], 'readwrite');
     change.objectStore('projects').delete(id);
@@ -93,6 +120,7 @@ class BrowserDatabase implements Database {
         const [keys, values] = await Promise.all([promised(files.getAllKeys(range)), promised(files.getAll(range))]);
         return new Map(keys.map((key, index) => [(key as [string, string])[1], values[index] as Bytes]));
       },
+      read: async (path) => (await promised<Bytes | undefined>(db.transaction('files').objectStore('files').get([id, path]))) ?? null,
       writeAll: (all) => change((files) => { for (const [path, data] of all) files.put(data, [id, path]); }),
       remove: (path) => change((files) => files.delete([id, path])),
     };
@@ -107,6 +135,12 @@ class MemoryDatabase implements Database {
 
   projects = async (): Promise<ProjectInfo[]> => [...this.#projects.values()];
   putProject = async (info: ProjectInfo): Promise<void> => void this.#projects.set(info.id, info);
+  changeProjects = async (ids: readonly string[], change: (info: ProjectInfo) => ProjectInfo): Promise<void> => {
+    for (const id of ids) {
+      const info = this.#projects.get(id);
+      if (info !== undefined) this.#projects.set(id, change(info));
+    }
+  };
   removeProject = async (id: string): Promise<void> => {
     this.#projects.delete(id);
     this.#files.delete(id);
@@ -117,6 +151,7 @@ class MemoryDatabase implements Database {
     this.#files.set(id, files);
     return {
       readAll: async () => new Map(files),
+      read: async (path) => files.get(path) ?? null,
       writeAll: async (all) => { for (const [path, data] of all) files.set(path, data); },
       remove: async (path) => void files.delete(path),
     };
@@ -177,6 +212,15 @@ export async function folderStore(folder: FileSystemDirectoryHandle): Promise<Fi
       const found = new Map<string, Bytes>();
       await visit(folder, '', found);
       return found;
+    },
+    async read(path) {
+      try {
+        const [at, name] = await folderOf(path, false);
+        return new Uint8Array(await (await (await at.getFileHandle(name)).getFile()).arrayBuffer());
+      } catch (error) {
+        if ((error as Error).name === 'NotFoundError') return null;
+        throw error;
+      }
     },
     async writeAll(files) {
       for (const [path, data] of files) {

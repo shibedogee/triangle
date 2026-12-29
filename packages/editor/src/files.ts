@@ -4,7 +4,8 @@ import { zip } from '@triangle/export';
 import { kindOf, type ProjectFile } from 'triangle/files';
 import { savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
-import { convertProject, type Left } from './project/convert.ts';
+import { finishPicture } from './launcher/pictures.ts';
+import { convertFiles, type Left } from './project/convert.ts';
 import { formatJson } from './project/format.ts';
 import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
@@ -21,8 +22,7 @@ import { SAMPLES, writeGraph } from './shader/graph.ts';
 
 /** Converts a project of an older version, and keeps a copy of how it was. Returns what someone has to look at. */
 async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<string, Bytes>): Promise<readonly Left[] | null> {
-  const texts = new Map([...files].filter(([path]) => ['scene', 'prefab', 'script'].includes(kindOf(path))).map(([path, data]) => [path, decode(data)]));
-  const { files: changed, left } = convertProject(texts);
+  const { changed, left } = convertFiles(files);
   if (changed.size === 0) return left.length > 0 ? left : null;
   const database = await openDatabase();
   if (!info.isOld) {
@@ -31,9 +31,8 @@ async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<str
     await database.files(id).writeAll(new Map(files));
     await database.putProject({ ...rest, id, kind: 'browser', name: `${readName(files) ?? info.name} (before the update)`, isOld: true });
   }
-  const written = new Map([...changed].map(([path, text]) => [path, encode(text)]));
-  await store.writeAll(written);
-  for (const [path, data] of written) files.set(path, data);
+  await store.writeAll(changed);
+  for (const [path, data] of changed) files.set(path, data);
   return left;
 }
 
@@ -54,12 +53,14 @@ function tellOfUpdate(left: readonly Left[], isOld: boolean): void {
   toast('bad', `This project was updated, up to ${left.length === 1 ? 'one place' : `${left.length} places`}`, `${how} The console lists what has to be changed by hand.${copy}`, { label: 'Show the console', run: () => { dockTab.value = 'Console'; } });
 }
 
-async function show(info: ProjectInfo, store: FileStore): Promise<void> {
+async function show(given: ProjectInfo, store: FileStore): Promise<void> {
+  const database = await openDatabase();
+  // The list may be older than what is kept.
+  const info = (await database.projects()).find(({ id }) => id === given.id) ?? given;
   const files = await store.readAll();
   const left = await bringUpToDate(info, store, files);
   const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
-  const database = await openDatabase();
   await database.putProject({ ...info, name: settings.name, opened: Date.now(), renderer: settings.rendering?.renderer ?? 'auto' });
   const scenes = opened.paths.peek().filter((path) => kindOf(path) === 'scene');
   const scripts = opened.paths.peek().filter((path) => kindOf(path) === 'script' && !path.endsWith('.d.ts'));
@@ -78,10 +79,9 @@ async function show(info: ProjectInfo, store: FileStore): Promise<void> {
   if (left !== null) tellOfUpdate(left, info.isOld ?? false);
 }
 
-export async function openProject(info: ProjectInfo): Promise<void> {
-  const store = info.folder === undefined ? (await openDatabase()).files(info.id) : await folderStore(info.folder);
-  await show(info, store);
-}
+export const storeOf = async ({ id, folder }: ProjectInfo): Promise<FileStore> => (folder === undefined ? (await openDatabase()).files(id) : folderStore(folder));
+
+export const openProject = async (info: ProjectInfo): Promise<void> => show(info, await storeOf(info));
 
 /** Puts files into this browser as a new project, and opens it. */
 export async function importProject(files: ReadonlyMap<string, Bytes>, fallback: string): Promise<void> {
@@ -118,11 +118,11 @@ export async function openFolder(): Promise<void> {
 }
 
 /** Asks for files with the browser's own dialog. */
-export function chooseFiles({ folder = false, accept = '' } = {}): Promise<File[]> {
+export function chooseFiles({ folder = false, accept = '', multiple = true } = {}): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.multiple = true;
+    input.multiple = multiple;
     input.accept = accept;
     input.webkitdirectory = folder;
     input.onchange = () => resolve([...(input.files ?? [])]);
@@ -217,6 +217,9 @@ export async function closeProject(): Promise<boolean> {
     if (answer === null) return false;
     if (answer.button === 'save') await open.save();
   }
+  await finishPicture(open);
+  // Someone may have asked for it twice.
+  if (project.peek() !== open) return true;
   beforeClose.forEach((run) => run());
   open.close();
   batch(() => {
@@ -224,14 +227,6 @@ export async function closeProject(): Promise<boolean> {
     scenePath.value = null;
     selection.value = [];
   });
-  return true;
-}
-
-export async function deleteProject(info: ProjectInfo): Promise<boolean> {
-  const inFolder = info.folder !== undefined;
-  const text = inFolder ? 'Its files stay in the folder.' : 'It is only in this browser, so all its files are gone afterwards. Download it first if you may need it again.';
-  if (!(await confirm(inFolder ? `Take ${info.name} off the list?` : `Delete ${info.name}?`, text, inFolder ? 'Take off' : 'Delete project', !inFolder))) return false;
-  await (await openDatabase()).removeProject(info.id);
   return true;
 }
 

@@ -364,6 +364,15 @@ shown. They differ by the `poser`, which `scene/timeline.ts` provides.
 - `scene/animatable.ts` lists what can be animated about each part. `test/timeline.test.ts` starts the engine
   with each entry of it, so the list can't promise something that doesn't work.
 
+### The list of projects can be read by older editors
+
+- What the list knows of a project (picture, category, when it was deleted) are fields of its entry that may be missing. The
+  number of the browser's database stays 1: with a higher one, an editor from before that is still open somewhere, or opened again,
+  would get an error in place of the projects.
+- Deleting writes a time and takes nothing away. The files go 30 days later, when the list is read. If the project was opened
+  after that time, for example in an older editor that shows it, it counts as restored.
+- One view of the engine draws all pictures, one after the other, because browsers allow only about 16 WebGL2 contexts.
+
 ### Changes that reach other files
 
 - Files name each other in several ways: by the whole path, from their own folder on, with `res://`, by a bare name if only one

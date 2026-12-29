@@ -8,6 +8,7 @@ import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
 import { bonesAt } from './bone-tool.ts';
+import { cameraBox, firstFrame } from './frame.ts';
 import { isOnArea } from './mesh-tool.ts';
 import { curveOf } from './path-tool.ts';
 import { elementOf, holderFor } from './prefabs.ts';
@@ -234,10 +235,7 @@ class Stage {
 
   /** What the first camera of the scene shows. The user interface is drawn in it. */
   get frame(): Box {
-    const model = scene.peek();
-    const { width, height, perMeter } = this.display;
-    for (const { node } of walk(model?.nodes ?? [])) if (node.def.camera !== undefined) return this.frameOf(node);
-    return { x: -width / perMeter / 2, y: -height / perMeter / 2, width: width / perMeter, height: height / perMeter };
+    return firstFrame(scene.peek()?.nodes ?? [], this.display, (id) => this.matrixOf(id));
   }
 
   /** The whole screen that is being tried around what a camera shows, with the black edges. */
@@ -249,19 +247,7 @@ class Stage {
   }
 
   frameOf({ id, def }: EditNode): Box {
-    const { width, height, perMeter } = this.display;
-    const at = this.matrixOf(id);
-    const zoom = (def.camera?.zoom ?? 1) * perMeter;
-    const size = { width: width / zoom, height: height / zoom };
-    let { tx: x, ty: y } = at;
-    const limits = def.camera?.limits;
-    if (limits !== undefined) {
-      const inside = (value: number, half: number, from: number, length: number): number =>
-        length <= 2 * half ? from + length / 2 : Math.min(Math.max(value, from + half), from + length - half);
-      x = inside(x, size.width / 2, limits.x, limits.width);
-      y = inside(y, size.height / 2, limits.y, limits.height);
-    }
-    return { x: x - size.width / 2, y: y - size.height / 2, ...size };
+    return cameraBox(def, this.matrixOf(id), this.display);
   }
 
   matrixOf(id: string | null): Readonly<Affine> {

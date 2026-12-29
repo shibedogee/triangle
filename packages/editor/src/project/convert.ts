@@ -5,6 +5,8 @@
 import { hasSetting, kindOf, type NodeDef, type UiSettings, type UiType } from 'triangle/files';
 import { convertScript, type Found, type Left, type ScriptUse } from './convert-script.ts';
 import { formatJson } from './format.ts';
+import { decode, encode } from './project.ts';
+import type { Bytes } from './store.ts';
 
 export type { Left } from './convert-script.ts';
 
@@ -183,6 +185,13 @@ class Conversion {
 }
 
 /** `files` are the texts of all scenes, prefabs and scripts. What needs no change isn't in the result. */
+/** The same with the files as they are kept. `changed` are those that are new. */
+export function convertFiles(files: ReadonlyMap<string, Bytes>): { readonly changed: ReadonlyMap<string, Bytes>; readonly left: readonly Left[] } {
+  const texts = new Map([...files].filter(([path]) => ['scene', 'prefab', 'script'].includes(kindOf(path))).map(([path, data]) => [path, decode(data)]));
+  const { files: changed, left } = convertProject(texts);
+  return { changed: new Map([...changed].map(([path, text]) => [path, encode(text)])), left };
+}
+
 export function convertProject(files: ReadonlyMap<string, string>): Converted {
   const none = { files: new Map(), left: [] };
   const scenes = [...files].filter(([path]) => ['scene', 'prefab'].includes(kindOf(path)));

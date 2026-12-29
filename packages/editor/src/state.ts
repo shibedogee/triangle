@@ -290,7 +290,7 @@ export interface DialogOptions {
   readonly title: string;
   readonly text?: string;
   /** Asks for a line of text, which starts with this. */
-  readonly input?: { readonly label: string; readonly value: string; readonly check?: (value: string) => string | null };
+  readonly input?: { readonly label: string; readonly value: string; readonly check?: (value: string) => string | null; /** Says what comes of it, while it is typed. */ readonly about?: (value: string) => string };
   readonly choices?: readonly { readonly value: string; readonly label: string; readonly about?: string }[];
   /** Asks for one of some options for each of several things. */
   readonly picks?: { readonly title: string; readonly options: readonly (readonly [value: string, label: string])[]; readonly items: readonly { readonly label: string; readonly color: string; readonly value: string }[] };

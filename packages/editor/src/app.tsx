@@ -4,6 +4,8 @@ import type { FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { followSaving, saveProblem, savesItself } from './autosave.ts';
 import { registerCommands } from './commands.ts';
+import { LauncherDialogs } from './launcher/dialogs.tsx';
+import { keepInList } from './launcher/pictures.ts';
 import { Launcher, Logo } from './launcher.tsx';
 import { Dock } from './panels/dock.tsx';
 import { failure, followProject, game, isMuted, renderer, setMuted, state } from './play/play.ts';
@@ -45,7 +47,7 @@ export function App() {
     <>
       {project.value === null ? <Launcher /> : <Editor key={project.value.info.id} />}
       {page.value !== null && <Overlay />}
-      <Menu /><Dialog /><Picker /><Toasts />
+      <Menu /><Dialog /><LauncherDialogs /><Picker /><Toasts />
     </>
   );
 }
@@ -54,6 +56,7 @@ function Editor() {
   const open = project.value!;
   useEffect(() => followProject(open), [open]);
   useEffect(() => followSaving(open), [open]);
+  useEffect(() => keepInList(open), [open]);
   const isPlaying = state.value !== 'stopped' || failure.value !== null;
   const Sheet: FunctionComponent | undefined = sheets[workspace.value];
   return (

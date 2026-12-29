@@ -113,6 +113,13 @@ A project from before v1.0, in which elements were a part of other nodes, is con
 (`src/project/convert.ts`): scenes, prefabs, timelines and scripts. Tried with projects made for the tests, not with a
 large one of someone else.
 
+The Projects page (`src/launcher`) shows the eight projects that were edited last, and the others under "See all", with a
+search and sorting. Several can be chosen to rename them by a pattern, sort them into categories with colors, or delete them. Deleted
+ones can be restored for 30 days. Each project has a picture of its first scene: made at the start, 10 seconds after the last change
+but at most once a minute, once an hour at the latest while there are changes, and before the project is closed. Someone's own
+picture, cut to size on the page, takes its place until it is taken away. Tried in Chrome and Firefox 146.0.1 (`tests/projects.spec.ts`).
+33 projects that the editor from before had made were opened with this one: all of their 309 files stayed as they were.
+
 Never tried: Safari, a screen to touch, and a large project.
 
 Changes are saved by themselves (`src/autosave.ts`): after 0.7 seconds without a change, and at once when the
@@ -154,6 +161,16 @@ What the editor builds on:
   running game. In the editor, `incline` is a module that hands on the engine of the page.
 - `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
   browser too, which the Export sheet does.
+
+Known gaps of the Projects page:
+
+- The picture shows the first scene as its camera sees it before the game runs. What scripts make isn't in it, and neither are
+  particles, so "Fireworks" looks almost empty.
+- Categories and pictures are in the browser's list, not in the files of the project. A zip doesn't take them along.
+- A project in a folder on the disk gets its first picture when it is opened, since the browser asks before the folder can be read.
+  Folders were not tried with a real one.
+- Renaming a project without an "Id for saved games" loses its saved games, as in Settings.
+- A project that is open in another window can't be renamed from the list.
 
 Known gaps of the import from Aseprite and LDtk:
 

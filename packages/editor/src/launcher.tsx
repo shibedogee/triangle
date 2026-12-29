@@ -1,84 +1,101 @@
 /** The first page: the projects of this browser, and new ones. */
-import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { chooseFiles, createProject, deleteProject, filesOfDrop, importFiles, openFolder, openProject } from './files.ts';
-import { canOpenFolders, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
+import { chooseFiles, createProject, filesOfDrop, importFiles, openFolder } from './files.ts';
+import { busy, deleted, doing, go, lasts, living, place, refresh, search, sort } from './launcher/actions.ts';
+import { Projects } from './launcher/cards.tsx';
+import type { Sort } from './launcher/list.ts';
+import { freeName } from './project/nodes.ts';
+import { canOpenFolders, pickFolder } from './project/store.ts';
 import { TEMPLATES } from './project/templates.ts';
-import { attempt, runCommand } from './state.ts';
+import { runCommand } from './state.ts';
 import { Button, Check } from './ui/controls.tsx';
-import { openMenu } from './ui/overlays.tsx';
-
-const projects = signal<readonly ProjectInfo[] | null>(null);
-const lasts = signal(true);
-const busy = signal<string | null>(null);
-
-export const refreshProjects = async (): Promise<void> => {
-  const database = await openDatabase();
-  lasts.value = database.lasts;
-  // The one that was open last comes first.
-  projects.value = (await database.projects()).sort((a, b) => b.opened - a.opened);
-};
-
-const doing = async (what: string, problem: string, run: () => Promise<unknown>): Promise<void> => {
-  if (busy.peek() !== null) return;
-  busy.value = what;
-  await attempt(problem, run);
-  busy.value = null;
-};
-
-const ago = (time: number): string => {
-  const minutes = (Date.now() - time) / 60_000;
-  if (minutes < 2) return 'just now';
-  const words = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-  return minutes < 60 ? words.format(-Math.round(minutes), 'minute') : minutes < 1440 ? words.format(-Math.round(minutes / 60), 'hour') : words.format(-Math.round(minutes / 1440), 'day');
-};
 
 export function Launcher() {
-  const [template, setTemplate] = useState('platformer');
-  const [name, setName] = useState('My game');
-  const [renderer, setRenderer] = useState<'auto' | 'webgpu' | 'webgl2'>('auto');
-  const [inFolder, setInFolder] = useState(false);
-  useEffect(() => void refreshProjects(), []);
-  const create = (): Promise<void> => doing('Making the project…', 'Could not make the project', async () => {
-    const folder = inFolder ? await pickFolder() : undefined;
-    await createProject(TEMPLATES.find(({ id }) => id === template)!, { name: name.trim() || 'My game', renderer, width: 1280, height: 720 }, folder);
-  });
+  useEffect(() => {
+    go('home');
+    const again = (): void => void refresh();
+    again();
+    // Another window may have changed something.
+    addEventListener('focus', again);
+    return () => removeEventListener('focus', again);
+  }, []);
+  const at = place.value;
   return (
-    <div class="app" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const { dataTransfer } = event; if (dataTransfer) void doing('Reading the files…', 'Could not open it', async () => importFiles(await filesOfDrop(dataTransfer))); }}>
+    <div class="app" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const { dataTransfer } = event; if (dataTransfer?.types.includes('Files')) void doing('Reading the files…', 'Could not open it', async () => importFiles(await filesOfDrop(dataTransfer))); }}>
       <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button small flat onClick={() => runCommand('help.credits')}>Credits</Button></div>
-      <div class="page" style="align-items: center">
-        <div style="width: min(1080px, 100%); display: flex; flex-direction: column; gap: 22px">
-          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap"><h1 class="grow">Projects</h1>
-            <Button onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>Open folder…</Button>
-            <Button onClick={() => void doing('Reading the file…', 'Could not open the file', async () => importFiles(await chooseFiles({ accept: '.zip' })))}>Open zip…</Button></div>
-          {!lasts.value && <div class="note" style="margin: 0">This page can’t keep anything in the browser. Download your project before you close it.</div>}
-          {projects.value !== null && projects.value.length === 0 && <span class="mut">Nothing here yet. Start with a template below, or drop a project folder or zip onto this page.</span>}
-          <div class="cards">
-            {projects.value?.map((info) => (
-              <div key={info.id} class="card" style="display: flex; align-items: center">
-                <button type="button" style="flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px" onClick={() => void doing(`Opening ${info.name}…`, 'Could not open the project', () => openProject(info))}>
-                  <b class="cut" style="font-size: 14px">{info.name}</b><span class="mut">{info.kind === 'folder' ? 'Folder on this computer' : 'In this browser'} · {ago(info.opened)}</span>
-                </button>
-                <Button flat title={`More about ${info.name}`} onClick={(event) => openMenu(event.currentTarget, [{ label: info.kind === 'folder' ? 'Take off the list…' : 'Delete…', danger: true, run: () => void attempt('Could not delete the project', async () => { if (await deleteProject(info)) await refreshProjects(); }) }])}>⋯</Button>
-              </div>
-            ))}
-          </div>
-          <h2>New project</h2>
-          <div class="cards" role="radiogroup" aria-label="Template">
-            {TEMPLATES.map(({ id, name: title, about }) => (
-              <button key={id} type="button" role="radio" aria-checked={template === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${template === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => setTemplate(id)} onDblClick={() => void create()}><b style="font-size: 14px">{title}</b><span class="mut">{about}</span></button>
-            ))}
-          </div>
-          <form style="display: flex; gap: 14px; align-items: end; flex-wrap: wrap" onSubmit={(event) => { event.preventDefault(); void create(); }}>
-            <label style="display: grid; gap: 5px; width: 220px"><span class="mut">Name</span><input class="field" style="height: 28px" value={name} onInput={(event) => setName(event.currentTarget.value)} /></label>
-            <label style="display: grid; gap: 5px; width: 190px"><span class="mut">Graphics</span><select class="field" style="height: 28px" value={renderer} onChange={(event) => setRenderer(event.currentTarget.value as 'auto')}><option value="auto">WebGPU, or else WebGL2</option><option value="webgpu">WebGPU only</option><option value="webgl2">WebGL2 only</option></select></label>
-            {canOpenFolders() && <Check value={inFolder} onChange={setInFolder}>In a folder on this computer</Check>}
-            <Button kind="primary" type="submit" style="height: 28px" disabled={busy.value !== null}>Create project</Button>
-            {busy.value !== null && <span class="mut">{busy.value}</span>}
-          </form>
+      <div class="page" key={at} style="align-items: center">
+        <div class="launcher">
+          {at === 'home' ? <Home /> : at === 'all' ? <All /> : <Deleted />}
         </div>
       </div>
     </div>
+  );
+}
+
+const Back = () => <Button title="Back (Esc)" onClick={() => go('home')}>‹ Back</Button>;
+
+function All() {
+  return (
+    <>
+      <div class="heading"><Back /><h1 class="grow">All projects</h1>
+        <input type="search" class="field" style="height: 28px; width: 220px" aria-label="Search projects" placeholder="Search projects" value={search.value} onInput={(event) => { search.value = event.currentTarget.value; }}
+          onKeyDown={(event) => { if (event.key === 'Escape' && search.peek() !== '') { event.preventDefault(); search.value = ''; } }} />
+        <label class="check"><span class="mut">Sort by</span><select class="field" style="height: 28px; width: 130px" value={sort.value} onChange={(event) => { sort.value = event.currentTarget.value as Sort; }}><option value="opened">Last edited</option><option value="name">Name</option><option value="category">Category</option></select></label></div>
+      <Projects />
+    </>
+  );
+}
+
+const Deleted = () => (
+  <>
+    <div class="heading"><Back /><h1 class="grow">Recently deleted</h1></div>
+    {deleted.value.length > 0 && <span class="mut">They can be restored for 30 days, and are gone after that.</span>}
+    <Projects />
+  </>
+);
+
+function Home() {
+  return (
+    <>
+      <div class="heading"><h1 class="grow">Projects</h1>
+        <Button onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>Open folder…</Button>
+        <Button onClick={() => void doing('Reading the file…', 'Could not open the file', async () => importFiles(await chooseFiles({ accept: '.zip' })))}>Open zip…</Button></div>
+      {!lasts.value && <div class="note" style="margin: 0">This page can’t keep anything in the browser. Download your project before you close it.</div>}
+      {living.value?.length === 0 && <span class="mut">Nothing here yet. Start with a template below, or drop a project folder or zip onto this page.</span>}
+      {living.value !== null && <Projects />}
+      <NewProject />
+    </>
+  );
+}
+
+function NewProject() {
+  const [template, setTemplate] = useState('platformer');
+  /** Null until someone types one. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const [renderer, setRenderer] = useState<'auto' | 'webgpu' | 'webgl2'>('auto');
+  const [inFolder, setInFolder] = useState(false);
+  const { name: title } = TEMPLATES.find(({ id }) => id === template)!;
+  const suggested = freeName(title, living.value?.map(({ name }) => name) ?? []);
+  const create = (): Promise<void> => doing('Making the project…', 'Could not make the project', async () => {
+    const folder = inFolder ? await pickFolder() : undefined;
+    await createProject(TEMPLATES.find(({ id }) => id === template)!, { name: typed?.trim() || suggested, renderer, width: 1280, height: 720 }, folder);
+  });
+  return (
+    <>
+      <h2>New project</h2>
+      <div class="cards" role="radiogroup" aria-label="Template">
+        {TEMPLATES.map(({ id, name, about }) => (
+          <button key={id} type="button" role="radio" aria-checked={template === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${template === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => setTemplate(id)} onDblClick={() => void create()}><b style="font-size: 14px">{name}</b><span class="mut">{about}</span></button>
+        ))}
+      </div>
+      <form style="display: flex; gap: 14px; align-items: end; flex-wrap: wrap" onSubmit={(event) => { event.preventDefault(); void create(); }}>
+        <label style="display: grid; gap: 5px; width: 220px"><span class="mut">Name</span><input class="field" style="height: 28px" value={typed ?? suggested} placeholder={suggested} onInput={(event) => setTyped(event.currentTarget.value)} /></label>
+        <label style="display: grid; gap: 5px; width: 190px"><span class="mut">Graphics</span><select class="field" style="height: 28px" value={renderer} onChange={(event) => setRenderer(event.currentTarget.value as 'auto')}><option value="auto">WebGPU, or else WebGL2</option><option value="webgpu">WebGPU only</option><option value="webgl2">WebGL2 only</option></select></label>
+        {canOpenFolders() && <Check value={inFolder} onChange={setInFolder}>In a folder on this computer</Check>}
+        <Button kind="primary" type="submit" style="height: 28px" disabled={busy.value !== null}>Create project</Button>
+        {busy.value !== null && <span class="mut">{busy.value}</span>}
+      </form>
+    </>
   );
 }
 

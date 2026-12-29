@@ -14,7 +14,7 @@ const FILES = {
 
 async function open(): Promise<OpenProject> {
   const files = new Map(Object.entries(FILES).map(([path, value]) => [path, encode(typeof value === 'string' ? value : JSON.stringify(value))]));
-  const store = { readAll: async () => files, writeAll: async () => {}, remove: async () => {} };
+  const store = { read: async () => null, readAll: async () => files, writeAll: async () => {}, remove: async () => {} };
   return (project.value = await OpenProject.open({ id: 'x', name: 'Test', kind: 'browser', opened: 0, renderer: 'auto' }, store));
 }
 afterEach(() => { project.value = null; });

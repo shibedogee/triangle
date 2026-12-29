@@ -11,6 +11,7 @@ async function open(files: Readonly<Record<string, string>>): Promise<{ project:
   const kept = new Map<string, Bytes>(Object.entries({ [PROJECT_FILE]: PROJECT, 'scenes/a.scene': sceneWith(), ...files }).map(([path, text]) => [path, encode(text)]));
   const store: FileStore = {
     readAll: async () => new Map(kept),
+    read: async (path) => kept.get(path) ?? null,
     writeAll: async (some) => some.forEach((data, path) => void kept.set(path, data)),
     remove: async (path) => void kept.delete(path),
   };

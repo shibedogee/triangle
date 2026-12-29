@@ -1,42 +1,22 @@
-import { readFile, stat } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { extname, join, normalize } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { expect, type Locator, test, type Page } from '@playwright/test';
 import { AsepriteFile, createPixels } from 'aseprite-io';
 import { zip } from '../packages/export/src/zip.ts';
 import { sample, samplePicture } from '../packages/importers/test/ldtk-sample.ts';
+import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { PNG } from './render/png.ts';
 import { image } from './scene/scene.ts';
 
-/** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
-const dist = join(import.meta.dirname, '../packages/editor/dist');
-const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
-let server: Server;
+let editor: BuiltEditor;
 let address = '';
-
 test.beforeAll(async () => {
-  server = createServer(async ({ url = '' }, response) => {
-    const path = join(dist, normalize(decodeURIComponent(url).replace(/^\/tools\/triangle\//, '/').replace(/\?.*$/, '').replace(/\/$/, '/index.html')));
-    const body = (await stat(path).catch(() => null))?.isFile() ? await readFile(path) : null;
-    response.writeHead(body === null ? 404 : 200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(body);
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/tools/triangle/`;
+  editor = await serveEditor();
+  ({ address } = editor);
 });
-test.afterAll(() => server.close());
+test.afterAll(() => editor.close());
 
 let problems: string[] = [];
-test.beforeEach(async ({ page }) => {
-  problems = [];
-  page.on('pageerror', (error) => problems.push(error.message));
-  page.on('console', (entry) => {
-    const expected = /AudioContext was not allowed to start|GL Driver Message|fonts\.g|Failed to load resource: net|willReadFrequently/.test(entry.text());
-    if (['error', 'warning'].includes(entry.type()) && !expected) problems.push(entry.text());
-  });
-  // The fonts come from elsewhere, and the editor works without them.
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
-});
+test.beforeEach(async ({ page }) => { problems = await problemsOf(page); });
 test.afterEach(() => expect(problems).toEqual([]));
 
 async function create(page: Page, template: string, renderer = 'webgl2'): Promise<void> {
@@ -101,7 +81,7 @@ test('a scene can be changed, undone, saved and opened again', async ({ page }) 
   await page.keyboard.press('Control+s');
   await expect(page.getByText('✓ saved')).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /My game In this browser/ }).click();
+  await page.getByRole('button', { name: /^Top-down In this browser/ }).click();
   await item(page, 'Player').click();
   await expect(x).toHaveValue('2 m');
 });
@@ -117,7 +97,7 @@ async function movePlayer(page: Page): Promise<Locator> {
   return x;
 }
 const openAgain = async (page: Page): Promise<void> => {
-  await page.getByRole('button', { name: /My game In this browser/ }).click();
+  await page.getByRole('button', { name: /^Top-down In this browser/ }).click();
   await item(page, 'Player').click();
 };
 
@@ -1398,7 +1378,7 @@ test('files that tiles are made of can be renamed and moved, and the picture sta
   }
   await expect(page.getByText('✓ saved')).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /My game/ }).click();
+  await page.getByRole('button', { name: /^Lights In this browser/ }).click();
   await expect(async () => expect(await look()).toBe(before)).toPass();
   await page.keyboard.press('F5');
   await expect(page.getByText('● live')).toBeVisible();
@@ -1528,7 +1508,7 @@ test('the page that the editor exports runs', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByLabel('Kind of export').selectOption('html');
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
-  expect(download.suggestedFilename()).toBe('my-game.html');
+  expect(download.suggestedFilename()).toBe('platformer.html');
   const path = test.info().outputPath('game.html');
   await download.saveAs(path);
   // The licenses have to go with it.

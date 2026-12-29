@@ -93,6 +93,8 @@ export class SceneView {
   readonly look: Outlook = { x: 0, y: 0, scale: 32 };
   /** Whether the lights of the scene are shown. */
   lights = true;
+  /** What is behind everything, as `0xRRGGBB`. */
+  background = 0x12141a;
   readonly #renderer: Renderer;
   readonly #sources: SceneViewSources;
   #assets!: Assets;
@@ -450,7 +452,7 @@ export class SceneView {
       const middle = { x: (x - frame.x) * pixels, y: (y - frame.y) * pixels };
       views.push({ camera: { ...middle, width: width * pixels, height: height * pixels, rotation: 0 }, items });
     }
-    return { views, background: 0x12141a };
+    return { views, background: this.background };
   }
 
   get #tree(): SceneTree {

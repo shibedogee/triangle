@@ -104,7 +104,10 @@ export const startNaga = (): Promise<unknown> => (naga ??= init({ module_or_path
 export async function fetchFor(open: OpenProject, url: string): Promise<Response> {
   const path = decodeURIComponent(new URL(url).pathname.slice(1));
   if (!path.endsWith('.wgsl.glsl') || open.has(path)) return open.fetch(path);
-  const wgsl = open.text(path.slice(0, -'.glsl'.length));
+  return glslOf(open.text(path.slice(0, -'.glsl'.length)));
+}
+
+export async function glslOf(wgsl: string | null): Promise<Response> {
   if (wgsl === null) return new Response(null, { status: 404 });
   await startNaga();
   return new Response(shaderToGlsl(wgsl));
