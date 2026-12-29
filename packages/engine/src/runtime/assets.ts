@@ -1,15 +1,13 @@
 import type { Renderer, ShaderSource, Texture, TextureFilter, TextureSource } from '../render/types.ts';
 import { parseJson, type Place } from './files/check.ts';
-import { type BitmapFont, readFont } from './files/font-file.ts';
-import { relativePath } from './files/paths.ts';
-import { readPrefab, resolvePrefab } from './files/prefab-file.ts';
-import { type NodeDef, readScene, type SceneFile } from './files/scene-file.ts';
-import { readSheet, type SheetFile } from './files/sheet-file.ts';
+import { type FileKind, FileNames, kindOf, readFile, type Uses, usesOf } from './files/files.ts';
+import type { BitmapFont } from './files/font-file.ts';
+import { resolvePrefab } from './files/prefab-file.ts';
+import type { NodeDef, SceneFile } from './files/scene-file.ts';
+import type { SheetFile } from './files/sheet-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
 import { Node2D } from './node.ts';
-import { soundsOf } from './animator.ts';
-import { filesOf } from './parts.ts';
 import type { TextCanvas } from './text-block.ts';
 
 /** The class that a script file exports. */
@@ -31,36 +29,6 @@ export interface AssetSources {
   readonly loadSound: (path: string) => Promise<void>;
   /** Makes a canvas for writing text. */
   readonly createCanvas: () => TextCanvas;
-}
-
-export type FileKind =
-  | 'texture'
-  | 'script'
-  | 'scene'
-  | 'prefab'
-  | 'sheet'
-  | 'json'
-  | 'text'
-  | 'font'
-  | 'bitmapFont'
-  | 'shader'
-  | 'sound'
-  | 'bytes';
-
-const KINDS: Readonly<Record<string, FileKind>> = {
-  png: 'texture', jpg: 'texture', jpeg: 'texture', webp: 'texture', gif: 'texture', avif: 'texture', bmp: 'texture',
-  ts: 'script', js: 'script', mjs: 'script', coffee: 'script',
-  scene: 'scene', prefab: 'prefab', sheet: 'sheet',
-  json: 'json', tileset: 'json', tilemap: 'json', tmj: 'json', tsj: 'json',
-  txt: 'text', csv: 'text', md: 'text', xml: 'text', svg: 'text',
-  ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', fnt: 'bitmapFont',
-  wgsl: 'shader',
-  mp3: 'sound', wav: 'sound', ogg: 'sound', m4a: 'sound', aac: 'sound', flac: 'sound', opus: 'sound', webm: 'sound',
-};
-
-export function kindOf(path: string): FileKind {
-  const ending = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '';
-  return KINDS[ending] ?? 'bytes';
 }
 
 /** The address of a file, with characters such as `#` and `?` in its name made safe. */
@@ -93,9 +61,6 @@ function isNodeClass(value: unknown): value is ScriptClass {
   return typeof value === 'function' && value.prototype instanceof Node2D;
 }
 
-/** Files by path, with the places where they are used. */
-type Uses = ReadonlyMap<string, readonly string[]>;
-
 /** What a loaded file turned into. */
 interface Loaded {
   readonly value: unknown;
@@ -120,9 +85,7 @@ export class Assets {
   /** By path. A file that is still loading has a promise but isn't among the loaded ones. */
   readonly #loading = new Map<string, Promise<Loaded>>();
   readonly #loaded = new Map<string, Loaded>();
-  /** From a file's name alone to its path, or to null if several files have it. */
-  readonly #names = new Map<string, string | null>();
-  readonly #listed: ReadonlySet<string>;
+  readonly #names: FileNames;
   /** The files that textures come from. */
   readonly #paths = new Map<Texture, string>();
   /** Textures that scripts made. */
@@ -136,24 +99,12 @@ export class Assets {
     this.#loadScript = sources.loadScript;
     this.#renderer = renderer;
     this.#options = options;
-    this.#listed = new Set(options.files);
-    for (const path of options.files) this.#remember(path);
-  }
-
-  #remember(path: string): void {
-    const name = path.slice(path.lastIndexOf('/') + 1);
-    const known = this.#names.get(name);
-    if (known === undefined) this.#names.set(name, path);
-    else if (known !== path) this.#names.set(name, null);
+    this.#names = new FileNames(options.files);
   }
 
   /** The path that the game knows a file by. `res://` and a file's name alone are allowed. */
   resolve(name: string): string {
-    const path = name.startsWith('res://') ? name.slice(6) : name;
-    if (path.includes('/') || this.#listed.has(path)) return path;
-    const found = this.#names.get(path);
-    if (found === null) throw new Error(`Several files are called "${path}". Use the whole path of one`);
-    return found ?? path;
+    return this.#names.resolve(name);
   }
 
   /**
@@ -165,7 +116,7 @@ export class Assets {
     place: string,
     onProgress?: (progress: number) => void,
   ): Promise<void> {
-    await this.#loadAll(this.#usesOf(nodes, place), onProgress);
+    await this.#loadAll(usesOf(nodes, place), onProgress);
   }
 
   /** Loads files of any kind, with everything that they use. */
@@ -176,17 +127,6 @@ export class Assets {
   /** Loads a scene with everything that it uses, whatever its file is called. */
   async loadScene(path: string, onProgress?: (progress: number) => void): Promise<void> {
     await this.#loadAll(new Map([[path, []]]), onProgress, 'scene');
-  }
-
-  /** The files that nodes and those below them name. */
-  #usesOf(nodes: readonly NodeDef[], place: string): Uses {
-    const uses = new Map<string, string[]>();
-    collectFiles(nodes, place, (path, at) => {
-      const known = uses.get(path);
-      if (known === undefined) uses.set(path, [at]);
-      else known.push(at);
-    });
-    return uses;
   }
 
   /**
@@ -242,7 +182,7 @@ export class Assets {
       throw new Error(`${path} was still loading when the game ended`);
     }
     this.#loaded.set(path, loaded);
-    this.#remember(path);
+    this.#names.remember(path);
     return loaded;
   }
 
@@ -265,29 +205,14 @@ export class Assets {
           throw new Error(`${path} is not a font that the browser can read`, { cause: error });
         }
       }
-      case 'bitmapFont': {
-        const font = readFont(await response.text(), path);
-        return { value: font, needs: new Map([[font.page, [path]]]) };
-      }
       case 'shader':
         return { value: await this.#convertShader(path, await response.text()) };
-      case 'prefab': {
-        const node = readPrefab(parseJson(await response.text(), path), path);
-        return { value: node, needs: this.#usesOf([node], `${path}: node`) };
-      }
-      case 'scene': {
-        const scene = readScene(parseJson(await response.text(), path), path);
-        return { value: scene, needs: this.#usesOf(scene.nodes, `${path}: nodes`) };
-      }
-      case 'sheet': {
-        const sheet = readSheet(parseJson(await response.text(), path), path);
-        const sounds = [...soundsOf(sheet.animations)];
-        return { value: sheet, needs: new Map(sounds.map(([sound, name]) => [sound, [`${path}: ${name}`]])) };
-      }
-      case 'json': {
-        const value = parseJson(await response.text(), path);
-        return { value, needs: tileFiles(path, value) };
-      }
+      case 'bitmapFont':
+      case 'prefab':
+      case 'scene':
+      case 'sheet':
+      case 'json':
+        return readFile(path, kind, await response.text());
       case 'text':
         return { value: await response.text() };
       default:
@@ -312,7 +237,7 @@ export class Assets {
         this.#paths.delete(texture);
         texture.destroy();
       };
-      return { value: texture, free, needs: new Map(this.#listed.has(sheet) ? [[sheet, [path]]] : []) };
+      return { value: texture, free, needs: new Map(this.#names.isListed(sheet) ? [[sheet, [path]]] : []) };
     } finally {
       if ('close' in image) image.close();
     }
@@ -493,31 +418,11 @@ function checkScript(module: unknown, path: string): ScriptClass {
   );
 }
 
-function collectFiles(
-  nodes: readonly NodeDef[],
-  path: string,
-  add: (path: string, place: string) => void,
-): void {
-  nodes.forEach((node, index) => {
-    const at = `${path}[${index}]`;
-    if (node.prefab !== undefined) add(node.prefab, `${at}.prefab`);
-    filesOf(node, (file, key) => add(file, `${at}.${key}`));
-    if (node.script?.file) add(node.script.file, `${at}.script.file`);
-    for (const [key, value] of Object.entries(node.script?.props ?? {})) {
-      // A field of a script can hold a prefab or an image, by its path.
-      const kind = typeof value === 'string' && value.includes('.') ? kindOf(value) : 'bytes';
-      if (['prefab', 'texture', 'sheet', 'font', 'sound'].includes(kind)) {
-        add(value as string, `${at}.script.props.${key}`);
-      }
-    }
-    collectFiles(node.children ?? [], `${at}.children`, add);
-  });
-}
 
 /** The prefabs, images and so on that fields of a script name as their first value. */
 function exposedFiles(script: ScriptClass, path: string): Uses {
   const typed = [...exposedOptions(script)].filter(([, { type }]) =>
-    ['prefab', 'texture', 'sound', 'font', 'animation'].includes(type ?? ''),
+    ['prefab', 'texture', 'sound', 'font', 'animation', 'shader'].includes(type ?? ''),
   );
   const uses = new Map<string, string[]>();
   if (typed.length === 0) return uses;
@@ -535,23 +440,6 @@ function exposedFiles(script: ScriptClass, path: string): Uses {
   return uses;
 }
 
-/** A map names its tilesets, and a tileset its image. Both are relative to the file, as in Tiled. */
-function tileFiles(path: string, value: unknown): Uses {
-  const uses = new Map<string, string[]>();
-  if (typeof value !== 'object' || value === null) return uses;
-  const { image, tilesets, tileset } = value as Record<string, unknown>;
-  if (!/\.(tileset|tilemap|tmj|tsj)$/.test(path) && !('tiledversion' in value)) return uses;
-  const add = (name: unknown): void => {
-    if (typeof name === 'string') uses.set(relativePath(path, name), [path]);
-  };
-  add(image);
-  add(tileset);
-  for (const set of Array.isArray(tilesets) ? (tilesets as Record<string, unknown>[]) : []) {
-    add(set.source);
-    add(set.image);
-  }
-  return uses;
-}
 
 export async function fetchJson(
   fetch: AssetSources['fetch'],

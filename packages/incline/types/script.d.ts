@@ -21,7 +21,7 @@ export interface ExposeOptions {
    * out as null. `angle` is edited in degrees and stored in radians.
    */
   readonly type?:
-    | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation'
+    | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation' | 'shader'
     | 'color' | 'angle' | 'point' | 'multiline';
 }
 

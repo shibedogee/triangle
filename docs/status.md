@@ -9,7 +9,10 @@ enough to go on at any time. There is no editor yet, only its design.
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
+| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node; made for browsers too, where it was never run. |
+| `packages/export` | Exports a game as a folder, a zip or one HTML file: `npm run export -- <project folder> --out <path>`. Checks all files first. |
+| `games/three-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
 | `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
 | `packages/incline` | `src` exports what works today. `types` defines the whole API. Its README has the list. |
@@ -39,11 +42,14 @@ The code was never reviewed as a whole.
 
 ## Still to build
 
-In this order: scripts in JavaScript and CoffeeScript, web export, and a check that the engine and `packages/incline/types` agree. After that comes the visual editor.
+A check that the engine and `packages/incline/types` agree. After that comes the visual editor.
 
 - `Sprite.normalMap` and `Light.height` are kept, but lights don't use them yet. Light works out how
   far it gets on the CPU and draws that as a mesh, so normal maps need a second picture of the
   normals and a shader for lights.
+
+- The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
+  the design of the export page shows. Presets for exports have no place in the project file yet.
 
 ## Found elsewhere
 

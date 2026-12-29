@@ -1,0 +1,125 @@
+/** Makes a web page out of a project. Runs in Node and in browsers. */
+import type { BuildOptions } from '@triangle/scripts';
+import type { ProjectFile } from 'triangle/files';
+import { pageHtml } from './html.ts';
+import { type FileSource, type Problem, readGame } from './project.ts';
+import { bundlePage } from './single.ts';
+
+export type { FileSource, Problem } from './project.ts';
+export { zip } from './zip.ts';
+
+export interface ExportOptions {
+  readonly esbuild: BuildOptions['esbuild'];
+  /** The project folder. */
+  readonly source: FileSource;
+  /** The built engine: `dist` of this package. */
+  readonly engine: FileSource;
+  /** Default `project.triangle`. */
+  readonly projectFile?: string;
+  /**
+   * `folder` gives an `index.html` with files beside it, for any web server. `html` gives one HTML
+   * file with everything in it, which also runs when it is opened from the disk. Default `folder`.
+   */
+  readonly shape?: 'folder' | 'html';
+  /** Default the name of the project. */
+  readonly title?: string;
+  /** Path of a picture of the project for the browser's tab. */
+  readonly icon?: string;
+  /** Default the one of the project. */
+  readonly renderer?: NonNullable<ProjectFile['rendering']>['renderer'];
+  /** Lets `Debug` work, and leaves the scripts readable. Default false. */
+  readonly debug?: boolean;
+  /** Default true, and false with `debug`. */
+  readonly minify?: boolean;
+  /** Adds what lets the browser show the original scripts, which are in it as text. Default as `debug`. */
+  readonly sourceMap?: boolean;
+  /**
+   * Leaves out files that no other file names. A name that a script puts together, such as
+   * `level_${number}.scene`, isn't found: list those files under `files` in the project. Default false.
+   */
+  readonly onlyUsedFiles?: boolean;
+}
+
+export interface ExportedGame {
+  /** What to put on a web server, by path. */
+  readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  readonly warnings: readonly string[];
+  /** Files of the project that nothing names. */
+  readonly unused: readonly string[];
+}
+
+/** Thrown when a project has errors. The message lists all of them. */
+export class ExportError extends Error {
+  override readonly name = 'ExportError';
+  readonly problems: readonly Problem[];
+
+  constructor(problems: readonly Problem[]) {
+    super(problems.map(({ message }) => message).join('\n'));
+    this.problems = problems;
+  }
+}
+
+const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
+const quote = (value: string): string => JSON.stringify(value);
+
+export async function exportGame(options: ExportOptions): Promise<ExportedGame> {
+  const { esbuild, source, engine, shape = 'folder', debug = false, renderer } = options;
+  const { projectFile = 'project.triangle', minify = !debug, sourceMap = debug } = options;
+  const game = await readGame({
+    ...{ esbuild, source, projectFile, minify },
+    incline: './engine/incline.js',
+    // One file can't have a map beside it.
+    sourceMap: sourceMap ? (shape === 'html' ? 'inline' : 'separate') : 'none',
+    onlyUsed: options.onlyUsedFiles ?? false,
+    needsGlsl: ({ rendering }) => (renderer ?? rendering.renderer) !== 'webgpu',
+  });
+  const errors = game.problems.filter(({ kind }) => kind === 'error');
+  if (errors.length > 0) throw new ExportError(errors);
+
+  const { project, scripts } = game;
+  const title = options.title ?? project.name;
+  const background = `#${project.display.background.toString(16).padStart(6, '0')}`;
+  // The game finds files by their name alone only if it knows all of them.
+  const changed = { ...game.json, files: [...game.files.keys()].filter((path) => !path.endsWith('.wgsl.glsl')) };
+  const gameFiles = new Map([[projectFile, encode(JSON.stringify(changed))], ...game.files]);
+  const icon = options.icon === undefined ? undefined : gameFiles.get(options.icon);
+  if (options.icon !== undefined && icon === undefined) {
+    throw new Error(`The icon ${options.icon} is not in the project`);
+  }
+  const notices = await engine.read('THIRD-PARTY-NOTICES.txt');
+  if (notices === null) throw new Error('The engine is not built. Run "npm run engine" first');
+  const settings = [
+    ...(renderer === undefined ? [] : [`renderer: ${quote(renderer)}`]),
+    ...(debug ? ['debug: true'] : []),
+  ].map((setting) => `, ${setting}`).join('');
+  const done = { warnings: game.problems.map(({ message }) => message), unused: game.unused };
+
+  if (shape === 'html') {
+    const { code, iconUrl } = await bundlePage({
+      ...{ esbuild, engine, settings, projectFile, minify, scripts: scripts.code, files: gameFiles },
+      icon: options.icon ?? null,
+    });
+    const html = pageHtml({ title, background, icon: iconUrl, start: { code } });
+    return { ...done, files: new Map([['index.html', encode(html)], ['THIRD-PARTY-NOTICES.txt', notices]]) };
+  }
+
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  const address = (path: string): string => path.split('/').map(encodeURIComponent).join('/');
+  const start = `import { runPage } from './engine/page.js';
+import { loadScript } from './scripts.js';
+
+await runPage({ project: ${quote(`game/${address(projectFile)}`)}, loadScript${settings} });
+`;
+  const iconAddress = options.icon === undefined ? null : `game/${address(options.icon)}`;
+  files.set('index.html', encode(pageHtml({ title, background, icon: iconAddress, start: { src: 'start.js' } })));
+  files.set('start.js', encode(start));
+  files.set('scripts.js', encode(scripts.code));
+  if (scripts.map !== null) files.set('scripts.js.map', encode(scripts.map));
+  files.set('THIRD-PARTY-NOTICES.txt', notices);
+  for (const path of await engine.list()) {
+    if (path.endsWith('.txt')) continue;
+    files.set(`engine/${path}`, (await engine.read(path))!);
+  }
+  for (const [path, data] of gameFiles) files.set(`game/${path}`, data);
+  return { ...done, files };
+}

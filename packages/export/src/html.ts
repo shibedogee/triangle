@@ -1,0 +1,56 @@
+/** The HTML of an exported game. */
+
+export interface PageTexts {
+  readonly title: string;
+  /** Behind the game while it loads, and beside it where the page has another shape. */
+  readonly background: string;
+  /** The address of the picture for the browser's tab. */
+  readonly icon: string | null;
+  /** For what comes before the end of the body: the address of the start module, or its code. */
+  readonly start: { readonly src: string } | { readonly code: string };
+}
+
+const escape = (text: string): string =>
+  text.replace(/[&<>"]/g, (sign) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[sign]!);
+
+export function pageHtml({ title, background, icon, start }: PageTexts): string {
+  const inside = 'code' in start;
+  const script = inside
+    ? `<script type="module">\n${start.code.replaceAll('</script', '<\\/script')}\n</script>`
+    : `<script type="module" src="${escape(start.src)}"></script>`;
+  // Browsers don't load modules from a file on the disk, and would only show an empty page.
+  const fileHint = inside
+    ? ''
+    : `
+    <script>
+      if (location.protocol === 'file:') {
+        var message = document.getElementById('message');
+        message.textContent = 'This game has to be opened from a web server, not from a file.';
+        message.hidden = false;
+      }
+    </script>`;
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>${escape(title)}</title>
+    <link rel="icon" href="${icon === null ? 'data:,' : escape(icon)}">
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; overflow: hidden; background: ${background}; }
+      canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+      progress { position: fixed; inset: 0; margin: auto; width: min(60vw, 320px); height: 8px; accent-color: #ffb224; }
+      #message { position: fixed; inset: 0; margin: auto; width: min(90vw, 480px); height: fit-content; padding: 20px; background: #2a181b; color: #ffd9d9; border-radius: 8px; font: 16px/1.4 system-ui, sans-serif; }
+    </style>
+  </head>
+  <body>
+    <canvas tabindex="0" aria-label="${escape(title)}"></canvas>
+    <progress max="1" value="0" aria-label="Loading"></progress>
+    <p id="message" role="alert" hidden></p>
+    <noscript><p style="color: #ffd9d9">This game needs JavaScript.</p></noscript>${fileHint}
+    ${script}
+  </body>
+</html>
+`;
+}

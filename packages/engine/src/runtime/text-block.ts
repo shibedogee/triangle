@@ -1,5 +1,6 @@
 import type { Texture } from '../render/types.ts';
-import { type Assets, kindOf } from './assets.ts';
+import type { Assets } from './assets.ts';
+import { kindOf } from './files/files.ts';
 import type { BitmapFont } from './files/font-file.ts';
 import { MeshBuilder } from './quads.ts';
 

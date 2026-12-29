@@ -5,6 +5,8 @@
   "type": "module",
   "exports": {
     "./incline": "./src/incline.ts",
+    "./files": "./src/files.ts",
+    "./page": "./src/page.ts",
     "./player": "./src/player.ts"
   },
   "dependencies": {

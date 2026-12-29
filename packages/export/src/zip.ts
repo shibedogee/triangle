@@ -1,0 +1,77 @@
+/** Packs files into a zip, with what browsers and Node have built in. */
+
+const TABLE = Uint32Array.from({ length: 256 }, (_, value) => {
+  let crc = value;
+  for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  return crc;
+});
+
+function checksum(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) crc = (crc >>> 8) ^ TABLE[(crc ^ byte) & 0xff]!;
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+  const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** The same date in every zip, so that the same game gives the same file: 1 January 2000. */
+const DATE = ((2000 - 1980) << 9) | (1 << 5) | 1;
+const UTF8 = 1 << 11;
+
+/** Fields of 2 or 4 bytes, one after the other. */
+function record(...fields: readonly (readonly [size: 2 | 4, value: number])[]): Uint8Array {
+  const bytes = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
+  let at = 0;
+  for (const [size, value] of fields) {
+    if (size === 2) bytes.setUint16(at, value, true);
+    else bytes.setUint32(at, value, true);
+    at += size;
+  }
+  return new Uint8Array(bytes.buffer);
+}
+
+export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>): Promise<Uint8Array<ArrayBuffer>> {
+  const parts: Uint8Array[] = [];
+  const list: Uint8Array[] = [];
+  let at = 0;
+  const add = (...bytes: readonly Uint8Array[]): void => {
+    parts.push(...bytes);
+    for (const { length } of bytes) at += length;
+  };
+  for (const [path, data] of files) {
+    const name = new TextEncoder().encode(path);
+    const packed = await deflate(data);
+    // Pictures and sounds are packed already and would only grow.
+    const isSmaller = packed.length < data.length;
+    const body = isSmaller ? packed : data;
+    const shared = [
+      [2, 20],
+      [2, UTF8],
+      [2, isSmaller ? 8 : 0],
+      [2, 0],
+      [2, DATE],
+      [4, checksum(data)],
+      [4, body.length],
+      [4, data.length],
+      [2, name.length],
+      [2, 0],
+    ] as const;
+    list.push(record([4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]), name);
+    add(record([4, 0x04034b50], ...shared), name, body);
+  }
+  const start = at;
+  add(...list);
+  const count = files.size;
+  add(record([4, 0x06054b50], [2, 0], [2, 0], [2, count], [2, count], [4, at - start], [4, start], [2, 0]));
+
+  const all = new Uint8Array(at);
+  let to = 0;
+  for (const part of parts) {
+    all.set(part, to);
+    to += part.length;
+  }
+  return all;
+}

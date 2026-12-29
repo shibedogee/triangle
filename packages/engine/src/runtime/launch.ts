@@ -1,7 +1,8 @@
 import type { AudioOptions, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
 import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
-import { Assets, type AssetSources, fetchFile, fetchJson, kindOf, type LoadScript, urlOf } from './assets.ts';
+import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
+import { kindOf } from './files/files.ts';
 import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './input/dom-input.ts';

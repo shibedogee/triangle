@@ -26,7 +26,7 @@ export interface ExposeOptions {
   readonly choices?: readonly (string | number)[];
   /** What the field holds, where its first value doesn't show it. */
   readonly type?:
-    | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation'
+    | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation' | 'shader'
     | 'color' | 'angle' | 'point' | 'multiline';
 }
 
