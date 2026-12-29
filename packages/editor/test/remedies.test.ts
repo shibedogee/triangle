@@ -8,7 +8,7 @@ import type { Bytes, FileStore } from '../src/project/store.ts';
 import { type About, remediesOf, troublesOf } from '../src/remedies.ts';
 import { untangled } from '../src/scene/fit.ts';
 import { shaderFile } from '../src/shader/by-hand.ts';
-import { openArchive, openShader, project, revealed, revealedSetting, scenePath, selection, SolvableError, toasts, workspace } from '../src/state.ts';
+import { chosenFile, openArchive, openShader, project, revealed, revealedSetting, scenePath, selection, SolvableError, toasts, workspace } from '../src/state.ts';
 
 const PROJECT = { format: 1, name: 'Test', startScene: 'scenes/a.scene', layers: [{ name: 'Front', z: 10 }], input: { actions: { jump: { kind: 'button', bindings: [] } } } };
 const sceneWith = (...nodes: object[]): string => formatJson({ format: 1, name: 'A', nodes });
@@ -134,9 +134,20 @@ describe('names that nothing has', () => {
     expect([workspace.peek(), revealedSetting.peek()]).toEqual(['Settings', 'Input actions']);
   });
 
+  test('a region that a sound lacks is marked by hand, and nearly the right one takes its place', async () => {
+    const own = await open({ 'song.ogg': '', 'hero.ts': "Audio.play('song.ogg', { region: 'Chrous' })" });
+    const place = { path: 'hero.ts', line: 1, column: 1 };
+    const error = new NameError('…', 'region', 'Chrous', ['Chorus'], { file: 'song.ogg' });
+    expect(labels(error, { place })).toEqual(['Change it to “Chorus”', 'Mark “Chrous” in song.ogg']);
+    await press(error, 'Mark “Chrous” in song.ogg', { place });
+    expect([workspace.peek(), chosenFile.peek()]).toEqual(['Audio', 'song.ogg']);
+    await press(error, 'Change it to “Chorus”', { place });
+    expect(own.text('hero.ts')).toContain("'Chorus'");
+  });
+
   test('a node gets the part that its script asks for', async () => {
     await open({ 'hero.ts': '', 'scenes/a.scene': sceneWith({ name: 'Hero' }) });
-    await press(new NameError('…', 'part', 'body', [], 'Hero'), 'Add “Physics body” to Hero', { place: { path: 'hero.ts', line: 1, column: 1 } });
+    await press(new NameError('…', 'part', 'body', [], { node: 'Hero' }), 'Add “Physics body” to Hero', { place: { path: 'hero.ts', line: 1, column: 1 } });
     expect(nodesOf()[0].body).toBeDefined();
   });
 

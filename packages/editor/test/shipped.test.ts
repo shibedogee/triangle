@@ -53,7 +53,8 @@ test.each(Object.keys(projects))('%s has scripts without mistakes, and imports n
   expect(marksIn(files)).toEqual([]);
   const { ignored, warnings } = await buildScripts({ esbuild, dart: dartTools, scripts, read: async (path) => files[path] ?? null, incline: './incline.js' });
   expect([ignored, warnings]).toEqual([[], []]);
-});
+  // Dart's compiler takes some seconds when it runs for the first time.
+}, 30_000);
 
 // They run just as well, so there is nothing to mark, though much less is known about them.
 test.each(Object.keys(projects))('the TypeScript in %s has no marks as JavaScript either', async (name) => {

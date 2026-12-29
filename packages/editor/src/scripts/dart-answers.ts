@@ -441,16 +441,20 @@ function placeIn(view: string, owner: string | null, name: string): number | nul
   return at < 0 ? null : at;
 }
 
-/** A call of Incline in which a text is being written, as TypeScript has it: `this.find("` for `find('`. */
+/**
+ * A call of Incline in which a text is being written, as TypeScript has it: `this.find("` for `find('`, and
+ * `Audio.play('a.ogg', { bus: "` for `Audio.play('a.ogg', bus: '`.
+ */
 function callBefore(before: string, library: DartLibrary): { readonly code: string; readonly at: number } | null {
-  const [, chain, given = ''] = /((?:[\w$]+[?!]?\.)*[\w$]+)(?:<[\w$<>, ]*>)?\(\s*(?:'[^']*'\s*,\s*)*['"]([^'"]*)$/.exec(before) ?? [];
+  const [, chain, first = '', setting, given = ''] = /((?:[\w$]+[?!]?\.)*[\w$]+)(?:<[\w$<>, ]*>)?\(\s*((?:'[^']*'\s*,\s*)*)(?:\w+:\s*(?:'[^']*'|[^,()'"]+)\s*,\s*)*(?:(\w+):\s*)?['"]([^'"]*)$/.exec(before) ?? [];
   if (chain === undefined) return null;
   const words = chain.replaceAll(/[?!]/g, '');
-  const [first] = words.split('.') as [string];
-  const start = library.nodes.get('Node2D')?.has(first) ? `this.${words}` : /^[A-Z]/.test(first) && library.names.has(first) ? words : null;
+  const [name] = words.split('.') as [string];
+  // Whatever a sound is kept in, only sounds go to a text.
+  const start = words.endsWith('.goTo') ? 'Audio.play("").goTo' : library.nodes.get('Node2D')?.has(name) ? `this.${words}` : /^[A-Z]/.test(name) && library.names.has(name) ? words : null;
   if (start === null) return null;
-  const code = `export default class extends Node2D { onReady() { ${start}("`;
-  return { code: `${code}${given}"); } }\n`, at: code.length + given.length };
+  const code = `export default class extends Node2D { onReady() { ${start}(${setting === undefined ? '' : `${first}{ ${setting}: `}"`;
+  return { code: `${code}${given}"${setting === undefined ? '' : ' }'}); } }\n`, at: code.length + given.length };
 }
 
 /** One for all projects, since it takes a while to start. */

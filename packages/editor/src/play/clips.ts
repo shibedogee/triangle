@@ -1,6 +1,6 @@
 /** Plays single clips of the project in the editor, through its mixer. So they are heard as in the game. */
 import { batch, signal } from '@preact/signals';
-import { type AudioSystem, type BusDef, type ClipDef, createAudio, type MasterDef, type MixerDef, type SyncedTrackDef, type SyncedTracks, type Tempo, TempoMap, tempoOf } from 'triangle/editor';
+import { type AudioSystem, type BusDef, type ClipDef, createAudio, type MasterDef, type MixerDef, type RegionSpan, type SyncedTrackDef, type SyncedTracks, type Tempo, TempoMap, tempoOf } from 'triangle/editor';
 import type { OpenProject } from '../project/project.ts';
 import { toWav } from '../project/wav.ts';
 import { project } from '../state.ts';
@@ -11,6 +11,8 @@ interface Playing {
   readonly path: string;
   readonly voice: SyncedTracks;
   readonly beats: string | null;
+  /** Null if all of the clip plays. `span` is where the region was when it was last looked at. */
+  readonly region: { readonly name: string; span: RegionSpan } | null;
 }
 
 export const playing = signal<Playing | null>(null);
@@ -19,7 +21,7 @@ export const withBeats = signal(false);
 /** Counts pictures while something plays, for the meters and the line of the clip. */
 export const beat = signal(0);
 /** The clip that plays as soon as it can: when it is loaded, or when its line is let go. */
-const waiting = signal<{ readonly path: string; readonly loop: boolean } | null>(null);
+const waiting = signal<{ readonly path: string; readonly loop: boolean; readonly region: string | null } | null>(null);
 /** Where the line of a clip stands while it doesn't play. All others are at their start. */
 const rest = signal({ path: '', time: 0 });
 
@@ -69,6 +71,17 @@ export function closeSound(): void {
 
 /** Whether a clip would sound different if it were played anew. */
 export const isOutdated = ({ path, beats }: Playing): boolean => system?.key !== JSON.stringify(mixerOf(project.peek()!)) || tempoToHear(path) !== beats;
+
+const spanOf = (path: string, region: string | null): RegionSpan | undefined => (region === null ? undefined : project.peek()!.settings.value.peek().audio?.clips?.[path]?.regions?.[region]);
+
+/** A region that plays and was moved in the meantime goes on in its new place: at its end, or at once if that has passed. */
+export function followRegion({ path, voice, region }: Playing): void {
+  if (region === null) return;
+  const span = spanOf(path, region.name);
+  if (span === undefined || (span.from === region.span.from && span.to === region.span.to)) return;
+  region.span = span;
+  voice.goTo({ from: span.from, to: span.to }, { leaveAt: (place) => Math.max(place, span.to) });
+}
 
 /** What the meters show: the clip that is played here, or else the game that runs. */
 export async function heard(): Promise<Pick<AudioSystem, 'bus' | 'master'> | null> {
@@ -133,13 +146,14 @@ async function tracksOf(audio: AudioSystem, path: string, beats: string | null):
   return [track, { clip, bus: 'SFX' }];
 }
 
-export async function playClip(path: string, loop = false, from = 0): Promise<void> {
+/** Plays a clip, or a region of it, from a place on. */
+export async function playClip(path: string, loop = false, from = 0, region: string | null = null): Promise<void> {
   if (playing.peek()?.path !== path) {
     pause();
     rest.value = { path, time: from };
   }
   const call = ++calls;
-  waiting.value = { path, loop };
+  waiting.value = { path, loop, region };
   try {
     const beats = tempoToHear(path);
     const audio = await sound(path);
@@ -147,18 +161,20 @@ export async function playClip(path: string, loop = false, from = 0): Promise<vo
     if (call !== calls) return;
     // The line may have been moved in the meantime.
     const start = placeOf(path);
+    const span = spanOf(path, region);
     playing.peek()?.voice.stop();
-    const voice = audio.playSynced(tracks, { from: start, loop });
+    const voice = audio.playSynced(tracks, { from: start, loop, ...(span && { region: { from: span.from, to: span.to } }) });
     // After its end there is nothing to hear.
-    if (start > voice.duration - 0.01) voice.time = 0;
-    playing.value = { path, voice, beats };
+    const [first, last] = [span?.from ?? 0, Math.min(span?.to ?? Infinity, voice.duration)];
+    if (start > last - 0.01) voice.time = first;
+    playing.value = { path, voice, beats, region: span ? { name: region!, span } : null };
     const step = (ms = performance.now()): void => {
       if (playing.peek()?.voice !== voice) return;
       audio.beginFrame(ms);
       audio.update({ x: 0, y: 0 });
       beat.value += 1;
       if (voice.playing) requestAnimationFrame(step);
-      else batch(() => { playing.value = null; rest.value = { path, time: 0 }; });
+      else batch(() => { playing.value = null; rest.value = { path, time: first }; });
     };
     requestAnimationFrame(step);
   } finally {
@@ -168,6 +184,21 @@ export async function playClip(path: string, loop = false, from = 0): Promise<vo
 
 /** Whether a clip plays or is about to. */
 export const isOn = (path: string): boolean => playing.value?.path === path || waiting.value?.path === path;
+
+/** Whether only this region of it does. */
+export const isRegionOn = (path: string, region: string): boolean => {
+  const [next, now] = [waiting.value, playing.value];
+  return next === null ? now?.path === path && now.region?.name === region : next.path === path && next.region === region;
+};
+
+/** Plays a region from its start, or from a place in it, or pauses it. */
+export async function toggleRegion(path: string, region: string, loop = false, from = spanOf(path, region)!.from): Promise<void> {
+  if (isRegionOn(path, region)) return pause();
+  // Whatever plays ends, so that the line can go to the region.
+  pause();
+  moveLine(path, from);
+  await playClip(path, loop, from, region);
+}
 
 /** Its line stays where it is. */
 function pause(): void {
@@ -220,7 +251,7 @@ const BIT = 120;
  */
 export function holdLine(path: string): (mayGoOn: boolean) => void {
   const now = playing.peek();
-  const after = now?.path === path ? { path, loop: now.voice.loop } : waiting.peek()?.path === path ? waiting.peek() : null;
+  const after = now?.path === path ? { path, loop: now.voice.loop, region: now.region?.name ?? null } : waiting.peek()?.path === path ? waiting.peek() : null;
   const time = placeOf(path);
   batch(() => {
     pause();
@@ -252,7 +283,10 @@ export function holdLine(path: string): (mayGoOn: boolean) => void {
     bit?.stop(BIT / 2000);
     // It may have been paused since.
     if (after === null || waiting.peek() !== after) return;
-    if (mayGoOn) void playClip(path, after.loop, rest.peek().time);
+    // Beside its region, the rest of the clip is what someone wants to hear.
+    const { time } = rest.peek();
+    const span = spanOf(path, after.region);
+    if (mayGoOn) void playClip(path, after.loop, time, span !== undefined && time >= span.from && time < span.to ? after.region : null);
     else waiting.value = null;
   };
 }

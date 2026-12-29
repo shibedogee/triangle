@@ -8,7 +8,7 @@ export type PartName =
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
-  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges' | 'layers';
+  | 'loop' | 'rect' | 'layer' | 'bus' | 'region' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges' | 'layers';
 
 export interface Field {
   readonly key: string;
@@ -185,7 +185,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   audio: {
     label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', icon: 'emitter', needs: ['sound'], create: (clip) => ({ clip }),
     fields: [
-      file('clip', 'Clip', 'sound'), { key: 'bus', label: 'Bus', kind: 'bus' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
+      file('clip', 'Clip', 'sound'), { key: 'region', label: 'Region', kind: 'region', tip: 'Plays only this part of the clip. Parts are marked in the Audio sheet' }, { key: 'bus', label: 'Bus', kind: 'bus' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
       boolean('loop', 'Loop', false), boolean('autoplay', 'Autoplay', false), boolean('spatial', 'Quieter far away', true),
       number('minDistance', 'Full up to', 2, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }), number('maxDistance', 'Silent from', 20, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }),
     ],

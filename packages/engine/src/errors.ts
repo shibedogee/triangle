@@ -12,15 +12,17 @@ export interface Unknown {
   readonly known: readonly string[];
   /** The node that should have it, for its parts. */
   readonly node?: string;
+  /** The file that should have it, for the regions of a clip. */
+  readonly file?: string;
 }
 
 /** Thrown for a name that a script or a file uses and that nothing has. */
 export class NameError extends Error {
   readonly unknown: Unknown;
 
-  constructor(message: string, kind: Named, name: string, known: Iterable<string>, node?: string) {
+  constructor(message: string, kind: Named, name: string, known: Iterable<string>, owner: Pick<Unknown, 'node' | 'file'> = {}) {
     super(message);
-    this.unknown = { kind, name, known: [...known], ...(node !== undefined && { node }) };
+    this.unknown = { kind, name, known: [...known], ...owner };
   }
 }
 

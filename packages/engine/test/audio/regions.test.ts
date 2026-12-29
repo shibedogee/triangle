@@ -44,7 +44,7 @@ test('a wrong name says which there are, so that the editor can offer them', () 
   }
   expect(error).toBeInstanceOf(NameError);
   expect((error as NameError).message).toBe('"song.ogg" has no region "Chorus". Its regions are: verse, chorus, fill, end');
-  expect((error as NameError).unknown).toEqual({ kind: 'region', name: 'Chorus', known: ['verse', 'chorus', 'fill', 'end'] });
+  expect((error as NameError).unknown).toEqual({ kind: 'region', name: 'Chorus', known: ['verse', 'chorus', 'fill', 'end'], file: 'song.ogg' });
   expect(() => findRegion('chorus', ['plain.ogg'], MIXER)).toThrow('It has none. Mark it in the Audio sheet');
   expect(() => findRegion('toString', ['song.ogg'], MIXER)).toThrow('has no region "toString"');
   expect(() => findRegion({ from: 2, to: 2 }, ['song.ogg'], MIXER)).toThrow('not from 2 to 2');
@@ -60,7 +60,7 @@ test('it tells what begins and what ends, with those that end first', () => {
   expect(go(heard(0, 1))).toEqual(['+verse']);
   expect(go(heard(1, 2))).toEqual([]);
   expect(go(heard(2, 4.5))).toEqual(['+fill', '-verse', '+chorus']);
-  expect(go(heard(4.5, 7))).toEqual(['-chorus', '-fill']);
+  expect(go(heard(4.5, 7))).toEqual(['-fill', '-chorus']);
   expect(end()).toEqual([]);
 });
 

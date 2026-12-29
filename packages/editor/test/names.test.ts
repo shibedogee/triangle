@@ -28,6 +28,13 @@ test('the textures of cameras are offered along with the files', () => {
   expect(file).toContain(`assets: "a.scene" | "b.png" | "camera:Map";`);
 });
 
+test('the regions of all sounds are offered, and their events tell what they are about', () => {
+  const audio = { clips: { 'a.ogg': { regions: { intro: { from: 0, to: 1 }, 'the end': { from: 1, to: 2, event: 'over' } } }, 'b.ogg': {}, 'c.ogg': { regions: { intro: { from: 2, to: 3, event: 'over' } } } } };
+  const file = namesFile({ format: 1, name: 'Test', startScene: 'a.scene', display: {}, audio }, [], new Map());
+  expect(file).toContain('    regions: "intro" | "the end";');
+  expect(file).toContain(`  interface GameEvents {\n    "over": import('incline').RegionEvent;\n  }`);
+});
+
 test('nodes with a script are known as its class, if it is there, and all others by their names only', () => {
   const scenes = new Map([
     ['a.scene', scene(

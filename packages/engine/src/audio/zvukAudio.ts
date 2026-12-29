@@ -36,8 +36,13 @@ import { hear, leastOf, PlayingVoice } from './voice.ts';
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const;
 
 const DEFAULT_VOICES = 16;
-/** A single sound is there this many seconds after it was asked for. Nothing has to be in step with it, so it needn't wait longer. */
+/**
+ * A single sound is there this many seconds after it was asked for. Nothing has to be in step with it, so it needn't wait
+ * longer. What Firefox is asked for begins 19 to 40 ms later, and then its end would be cut off. It is the
+ * one that tells of no base latency, and has to wait as long as songs do.
+ */
 const VOICE_LEAD = 0.01;
+const voiceLead = ({ baseLatency }: AudioContext): { readonly lead?: number } => (baseLatency > 0 ? { lead: VOICE_LEAD } : {});
 
 const ignore = (): void => {};
 
@@ -408,7 +413,7 @@ class ZvukAudio implements AudioSystem {
           const { input } = this.#engine.bus(bus.name);
           const track = { clip, name: clip, bus, input, volume: heard.gain, pan: heard.pan, muted: false, load: () => this.#sounds.buffer(clip) };
           const from = options.from === undefined ? {} : { from: Math.max(options.from, 0) };
-          tracks = this.#open([track], region, { ...{ volume, loop, fadeIn }, speed: pitch, when: startsAt, lead: VOICE_LEAD, ...from });
+          tracks = this.#open([track], region, { ...{ volume, loop, fadeIn }, speed: pitch, when: startsAt, ...voiceLead(this.#context), ...from });
           source = new RegionSource(tracks, { tempo: (when) => this.#beatsOf(clip, when), now });
         } else {
           const from = Math.min(Math.max(options.from ?? 0, 0), duration);

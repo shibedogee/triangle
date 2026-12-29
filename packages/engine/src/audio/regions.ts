@@ -40,7 +40,7 @@ export function findRegion(region: string | RegionSpan, clips: readonly string[]
   }
   const known = clips.flatMap((clip) => Object.keys(mixer.clips[clip]?.regions ?? {}));
   const those = known.length === 0 ? 'It has none. Mark it in the Audio sheet' : `Its regions are: ${known.join(', ')}`;
-  throw new NameError(`"${clips[0]}" has no region "${name}". ${those}`, 'region', name, known);
+  throw new NameError(`"${clips[0]}" has no region "${name}". ${those}`, 'region', name, known, { file: clips[0]! });
 }
 
 export interface Passed {

@@ -300,6 +300,77 @@ For a character that goes limp, give its parts bodies whose `enabled` is false, 
 play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
 same in all languages.
 
+### Regions of a sound
+
+A region is a part of a sound with a name, such as the chorus of a song. The Audio sheet marks it: drag over the sound wave, or in the
+lane above it. A sound can have any number of regions, and they can overlap. Scripts play one by its name, go from
+one to another, and hear when the sound comes to one that has an event.
+
+    // TypeScript
+    export default class Music extends Node2D {
+      private music!: Voice;
+
+      override onReady() {
+        this.music = this.own(Audio.play('theme.ogg', { region: 'calm', loop: true }));
+        this.own(Events.on('drums', ({ entered }) => { this.find('Lights')!.visible = entered; }));
+      }
+
+      fight() {
+        this.music.goTo('fight', { when: 'bar' });
+      }
+
+      win() {
+        this.music.goTo('fanfare', { when: 'end', loop: false });
+      }
+    }
+
+    // JavaScript: the same, without `private`, `override`, `!` and the types
+    music = null;
+
+    # CoffeeScript
+    #** Plays the music of the level, and lights it.
+    export default class Music extends Node2D
+      onReady: ->
+        @music = @own Audio.play 'theme.ogg', region: 'calm', loop: true
+        @own Events.on 'drums', ({ entered }) => @find('Lights').visible = entered
+
+      #** From the next bar on.
+      fight: -> @music.goTo 'fight', when: 'bar'
+
+      win: -> @music.goTo 'fanfare', when: 'end', loop: false
+
+    // Dart
+    class Music extends Node2D {
+      late final Voice music;
+
+      @override
+      void onReady() {
+        music = own(Audio.play('theme.ogg', region: 'calm', loop: true));
+        own(Events.on('drums', (event) => find('Lights')!.visible = event['entered']));
+      }
+
+      void fight() => music.goTo('fight', when: .bar);
+
+      void win() => music.goTo('fanfare', when: .end, loop: false);
+    }
+
+- **Playing.** `region` is an option of `Audio.play`, `playMusic` and `playSynced`, and of an audio emitter, where the
+  inspector lists the regions of its clip. `loop` then repeats just the region. A part without a name works as well:
+  `region: { from: 2, to: 3.5 }`, in seconds.
+- **Going on.** `goTo` changes from one region to another without a gap: `now`, on the next `beat` or `bar`, or at the `end` of
+  the region that plays. Beats and bars need a tempo in the Audio sheet. `loop` stays as it was, unless the call says otherwise.
+- **Events.** The Audio sheet gives a region its event. It is sent through `Events` when the player hears the sound come into the region,
+  with `entered: true`, and with `entered: false` when it leaves it. `region`, `clip` and `sound` say which it was. A
+  sound also leaves its regions when it ends or is stopped, but not each time that it repeats in one. Several regions can have the same event.
+- **Repeating.** A region repeats on the exact sample. If its end doesn't fit its start, that is heard as a click or a pause.
+  The Audio sheet says so and offers another end.
+- Trimming a sound in the editor moves its regions along. A file that is exchanged for another keeps them where they were.
+- `sound.region` is the name of the region that is heard, or null.
+
+What differs between the languages: in TypeScript, JavaScript and CoffeeScript the event is an object that can be taken apart, `({ region, entered })`.
+In Dart it is a map: `event['region']`, `event['entered']`, and `event['sound'] as Voice`, or `as Song` for `playSynced`. A part
+without a name is `RegionSpan(from: 2, to: 3.5)` there, and the places to go on are `RegionStart.bar`, or `.bar` for short.
+
 ### Games to a rhythm
 
 `Audio.playSynced` plays several clips as one song. They wait for each other to load, start on the same sample, and
@@ -742,6 +813,7 @@ This is the same in all four languages.
 - `onReady`, `onUpdate`, `onClick` and the like on a script are methods to write. `thing.onX(listener)` on
   anything else adds a listener and returns a function that removes it.
 - `this.own(…)` ends a listener, tween or voice together with the node.
+- Hooks can wait for something, but the game doesn't wait for them. See [Hooks that wait](#hooks-that-wait).
 - `find` returns null if there is nothing. A part such as `this.sprite` throws if it is missing,
   and `this.has('sprite')` checks.
 - Calls take x and y as two numbers. Options take `{ x, y }` or `[x, y]`.
@@ -750,6 +822,68 @@ This is the same in all four languages.
   game runs. A project for WebGL2 only can have shaders in GLSL too, see "Shaders in GLSL".
 - Incline is there without an import. Scripts can import other scripts of the project, its `.json` files, and modules
   from an `https://` address. They can't import npm packages by name.
+
+### Hooks that wait
+
+Each hook can be `async` and use `await`. The game goes on in the meantime:
+
+- `onUpdate`, `onContact` and the others are called while `onReady` still waits. If they need what it
+  waits for, they have to check that it is there.
+- The nodes above don't wait either: their `onReady` runs right after the first `await` of this one, in the same frame.
+- What a scene uses is loaded before `onReady`, also the prefabs, images, sounds, fonts and shaders in exposed fields.
+  `await Assets.load(…)` is only for files that a script picks by itself.
+- `await this.wait(1)` and `await this.nextFrame()` end with the node: if it is destroyed, the code after them
+  never runs. After any other `await`, such as that of `Assets.load`, look at `this.alive`.
+- An error after an `await` is reported like any other, with the script, the hook and the line. That needs the
+  promise: an `async` method that a hook calls without `await` or `return` is on its own. The console of the editor shows its error with
+  the line, but not from which node it came.
+
+      // TypeScript. JavaScript is the same without `private`, `override` and the types
+      export default class Boss extends Node2D {
+        private isReady = false;
+
+        override async onReady() {
+          await Assets.load('music/boss.ogg');
+          if (!this.alive) return;
+          this.own(Audio.play('music/boss.ogg', { loop: true }));
+          this.isReady = true;
+        }
+
+        override onUpdate(dt: number) {
+          if (this.isReady) this.rotation += dt;
+        }
+      }
+
+      # CoffeeScript has no word for it: `await` in a method is enough
+      export default class Boss extends Node2D
+        #** Whether the music is loaded.
+        isReady: false
+
+        onReady: ->
+          await Assets.load 'music/boss.ogg'
+          return unless @alive
+          @own Audio.play 'music/boss.ogg', loop: true
+          @isReady = true
+
+        onUpdate: (dt) -> @rotation += dt if @isReady
+
+      // Dart: the method returns a Future, and `async` stands behind its ()
+      class Boss extends Node2D {
+        bool isReady = false;
+
+        @override
+        Future<void> onReady() async {
+          await Assets.load(['music/boss.ogg']);
+          if (!alive) return;
+          own(Audio.play('music/boss.ogg', loop: true));
+          isReady = true;
+        }
+
+        @override
+        void onUpdate(double dt) {
+          if (isReady) rotation += dt;
+        }
+      }
 
 ## The four languages
 
@@ -873,7 +1007,7 @@ Good to know for Dart:
 - Everything of Incline is there without an import, and so is `dart:math`. Other libraries of Dart, such as `dart:async`, are imported by hand. Packages from
   pub.dev can't be used.
 - A constructor can't ask for anything, since the scene makes the node.
-- `await` works in hooks as well: `Future<void> onReady() async { … }`.
+- `await` works in hooks as well: `Future<void> onReady() async { … }`. See [Hooks that wait](#hooks-that-wait).
 - `Signal<int>` is a class, so `final died = Signal<int>();` makes one. One without a value is `Signal<void>()`, with `emit(null)` and `on((_) { … })`.
 - The script editor has Dart's own language server: completion, help, errors with fixes, renaming and uses over all languages, formatting in the usual style of Dart.
 - An exported game has the license of Dart in `THIRD-PARTY-NOTICES.txt`, and is about 20 KB larger.
@@ -932,6 +1066,8 @@ Changed before v1.0:
 
 New:
 
+- Regions of sounds: `region` and `goTo`, and events when a sound comes to one. See [Regions of a sound](#regions-of-a-sound). The same calls
+  in all four languages. Only what the event brings looks different in Dart.
 - `Audio.master.ceiling`, how loud the game can get, and `Audio.master.reduction`, how much the limiter takes off now.
   The same in all three languages.
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin

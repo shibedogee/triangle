@@ -130,7 +130,11 @@ abstract class SceneNode extends Scripted {
 
   _SceneNodeJs get _sceneNode => _SceneNodeJs._(js);
 
-  /// Called once, when all nodes of the scene exist. Nodes below this one come first.
+  /// Called once, when all nodes of the scene exist. Nodes below this one come first. What the scene
+  /// uses is loaded by then, so `await Assets.load(…)` is only for files that a script picks itself.
+  ///
+  /// It can be `async`, as all hooks can, but the game doesn't wait for it: `onUpdate` begins with the
+  /// next frame, also while `onReady` still waits for something.
   void onReady() => inherited('onReady');
 
   /// Called before each picture. `dt` is the time since the last one, in seconds.

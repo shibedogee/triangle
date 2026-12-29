@@ -135,7 +135,13 @@ export declare abstract class SceneNode {
 
   // ---- Hooks: write a method with this name to use one ----
 
-  /** Called once, when all nodes of the scene exist. Nodes below this one come first. */
+  /**
+   * Called once, when all nodes of the scene exist. Nodes below this one come first. What the scene
+   * uses is loaded by then, so `await Assets.load(…)` is only for files that a script picks itself.
+   *
+   * It can be `async`, as all hooks can, but the game doesn't wait for it: `onUpdate` begins with the
+   * next frame, also while `onReady` still waits for something.
+   */
   onReady(): void;
   /** Called before each picture. `dt` is the time since the last one, in seconds. */
   onUpdate(dt: number): void;
