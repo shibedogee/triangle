@@ -420,6 +420,8 @@ Changed before v1.0:
   editor converts a project when it opens it, scripts in all three languages included, and keeps a copy of how it was.
 - `SceneNode` is what a `Node2D` and an element have in common, such as `name`, `visible`, `find` and the hooks.
 - In a class body of CoffeeScript, `visible: false` works. Before, the script failed when it was loaded.
+- A shape of the kind `polygon` can have dents and any number of points. It had to be convex, with up to 8. In queries
+  it still has to be. This is the same in TypeScript, JavaScript and CoffeeScript.
 
 New:
 
