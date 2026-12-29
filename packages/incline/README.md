@@ -4,10 +4,18 @@ Incline is everything of the engine that game scripts can reach. The engine has 
 `types/` describes it, one file per area, with a comment on every call. The script editor can use
 these files for completion and errors.
 
-    import { Node2D, Input, Audio, expose } from 'incline';
+Scripts have all of it without importing it, in TypeScript, JavaScript and CoffeeScript:
+
+    export default class Coin extends Node2D {
+      onReady() { Audio.play('coin.wav'); }
+    }
+
+[`names.md`](names.md) lists every name by area. The Script sheet of the editor shows it under "All names of the
+engine", and its completion offers them all. [Names without an import](#names-without-an-import) has the rules.
 
 `npm run typecheck` compares these files with the engine, in both directions: a call that only one
-of them has, or that takes something else, is an error. It also checks the samples.
+of them has, or that takes something else, is an error. After a change of `types`, `npm run names -w incline`
+writes `names.md` again. The samples are checked by `packages/editor/test/shipped.test.ts`.
 
 ## Areas
 
@@ -330,6 +338,52 @@ In scene and prefab files, `type` says what a node is, and the settings have the
 
     { "name": "Start", "type": "Button", "anchor": "center", "width": 200, "text": "Start" }
 
+## Names without an import
+
+The build gives a script what it uses of Incline, as if the script had imported it. So these names aren't on
+`window`, and nothing changes for the page around the game. The rules are the same in all three languages:
+
+- What a script makes or imports itself wins: a class called `Label`, a parameter called `Input`, or
+  `import { Audio } from './audio.js'`.
+- `Audio` and `Navigation` are names of the browser, too. Scripts get those of Incline, and `window.Audio` is the
+  browser's. A library that is copied into the project and uses the browser's `Audio` needs that change, or can be
+  imported from an `https://` address, where nothing is added.
+- Other scripts of the project and modules from an `https://` address are imported by hand, as always.
+- `import { Node2D } from 'incline'` still works, but isn't needed. The console then says once for each script:
+  "Engine classes are already imported, so this is ignored." It is no error and no warning.
+- An import that gives a new name does have a use, so nothing is said about it: `import { Audio as Sound } from
+  'incline'`, or `import * as incline from 'incline'`.
+- Types such as `RouteMap` are there as well: in TypeScript, and in the comments of the other two languages.
+
+Programs outside of Triangle, such as `tsc` or another code editor, don't know about this. For them, scripts can go on
+importing Incline.
+
+## Comments that describe
+
+A comment that begins with `**` describes what is right below it: a field, a method, a function, a class or a variable.
+The script editor shows it where the name is used and offered, also in a script in another language. For a field
+that the inspector shows, it is the tooltip there, unless the field has a `tooltip` of its own.
+
+    // TypeScript and JavaScript
+    /** Speed in meters per second. */
+    @expose speed = 5;
+
+    # CoffeeScript
+    @exposed: ['speed']
+    #** Speed in meters per second.
+    speed: 5
+
+    ###**
+    Hurts the player.
+    @param {number} amount How much.
+    ###
+    hurt: (amount) -> @health -= amount
+
+The differences are only in how a comment is written. CoffeeScript has `#**` for a line, also for several below each
+other, and `###**` to `###` for longer texts. Its usual `###*` means the same. Tags such as `@param` work in all
+three languages. In JavaScript and CoffeeScript, `@param` and `@type` also say what something is, which TypeScript writes in
+the code. The comments never change how a script runs.
+
 ## The shape of the picture
 
 The project settings say what a game does on a screen of another shape than its resolution:
@@ -378,8 +432,8 @@ The calls are the same in all three. CoffeeScript needs the fat arrow `=>`, or t
 - Scripts never see objects of PixiJS, zvuk or Box2D, so each of them can be replaced.
 - Shaders are files, written once in WGSL. The editor makes the GLSL, so it can't be done while the
   game runs.
-- Scripts can import `incline`, other scripts of the project, its `.json` files, and modules from an
-  `https://` address. They can't import npm packages by name.
+- Incline is there without an import. Scripts can import other scripts of the project, its `.json` files, and modules
+  from an `https://` address. They can't import npm packages by name.
 
 ## The three languages
 
@@ -399,10 +453,12 @@ What is different:
 | `get` and `set` in a class | yes | yes | No. It can use those of the engine and of other scripts. |
 | Types | Written in the script. Building only takes them out. | From comments (`/** @type … */`), if you like | From comments (`###* @type … ###`), if you like |
 | What may be null, such as the result of `find` | The script editor wants a check or a `!` | It doesn't ask | It doesn't ask |
+| Comments that describe what is below them | `/** … */` | the same | `#** …`, `###** … ###` or `###* … ###` |
 | `await this.wait(1)` | in a method marked `async` | the same | In any method: `await @wait 1` |
 
 The same in all three, though it may look otherwise:
 
+- All names of Incline are there without an import.
 - Messages with `Host`: what is sent goes through JSON in each of them, so a `Vec2` or a `Date` arrives as a
   plain object or a text. In CoffeeScript: `@own Host.on 'kick', ({x, y}) => @body.applyImpulse x, y`.
 - Each node has its own lists and objects, also those that a CoffeeScript class body makes with
@@ -411,8 +467,7 @@ The same in all three, though it may look otherwise:
 - The inspector goes by the first value of a field and by `type` in its settings, not by a type that
   is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
   `@expose({ type: 'node' })`.
-- Building a game doesn't stop at type errors. The script editor finds them, in all three languages, and so
-  does `tsc` in TypeScript and JavaScript.
+- Building a game doesn't stop at type errors. The script editor finds them, in all three languages.
 - The parameters of hooks need no types: the script editor knows that the `dt` of `onUpdate` is a number.
 
 Good to know for CoffeeScript:
@@ -421,17 +476,17 @@ Good to know for CoffeeScript:
   the node in them.
 - In a class body, `speed: 5` makes a field. `speed = 5` only makes a variable, which `@speed`
   doesn't find.
-- Types go into block comments with a star. TypeScript reads them, so the script editor does too:
+- Types go into comments that begin with stars, `###* … ###` or `#** …`. TypeScript reads them, so the script editor does too:
 
       ###* @type {Enemy | null} ###
       target: null
 
-      ###* @param {number} amount ###
+      #** @param {number} amount
       hurt: (amount) -> @health -= amount
 
 - Write a space after `<`. CoffeeScript reads `a <b` as the start of an HTML tag (JSX), which scripts can't have in
   any of the three languages. The script editor and the build say so.
-- The script editor does the same for all three languages: colors, also for the names of Incline, completion with imports, help, errors, fixes,
+- The script editor does the same for all three languages: colors, also for the names of Incline, completion, help, errors, fixes,
   renaming, finding uses and formatting. A script in CoffeeScript can only be formatted when it has no mistake in its
   grammar, because spaces mean something there. `tsc` can't read CoffeeScript, so outside the editor nothing checks it.
 
@@ -478,6 +533,7 @@ Renamed or different:
 
 Changed before v1.0:
 
+- Scripts have all names without importing them, in all three languages. Scripts that import them go on working.
 - `Agent.grid` is now `Agent.map`, since it can also be a navigation mesh or your own points. If it is null, the agent takes the
   navigation mesh of the scene. Before, it went straight ahead. Scripts that set `agent.grid` have to say `agent.map`.
 - An agent on the way looks for another way when the map changes or when it is pushed aside.
@@ -524,5 +580,6 @@ New:
 - Left out on purpose: networking (scripts can use the browser's `fetch` and `WebSocket`),
   translation of texts, and pictures that bend with bones.
 - `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.
-- The CoffeeScript samples aren't checked by `tsc`, but by `packages/editor/test/coffee-answers.test.ts`, with what
-  the script editor uses. `packages/scripts/test` runs scripts in all three languages.
+- The samples aren't checked by `tsc`, which doesn't know names without an import, but by
+  `packages/editor/test/shipped.test.ts`, with what the script editor uses. So are the scripts of the templates and
+  example games. `packages/scripts/test` runs scripts in all three languages.

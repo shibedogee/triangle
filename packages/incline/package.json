@@ -6,6 +6,9 @@
   "type": "module",
   "description": "Incline, the API that game scripts use.",
   "exports": "./src/index.ts",
+  "scripts": {
+    "names": "node make-names.ts"
+  },
   "dependencies": {
     "triangle": "^0.1.0"
   }

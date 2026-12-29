@@ -474,7 +474,7 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
   start: (types) => {
     for (const [name, text] of Object.entries(types)) {
       put(`/${name}`, text);
-      if (name.startsWith('incline/')) for (const [each, about] of namesIn(text)) incline.set(each, about);
+      if (/^incline\/.*\.d\.ts$/.test(name)) for (const [each, about] of namesIn(text)) incline.set(each, about);
     }
     put(HELPERS_FILE, HELPERS);
     return null;

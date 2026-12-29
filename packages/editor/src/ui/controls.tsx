@@ -179,7 +179,7 @@ export function Row({ label, children, changed, title, onReset, mark }: { label?
   return (
     <div class="row" title={title}>
       {label !== undefined && (
-        <span class={`label ${changed ? 'changed' : ''}`} onDblClick={onReset} title={changed && onReset ? 'Double-click to go back to the first value' : title}>{label}</span>
+        <span class={`label ${changed ? 'changed' : ''}`} onDblClick={onReset} title={[title, changed && onReset ? 'Double-click to go back to the first value' : ''].filter(Boolean).join('\n\n') || undefined}>{label}</span>
       )}
       {children}
       {mark}

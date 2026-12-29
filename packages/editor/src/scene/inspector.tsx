@@ -9,6 +9,7 @@ import { type EditNode, isEqual, pathOf, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { active, addNode, askName, attempt, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
+import { withDocs } from '../scripts/language.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
@@ -429,7 +430,12 @@ function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; sc
   useEffect(() => {
     if (file === undefined || !project.peek()!.has(file)) return;
     let isOver = false;
-    exposedOf(file).then((list) => { if (!isOver) { setFields(list); setError(null); } }, (reason: unknown) => { if (!isOver) setError(messageOf(reason)); });
+    exposedOf(file).then((list) => {
+      if (isOver) return;
+      setFields(list);
+      setError(null);
+      withDocs(file, list).then((next) => { if (!isOver) setFields(next); }).catch(console.warn);
+    }, (reason: unknown) => { if (!isOver) setError(messageOf(reason)); });
     baseOf(file).then((name) => { if (!isOver) setBase(name); }, () => { if (!isOver) setBase(null); });
     return () => { isOver = true; };
   }, [file, builds, problems.value]);

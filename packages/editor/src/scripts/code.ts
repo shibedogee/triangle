@@ -36,6 +36,7 @@ const theme = EditorView.theme({
 export function languageOf(path: string): Extension {
   if (path.endsWith('.coffee')) return coffeeScript;
   if (path.endsWith('.wgsl')) return wgsl;
+  if (path.endsWith('.md')) return EditorView.lineWrapping;
   return javascript({ typescript: path.endsWith('.ts') });
 }
 

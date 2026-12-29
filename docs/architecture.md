@@ -9,7 +9,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 - Physics is Box2D's own C code, compiled to WebAssembly.
 - A game is data plus scripts: `project.triangle`, `.scene` and `.prefab` files, images, sounds,
   shaders and script files. The visual editor writes the same files that the player reads.
-- Scripts are TypeScript, JavaScript or CoffeeScript, and see only Incline.
+- Scripts are TypeScript, JavaScript or CoffeeScript, and see only Incline, which they have without importing it.
 
 ## Parts
 
@@ -22,13 +22,13 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
 | `packages/engine/src/runtime` | Scene tree, scripts, input, user interface, the game loop, and everything that nodes can have. | the `types.ts` of the other three, and their `create…` functions |
 | `packages/engine/src/runtime/files` | The checks for every kind of game file, and which other files each uses. The export uses it too. | `math.ts` and the like |
-| `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` describes them. | `triangle/incline` |
+| `packages/incline` | Incline, the script API: what scripts have. `names.md` lists it. `src` passes on the engine's exports, `types` describes them. | `triangle/incline` |
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
 | `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
 | `packages/importers` | Turns files of Aseprite and LDtk into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
 | `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
-| `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
+| `games/*` | Example games. | `triangle/player` or nothing |
 
 The engine has these entrances: `triangle/player` starts a game, `triangle/page` is the ready-made
 page of an exported game, `triangle/embed` puts a game into an element of any page, `triangle/files` reads game files without a browser, `triangle/incline` is what
@@ -126,6 +126,20 @@ is written in, and `game.reloadScripts` puts new code into a game that is runnin
   (`Author`). That gives errors their place, and ends what old code has left behind.
 - A script that throws is reported with its file, node and hook. The game goes on.
 
+### Scripts have Incline without importing it
+
+The developer asked for it: "Instead of calling import on Node2D, it just exists by default". It is an import that nobody has to
+write, and nothing global, since Incline has names that browsers use too.
+
+- `buildScripts` lets esbuild do it, with its `inject`: a name that a script uses and doesn't make or import itself is
+  taken from a module with all names. CoffeeScript is JavaScript by then. `INCLINE_NAMES` in
+  `packages/scripts/src/incline.ts` is the list, and a test compares it with the engine.
+- The script editor puts a line that imports the names before the text that TypeScript gets, in `head.ts`. All
+  places in `answers.ts` are counted without that line. Names that the script makes itself are left out of it.
+- `needlessImport` finds imports that do nothing, for the line in the console. It looks for them in the text, since
+  esbuild doesn't tell which names an import has. A mistake there would only be a line too many or too few.
+- `games/first-playable` is built by Vite, which gets the scripts from `buildScripts`, too.
+
 ### CoffeeScript gets TypeScript's answers
 
 The script editor asks TypeScript's language service in a worker (`packages/editor/src/scripts/answers.ts`), which
@@ -142,6 +156,8 @@ and its comments with types move.
   loops. `packages/scripts/src/coffee-faults.ts` finds them, for the script editor and for a build that failed. A test
   builds a file with all of the syntax, so that the two agree.
 - Which names belong to Incline is asked of TypeScript, in all three languages (`api` in `answers.ts`).
+- Comments that begin with `#**` or `###**` become the `/** … */` that TypeScript knows, in `docsOf`. `fieldDocs` in
+  `answers.ts` gives the inspector what they say about exposed fields. The running game knows nothing of them.
 - `coffee-format.ts` moves spaces only where the compiled JavaScript stays the same.
 - The editor bundles CoffeeScript's files for Node. In those that npm has for browsers, the classes have lost their
   names, which the syntax tree is made of.
