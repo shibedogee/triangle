@@ -23,7 +23,7 @@ const tileset: TilesetFile = {
 async function start(tilemap: TilemapDef, files: Record<string, object> = {}, more: NodeDef[] = [], node: Partial<NodeDef> = {}) {
   const result = await startTestGame({
     nodes: [{ name: 'Map', tilemap, ...node }, ...more],
-    images: { 'maps/tiles.png': [128, 64] },
+    images: { 'maps/tiles.png': [128, 64], 'normals/tiles_n.png': [64, 32] },
     files: Object.fromEntries(
       Object.entries({ 'maps/tiles.tileset': tileset, ...files }).map(([path, file]) => [path, JSON.stringify(file)]),
     ),
@@ -270,6 +270,19 @@ test('terrains pick the tiles that fit', async () => {
   expect(() => tilemap.paint([], 'sand')).toThrow('There is no terrain "sand" in the tileset. Its terrains are: grass');
 });
 
+test('a tileset names its normal map, which goes to the renderer', async () => {
+  const withMap = await start(script, { 'maps/tiles.tileset': { ...tileset, normalMap: '../normals/tiles_n.png' } });
+  withMap.tilemap.set(0, 0, 0);
+  withMap.run(1);
+  expect(withMap.draws().map(({ normalMap }) => normalMap)).toEqual([expect.objectContaining({ width: 64, height: 32 })]);
+  const without = await start(script);
+  without.tilemap.set(0, 0, 0);
+  without.run(1);
+  expect(without.draws().map(({ normalMap }) => normalMap)).toEqual([null]);
+  await expect(start(script, { 'maps/tiles.tileset': { ...tileset, normalMap: 5 } })).rejects.toThrow('maps/tiles.tileset: normalMap must be a text');
+  await expect(start(script, { 'maps/tiles.tileset': { ...tileset, normalMap: 'gone.png' } })).rejects.toThrow('maps/gone.png');
+});
+
 describe('maps from Tiled', () => {
   const map = {
     type: 'map',
@@ -321,6 +334,15 @@ describe('maps from Tiled', () => {
     expect(meshes.map(({ mesh }) => mesh.vertexCount)).toEqual([8, 4]);
     // A tile that is higher than its cell stands on the ground of it.
     expect(meshes[1]!.mesh).toMatchObject({ minX: 1, minY: 0, maxX: 2, maxY: 2 });
+  });
+
+  test('have the normal maps that a property of the tileset names', async () => {
+    const properties = [{ name: 'normalMap', type: 'file', value: 'tiles.png' }];
+    // In a file of its own, and in the map.
+    const { game, renderer } = await startMap({ map: 'maps/level.tmj' }, { tilesets: [map.tilesets[0], { ...map.tilesets[1], properties }] });
+    game.advance(STEP);
+    const meshes = renderer.lastPicture!.views[0]!.items as readonly MeshDraw[];
+    expect(meshes.map(({ normalMap }) => normalMap)).toEqual([null, expect.objectContaining({ width: 128, height: 64 })]);
   });
 
   test('have layers', async () => {

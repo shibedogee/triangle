@@ -7,6 +7,7 @@ import { relativePath } from './paths.ts';
 import { readPrefab } from './prefab-file.ts';
 import { type NodeDef, readScene } from './scene-file.ts';
 import { readSheet } from './sheet-file.ts';
+import { normalMapOf } from './tile-files.ts';
 
 export type FileKind =
   | 'texture'
@@ -142,20 +143,22 @@ function collectFiles(
   });
 }
 
-/** A map names its tilesets, and a tileset its image. Both are relative to the file, as in Tiled. */
+/** A map names its tilesets, and a tileset its images. Both are relative to the file, as in Tiled. */
 function tileFiles(path: string, value: unknown): Uses {
   const uses = new Map<string, string[]>();
   if (typeof value !== 'object' || value === null) return uses;
-  const { image, tilesets, tileset } = value as Record<string, unknown>;
+  const { image, normalMap, tilesets, tileset } = value as Record<string, unknown>;
   if (!/\.(tileset|tilemap|tmj|tsj)$/.test(path) && !('tiledversion' in value)) return uses;
   const add = (name: unknown): void => {
     if (typeof name === 'string') uses.set(relativePath(path, name), [path]);
   };
   add(image);
+  add(normalMap ?? normalMapOf(value));
   add(tileset);
   for (const set of Array.isArray(tilesets) ? (tilesets as Record<string, unknown>[]) : []) {
     add(set.source);
     add(set.image);
+    add(normalMapOf(set));
   }
   return uses;
 }

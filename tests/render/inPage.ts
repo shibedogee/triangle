@@ -14,6 +14,7 @@ import {
 } from '../../packages/engine/src/render/index.ts';
 
 export { createRenderer };
+export { drawNormals } from './normals.ts';
 export { drawPictures } from './pictures.ts';
 
 /** RGBA, or RGB for an opaque color. */

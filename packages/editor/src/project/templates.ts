@@ -63,6 +63,26 @@ export default class Dropper extends Node2D {
 }
 `;
 
+const LAMP = `import { Calc, expose, Input, Node2D, type Vec2 } from 'incline';
+
+/** Carries its light to the pointer. The wheel moves it closer to the wall or further away. */
+export default class Lamp extends Node2D {
+  /** How fast it follows, from 0 to 1. */
+  @expose({ min: 0, max: 1 }) speed = 0.2;
+  /** Null until the pointer moves. */
+  private goal: Readonly<Vec2> | null = null;
+
+  override onUpdate() {
+    this.light.height = Calc.clamp(this.light.height - Input.wheel / 500, 0.2, 5);
+    const { moved, world } = Input.pointer;
+    if (moved.x !== 0 || moved.y !== 0) this.goal = { x: world.x, y: world.y };
+    if (this.goal === null) return;
+    this.position.x += (this.goal.x - this.position.x) * this.speed;
+    this.position.y += (this.goal.y - this.position.y) * this.speed;
+  }
+}
+`;
+
 async function picture(width: number, height: number, draw: (context: OffscreenCanvasRenderingContext2D) => void): Promise<Bytes> {
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d')!;
@@ -89,6 +109,59 @@ const disc = (size: number, fill: string, edge: string): Promise<Bytes> =>
     context.fillStyle = edge;
     context.fillRect(size / 2 + 2, size / 2 - 2, size / 2 - 4, 4);
   });
+
+type Rgb = readonly [red: number, green: number, blue: number];
+
+/**
+ * A square image and its normal map, from how far each of its places stands out, in pixels. Null is
+ * empty. Red of a normal map is right, green is up and blue is ahead.
+ */
+async function relief(size: number, heightAt: (x: number, y: number) => number | null, colorAt: (height: number) => Rgb): Promise<readonly [image: Bytes, normals: Bytes]> {
+  const image = new ImageData(size, size);
+  const normals = new ImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const height = heightAt(x, y);
+      if (height === null) continue;
+      const near = (dx: number, dy: number): number => heightAt(x + dx, y + dy) ?? height;
+      const slope = [(near(-1, 0) - near(1, 0)) / 2, (near(0, 1) - near(0, -1)) / 2, 1] as const;
+      const length = Math.hypot(...slope);
+      const at = 4 * (y * size + x);
+      image.data.set([...colorAt(height), 255], at);
+      normals.data.set([...slope.map((each) => Math.round((each / length) * 127 + 128)), 255], at);
+    }
+  }
+  const save = (data: ImageData): Promise<Bytes> => picture(size, size, (context) => context.putImageData(data, 0, 0));
+  return [await save(image), await save(normals)];
+}
+
+/** Two rows of bricks, which go on at each side. */
+const bricks = (): ReturnType<typeof relief> =>
+  relief(64, (x, y) => {
+    const row = Math.floor((y + 64) / 32) % 2;
+    const inX = (x + 64 + row * 32) % 64;
+    const inY = (y + 64) % 32;
+    return Math.min(inX, 63 - inX, inY, 31 - inY, 4);
+  }, (height) => (height < 2 ? [92, 88, 96] : [168, 96, 78]));
+
+const stone = (): ReturnType<typeof relief> =>
+  relief(128, (x, y) => {
+    const left = 63 ** 2 - (x - 63.5) ** 2 - (y - 63.5) ** 2;
+    return left < 0 ? null : Math.sqrt(left) + Math.sin(x / 7 + 2 * Math.sin(y / 9)) * Math.sin(y / 8 + 2 * Math.sin(x / 11));
+  }, () => [176, 180, 190]);
+
+/** Four tiles for walls of metal: smooth, with a knob, with a pipe that goes across, and pointed. */
+const plates = (): ReturnType<typeof relief> =>
+  relief(128, (x, y) => {
+    const [inX, inY] = [(x + 128) % 64, (y + 128) % 64];
+    const rim = Math.min(inX, 63 - inX, inY, 63 - inY);
+    const [fromMiddleX, fromMiddleY] = [inX - 31.5, inY - 31.5];
+    const tile = ((x + 128) % 128 < 64 ? 0 : 1) + ((y + 128) % 128 < 64 ? 0 : 2);
+    const shape = [0, Math.sqrt(Math.max(20 ** 2 - fromMiddleX ** 2 - fromMiddleY ** 2, 0)), Math.sqrt(Math.max(16 ** 2 - fromMiddleY ** 2, 0)), rim * 0.8][tile]!;
+    return Math.max(tile === 2 ? Math.min(inY, 63 - inY, 4) : Math.min(rim, 4), shape);
+  }, (height) => (height < 2 ? [58, 66, 78] : [128, 142, 156]));
+/** The tile with the pipe, turned so that it goes up. */
+const PIPE_UP = 0x20000000 + 3;
 
 const LAYERS = [{ name: 'Background', z: 0 }, { name: 'World', z: 10 }, { name: 'Entities', z: 20 }, { name: 'UI', z: 30 }];
 
@@ -182,6 +255,37 @@ export const TEMPLATES: readonly Template[] = [
           'sprites/crate.png': await box(32, 32, '#B98A54', '#7d5a33', 3), 'sprites/ball.png': await disc(32, '#4CC9F0', '#23708a'), 'sprites/ground.png': await box(32, 32, '#5E8F55', '#4d7745', 2),
         },
       ),
+  },
+  {
+    id: 'lights', name: 'Lights', about: 'A lamp at the pointer, and normal maps',
+    make: async (options) => {
+      const [wall, wallNormals] = await bricks();
+      const [ball, ballNormals] = await stone();
+      const [plate, plateNormals] = await plates();
+      return files(
+        projectFile(options),
+        {
+          format: 1, name: 'Main', lighting: { ambient: '#20263C' },
+          nodes: [
+            { name: 'MainCamera', camera: {} },
+            { name: 'Wall', layer: 'Background', sprite: { texture: 'sprites/bricks.png', normalMap: 'sprites/bricks_n.png', size: [60, 40], fit: 'tile' } },
+            { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' } },
+            { name: 'Plates', position: [-12, 3], layer: 'World', tilemap: { map: 'tiles/plates.tilemap' } },
+            { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2 }, script: { file: 'scripts/lamp.ts' } },
+          ],
+        },
+        {
+          'scripts/lamp.ts': LAMP,
+          'sprites/bricks.png': wall, 'sprites/bricks_n.png': wallNormals, 'sprites/stone.png': ball, 'sprites/stone_n.png': ballNormals,
+          'sprites/plates.png': plate, 'sprites/plates_n.png': plateNormals,
+          'tiles/plates.tileset': { format: 1, image: '../sprites/plates.png', normalMap: '../sprites/plates_n.png', grid: { width: 64, height: 64 } },
+          'tiles/plates.tilemap': {
+            format: 1, tileset: 'plates.tileset', tileSize: [2, 2],
+            chunks: [{ column: 0, row: 0, width: 12, cells: [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, PIPE_UP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, PIPE_UP, 2, 3, 3, 1, 4, 3, 3, 4, 1, 3, 3, 2] }],
+          },
+        },
+      );
+    },
   },
   { id: 'languages', name: 'Three languages', about: 'A script each in TypeScript, JavaScript and CoffeeScript', make: (options) => example('three-languages', options) },
 ];

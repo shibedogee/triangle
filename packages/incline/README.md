@@ -40,8 +40,20 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Numbers and colors | `math` | `Vec2`, `Rect`, `Calc`, `Color`, `Random`, `Noise`, `Easing` |
 | Names of a project | `names` | `ProjectNames`, which the editor will fill in |
 
-One thing has no effect yet: `Sprite.normalMap` and `Light.height` can be set, but lights don't use
-them.
+Lights use the normal map of a sprite (`Sprite.normalMap`), and `Light.height` says how far the light is
+in front of it. In a normal map red is right, green is up and blue is ahead, as in Godot and Unity. A
+script changes both in the same way in all three languages:
+
+    lamp.light.height = 0.5
+    this.sprite.normalMap = Assets.texture('sprites/wall_n.png')
+
+Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
+shader of the project changes only the colors: light falls as if the shader wasn't there.
+
+The tiles of a tilemap have the normal map that their tileset names, turned and mirrored as each tile is.
+In a `.tileset` file it is `normalMap`, a path relative to the file, which the Tile palette of the editor
+sets too. A tileset from Tiled gets one with a property called `normalMap`, best of the type `file`.
+Scripts choose it with the tileset. Text and shapes have no normal maps, so light falls on them evenly.
 
 ## Rules that hold everywhere
 

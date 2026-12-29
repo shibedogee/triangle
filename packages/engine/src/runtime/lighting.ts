@@ -1,6 +1,6 @@
 import { colorAt } from '../color.ts';
 import { type Point, toVec2, type Vec2 } from '../math.ts';
-import type { DrawItem, LightDraw, MeshDraw, Texture } from '../render/types.ts';
+import type { LightDraw, LightItem, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import type { Eye } from './draw-list.ts';
 import { arrayOf, boolean, type Check, color, notNegative, number, object, oneOf, optional, pair, parseColor, type Place, positive } from './files/check.ts';
@@ -48,7 +48,7 @@ export interface LightDef {
   readonly angle?: number;
   /** Whether occluders cast shadows in it. Default false. */
   readonly shadows?: boolean;
-  /** Meters in front of the picture. It is kept for normal maps, which lights don't use yet. Default 1. */
+  /** Meters in front of the picture. It matters for sprites with a normal map. Default 1. */
   readonly height?: number;
 }
 
@@ -107,13 +107,16 @@ export class Light {
   angle = 0.8;
   /** Whether occluders cast shadows in it. */
   shadows = false;
-  /** Meters in front of the picture, for normal maps. Lights don't use those yet. */
+  /**
+   * Meters in front of the picture. It matters for sprites with a normal map: the lower the light,
+   * the more every bump shows.
+   */
   height = 1;
   readonly #mesh = new MeshBuilder(false, true);
   #key = '';
 
   /** Adds the light to a list, for a place in the world where it is. */
-  shine(items: DrawItem[], at: Readonly<Affine>, glow: Texture, edges: readonly Edge[]): void {
+  shine(items: LightItem[], at: Readonly<Affine>, glow: Texture, edges: readonly Edge[]): void {
     const strength = Math.min(this.intensity, MAX_INTENSITY);
     if (!(strength > 0) || !(this.radius > 0)) return;
     // Lights keep their size when the node is scaled, but turn with it.
@@ -128,7 +131,8 @@ export class Light {
         alpha: 1,
         blend: 'add',
         z: 0,
-      } satisfies MeshDraw);
+        distance: Math.max(this.height, 0) / this.radius,
+      } satisfies LightItem);
     }
   }
 
@@ -325,7 +329,7 @@ export function collectLight(
   glow: () => Texture,
 ): LightDraw | null {
   if (!enabled) return null;
-  const items: DrawItem[] = [];
+  const items: LightItem[] = [];
   const reachOfEye = Math.hypot(eye.width, eye.height) / 2;
   const lights = states.filter(({ light, drawn }) => {
     if (light === null) return false;

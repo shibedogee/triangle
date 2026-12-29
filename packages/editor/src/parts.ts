@@ -47,7 +47,7 @@ const boolean = (key: string, label: string, fallback: boolean, more: Partial<Fi
 const color = (key: string, label: string, fallback = '#ffffff'): Field => ({ key, label, kind: 'color', default: fallback });
 const choice = (key: string, label: string, choices: readonly string[], fallback: string, more: Partial<Field> = {}): Field =>
   ({ key, label, kind: 'choice', choices, default: fallback, ...more });
-const file = (key: string, label: string, ...accept: string[]): Field => ({ key, label, kind: 'file', accept });
+const file = (key: string, label: string, accept: string, more: Partial<Field> = {}): Field => ({ key, label, kind: 'file', accept: [accept], ...more });
 const ramp = (key: string, label: string, fallback: unknown, more: Partial<Field> = {}): Field =>
   ({ key, label, kind: 'ramp', default: fallback, ...more });
 const blend = choice('blend', 'Blend', BLENDS, 'normal');
@@ -67,6 +67,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
       color('tint', 'Tint'), alpha, boolean('flipX', 'Flip X', false), boolean('flipY', 'Flip Y', false), blend,
       choice('fit', 'Fit', ['stretch', 'tile', 'nineSlice', 'nineTile'], 'stretch'),
       { key: 'edges', label: 'Edges', kind: 'edges', unit: 'px', when: ({ fit }) => fit === 'nineSlice' || fit === 'nineTile' },
+      file('normalMap', 'Normal map', 'texture', { tip: 'An image laid out like the texture, whose colors say which way the surface faces. Lights use it. Green is up' }),
     ],
   },
   text: {
@@ -117,7 +118,8 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     label: 'Light', group: 'Drawing', about: 'Lights up a scene with ambient light', color: '#FFB224', create: () => ({}),
     fields: [
       choice('kind', 'Kind', ['point', 'cone'], 'point'), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
-      number('radius', 'Radius', 5, { unit: 'm', min: 0.1 }), number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false),
+      number('radius', 'Radius', 5, { unit: 'm', min: 0.1 }), number('height', 'Height', 1, { unit: 'm', min: 0, step: 0.1, tip: 'How far it is in front of the picture. The lower, the more the bumps of a normal map show' }),
+      number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false),
     ],
   },
   occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts shadows, in the shape of the body', color: '#FFB224', create: () => ({}), fields: [] },

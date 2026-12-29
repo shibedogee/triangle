@@ -6,7 +6,6 @@ import {
   ExtensionType,
   Geometry,
   Texture as PixiTexture,
-  type Batch,
   type BatchableElement,
   type IndexBufferArray,
   type InstructionSet,
@@ -28,10 +27,25 @@ export interface DrawElement extends BatchableElement {
   uvs: FrameUvs;
   /** For a mesh. Then `packAsQuad` is false. */
   mesh: Mesh | null;
+  /** The rest is only for `PairBatcher`: what it draws with, … */
+  program: PairProgram | null;
+  /** … a second texture, … */
+  other: PixiTexture | null;
+  /** … and how far a light is in front of the picture. See `LightItem`. */
+  distance: number | null;
+}
+
+/** A shader that reads two textures for each element. */
+export interface PairProgram {
+  readonly shader: Shader;
+  /** How many textures it can have at a time. */
+  readonly slots: number;
+  /** What it needs to know besides: how far the element is turned, or its `distance`. */
+  readonly needs: 'turn' | 'distance';
 }
 
 /** 32-bit words per vertex: position 2, UV 2, frame 4, color 1, texture 1. */
-const VERTEX_WORDS = 10;
+export const VERTEX_WORDS = 10;
 
 /** Shared by all renderers, like the shader of PixiJS's own batcher. */
 const shaders = new Map<number, Shader>();
@@ -45,36 +59,27 @@ function getShader(maxTextures: number): Shader {
   return shader;
 }
 
-/** Writes the vertices of sprites and meshes for `spriteShader.ts`. PixiJS's `Batcher` does the rest. */
-export class SpriteBatcher extends Batcher {
-  static readonly extension = {
-    type: [ExtensionType.Batcher],
-    name: SPRITE_BATCHER,
-  } as const;
-
-  readonly name = SPRITE_BATCHER;
+/** Writes the vertices of sprites and meshes. PixiJS's `Batcher` does the rest. */
+export abstract class DrawBatcher extends Batcher {
   protected readonly vertexSize = VERTEX_WORDS;
   readonly geometry = createGeometry();
-  readonly shader: Shader;
   readonly #bindGroups: BindGroup[] = [];
 
-  constructor(options: { maxTextures: number }) {
-    super(options);
-    this.shader = getShader(options.maxTextures);
-  }
-
   /**
-   * Ends the running batches, and says how WebGPU gets their textures. Left to itself, PixiJS makes
-   * a new bind group for every combination of textures that it meets and keeps it for good, which
-   * adds up when sprites come in and out of view.
+   * Says how WebGPU gets the textures of the batches from `first` on, in so many slots. Left to
+   * itself, PixiJS makes a new bind group for every combination of textures that it meets and keeps
+   * it for good, which adds up when sprites come in and out of view.
    */
-  override break(instructions: InstructionSet): void {
-    const first = this.batchIndex;
-    super.break(instructions);
+  protected bindTextures(first: number, slots: number): void {
     for (let i = first; i < this.batchIndex; i++) {
       const batch = this.batches[i]!;
       const bindGroup = (this.#bindGroups[i] ??= new BindGroup());
-      this.#bindTextures(bindGroup, batch);
+      const { textures, count } = batch.textures;
+      for (let slot = 0; slot < slots; slot++) {
+        const source = slot < count ? textures[slot]! : PixiTexture.EMPTY.source;
+        bindGroup.setResource(source, 2 * slot);
+        bindGroup.setResource(source.style, 2 * slot + 1);
+      }
       batch.bindGroup = bindGroup;
     }
   }
@@ -157,13 +162,27 @@ export class SpriteBatcher extends Batcher {
       words[vertex + 9] = textureId;
     }
   }
+}
 
-  #bindTextures(bindGroup: BindGroup, { textures: { textures, count } }: Batch): void {
-    for (let slot = 0; slot < this.maxTextures; slot++) {
-      const source = slot < count ? textures[slot]! : PixiTexture.EMPTY.source;
-      bindGroup.setResource(source, 2 * slot);
-      bindGroup.setResource(source.style, 2 * slot + 1);
-    }
+/** Draws pictures, with `spriteShader.ts`. */
+export class SpriteBatcher extends DrawBatcher {
+  static readonly extension = {
+    type: [ExtensionType.Batcher],
+    name: SPRITE_BATCHER,
+  } as const;
+
+  readonly name = SPRITE_BATCHER;
+  readonly shader: Shader;
+
+  constructor(options: { maxTextures: number }) {
+    super(options);
+    this.shader = getShader(options.maxTextures);
+  }
+
+  override break(instructions: InstructionSet): void {
+    const first = this.batchIndex;
+    super.break(instructions);
+    this.bindTextures(first, this.maxTextures);
   }
 }
 

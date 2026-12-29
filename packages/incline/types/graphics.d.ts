@@ -86,7 +86,11 @@ export interface SpriteDef {
   readonly fit?: SpriteFit;
   /** The corners for `nineSlice` and `nineTile`. */
   readonly edges?: Edges;
-  /** An image whose colors say which way the surface faces, for lights. */
+  /**
+   * An image whose colors say which way the surface faces, for lights: red is right, green is up and
+   * blue is ahead. It is laid out like the texture, and can have another size. Without one, light
+   * falls on the sprite evenly.
+   */
   readonly normalMap?: AssetPath;
 }
 
@@ -119,7 +123,11 @@ export interface Sprite extends Drawn {
   edges: Edges | null;
   /** Moves the image inside a sprite with the fit `tile`, in meters. */
   readonly tileOffset: Vec2;
-  /** An image whose colors say which way the surface faces, for lights. */
+  /**
+   * An image whose colors say which way the surface faces, for lights: red is right, green is up and
+   * blue is ahead. It is laid out like the texture, and turns and flips along with the sprite. Null
+   * lets light fall on the sprite evenly.
+   */
   normalMap: Texture | null;
 }
 

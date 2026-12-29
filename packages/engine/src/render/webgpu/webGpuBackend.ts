@@ -31,6 +31,7 @@ class WebGpuBackend implements PixiBackend {
   readonly renderer: WebGPURenderer;
   readonly maxTextureSize: number;
   readonly libraryGlsl = null;
+  readonly lightingGlsl = null;
   onLost: ((reason: string) => void) | null = null;
   readonly #device: GPUDevice;
   #lost = false;

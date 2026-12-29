@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { libraryFile } from '../src/build-library.ts';
+import { libraryFile, lightingFile } from '../src/build-library.ts';
 import { shaderToGlsl } from '../src/index.ts';
 
 describe('shaders', () => {
   test('the GLSL of the engine is made from its present WGSL', () => {
-    const path = new URL('../../engine/src/render/effects/library.glsl.ts', import.meta.url);
+    const read = (path: string): string => readFileSync(new URL(`../../engine/src/render/${path}`, import.meta.url), 'utf8');
     // If this fails, run `npm run shaders`.
-    expect(readFileSync(path, 'utf8')).toBe(libraryFile());
+    expect(read('effects/library.glsl.ts')).toBe(libraryFile());
+    expect(read('lighting/module.glsl.ts')).toBe(lightingFile());
   });
 
   test('a mistake is told with its place in the file of the author', () => {

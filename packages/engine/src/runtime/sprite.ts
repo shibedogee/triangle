@@ -44,7 +44,7 @@ export interface SpriteDef {
   readonly fit?: SpriteFit;
   /** The corners for `nineSlice` and `nineTile`. */
   readonly edges?: Edges;
-  /** An image whose colors say which way the surface faces, for lights. */
+  /** An image whose colors say which way the surface faces, for lights. Green is up. */
   readonly normalMap?: string;
 }
 
@@ -86,6 +86,7 @@ export class Sprite implements Visual {
   edges: Edges | null = null;
   /** Moves the image inside a sprite with the fit `tile`, in meters. */
   readonly tileOffset: Vec2 = { x: 0, y: 0 };
+  /** An image whose colors say which way the surface faces, for lights. It is laid out like the texture. */
   normalMap: Texture | null = null;
 
   readonly #assets: Assets;
@@ -162,7 +163,7 @@ export class Sprite implements Visual {
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
     if (this.fit === 'stretch') list.sprite(this, at, z);
-    else list.mesh(this.#build(), at, z, this.tint, this.alpha, this.blend);
+    else list.mesh(this.#build(), at, z, this.tint, this.alpha, this.blend, this.normalMap);
   }
 
   #build(): MeshBuilder {

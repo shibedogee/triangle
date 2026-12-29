@@ -26,10 +26,11 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
 | `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
+| `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
 | `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
 
 The engine has these entrances: `triangle/player` starts a game, `triangle/page` is the ready-made
-page of an exported game, `triangle/files` reads game files without a browser, `triangle/incline` is what
+page of an exported game, `triangle/embed` puts a game into an element of any page, `triangle/files` reads game files without a browser, `triangle/incline` is what
 `incline` passes on, and `triangle/editor` has what only the editor needs, such as the scene view.
 
 `render/types.ts`, `physics/types.ts` and `audio/types.ts` are the contracts between the parts.
@@ -121,12 +122,44 @@ The developer liked "writing WGSL and having it generate GLSL". naga does that w
 engine's own effects and for shaders of a game. Both are tested to give the same picture. So a shader
 has to be a file and can't be put together while a game runs in WebGL2.
 
+### Lights read the normals from a second picture
+
+A light is a mesh that ends where its shadows begin, added to a map that the picture is multiplied
+with. If something in a view has a normal map, the view is drawn once more, as which way everything
+faces, and the lights read that (`render/lighting/module.ts`). Without a normal map nothing of this
+happens, so it costs nothing.
+
+- What has no normal map gets the light evenly, as before. It still covers the normals behind it.
+- The faces are kept as directions in the world, so a turned camera needs no extra work. Sprites and
+  tiles that are turned or mirrored turn their normals while they are drawn.
+- A sprite and its normal map need two textures at once, which PixiJS's batcher doesn't know. So
+  `PairBatcher` makes these batches itself, 16 textures at a time.
+- Groups are drawn as surfaces too, and `onSurface` in `painter.ts` has what each effect does there.
+
 ### Export is plain files
 
 An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.
 All files are checked first with the same code that reads them in the game, so a mistake shows up
 with its place before the game is published. Files that nothing uses are listed and left out. One
 HTML file holds everything and opens without a server. `THIRD-PARTY-NOTICES.txt` is always there.
+
+### Other programs run the page of the game
+
+The developer wanted the engine to run under any other language or engine. `docs/embedding.md` says how to use
+it. The game always stays an exported page, so it draws and sounds the same everywhere, and the engine
+has no second version to keep up.
+
+- `host/session.ts` in the engine is the only code that a program talks to. A native window and a WebSocket
+  are two ways to bring it the same messages (`host/channel.ts`).
+- `packages/host` opens the web view of the system through webview, which is vendored. Its public header
+  has only plain functions, structs and integers with a fixed size, so that every language can call it.
+  It is C17, and `window.cc`, the one file that calls webview, is C++20. The developer chose both.
+- Files come from a small server on 127.0.0.1, because web views limit pages from `file:` too much: no
+  modules, and no saved games. A secret path keeps other programs and web sites out. The port comes
+  from the `id` of the game, since browsers keep what a page saves by its address, port included.
+- webview runs calls that were put off after its view is gone, if the window isn't its own. So
+  `triangle_host_free` runs them before it destroys the view (`window_settle`).
+- Drawing into a texture of another engine was left out of 1.0. It would need a renderer without a browser.
 
 ### Incline is checked against the engine
 

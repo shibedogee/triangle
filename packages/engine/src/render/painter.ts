@@ -4,7 +4,10 @@ import { DrawScene, type FlatDraw, type PixelArea, type PixelSize } from './draw
 import { EffectProgram, type EffectSource, type PassPlace } from './effects/effectProgram.ts';
 import { LIBRARY, type LibraryName } from './effects/library.ts';
 import { PassScene } from './effects/passNode.ts';
+import type { LightingName } from './lighting/module.ts';
+import { type LightingPrograms, makeLightingPrograms } from './lighting/programs.ts';
 import type { PixiBackend } from './pixiBackend.ts';
+import type { PairProgram } from './spriteBatcher.ts';
 import { SpriteTexture } from './spriteTexture.ts';
 import { type CanvasTexture, TexturePool } from './texturePool.ts';
 import type {
@@ -39,6 +42,10 @@ const whole = ({ width, height }: PixelSize): PixelArea => ({ x: 0, y: 0, width,
 
 const isOverlay = (item: DrawItem): boolean => 'blend' in item && item.blend === 'overlay';
 
+/** What a scene is drawn as: as it looks, the way it faces, or the light that falls on it. */
+type SceneKind = 'picture' | LightingName;
+const SCENE_KINDS: readonly SceneKind[] = ['picture', 'surface', 'glow'];
+
 /** Which textures an effect of the library needs, besides the picture. */
 const SECOND: ReadonlySet<LibraryName> = new Set(['glow', 'add', 'mask', 'light', 'overlay']);
 
@@ -54,8 +61,10 @@ export class Painter {
   readonly #white: SpriteTexture;
   readonly #pool: TexturePool;
   /** The same scene has the same part in each frame, so that most of it can stay as it is. */
-  readonly #scenes: DrawScene[] = [];
-  #scenesInUse = 0;
+  readonly #scenes: Readonly<Record<SceneKind, DrawScene[]>> = { picture: [], surface: [], glow: [] };
+  readonly #scenesInUse: Record<SceneKind, number> = { picture: 0, surface: 0, glow: 0 };
+  /** Made for the first light that falls on a normal map. */
+  #lighting: LightingPrograms | null = null;
   readonly #pass = new PassScene();
   readonly #library = new Map<LibraryName, EffectProgram>();
   readonly #shaders = new Map<ShaderSource, EffectProgram>();
@@ -76,7 +85,7 @@ export class Painter {
   paint(picture: Picture, canvas: PixelSize, target: RenderTexture | null, transparent: boolean): void {
     this.stats.drawCalls = 0;
     this.stats.sprites = 0;
-    this.#scenesInUse = 0;
+    for (const kind of SCENE_KINDS) this.#scenesInUse[kind] = 0;
     this.#time = picture.time ?? 0;
     const background: Rgba = transparent ? NOTHING : [...channels(picture.background), 1];
     const surface: Surface = { target, area: whole(canvas) };
@@ -94,17 +103,21 @@ export class Painter {
       this.#pool.give(last);
     }
     this.#pool.endFrame();
-    while (this.#scenes.length > this.#scenesInUse + 2) this.#scenes.pop()!.destroy();
+    for (const kind of SCENE_KINDS) {
+      const scenes = this.#scenes[kind];
+      while (scenes.length > this.#scenesInUse[kind] + 2) scenes.pop()!.destroy();
+    }
   }
 
   /** Makes PixiJS forget the textures that it drew last. Needed when one of them is destroyed. */
   dropBatches(): void {
-    for (const scene of this.#scenes) scene.dropBatches();
+    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind]) scene.dropBatches();
   }
 
   destroy(): void {
-    for (const scene of this.#scenes) scene.destroy();
+    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind]) scene.destroy();
     for (const program of [...this.#library.values(), ...this.#shaders.values()]) program.destroy();
+    for (const { shader } of Object.values(this.#lighting ?? {})) shader.destroy();
     this.#pass.destroy();
     this.#pool.destroy();
     this.#white.destroy();
@@ -138,7 +151,7 @@ export class Painter {
       let texture = this.#drawOn(this.#pool.take(area), items, lens, area, clear ?? NOTHING);
       const place = placeOf(area, area, lens.meter);
       if (light != null) {
-        const map = this.#paintLight(light, lens, area);
+        const map = this.#paintLight(light, items, lens, area);
         texture = this.#run('light', [], texture, place, map);
         this.#pool.give(map);
       }
@@ -146,7 +159,7 @@ export class Painter {
       used.push(texture);
       items = [lens.sprite(texture, area)];
     } else if (light != null) {
-      const map = this.#paintLight(light, lens, area);
+      const map = this.#paintLight(light, items, lens, area);
       used.push(map);
       last.push(lens.sprite(map, area, { blend: 'multiply', z: Infinity }));
     }
@@ -159,8 +172,35 @@ export class Painter {
     for (const texture of used) this.#pool.give(texture);
   }
 
-  #paintLight({ ambient, lights }: LightDraw, lens: Lens, area: PixelArea): CanvasTexture {
-    return this.#drawOn(this.#pool.take(area), lights, lens, area, [...channels(ambient), 1]);
+  /** The light that falls on these items. */
+  #paintLight({ ambient, lights }: LightDraw, items: readonly DrawItem[], lens: Lens, area: PixelArea): CanvasTexture {
+    const map = this.#pool.take(area);
+    const everywhere: Rgba = [...channels(ambient), 1];
+    const from = lights.some(({ distance }) => distance !== undefined) ? lowestMap(items) : Infinity;
+    if (from === Infinity) return this.#drawOn(map, lights, lens, area, everywhere);
+    // What is behind all normal maps changes nothing.
+    const front = items.filter(({ z }) => z >= from);
+    const surface = this.#drawSurface(this.#pool.take(area), front, lens, area);
+    const falling = lights.map((light) => ({ ...light, normalMap: surface }));
+    this.#drawFlat(falling, lens, area, { target: map.pixi, area: whole(area) }, everywhere, 'glow');
+    this.#pool.give(surface);
+    return map;
+  }
+
+  /** Draws on a texture which way the items face. See `lighting/module.ts`. */
+  #drawSurface(texture: CanvasTexture, items: readonly DrawItem[], lens: Lens, area: PixelArea): CanvasTexture {
+    const used: CanvasTexture[] = [];
+    const flat = items.flatMap((item): FlatDraw[] => {
+      if (!('group' in item)) return coversLight(item) ? [item] : [];
+      const drawn = item.alpha > 0 ? this.#drawGroup(item, lens, area, true) : null;
+      if (drawn === null) return [];
+      used.push(drawn.texture);
+      // Being its own normal map says that it is a surface already. See `SURFACE`.
+      return [lens.sprite(drawn.texture, drawn.area, { alpha: item.alpha, z: item.z, normalMap: drawn.texture })];
+    });
+    this.#drawFlat(flat, lens, area, { target: texture.pixi, area: whole(area) }, NOTHING, 'surface');
+    for (const each of used) this.#pool.give(each);
+    return texture;
   }
 
   /**
@@ -208,7 +248,8 @@ export class Painter {
     });
   }
 
-  #drawGroup(group: GroupDraw, lens: Lens, drawn: PixelArea): { texture: CanvasTexture; area: PixelArea } | null {
+  /** With `asSurface`, it draws which way the group faces. */
+  #drawGroup(group: GroupDraw, lens: Lens, drawn: PixelArea, asSurface = false): { texture: CanvasTexture; area: PixelArea } | null {
     const effects = group.effects.filter(({ enabled }) => enabled);
     const box = boxAround(group.group, lens);
     if (group.mask !== null) {
@@ -225,14 +266,18 @@ export class Painter {
     const max = this.#backend.maxTextureSize;
     const area = { ...needed, width: Math.min(needed.width, max), height: Math.min(needed.height, max) };
 
-    let texture = this.#drawOn(this.#pool.take(area), group.group, lens, area, NOTHING);
+    const empty = this.#pool.take(area);
+    let texture = asSurface
+      ? this.#drawSurface(empty, group.group, lens, area)
+      : this.#drawOn(empty, group.group, lens, area, NOTHING);
     const place = placeOf(area, { x: box.left, y: box.top, width: box.right - box.left, height: box.bottom - box.top }, lens.meter);
     if (group.mask !== null) {
       const mask = this.#drawOn(this.#pool.take(area), group.mask, lens, area, NOTHING);
       texture = this.#run('mask', [], texture, place, mask);
       this.#pool.give(mask);
     }
-    return { texture: this.#applyAll(effects, texture, place), area };
+    const shown = asSurface ? effects.flatMap(onSurface) : effects;
+    return { texture: this.#applyAll(shown, texture, place), area };
   }
 
   #applyAll(effects: readonly EffectDraw[], texture: CanvasTexture, place: Place): CanvasTexture {
@@ -366,10 +411,22 @@ export class Painter {
     return new EffectProgram(source, this.#backend.name === 'webgpu', this.#white.pixi);
   }
 
+  #programFor(kind: SceneKind): PairProgram | null {
+    if (kind === 'picture') return null;
+    return (this.#lighting ??= makeLightingPrograms(this.#backend.lightingGlsl))[kind];
+  }
+
   /** Draws sprites and meshes. `area` is the part of what the lens sees that fills the surface. */
-  #drawFlat(items: readonly FlatDraw[], lens: Lens, area: PixelArea, surface: Surface, clear: Rgba | null): void {
-    const scene = (this.#scenes[this.#scenesInUse] ??= new DrawScene(this.#textures, this.#white));
-    this.#scenesInUse += 1;
+  #drawFlat(
+    items: readonly FlatDraw[],
+    lens: Lens,
+    area: PixelArea,
+    surface: Surface,
+    clear: Rgba | null,
+    kind: SceneKind = 'picture',
+  ): void {
+    const index = this.#scenesInUse[kind]++;
+    const scene = (this.#scenes[kind][index] ??= new DrawScene(this.#textures, this.#white, this.#programFor(kind)));
     scene.update(items, lens.camera, lens.canvas, area);
     this.#render(scene.container, surface, clear, scene.view);
     this.stats.drawCalls += scene.drawCalls;
@@ -387,6 +444,41 @@ export class Painter {
       ...(target && { target }),
     };
     this.#renderer.render(options);
+  }
+}
+
+/** The lowest z of what has a normal map, or infinity if nothing does. */
+function lowestMap(items: readonly DrawItem[]): number {
+  let lowest = Infinity;
+  for (const item of items) {
+    const hasMap = 'group' in item ? lowestMap(item.group) < Infinity : item.normalMap != null;
+    if (hasMap && item.z < lowest) lowest = item.z;
+  }
+  return lowest;
+}
+
+/** Whether light falls on it instead of on what is behind it. What only changes the colors there lets it through. */
+const coversLight = ({ blend = 'normal' }: FlatDraw): boolean => blend === 'normal' || blend === 'erase';
+
+/**
+ * What an effect does to the way a picture faces. The ones that move or cut it do the same there.
+ * What they add around it is flat, which is black on a surface. The others only change colors.
+ */
+function onSurface(effect: EffectDraw): EffectDraw[] {
+  switch (effect.kind) {
+    case 'blur':
+    case 'pixelate':
+    case 'wave':
+    case 'sway':
+      return [effect];
+    case 'glow':
+    case 'outline':
+    case 'dropShadow':
+      return [{ ...effect, color: 0 } as EffectDraw];
+    case 'dissolve':
+      return [{ ...effect, edgeColor: 0 } as EffectDraw];
+    default:
+      return [];
   }
 }
 

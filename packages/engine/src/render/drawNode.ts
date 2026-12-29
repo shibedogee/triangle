@@ -8,7 +8,8 @@ import {
   type RenderPipe,
 } from 'pixi.js';
 import { frameUvs } from './frameUvs.ts';
-import { SPRITE_BATCHER, SpriteBatcher, type DrawElement } from './spriteBatcher.ts';
+import { PAIR_BATCHER, PairBatcher } from './lighting/pairBatcher.ts';
+import { SPRITE_BATCHER, SpriteBatcher, type DrawElement, type PairProgram } from './spriteBatcher.ts';
 import type { SpriteTexture } from './spriteTexture.ts';
 import type { BlendMode, Frame, Mesh } from './types.ts';
 
@@ -34,6 +35,9 @@ export class DrawNode extends ViewContainer {
     texture: PixiTexture.EMPTY,
     uvs: frameUvs(PixiTexture.EMPTY, null),
     mesh: null,
+    program: null,
+    other: null,
+    distance: null,
     color: 0,
     _textureId: 0,
     _attributeStart: 0,
@@ -43,18 +47,23 @@ export class DrawNode extends ViewContainer {
   };
   #texture: SpriteTexture | null = null;
   #frame: Frame | null = null;
+  /** A normal map, or what a light falls on. */
+  #other: SpriteTexture | null = null;
   #mesh: Mesh | null = null;
   #version = 0;
   #blend: BlendMode = 'normal';
   /** Whether PixiJS has to plan its batches again before it can draw this. */
   #replan = false;
 
-  constructor() {
+  /** Without a program, it is drawn as a picture. */
+  constructor(program: PairProgram | null) {
     super({ label: 'Draw' });
+    this.element.program = program;
+    if (program !== null) this.element.batcherName = PAIR_BATCHER;
   }
 
-  /** Sets the matrix that puts it in the world, and the color as 0xAABBGGRR. */
-  place(a: number, b: number, c: number, d: number, tx: number, ty: number, color: number): void {
+  /** Sets the matrix that puts it in the world, the color as 0xAABBGGRR, and the distance of a light. */
+  place(a: number, b: number, c: number, d: number, tx: number, ty: number, color: number, distance: number | null): void {
     const { localTransform: matrix, element } = this;
     const isSame =
       matrix.a === a &&
@@ -63,28 +72,32 @@ export class DrawNode extends ViewContainer {
       matrix.d === d &&
       matrix.tx === tx &&
       matrix.ty === ty &&
-      element.color === color;
+      element.color === color &&
+      element.distance === distance;
     if (isSame) return;
     matrix.set(a, b, c, d, tx, ty);
     element.color = color;
+    element.distance = distance;
     // What the setters of position, scale and so on call.
     this._onUpdate();
   }
 
-  showSprite(texture: SpriteTexture, frame: Frame | null, blend: BlendMode): void {
-    if (texture === this.#texture && frame === this.#frame && blend === this.#blend && this.#mesh === null) return;
+  showSprite(texture: SpriteTexture, frame: Frame | null, blend: BlendMode, other: SpriteTexture | null): void {
+    const isSame = texture === this.#texture && frame === this.#frame && blend === this.#blend && other === this.#other;
+    if (isSame && this.#mesh === null) return;
     this.#texture = texture;
+    this.#other = other;
     this.#frame = frame;
     this.element.uvs = frameUvs(texture, frame);
     this.#mesh = null;
     this.#resize(true, 4, 6, blend);
   }
 
-  showMesh(mesh: Mesh, texture: SpriteTexture, blend: BlendMode): void {
-    const isSame =
-      mesh === this.#mesh && mesh.version === this.#version && texture === this.#texture && blend === this.#blend;
-    if (isSame) return;
+  showMesh(mesh: Mesh, texture: SpriteTexture, blend: BlendMode, other: SpriteTexture | null): void {
+    const isSame = texture === this.#texture && blend === this.#blend && other === this.#other;
+    if (isSame && mesh === this.#mesh && mesh.version === this.#version) return;
     this.#texture = texture;
+    this.#other = other;
     this.#mesh = mesh;
     this.#version = mesh.version;
     if (mesh.isQuads) {
@@ -115,6 +128,7 @@ export class DrawNode extends ViewContainer {
     const { element } = this;
     const mesh = this.#mesh;
     element.texture = this.pixiTexture;
+    element.other = this.#other?.pixi ?? null;
     element.mesh = mesh;
     element.packAsQuad = mesh === null;
     const quads = mesh === null ? 1 : roomFor(mesh.vertexCount / 4);
@@ -130,6 +144,7 @@ export class DrawNode extends ViewContainer {
   fits(): boolean {
     if (this.#replan) return false;
     this.element.mesh = this.#mesh;
+    this.element.other = this.#other?.pixi ?? null;
     return this.element._batcher.checkAndUpdateTexture(this.element, this.pixiTexture);
   }
 
@@ -180,4 +195,4 @@ class DrawNodePipe implements RenderPipe<DrawNode> {
   destroy(): void {}
 }
 
-extensions.add(SpriteBatcher, DrawNodePipe);
+extensions.add(SpriteBatcher, PairBatcher, DrawNodePipe);

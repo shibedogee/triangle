@@ -1,5 +1,6 @@
 import { WebGLRenderer, type RenderTexture } from 'pixi.js';
 import { LIBRARY_GLSL } from '../effects/library.glsl.ts';
+import { LIGHTING_GLSL } from '../lighting/module.glsl.ts';
 import { commonOptions, type PixiBackend } from '../pixiBackend.ts';
 import { type GraphicsFeature, RendererUnavailableError } from '../types.ts';
 
@@ -29,6 +30,7 @@ class WebGl2Backend implements PixiBackend {
   readonly renderer: WebGLRenderer;
   readonly maxTextureSize: number;
   readonly libraryGlsl = LIBRARY_GLSL;
+  readonly lightingGlsl = LIGHTING_GLSL;
   onLost: ((reason: string) => void) | null = null;
   readonly #context: WebGL2RenderingContext;
 

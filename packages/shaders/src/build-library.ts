@@ -1,7 +1,8 @@
-// Writes the GLSL of the engine's own effects. Run it with `npm run shaders`.
+// Writes the GLSL of the engine's own effects and lights. Run it with `npm run shaders`.
 import { writeFileSync } from 'node:fs';
 import { effectModule } from '../../engine/src/render/effects/module.ts';
 import { LIBRARY } from '../../engine/src/render/effects/library.ts';
+import { LIGHTING } from '../../engine/src/render/lighting/module.ts';
 import { toGlsl } from './index.ts';
 
 export function libraryFile(): string {
@@ -16,6 +17,17 @@ ${entries.join('')}};
 `;
 }
 
+export function lightingFile(): string {
+  const entries = Object.entries(LIGHTING).map(([name, module]) => `  ${name}: \`${toGlsl(module)}\`,\n`);
+  return `// Made by \`npm run shaders\` from module.ts. Don't change it by hand.
+import type { LightingName } from './module.ts';
+
+export const LIGHTING_GLSL: Readonly<Record<LightingName, string>> = {
+${entries.join('')}};
+`;
+}
+
 if (process.argv[1]?.endsWith('build-library.ts')) {
   writeFileSync(new URL('../../engine/src/render/effects/library.glsl.ts', import.meta.url), libraryFile());
+  writeFileSync(new URL('../../engine/src/render/lighting/module.glsl.ts', import.meta.url), lightingFile());
 }

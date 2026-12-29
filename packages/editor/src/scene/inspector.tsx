@@ -131,7 +131,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
     <Section name={name} title={label} color={color} problem={problem} onMenu={(button) => openMenu(button, [
       { label: 'Copy', run: () => { copied = { name, value: whole }; } },
       { label: 'Paste', disabled: copied?.name !== name, run: () => editDef(id, `Paste ${label}`, (each) => ({ ...each, [name]: copied!.value })) },
-      { label: 'Reset', run: () => editDef(id, `Reset ${label}`, (each) => ({ ...each, [name]: PARTS[name].create(Object.values(own).find((value) => typeof value === 'string' && value.includes('/')) as string | undefined) })) },
+      { label: 'Reset', run: () => editDef(id, `Reset ${label}`, (each) => ({ ...each, [name]: PARTS[name].create(own[fields.find(({ kind }) => kind === 'file')?.key ?? ''] as string | undefined) })) },
       null,
       { label: from === inherited[name] ? 'Go back to the prefab' : 'Remove', danger: true, disabled: def[name] === undefined, run: () => editDef(id, `Remove ${label}`, (each) => withKey(each, name, undefined)) },
     ])}>

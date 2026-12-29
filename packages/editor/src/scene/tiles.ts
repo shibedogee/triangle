@@ -18,6 +18,7 @@ export interface TileDef {
 export interface Tileset {
   readonly format: 1;
   readonly image: string;
+  readonly normalMap?: string;
   readonly grid: { readonly width: number; readonly height: number; readonly spacing?: number; readonly margin?: number };
   readonly tiles?: Readonly<Record<string, TileDef>>;
 }

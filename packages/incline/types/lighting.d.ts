@@ -14,7 +14,7 @@ export interface LightDef {
   readonly angle?: number;
   /** Whether occluders cast shadows in it. Default false, because shadows cost time. */
   readonly shadows?: boolean;
-  /** Meters in front of the picture. It matters for normal maps. Default 1. */
+  /** Meters in front of the picture. It matters for sprites with a normal map. Default 1. */
   readonly height?: number;
 }
 
@@ -32,7 +32,10 @@ export interface Light {
   angle: number;
   /** Whether occluders cast shadows in it. */
   shadows: boolean;
-  /** Meters in front of the picture. */
+  /**
+   * Meters in front of the picture. It matters for sprites with a normal map: the lower the light,
+   * the more every bump shows.
+   */
   height: number;
 }
 
