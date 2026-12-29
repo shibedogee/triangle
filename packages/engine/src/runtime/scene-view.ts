@@ -3,7 +3,7 @@
  * What can't be shown is left out and listed as a problem, because a scene is often half done.
  */
 import { Rect, Vec2 } from '../math.ts';
-import type { DrawItem, Renderer, RendererBackend, View } from '../render/types.ts';
+import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
@@ -331,6 +331,15 @@ export class SceneView {
 
   /** `frame` is what the camera of the game shows, where the user interface is drawn. */
   draw(density: number, frame: Rect): void {
+    this.#renderer.render(this.#pictureOf(density, frame));
+  }
+
+  /** What `draw` draws, as pixels. */
+  capture(density: number, frame: Rect): Promise<CapturedPicture> {
+    return this.#renderer.capture(this.#pictureOf(density, frame));
+  }
+
+  #pictureOf(density: number, frame: Rect): Picture {
     const { canvas } = this.#renderer;
     const { x, y, scale } = this.look;
     const width = canvas.width / density / scale;
@@ -352,7 +361,7 @@ export class SceneView {
       const middle = { x: (x - frame.x) * pixels, y: (y - frame.y) * pixels };
       views.push({ camera: { ...middle, width: width * pixels, height: height * pixels, rotation: 0 }, items });
     }
-    this.#renderer.render({ views, background: 0x12141a });
+    return { views, background: 0x12141a };
   }
 
   get #tree(): SceneTree {

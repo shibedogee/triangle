@@ -38,6 +38,7 @@ textarea.field { height: auto; min-height: 44px; padding: 4px 6px; resize: verti
 .button.small, .head .button { height: 22px; font-size: 12px; } .button.flat { background: none; border-color: transparent; }
 label.check { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; } input[type=checkbox], input[type=radio] { margin: 0; }
 .tool { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--panel); overflow-x: auto; scrollbar-width: none; } .tool > :not(.grow) { flex: none; }
+.tool[role=toolbar] { height: auto; min-height: 36px; padding: 5px 10px; flex-wrap: wrap; }
 .dot { width: 9px; height: 9px; border-radius: 2px; flex: none; background: var(--muted); } .dot.round { border-radius: 50%; }
 .tree { outline: none; padding: 2px 0 20px; } .item { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 10px; cursor: default; user-select: none; position: relative; white-space: nowrap; }
 .item:hover { background: var(--raised); } .item.selected { background: var(--select-wash); color: #fff; } .item.off { opacity: .5; }
