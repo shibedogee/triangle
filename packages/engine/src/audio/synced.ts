@@ -151,7 +151,7 @@ export class PlayingTracks implements SyncedTracks {
 
     const loading = parts.map(({ load }) => load());
     // What is there already starts at once, and not a moment later.
-    const there = loading.filter((each) => !(each instanceof Promise));
+    const there = loading.filter((each): each is AudioBuffer | null => !(each instanceof Promise));
     if (there.length === loading.length) this.loaded = Promise.resolve(this.#ready(there));
     else this.loaded = Promise.all(loading).then((buffers) => this.#ready(buffers));
   }

@@ -55,6 +55,8 @@ export interface Pointer {
   readonly button: number;
   /** False for a mouse that has left the picture. */
   readonly inside: boolean;
+  /** When it has moved or changed last, in seconds as `Time.clock` counts them. For `song.timeOf(pointer)`. */
+  readonly time: number;
 }
 
 /** A gamepad with the standard layout. */
@@ -73,6 +75,16 @@ export interface Gamepad {
   value(button: number): number;
   /** Shakes it, if it can. Both strengths are 0 to 1. */
   rumble(seconds: number, strong?: number, weak?: number): void;
+}
+
+/** A button that went down or was let go. */
+export interface ButtonEvent {
+  /** The name of the action. */
+  readonly button: ButtonName;
+  /** True when it went down, false when it was let go. */
+  readonly down: boolean;
+  /** When the player did it, in seconds as `Time.clock` counts them. More exact than the frame that hears of it. */
+  readonly time: number;
 }
 
 /** What the player used last. The mouse counts as part of the keyboard. */
@@ -101,6 +113,12 @@ export declare const Input: {
   released(name: ButtonName): boolean;
   /** Seconds that the button has been held, or 0. In the frame of letting go, how long it was. */
   heldFor(name: ButtonName): number;
+  /**
+   * What the buttons did since the last frame, or since the last physics step in `onFixedUpdate`, in the order in
+   * which it happened. Without names, all buttons. Unlike `pressed`, it has two quick presses in one frame as two,
+   * and the exact moment of each.
+   */
+  events(...names: ButtonName[]): readonly ButtonEvent[];
   /** Does as if the player used an action, such as from your own touch buttons. -1 to 1. */
   setVirtual(name: ButtonName | AxisName, value: number): void;
 

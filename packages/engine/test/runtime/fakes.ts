@@ -1,5 +1,5 @@
 import { MixerBus, MixerMaster } from '../../src/audio/bus.ts';
-import type { AudioSystem, Bus, PlayOptions, SoundPlace, Voice } from '../../src/audio/types.ts';
+import type { AudioSystem, Bus, PlayOptions, SoundPlace, SyncedOptions, SyncedTrackDef, SyncedTracks, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
   CameraView,
@@ -264,9 +264,10 @@ export class FakeCanvas extends EventTarget {
   /** `buttons` is as in `PointerEvent`: 1 is the left one, 2 the right one. */
   pointer(type: 'down' | 'move' | 'up' | 'cancel' | 'leave', x: number, y: number, buttons = 0, more: object = {}): void {
     const event = new Event(`pointer${type}`, { cancelable: true });
-    this.dispatchEvent(
-      Object.assign(event, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, buttons, ...more }),
-    );
+    for (const [name, value] of Object.entries({ pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, buttons, ...more })) {
+      Object.defineProperty(event, name, { value });
+    }
+    this.dispatchEvent(event);
   }
 
   show(width: number, height: number, ratio = 1): void {
@@ -281,6 +282,57 @@ export interface FakeVoice extends Voice {
   playing: boolean;
 }
 
+/** Tracks that are where the test says. The clock of the sound is 1 s ahead of what is heard. */
+export class FakeTracks implements SyncedTracks {
+  readonly tracks: SyncedTracks['tracks'];
+  readonly options: SyncedOptions;
+  readonly loaded = Promise.resolve();
+  readonly finished = Promise.resolve();
+  readonly #audio: FakeAudio;
+  duration = 8;
+  playing = true;
+  paused = false;
+  speed = 1;
+  loop: boolean;
+  volume = 1;
+  /** Place minus time of the sound that is heard. */
+  #lead = 0;
+
+  constructor(audio: FakeAudio, tracks: SyncedTracks['tracks'], options: SyncedOptions) {
+    this.#audio = audio;
+    this.tracks = tracks;
+    this.options = options;
+    this.loop = options.loop ?? false;
+    this.time = -(options.delay ?? 0);
+  }
+
+  get time(): number {
+    return this.placeAt(this.#audio.heard);
+  }
+
+  set time(time: number) {
+    this.#lead = time - this.#audio.heard;
+  }
+
+  placeAt(at: number): number {
+    const place = at + this.#lead;
+    return this.loop && place >= this.duration ? place % this.duration : Math.min(place, this.duration);
+  }
+
+  whenAt(place: number): number | null {
+    const when = place - this.#lead;
+    return this.paused || when < this.#audio.time ? null : when;
+  }
+
+  fadeTo(volume: number): void {
+    this.volume = volume;
+  }
+
+  stop(): void {
+    this.playing = false;
+  }
+}
+
 const silent = () => ({ volume: 1, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => 0, setEffects: () => {} });
 
 /** Writes down what it is told, in words. */
@@ -291,6 +343,13 @@ export class FakeAudio implements AudioSystem {
   listener: SoundPlace | null = null;
   ear = { x: NaN, y: NaN };
   readonly voices: FakeVoice[] = [];
+  readonly songs: FakeTracks[] = [];
+  readonly latency = 1;
+  offset = 0;
+  /** The moment that is heard now, on the clock of the sound. */
+  heard = 0;
+  /** `performance.now()` of the last frame. */
+  frame = NaN;
   readonly #buses = new Map<string, Bus>();
 
   readonly master = new MixerMaster({ ...silent(), ceiling: -1, reduction: () => 0 });
@@ -319,6 +378,32 @@ export class FakeAudio implements AudioSystem {
     };
     this.voices.push(voice);
     return voice;
+  }
+
+  get time(): number {
+    return this.heard + 1;
+  }
+
+  /** The computer's clock is 10 s ahead of the sound that is heard. */
+  heardAt(ms: number): number {
+    return ms / 1000 - 10 - this.offset;
+  }
+
+  beginFrame(ms: number): void {
+    this.frame = ms;
+  }
+
+  playSynced(tracks: readonly (string | SyncedTrackDef)[], options: SyncedOptions = {}): SyncedTracks {
+    const song = new FakeTracks(
+      this,
+      tracks.map((each) => {
+        const { clip, name = clip, volume = 1, pan = 0, muted = false, bus = 'Music' } = typeof each === 'string' ? { clip: each } : each;
+        return { clip, name, volume, pan, muted, bus: this.bus(bus), fadeTo: () => {} };
+      }),
+      options,
+    );
+    this.songs.push(song);
+    return song;
   }
 
   async load(path: string): Promise<void> {

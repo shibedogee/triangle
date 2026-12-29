@@ -61,7 +61,7 @@ Only types, for TypeScript and for comments:
 ## Time (`time.d.ts`)
 
 - `Time`: The game's clock.
-  Has `now`, `delta`, `step`, `frame`, `fps`, `scale`, `freeze`, `after`, `every`, `wait`, `nextFrame`.
+  Has `now`, `delta`, `clock`, `step`, `frame`, `fps`, `scale`, `freeze`, `after`, `every`, `wait`, `nextFrame`.
 
 Only types, for TypeScript and for comments:
 
@@ -88,7 +88,7 @@ Only types, for TypeScript and for comments:
 ## Input (`input.d.ts`)
 
 - `Input`: The player's input.
-  Has `axis`, `vector`, `down`, `pressed`, `released`, `heldFor`, `setVirtual`, `keyDown`, `keyPressed`, `pointer`, `pointers`, `wheel`, `gamepads`, `device`, `onDeviceChange`, `bindings`, `axisBindings`, `bind`, `bindAxis`, `resetBindings`, `nextBinding`, `nameOf`, `cursor`.
+  Has `axis`, `vector`, `down`, `pressed`, `released`, `heldFor`, `events`, `setVirtual`, `keyDown`, `keyPressed`, `pointer`, `pointers`, `wheel`, `gamepads`, `device`, `onDeviceChange`, `bindings`, `axisBindings`, `bind`, `bindAxis`, `resetBindings`, `nextBinding`, `nameOf`, `cursor`.
 
 Only types, for TypeScript and for comments:
 
@@ -97,6 +97,7 @@ Only types, for TypeScript and for comments:
 - `AxisBindings`: The bindings of an axis: to -1, to 1, and those that give any value between.
 - `Pointer`: The mouse, a finger or a pen.
 - `Gamepad`: A gamepad with the standard layout.
+- `ButtonEvent`: A button that went down or was let go.
 - `InputDevice`: What the player used last.
 - `PointerAreaDef`: Which part of a node reacts to the pointer.
 - `PointerArea`: Clicks, touches and drags on a node.
@@ -284,7 +285,7 @@ Only types, for TypeScript and for comments:
 ## Sound (`audio.d.ts`)
 
 - `Audio`: Sounds and the mixer.
-  Has `play`, `playOneShot`, `playMusic`, `pauseAll`, `resumeAll`, `stopAll`, `playing`, `bus`, `master`, `listener`, `unlocked`, `onUnlock`.
+  Has `play`, `playOneShot`, `playMusic`, `playSynced`, `time`, `latency`, `offset`, `pauseAll`, `resumeAll`, `stopAll`, `playing`, `bus`, `master`, `listener`, `unlocked`, `onUnlock`.
 
 Only types, for TypeScript and for comments:
 
@@ -295,6 +296,13 @@ Only types, for TypeScript and for comments:
 - `Bus`: A channel of the mixer.
 - `MasterBus`: The bus that all others lead to.
 - `MusicOptions`: How to change the music.
+- `TempoChange`: Where a song changes its tempo: at a beat, or at a time in seconds.
+- `Tempo`: How fast a song is, and where its beats are.
+- `SyncedTrackDef`: A clip that plays together with others, with settings of its own.
+- `SongOptions`: How to play a song.
+- `SyncedTrack`: One track of a song.
+- `SongSoundOptions`: How to play a sound at a place in a song.
+- `Song`: Clips that play as one, from `Audio.playSynced`.
 - `AudioEmitterDef`: What the sound at a node is made from.
 - `AudioEmitter`: A sound at the place of its node.
 

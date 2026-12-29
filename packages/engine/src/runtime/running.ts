@@ -13,6 +13,7 @@ import type { PlayState } from './play-state.ts';
 import type { SceneStack } from './scenes.ts';
 import type { HookName, ScriptErrors } from './script-errors.ts';
 import type { Storage } from './save.ts';
+import type { SongList } from './song.ts';
 import type { GameTime } from './time.ts';
 import type { TweenList } from './tween.ts';
 import type { UiState } from './ui/interface.ts';
@@ -31,6 +32,7 @@ export interface Services {
   readonly input: InputState;
   readonly play: PlayState;
   readonly scenes: SceneStack;
+  readonly songs: SongList;
   readonly storage: Storage;
   readonly time: GameTime;
   readonly tweens: TweenList;

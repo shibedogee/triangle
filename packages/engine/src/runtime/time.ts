@@ -69,10 +69,20 @@ export class GameTime {
   delta = 0;
   frame = 0;
   fps = 0;
+  readonly #clock: () => number;
   #scale = 1;
   #frozen = 0;
   #timers: GameTimer[] = [];
   #nextFrame: { readonly owner: NodeState | null; readonly author: Author; readonly resolve: () => void }[] = [];
+
+  /** `clock` gives milliseconds, as `performance.now()` does. */
+  constructor(clock: () => number = () => performance.now()) {
+    this.#clock = clock;
+  }
+
+  get clock(): number {
+    return this.#clock() / 1000;
+  }
 
   get scale(): number {
     return this.#scale;
@@ -175,6 +185,13 @@ export const Time = api({
   /** Frames per second, averaged over half a second. */
   get fps(): number {
     return time().fps;
+  },
+  /**
+   * Seconds on the computer's clock, at this very moment and not only at the start of the frame. It never
+   * stands still. `ButtonEvent.time` is on it too.
+   */
+  get clock(): number {
+    return time().clock;
   },
   /** 1 is normal, 0.5 half as fast. Animations, tweens and physics follow it. Sound doesn't. */
   get scale(): number {

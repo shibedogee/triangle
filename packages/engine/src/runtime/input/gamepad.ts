@@ -6,6 +6,8 @@ export interface GamepadState {
   /** Only `standard` pads are used, because the others number their buttons as they like. */
   readonly mapping: string;
   readonly axes: readonly number[];
+  /** When something has changed last, as `performance.now()` has it. */
+  readonly timestamp?: number;
   readonly buttons: readonly { readonly pressed: boolean; readonly value?: number }[];
   readonly vibrationActuator?: {
     playEffect(

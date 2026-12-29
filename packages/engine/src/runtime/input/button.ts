@@ -17,20 +17,27 @@ export class Button {
   readonly #step = none();
   #held = 0;
 
-  hold(source: string, on: boolean): void {
-    if (on === this.#sources.has(source)) return;
+  /** Returns whether that pressed it or let it go. */
+  hold(source: string, on: boolean): boolean {
+    if (on === this.#sources.has(source)) return false;
     if (on) {
-      if (this.#sources.size === 0) this.#waiting.pressed = true;
       this.#sources.add(source);
+      if (this.#sources.size > 1) return false;
+      this.#waiting.pressed = true;
     } else {
       this.#sources.delete(source);
-      if (this.#sources.size === 0) this.#waiting.released = true;
+      if (this.#sources.size > 0) return false;
+      this.#waiting.released = true;
     }
+    return true;
   }
 
-  releaseAll(): void {
-    if (this.#sources.size > 0) this.#waiting.released = true;
+  /** Returns whether it was held. */
+  releaseAll(): boolean {
+    const wasHeld = this.#sources.size > 0;
+    if (wasHeld) this.#waiting.released = true;
     this.#sources.clear();
+    return wasHeld;
   }
 
   /** `seconds` have passed since the last frame. */

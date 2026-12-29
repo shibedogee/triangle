@@ -13,6 +13,8 @@ const ROUNDING = 1e-9;
 
 /** What a frame has to do. */
 export interface FrameTiming {
+  /** The time of the frame, in milliseconds on the browser's clock. */
+  at: number;
   /** Seconds of play since the last frame, never more than the time of the most steps. */
   dt: number;
   /** The same without slow motion, and also while the game stands still. */
@@ -36,7 +38,7 @@ export class GameLoop {
   readonly #frame: (timing: Readonly<FrameTiming>) => void;
   readonly #fail: (error: unknown) => void;
   readonly #speed: (real: number) => number;
-  readonly #timing: FrameTiming = { dt: 0, real: 0, steps: 0, alpha: 0 };
+  readonly #timing: FrameTiming = { at: 0, dt: 0, real: 0, steps: 0, alpha: 0 };
   /** Time that has passed but isn't simulated yet. Less than a step. */
   #rest = 0;
   #request: number | null = null;
@@ -97,7 +99,7 @@ export class GameLoop {
     if (this.#lastTime !== null) this.#countFrame(elapsed);
     this.#lastTime = time;
     try {
-      this.advance(elapsed);
+      this.advance(elapsed, time);
     } catch (error) {
       this.stop();
       this.#fail(error);
@@ -116,9 +118,10 @@ export class GameLoop {
   }
 
   /** Runs one frame, as if `elapsed` seconds had passed since the last one. */
-  advance(elapsed: number): void {
+  advance(elapsed: number, at = this.#clock.now()): void {
     if (!(elapsed >= 0)) throw new RangeError(`Can't advance the game by ${elapsed} seconds`);
     const timing = this.#timing;
+    timing.at = at;
     timing.real = Math.min(elapsed, MAX_STEPS * STEP);
     // A game that is made to go faster takes more steps per frame.
     timing.dt = timing.real * this.#speed(timing.real);
