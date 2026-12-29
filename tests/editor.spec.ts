@@ -443,6 +443,38 @@ test('levels of LDtk become a scene that can be played, and keep what is added w
   await expect(page.getByLabel('Position X').first()).toHaveValue('8 m');
 });
 
+test('values of a node are changed in the inspector, and scripts read them', async ({ page }) => {
+  await create(page, 'Empty');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Text');
+  const add = async (kind: string, name: string): Promise<void> => {
+    await page.getByRole('menuitem', { name: `Add a ${kind}…` }).click();
+    await page.getByRole('dialog').getByLabel('Name in scripts').fill(name);
+    await page.keyboard.press('Enter');
+  };
+  await page.getByRole('button', { name: '+ Add component' }).click();
+  await pick(page, 'Value: number');
+  await page.getByRole('dialog').getByLabel('Name in scripts').fill('speed');
+  await page.keyboard.press('Enter');
+  const speed = page.getByLabel('speed', { exact: true });
+  await speed.focus();
+  await expect(speed).toBeFocused();
+  await speed.press('Control+a');
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await page.getByTitle('More about Values').click();
+  await add('text', 'loot');
+  await page.getByLabel('loot', { exact: true }).fill('key');
+  await page.keyboard.press('Enter');
+  await page.getByTitle('More about Values').click();
+  await add('yes or no', 'gone');
+  await page.getByTitle('Take gone out').click();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'JSON.stringify(scene.find("Text").properties)')).toBe(JSON.stringify(JSON.stringify({ speed: 4, loot: 'key' })));
+});
+
 test('a normal map and the height of a light are set in the inspector, and the light uses them', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Lamp').click();

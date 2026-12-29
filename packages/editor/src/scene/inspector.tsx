@@ -7,7 +7,7 @@ import { newScript, openFile } from '../files.ts';
 import { PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
 import { type EditNode, isEqual, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { active, addNode, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
+import { active, addNode, askName, attempt, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
 import { buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
@@ -54,6 +54,7 @@ export function Inspector() {
           <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title="Off: its scripts and body rest">Enabled</Check>
           <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
         </div>
+        <Values id={id} own={def.properties} inherited={inherited.properties} />
         <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} />
         {names.map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
         <div style="padding: 14px 12px"><Button style="width: 100%" onClick={() => pickPart(node)}>+ Add component</Button></div>
@@ -61,6 +62,42 @@ export function Inspector() {
     </>
   );
 }
+
+type OwnValues = NonNullable<NodeDef['properties']>;
+
+/** What scripts find in `this.properties`, such as the fields of an entity from LDtk. */
+function Values({ id, own = {}, inherited = {} }: { id: string; own: OwnValues | undefined; inherited: OwnValues | undefined }) {
+  const names = [...new Set([...Object.keys(inherited), ...Object.keys(own)])];
+  if (names.length === 0) return null;
+  return (
+    <Section name="properties" title="Values" color="#9AA4B2" onMenu={(button) => openMenu(button, addValue(id, names))}>
+      {names.map((name) => {
+        const isOwn = Object.hasOwn(own, name);
+        const value = isOwn ? own[name] : inherited[name];
+        const set = (next: unknown, key: string | null = null): void => editDef(id, `Change ${name}`, (each) => {
+          const all = withKey(each.properties ?? {}, name, next);
+          return withKey(each, 'properties', Object.keys(all).length === 0 ? undefined : all);
+        }, key);
+        return (
+          <Row key={name} label={name} title={`this.properties.${name}`} changed={isOwn && name in inherited}>
+            {typeof value === 'number' ? <NumberField label={name} value={value} onChange={(next, dragging) => set(next ?? 0, dragging ? `properties.${name}` : null)} />
+              : typeof value === 'boolean' ? <Check value={value} onChange={set}>{value ? 'Yes' : 'No'}</Check>
+                : typeof value === 'string' ? <TextField label={name} value={value} onChange={set} {...(value.includes('\n') && { lines: 3 })} />
+                  : <TextField label={name} mono value={JSON.stringify(value)} onChange={(text) => void attempt(`Change ${name}`, () => set(JSON.parse(text)))} />}
+            {isOwn && <Button small flat title={name in inherited ? `Go back to the prefab’s ${name}` : `Take ${name} out`} onClick={() => set(undefined)}>✕</Button>}
+          </Row>
+        );
+      })}
+    </Section>
+  );
+}
+
+const addValue = (id: string, names: readonly string[]): readonly { readonly label: string; readonly run: () => void }[] =>
+  ([['Add a text…', ''], ['Add a number…', 0], ['Add a yes or no…', false]] as const).map(([label, first]) => ({
+    label,
+    run: () => void askName('Add a value', 'Name in scripts', '', 'Add', (name) => (name.trim() === '' ? 'It needs a name' : names.includes(name.trim()) ? `There is a ${name.trim()} already` : null))
+      .then((name) => { if (name !== null) editDef(id, `Add ${name}`, (each) => ({ ...each, properties: { ...each.properties, [name]: first } })); }),
+  }));
 
 function unpack(node: EditNode): void {
   const { prefab: _prefab, ...inherited } = inheritedDef(node) as NodeDef;
@@ -275,6 +312,7 @@ export function pickPart(node: EditNode): void {
   const scripts = project.peek()!.filesOfKind('script');
   const choices: Choice[] = [
     ...PART_ORDER.filter((name) => !has.has(name) && !(name === 'mover' && has.has('body')) && !(name === 'body' && has.has('mover'))).map((name) => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add(name) })),
+    ...(node.def.properties === undefined ? addValue(id, []).map(({ label, run }) => ({ label: label.replace('Add a ', 'Value: ').replace('…', ''), about: 'For scripts, as this.properties.name', color: '#9AA4B2', group: 'Logic', run })) : []),
     { label: 'New script…', about: 'Makes a file and gives it to the node', color: '#4CC9F0', group: 'Scripts', run: () => void newScript(true) },
     ...scripts.map((path) => ({ label: nameOf(path), about: path, color: '#4CC9F0', group: 'Scripts', run: () => editDef(id, 'Attach script', (def) => ({ ...def, script: { file: path } })) })),
   ];

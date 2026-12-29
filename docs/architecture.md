@@ -26,7 +26,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
 | `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
-| `packages/importers` | Turns files of Aseprite into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
+| `packages/importers` | Turns files of Aseprite and LDtk into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
 | `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
 | `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
 
@@ -206,6 +206,26 @@ What the other program knows nothing about is kept then, such as the events of a
 (`tests/data` of `alpine-alpaca/asefile`): the same, except for 1 or 2 of 255 in some of the rarer ways of
 mixing. For "Hue" and "Saturation" those pictures come from an old Aseprite with a mistake, which today's
 doesn't have; ours follows today's source.
+
+LDtk's files are JSON, so `src/ldtk` reads them itself. The npm modules for LDtk only have its types, or
+draw with other engines. `ldtk/format.ts` has the parts of the format that are used.
+
+- Each level becomes a prefab, and a scene puts them where LDtk has them. A new import replaces the prefabs and
+  the tile maps, and takes over what was added to the scene and what was set in the tilesets.
+- LDtk has already worked out its automatic tiles, so its rules aren't needed. They can lie on top of
+  each other and beside the grid, which a `.tilemap` had no place for. That is what `loose` in the file is for: `[cell, x, y, alpha]`. These
+  tiles are only drawn, in one mesh above the grid.
+- What is solid comes from the IntGrid values and not from the pictures. So such a layer has two maps: one with
+  the values, which isn't drawn but collides, and one below it with the tiles that are seen. LDtk doesn't
+  know what is solid, so the import asks, with a guess from the names.
+- An entity takes the prefab with its name, if there is one. Its fields are in `Node2D.properties`, since a
+  script field would need a script that knows them.
+- The opacity of a layer is the `alpha` of its tilemap: LDtk fades each tile, while the opacity of a node
+  fades the whole layer as one picture.
+
+It was compared with LDtk's data for the 68 levels of the 37 projects in `app/extraFiles/samples` and `tests` of
+`deepnight/ldtk`, pixel by pixel: the same, up to 1 of 255 by rounding. Entities and layers with a scaled
+parallax were left out of that.
 
 ### Export is plain files
 

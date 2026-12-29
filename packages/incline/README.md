@@ -123,6 +123,57 @@ TypeScript finds a wrong `ease` or a missing `time` while you type. In JavaScrip
 throws an error that names the key. In all three, a misspelled property shows up in the console when the
 animation is played.
 
+A node can have values of its own in its scene or prefab file, called `properties`. The inspector shows
+them as "Values", and scripts read and change them. They are the same in all three languages:
+
+    // TypeScript and JavaScript
+    const { speed = 2, loot } = this.properties;
+    other.properties.isOpen = true;
+
+    # CoffeeScript
+    { speed = 2, loot } = @properties
+    other.properties.isOpen = true
+
+`exposed` fields are for what a script needs, with a kind and a range, and TypeScript knows their types.
+`properties` are for what a level says about its nodes, whatever script they have. TypeScript takes them
+as `any`, so none of the three languages finds a misspelled name there: it is `undefined`.
+
+### What comes from Aseprite and LDtk
+
+The editor turns their files into Triangle's own when they are dropped into it. So there are no calls for
+them, and scripts do the same as with things that were made in the editor.
+
+From Aseprite, each tag is an animation of the `Animator`, and each slice is a part of the picture:
+
+    this.animator.play('walk')
+    this.sprite.frame = 'shield'
+
+A slice can bring its own `edges` and `anchor`, which a sprite uses unless its scene says otherwise.
+
+From LDtk, each level is a prefab with a node for each layer, and each entity is a node:
+
+- It is tagged with its name and tags in LDtk: `this.scene.findAll({ tag: 'Chest' })`.
+- Its fields are in `properties`. A point is `{ x, y }` in meters, in the same place as the positions of the
+  nodes around it. A reference to another entity is its place in the scene, for `find`. A color is a text such as `#FF8800`, for
+  `Color.parse`. A field without a value is left out. An entity that can be resized also has `width` and `height`, in meters.
+- If the project has a prefab with the name of the entity, such as `Chest.prefab`, it is used for all of
+  them, with its script. The script then finds the fields in `this.properties`.
+- A level has its own fields in the `properties` of its node.
+- The values of an IntGrid layer are the tiles of the layer's tilemap. What is seen is in a node below it, called
+  `Tiles`. `get(cellX, cellY)?.properties` has the `value` and the `name` from LDtk.
+
+For example, a door that leads to another one:
+
+    // TypeScript and JavaScript
+    const exit = this.scene.find(this.properties.leadsTo);
+    if (this.scene.find('Cave/Walls').tilemap.get(4, 2)?.properties.name === 'water') this.swim();
+
+    # CoffeeScript
+    exit = @scene.find @properties.leadsTo
+    @swim() if @scene.find('Cave/Walls').tilemap.get(4, 2)?.properties.name is 'water'
+
+In TypeScript, `find` can return null, so the second line needs a `!` after `find('Cave/Walls')`.
+
 ## Rules that hold everywhere
 
 - The world is in meters, x to the right and y down. Angles are radians, clockwise. Time is in
@@ -225,6 +276,9 @@ New:
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
   with values from there.
 - Nodes in files: `enabled`, `runsWhenPaused`, `skew`.
+- `node.properties`: values from the scene file, which scripts can change. The same in all three languages.
+- Slices of a sheet can have `edges` and an `anchor`, which sprites use by default.
+- Tile maps from LDtk can have tiles on top of each other. They are only seen. See the notes at `Tilemap`.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.
 - `Path` and `Follower`, for lines that nodes go along.
 - `Timeline`, for animations of any property of any node.
