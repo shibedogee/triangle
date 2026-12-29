@@ -42,7 +42,7 @@ export class Agent implements PartHooks {
   }
 
   #findPath(x: number, y: number, nearest: boolean): Vec2[] | null {
-    const from = this.#owner.node.worldPosition;
+    const from = this.#owner.node2D.worldPosition;
     const path = this.grid === null ? [from, { x, y }] : this.grid.findPath(from.x, from.y, x, y, { nearest });
     // The first point is where it stands.
     path?.shift();
@@ -99,7 +99,7 @@ export class Agent implements PartHooks {
   step(dt: number): void {
     if (this.#target !== null) this.#look(dt);
     if (this.#path.length === 0) return;
-    const at = this.#owner.node.worldPosition;
+    const at = this.#owner.node2D.worldPosition;
     const step = this.speed * dt;
     // Points on the way are passed once they are nearer than a step.
     while (this.#path.length > 1 && distanceTo(at, this.#path[0]!) <= Math.max(step, 0.01)) this.#path.shift();
@@ -126,14 +126,14 @@ export class Agent implements PartHooks {
     if (this.#sinceLook < LOOK_AGAIN) return;
     this.#sinceLook = 0;
     const { x, y } = target.worldPosition;
-    const isNear = distanceTo(this.#owner.node.worldPosition, { x, y }) <= this.arriveDistance;
+    const isNear = distanceTo(this.#owner.node2D.worldPosition, { x, y }) <= this.arriveDistance;
     if (isNear && !this.moving) return;
     this.#path = this.#findPath(x, y, true) ?? [];
   }
 
   /** Moves with this velocity for one step. */
   #push(x: number, y: number, dt: number): void {
-    const { node, body, mover } = this.#owner;
+    const { node2D: node, body, mover } = this.#owner;
     if (mover !== null) {
       if (dt > 0) mover.move({ x, y }, dt);
     } else if (body?.alive && body.type !== 'static') {

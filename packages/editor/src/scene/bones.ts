@@ -4,11 +4,11 @@
  */
 import { type Affine, apply, invert, multiply } from 'triangle/editor';
 import { type EditNode, findNode, findParent } from '../project/nodes.ts';
-import { inheritedDef } from './prefabs.ts';
+import { elementOf, inheritedDef } from './prefabs.ts';
 import { type Point, turnBetween } from './stage.ts';
 
 /** Hidden parts, such as another mouth for later, would only be in the way. */
-const isBone = (node: EditNode): boolean => node.def.ui === undefined && (node.def.visible ?? inheritedDef(node).visible) !== false;
+const isBone = (node: EditNode): boolean => elementOf(node) === null && (node.def.visible ?? inheritedDef(node).visible) !== false;
 const bonesBelow = ({ children }: EditNode): EditNode[] => children.filter(isBone);
 
 const isCharacter = (node: EditNode): boolean => (node.def.drawsAsOne ?? inheritedDef(node).drawsAsOne) === true;

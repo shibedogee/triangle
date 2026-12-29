@@ -2,7 +2,7 @@
  * Compares the engine with the definitions in `types`, for `npm run typecheck`. The comparison
  * itself is in `agreement.ts`.
  *
- * It uses a copy of the engine's types in which everything speaks of the node of the definitions.
+ * It uses a copy of the engine's types in which everything speaks of the nodes of the definitions.
  * Otherwise a difference in one part of a node would be one in every type that has to do with nodes.
  */
 import { spawnSync } from 'node:child_process';
@@ -43,12 +43,10 @@ for (const name of readdirSync(copy, { recursive: true, encoding: 'utf8' })) {
   if (!name.endsWith('.d.ts')) continue;
   const file = join(copy, name);
   let text = readFileSync(file, 'utf8');
-  if (name.endsWith('node.d.ts')) text = text.replace('class Node2D', 'class EngineNode');
-  // `Node2D` is taken out of the lists of names that come from the engine's file.
-  text = text.replaceAll(/^import (?:type )?\{([^}]*)\} from '[./]+\/node\.ts';$/gm, (line, names: string) =>
-    names.includes('Node2D') ? line.replace(/(type )?Node2D,?/, '') : line,
-  );
-  text = text.replace(/^(export \{.*)\bNode2D\b/m, '$1EngineNode as Node2D');
-  writeFileSync(file, `import type { Node2D } from 'defined';\n${text}`);
+  // `Node2D` and `SceneNode` are taken out of the lists of names that come from the engine's file.
+  text = text.replaceAll(/^import (?:type )?\{([^}]*)\} from '[./]+\/node\.ts';$/gm, (line) => line.replaceAll(/(type )?\b(Node2D|SceneNode),?/g, ''));
+  text = text.replace(/^(export \{.*)\bNode2D\b/m, '$1EngineNode as Node2D').replace(/^(export \{.*)\bSceneNode\b/m, '$1EngineSceneNode as SceneNode');
+  if (name.endsWith('/node.d.ts')) text = text.replace('class SceneNode', 'class EngineSceneNode').replace('class Node2D extends SceneNode', 'class EngineNode extends EngineSceneNode');
+  writeFileSync(file, `import { type Node2D, SceneNode } from 'defined';\n${text}`);
 }
 tsc('tsconfig.json');

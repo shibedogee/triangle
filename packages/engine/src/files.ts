@@ -2,6 +2,7 @@
 export { FileError } from './runtime/files/check.ts';
 export { type FileContent, type FileKind, FileNames, kindOf, readFile, type Uses } from './runtime/files/files.ts';
 export { type Project, type ProjectFile, readProject } from './runtime/files/project-file.ts';
-export type { NodeDef, SceneFile } from './runtime/files/scene-file.ts';
+export type { NodeDef, NodeType, SceneFile } from './runtime/files/scene-file.ts';
 export type { AnimationDef, SheetFile, SliceDef } from './runtime/files/sheet-file.ts';
+export { hasSetting, isUiType, UI_SETTINGS, UI_TYPES, type UiSettings, type UiType } from './runtime/ui/settings.ts';
 export type { LooseTile, TileChunk, TileDef, TilemapFile, TilesetFile } from './runtime/files/tile-files.ts';

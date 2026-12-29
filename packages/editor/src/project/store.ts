@@ -13,6 +13,8 @@ export interface ProjectInfo {
   /** A small picture of the scene, as a `data:` address. */
   readonly picture?: string;
   readonly folder?: FileSystemDirectoryHandle;
+  /** The state from before the editor has converted the project, which is kept beside it. */
+  readonly isOld?: boolean;
 }
 
 /** The files of one project. */

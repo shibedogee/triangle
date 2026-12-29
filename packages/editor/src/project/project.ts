@@ -161,8 +161,8 @@ export class OpenProject {
     this.settings = this.json<ProjectFile>(PROJECT_FILE);
   }
 
-  static async open(info: ProjectInfo, store: FileStore): Promise<OpenProject> {
-    const files = await store.readAll();
+  static async open(info: ProjectInfo, store: FileStore, files?: Map<string, Bytes>): Promise<OpenProject> {
+    files ??= await store.readAll();
     const text = files.get(PROJECT_FILE);
     if (text === undefined) throw new Error(`${info.name} has no ${PROJECT_FILE}`);
     readProject(JSON.parse(decode(text)), PROJECT_FILE);

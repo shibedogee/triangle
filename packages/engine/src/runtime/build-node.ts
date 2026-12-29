@@ -2,27 +2,35 @@ import type { Assets, ScriptClass } from './assets.ts';
 import { exposedFields } from './expose.ts';
 import type { Place } from './files/check.ts';
 import type { NodeDef, ScriptDef } from './files/scene-file.ts';
-import { Node2D, stateOf } from './node.ts';
+import { engineClassOf, Node2D, type SceneNode, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makeParts, type NodeContext } from './parts.ts';
 import { takeFields } from './script-fields.ts';
+import { useSettings } from './ui/element.ts';
+import { classOf } from './ui/elements.ts';
+import { isUiType } from './ui/settings.ts';
 
 /**
  * Makes a node, and those below it, from its description. Files that it uses must be loaded. The
  * body comes when the node enters a scene.
  */
-export function buildNode(def: NodeDef, at: Place, context: NodeContext): Node2D {
+export function buildNode(def: NodeDef, at: Place, context: NodeContext): SceneNode {
   return build(context.assets.expand(def, at), at, context);
 }
 
-function build(def: NodeDef, at: Place, context: NodeContext): Node2D {
-  const node = def.script
-    ? buildScript(def.script, def.name, at.key('script'), context.assets)
-    : new Node2D();
+/** The class of the engine that a description asks for. */
+const engineClassFor = ({ type }: NodeDef): new () => SceneNode => (isUiType(type) ? classOf(type) : Node2D);
+
+function build(def: NodeDef, at: Place, context: NodeContext): SceneNode {
+  const node = def.script ? buildScript(def, def.script, at.key('script'), context.assets) : new (engineClassFor(def))();
   const state = stateOf(node);
   state.name = def.name;
   state.script = def.script?.file ?? null;
   state.origin = String(at);
+  if (state.ui !== null) {
+    state.ui.context = context;
+    useSettings(state.ui, def, at);
+  }
   placeNode(state, def, at, context);
   if (def.body) state.setBodyDef(def.body, at.key('body'));
   makeParts(def, state, at, context);
@@ -38,16 +46,17 @@ export function placeNode(state: NodeState, def: NodeDef, at: Place, context: No
   for (const tag of def.tags ?? []) state.tags.add(tag);
   // The same description can make many nodes, which must not share lists and objects.
   if (def.properties) Object.assign(state.properties, structuredClone(def.properties));
-  if (def.position) node.position.set(...def.position);
   if (def.scale) node.scale.set(...def.scale);
   node.rotation = def.rotation ?? node.rotation;
   node.skew = def.skew ?? node.skew;
   node.z = def.z ?? node.z;
   node.visible = def.visible ?? node.visible;
   node.opacity = def.opacity ?? node.opacity;
-  node.drawsAsOne = def.drawsAsOne ?? node.drawsAsOne;
   if (def.enabled !== undefined) node.enabled = def.enabled;
   if (def.runsWhenPaused !== undefined) node.runsWhenPaused = def.runsWhenPaused;
+  if (!(node instanceof Node2D)) return;
+  if (def.position) node.position.set(...def.position);
+  node.drawsAsOne = def.drawsAsOne ?? node.drawsAsOne;
   if (def.layer !== undefined) {
     const { layers } = context;
     const known = [...layers.keys()].join(', ') || 'none';
@@ -57,17 +66,22 @@ export function placeNode(state: NodeState, def: NodeDef, at: Place, context: No
   }
 }
 
-function buildScript(def: ScriptDef, name: string, at: Place, assets: Assets): Node2D {
-  const Script = assets.script(def.file);
-  const node = createScript(Script, def.file, name, at);
-  setProps(node, def, at);
+function buildScript(def: NodeDef, script: ScriptDef, at: Place, assets: Assets): SceneNode {
+  const { name, type = 'Node2D' } = def;
+  const Script = assets.script(script.file);
+  const Base = engineClassOf(Script);
+  if (Base !== engineClassFor(def)) {
+    at.fail(`(${script.file}) can't be used here, because "${name}" is a ${type}. Its class has to extend ${type}`);
+  }
+  const node = createScript(Script, Base, script.file, name, at);
+  setProps(node, script, at);
   return node;
 }
 
-function createScript(Script: ScriptClass, file: string, name: string, at: Place): Node2D {
+function createScript(Script: ScriptClass, Base: typeof SceneNode, file: string, name: string, at: Place): SceneNode {
   try {
     const node = new Script();
-    takeFields(node, Node2D);
+    takeFields(node, Base);
     return node;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
@@ -76,9 +90,9 @@ function createScript(Script: ScriptClass, file: string, name: string, at: Place
 }
 
 /** Sets the fields that a script exposes to the values that the description gives. */
-export function setProps(node: Node2D, { file, props = {} }: ScriptDef, at: Place): void {
+export function setProps(node: SceneNode, { file, props = {} }: ScriptDef, at: Place): void {
   const fields = node as unknown as Record<string, unknown>;
-  const exposed = exposedFields(node.constructor as typeof Node2D);
+  const exposed = exposedFields(node.constructor as typeof SceneNode);
   for (const [key, value] of Object.entries(props)) {
     const place = at.key('props').key(key);
     if (!exposed.includes(key)) {

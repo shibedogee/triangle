@@ -14,6 +14,18 @@
  */
 export interface ProjectNames {}
 
+/**
+ * The elements of the user interface in the scenes and prefabs of one project, by name, each with its
+ * class. The script editor fills it in too, so that `find('Coins')` is known to be a `Label`:
+ *
+ *     declare module 'incline' {
+ *       interface ProjectElements {
+ *         Coins: Label;
+ *       }
+ *     }
+ */
+export interface ProjectElements {}
+
 /** The names of one kind, or any string if the project doesn't list them. */
 type Known<Kind extends string> = ProjectNames extends Record<Kind, infer Names extends string>
   ? Names

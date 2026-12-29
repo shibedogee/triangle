@@ -5,9 +5,8 @@ import { init } from 'naga-wasm';
 import nagaUrl from 'naga-wasm/naga_bg.wasm?url';
 import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
-import { beforeClose } from '../files.ts';
 import type { OpenProject } from '../project/project.ts';
-import { dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
+import { beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
 import { build, type Built, type Place, Places, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {

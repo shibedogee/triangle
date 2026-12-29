@@ -6,7 +6,7 @@ import { type EditNode, walk } from '../project/nodes.ts';
 import { start } from '../play/play.ts';
 import { categories, FieldRow } from '../scene/fields.tsx';
 import { Inspector, Section, shapeFor, Shapes } from '../scene/inspector.tsx';
-import { expandedDef } from '../scene/prefabs.ts';
+import { elementOf, expandedDef } from '../scene/prefabs.ts';
 import { stage } from '../scene/stage.ts';
 import { type Shape, shapeIndex, tool } from '../scene/tools.ts';
 import { Toolbar } from '../scene/viewport.tsx';
@@ -120,7 +120,7 @@ export function PhysicsBar() {
       <Toolbar tools={[['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E']]} />
       <div class="tool">
         <span class="mut">{node === null ? 'Select a node to give it shapes' : `Add to ${node.def.name}:`}</span>
-        {SHAPES.map(([kind, label]) => <Button key={kind} small disabled={node === null || node.def.ui !== undefined || node.def.prefab !== undefined} onClick={() => add(kind)}>{label}</Button>)}
+        {SHAPES.map(([kind, label]) => <Button key={kind} small disabled={node === null || elementOf(node) !== null || node.def.prefab !== undefined} onClick={() => add(kind)}>{label}</Button>)}
         <span class="grow" />
         <Button small kind="primary" title="Runs the scene without its scripts" onClick={() => void start(true, true)} disabled={scenePath.value?.endsWith('.scene') !== true}>▶ Try without scripts</Button>
       </div>

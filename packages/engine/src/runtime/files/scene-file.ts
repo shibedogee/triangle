@@ -1,14 +1,18 @@
-import { PART_NAMES, checkOf, type PartDefs } from '../parts.ts';
+import { checkOf, ELEMENT_PARTS, PART_NAMES, type PartDefs } from '../parts.ts';
+import type { TextDef } from '../text.ts';
+import { checkSetting, isUiSetting, isUiType, UI_TYPES, type UiSettings, type UiType } from '../ui/settings.ts';
 import {
   arrayOf,
   boolean,
   type Check,
   type Checks,
   fraction,
+  isObject,
   number,
   object,
   oneOf,
   optional,
+  type OptionalCheck,
   pair,
   Place,
   record,
@@ -22,9 +26,17 @@ export interface ScriptDef {
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
-/** One node of a scene, with the nodes below it. */
-export interface NodeDef extends Partial<Readonly<PartDefs>> {
+/**
+ * One node of a scene, with the nodes below it. `type` says what it is and what else can be said
+ * about it: a node in the world has parts such as `sprite`, and an element of the user interface has
+ * settings such as `width`, and of the parts only a timeline.
+ */
+export interface NodeDef extends Partial<Readonly<Omit<PartDefs, 'text'>>>, Omit<UiSettings, 'text'> {
   readonly name: string;
+  /** Default `Node2D`. */
+  readonly type?: NodeType;
+  /** The words of an element, or the part of a node in the world that shows text. */
+  readonly text?: TextDef | string;
   readonly tags?: readonly string[];
   /** Meters from the parent. */
   readonly position?: readonly [x: number, y: number];
@@ -52,6 +64,9 @@ export interface NodeDef extends Partial<Readonly<PartDefs>> {
   readonly children?: readonly NodeDef[];
 }
 
+/** What a node is: something in the world, or an element of the user interface. */
+export type NodeType = 'Node2D' | UiType;
+
 /** What a `.scene` file holds, as JSON. */
 export interface SceneFile {
   readonly format: 1;
@@ -66,10 +81,11 @@ const checkName: Check = (value, at) => {
   if ((value as string).includes('/')) at.fail('must not contain "/", which separates names');
 };
 
-type OwnKeys = Omit<NodeDef, keyof PartDefs>;
+type OwnKeys = Omit<NodeDef, keyof PartDefs | keyof UiSettings>;
 
 const ownChecks: Checks<OwnKeys> = {
   name: checkName,
+  type: optional(oneOf('Node2D', ...UI_TYPES)),
   tags: optional(arrayOf(text)),
   position: optional(pair(number)),
   rotation: optional(number),
@@ -90,41 +106,79 @@ const ownChecks: Checks<OwnKeys> = {
   }),
 };
 
-/** `partCheck` is for each part. */
-function nodeCheck(partCheck: (name: keyof PartDefs) => Check): Check {
+/** What is only for nodes in the world. */
+const IN_WORLD = ['position', 'layer', 'drawsAsOne'] as const;
+
+/** Checks everything but the settings of elements. */
+function nodeCheck(own: Readonly<Record<string, Check | OptionalCheck>>, parts: () => readonly (keyof PartDefs)[]): Check {
   // Asked for when it is needed, because the parts and this file need each other.
   let check: Check | null = null;
   return (value, at) => {
-    check ??= object<NodeDef>({
-      ...ownChecks,
-      ...(Object.fromEntries(
-        PART_NAMES.map((name) => [name, optional(partCheck(name))]),
-      ) as unknown as Checks<Partial<PartDefs>>),
-    } as Checks<NodeDef>);
+    const partChecks = Object.fromEntries(parts().map((name) => [name, optional(checkOf(name))]));
+    check ??= object({ ...own, ...partChecks } as Checks<Record<string, unknown>>);
     check(value, at);
   };
 }
 
-const checkKeys = nodeCheck(checkOf);
+const checkInWorld = nodeCheck(ownChecks, () => PART_NAMES);
+const checkOnScreen = nodeCheck(
+  Object.fromEntries(Object.entries(ownChecks).filter(([key]) => !(IN_WORLD as readonly string[]).includes(key))),
+  () => ELEMENT_PARTS,
+);
 
-/** What a node made from a prefab says can be a part of a sprite. It is checked once put together. */
-const checkChanges = nodeCheck(() => (value, at) => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) at.fail('must be an object');
-});
+/** An element of the user interface: its settings, and what all nodes have. */
+function checkElement(def: Readonly<Record<string, unknown>>, type: UiType, at: Place): void {
+  const rest: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(def)) {
+    if (isUiSetting(key)) {
+      if (value !== undefined) checkSetting(type, key, value, at);
+    } else if ([...IN_WORLD, ...PART_NAMES].includes(key as 'layer') && !ELEMENT_PARTS.includes(key as 'timeline')) {
+      at.key(key).fail(`is for nodes in the world, and a ${type} is on the screen. Give it a node of its own`);
+    } else {
+      rest[key] = value;
+    }
+  }
+  checkOnScreen(rest, at);
+}
+
+/**
+ * What is said about a node of a prefab can be a part of a sprite, and doesn't have to say what the
+ * node is. All of it is checked once both are put together.
+ */
+function checkChange(value: unknown, at: Place): void {
+  if (!isObject(value)) return at.fail('must be an object');
+  const { script, children, ...rest } = value;
+  const own: Record<string, unknown> = {};
+  for (const [key, each] of Object.entries(rest)) {
+    if (PART_NAMES.includes(key as 'sprite')) {
+      if (!isObject(each) && !(key === 'text' && typeof each === 'string')) at.key(key).fail('must be an object');
+    } else if (!isUiSetting(key)) {
+      own[key] = each;
+    }
+  }
+  checkInWorld(own, at);
+  if (script !== undefined && !isObject(script)) at.key('script').fail('must be an object');
+  if (children === undefined) return;
+  arrayOf((child, place) => (isObject(child) && child.prefab === undefined ? checkChange : checkNode)(child, place))(children, at.key('children'));
+}
 
 export function checkNode(value: unknown, at: Place): void {
-  const isChange = typeof value === 'object' && value !== null && 'prefab' in value;
-  if (isChange) {
-    const { script, children, ...rest } = value as NodeDef;
-    checkChanges(rest, at);
-    children?.forEach((child, index) => {
-      checkChanges({ ...child, script: undefined }, at.key('children').index(index));
-    });
-    if (script !== undefined && typeof script !== 'object') at.key('script').fail('must be an object');
+  if (!isObject(value)) return at.fail('must be an object');
+  const def = value as unknown as NodeDef;
+  if ('ui' in value) {
+    at.key('ui').fail('is from an older version. Open the project in the editor, which makes elements nodes of their own');
+  }
+  if (def.prefab !== undefined) return checkChange(value, at);
+  if (isUiType(def.type)) {
+    checkElement(value, def.type, at);
     return;
   }
-  checkKeys(value, at);
-  const { body, scale, skew } = value as NodeDef;
+  const setting = Object.keys(value).find((key) => key !== 'text' && isUiSetting(key));
+  if (setting !== undefined) {
+    at.key(setting).fail(`is only for elements of the user interface, whose "type" is one of: ${UI_TYPES.join(', ')}`);
+  }
+  checkInWorld(def, at);
+  const { body, scale, skew } = def;
   if (body !== undefined && scale !== undefined && (scale[0] !== 1 || scale[1] !== 1)) {
     at.key('scale').fail(
       'must be [1, 1] or left out on a node with a body, because shapes are not scaled. ' +

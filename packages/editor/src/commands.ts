@@ -1,11 +1,12 @@
 /** Everything that menus, shortcuts and the command palette can do. */
 import { batch } from '@preact/signals';
 import { closeProject, downloadProject, newScene, newScript, newShader, openFolder, save, saveAsPrefab } from './files.ts';
-import { PARTS, type PartName } from './parts.ts';
+import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
 import { walk } from './project/nodes.ts';
 import { game, restart, start, state, step, stop, togglePause } from './play/play.ts';
 import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
+import { elementOf, holderFor } from './scene/prefabs.ts';
 import { openTimeline, removeChosen } from './scene/timeline.ts';
 import { pickPart, shapeFor } from './scene/inspector.tsx';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
@@ -16,7 +17,7 @@ import {
   active, addCommands, addNode, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, TABS, view, type Workspace, workspace,
 } from './state.ts';
 import { type Choice, openPalette, pick } from './ui/overlays.tsx';
-import type { NodeDef } from 'triangle/files';
+import type { NodeDef, UiType } from 'triangle/files';
 
 const isOpen = (): boolean => project.value !== null;
 const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Physics'].includes(workspace.value) && game.value === null;
@@ -27,20 +28,27 @@ const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select'
 
 /** Kinds of nodes that are often needed, beside those of each part. */
 export function pickNode(): void {
-  const parent = active.peek()?.id ?? null;
+  const below = active.peek();
   const look = stage.view.peek()?.look ?? { x: 0, y: 0 };
   const add = (def: NodeDef): void => {
-    const isUi = def.ui !== undefined;
+    const isElement = elementOf({ def }) !== null;
+    // Elements are on the screen, so they don't belong to a thing in the world. A plain node can hold them together.
+    const inWorld = below !== null && elementOf(below) === null && (below.def.prefab !== undefined || partsOf(below.def).length > 0);
+    const parent = isElement && inWorld ? null : holderFor(scene.peek()?.nodes ?? [], below?.id ?? null, { def });
     const at = parent === null ? look : { x: 0, y: 0 };
-    const id = addNode({ ...def, ...(!isUi && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent);
+    const id = addNode({ ...def, ...(!isElement && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent);
     if (def.path !== undefined) batch(() => { tool.value = 'path'; pointIndex.value = 1; });
     if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: [shapeFor('box', id)] } })), 100));
   };
   const withFile = (label: string, kinds: readonly string[], make: (file: string) => NodeDef) => (): void => chooseFile(label, kinds, (file) => add(make(file)));
   const part = (name: PartName, def: Partial<NodeDef> = { [name]: PARTS[name].create() }): Choice => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add({ name: PARTS[name].label.replaceAll(' ', ''), ...def }) });
-  const ui = (kind: string, about: string, more: object = {}): Choice => ({ label: `${kind[0]!.toUpperCase()}${kind.slice(1)}`, about, color: '#C9CEDA', group: 'Interface', run: () => add({ name: `${kind[0]!.toUpperCase()}${kind.slice(1)}`, ui: { kind, ...more } as NonNullable<NodeDef['ui']> }) });
+  const element = (type: UiType): Choice => {
+    const { label, about, create } = ELEMENTS[type];
+    const make = (more: Partial<NodeDef> = {}) => add({ name: type, type, ...create, ...more });
+    return { label, about, color: ELEMENT_COLOR, group: 'Interface', run: type === 'Picture' ? () => chooseFile('Image of the picture', ['texture'], (texture) => make({ texture })) : () => make() };
+  };
   const box = { shapes: [{ kind: 'box', width: 1, height: 1 }] } as const;
-  pick(active.peek() === null ? 'Add a node' : `Add below ${active.peek()!.def.name}`, [
+  pick(below === null ? 'Add a node' : `Add below ${below.def.name}`, [
     { label: 'Empty node', about: 'A place for others, or for a script', group: 'Basics', color: '#9AA1B2', run: () => add({ name: 'Node' }) },
     { label: 'Sprite', about: 'An image', group: 'Basics', color: '#E97B5A', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Sprite', sprite: { texture } })) },
     { label: 'Sprite with a body', about: 'An image that falls and collides', group: 'Basics', color: '#5BD68A', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Body', sprite: { texture }, body: box })) },
@@ -50,7 +58,7 @@ export function pickNode(): void {
     { label: 'Trigger area', about: 'Notices what comes in', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Trigger', body: { type: 'static', shapes: [{ ...box.shapes[0], trigger: true }] } }) },
     part('mover'), part('path'),
     { label: 'Audio emitter', about: PARTS.audio.about, color: PARTS.audio.color, group: 'Sound', run: withFile('Sound', ['sound'], (clip) => ({ name: 'Sound', audio: { clip } })) },
-    ui('label', 'Words on the screen', { text: 'Label' }), ui('button', 'Can be pressed', { text: 'Button' }), ui('panel', 'A box for others', { size: [240, 160], background: '#1C1F26' }), ui('image', 'An image on the screen'), ui('row', 'Puts what is in it side by side', { gap: 8 }), ui('column', 'Puts what is in it below each other', { gap: 8 }), ui('grid', 'Rows and columns', { gap: 8 }), ui('progress', 'A bar', { value: 0.6, size: [200, 16] }), ui('slider', 'A bar that can be dragged', { value: 0.5, size: [200, 20] }), ui('toggle', 'On or off', { text: 'Toggle' }), ui('input', 'A line to type in', { size: [220, 36] }), ui('scroll', 'A longer list in a small space', { size: [240, 200] }),
+    ...ELEMENT_ORDER.map(element),
   ].toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
 }
 const groups = ['Basics', 'Drawing', 'Physics', 'Sound', 'Interface', 'Logic'];

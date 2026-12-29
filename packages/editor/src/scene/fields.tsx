@@ -158,11 +158,13 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
     case 'text': return row(<TextField label={label} changed={changed} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'multiline': return row(<TextField label={label} lines={2} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next, null)} />);
     case 'file': {
-      const isColor = typeof shown === 'string' && shown.startsWith('#');
       if (field.accept!.includes('color')) {
+        const shown = value === undefined ? first : value;
+        const isColor = typeof shown === 'string' && shown.startsWith('#');
         return row(<>
           <input type="color" class="color" aria-label={`${label}, color`} value={isColor ? shown : '#000000'} onInput={(event) => onChange(event.currentTarget.value.toUpperCase(), key)} />
-          <FileField label={label} kinds={field.accept!} value={isColor ? undefined : (shown as string | undefined)} onChange={(next) => onChange(next, null)} />
+          <FileField label={label} kinds={field.accept!} value={isColor || shown === null ? undefined : (shown as string | undefined)} onChange={(next) => onChange(next, null)} />
+          {isColor && <Button small flat title="Take it out" onClick={() => onChange(first === undefined ? undefined : null, null)}>✕</Button>}
         </>);
       }
       return row(<FileField label={label} changed={changed} kinds={field.accept!} value={shown as string | undefined} onChange={(next) => onChange(next, null)} />);

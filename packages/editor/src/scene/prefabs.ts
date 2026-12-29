@@ -1,7 +1,8 @@
 /** What a node made from a prefab has, with the changes that the scene makes to it. */
 import { resolvePrefab } from 'triangle/editor';
-import type { NodeDef } from 'triangle/files';
-import { type EditNode, toDef } from '../project/nodes.ts';
+import { isUiType, type NodeDef, type UiType } from 'triangle/files';
+import { partsOf } from '../parts.ts';
+import { type EditNode, findNode, findParent, toDef } from '../project/nodes.ts';
 import { project } from '../state.ts';
 
 export function prefabDef(path: string): NodeDef {
@@ -27,4 +28,20 @@ export function inheritedDef(node: EditNode): Partial<NodeDef> {
   } catch {
     return {};
   }
+}
+
+/** Which element of the user interface a node is, or null for one in the world. */
+export function elementOf(node: Pick<EditNode, 'def'>): UiType | null {
+  const { type, prefab } = node.def;
+  const all = type !== undefined || prefab === undefined ? type : inheritedDef(node as EditNode).type;
+  return isUiType(all) ? all : null;
+}
+
+/** The nearest node, from this one up, below which a node is shown. An element shows only other elements. Null is the top. */
+export function holderFor(nodes: readonly EditNode[], id: string | null, node: Pick<EditNode, 'def'>): string | null {
+  const start = id === null ? null : findNode(nodes, id);
+  if (elementOf(node) !== null || (node.def.prefab === undefined && partsOf(node.def).every((name) => name === 'timeline'))) return start?.id ?? null;
+  let holder = start;
+  for (let above = start; above !== null; above = findParent(nodes, above.id)) if (elementOf(above) !== null) holder = findParent(nodes, above.id);
+  return holder?.id ?? null;
 }

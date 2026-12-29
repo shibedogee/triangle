@@ -26,31 +26,63 @@ import {
 export type { LivePoint };
 
 /** Which nodes `findAll` returns. A node has to fit everything that is given. */
-export interface NodeFilter<T extends Node2D = Node2D> {
+export interface NodeFilter<T extends SceneNode = Node2D> {
   readonly tag?: string;
   /** Has this part. */
   readonly component?: PartName;
-  /** Has this script, or one that extends it. */
+  /** Has this script or one that extends it, or is of this class, such as `Button`. */
   readonly script?: abstract new (...args: never[]) => T;
 }
 
 /** The engine's side of a node. Not exported to scripts. */
-export let stateOf: (node: Node2D) => NodeState;
+export let stateOf: (node: SceneNode) => NodeState;
 
 /** Puts a new instance in the place of a node's old one. Both then are the same node. See reload.ts. */
-export let replaceInstance: (state: NodeState, node: Node2D) => void;
+export let replaceInstance: (state: NodeState, node: SceneNode) => void;
+
+/** The engine's own classes of nodes. All others are scripts, which extend one of them. */
+const ENGINE_CLASSES = new Set<unknown>();
+
+export function addEngineClass(type: abstract new (...args: never[]) => SceneNode): void {
+  ENGINE_CLASSES.add(type);
+  forClassBodies(type.prototype);
+}
+
+let isNode: (value: object) => boolean;
 
 /**
- * One thing in a scene. A script's default export is a class that extends this one, and the node
- * in the scene is an instance of it.
+ * CoffeeScript writes `visible: false` in a class body as `Script.prototype.visible = false`, which no
+ * node is there for yet. It is kept in the class, where `takeFields` finds it.
+ */
+function forClassBodies(prototype: object): void {
+  for (const [name, property] of Object.entries(Object.getOwnPropertyDescriptors(prototype))) {
+    const { set } = property;
+    if (set === undefined) continue;
+    property.set = function (this: object, value: unknown) {
+      if (isNode(this)) set.call(this, value);
+      else Object.defineProperty(this, name, { value, configurable: true, enumerable: true, writable: true });
+    };
+    Object.defineProperty(prototype, name, property);
+  }
+}
+
+/** The class of the engine that a node is made of, or that its script extends. */
+export function engineClassOf(type: Function | null): typeof SceneNode {
+  for (let each = type; each !== null; each = Object.getPrototypeOf(each) as Function | null) {
+    if (ENGINE_CLASSES.has(each)) return each as typeof SceneNode;
+  }
+  return SceneNode;
+}
+
+/**
+ * What everything in a scene has. There are two kinds: `Node2D` is in the world, and the elements of
+ * the user interface, such as `Button`, are on the screen in front of it.
  *
  * A script that throws doesn't stop the game: the error is reported and the other nodes go on.
  */
-export class Node2D {
+export abstract class SceneNode {
   #state: NodeState;
 
-  /** Meters from the parent. Moving a node takes its body along at once, without colliding. */
-  readonly position: LivePoint;
   /** Scales the picture and the nodes below. The shapes of bodies keep their size. */
   readonly scale: LivePoint;
 
@@ -59,20 +91,21 @@ export class Node2D {
 
   static {
     stateOf = (node) => node.#state;
+    isNode = (value) => #state in value;
+    forClassBodies(this.prototype);
     replaceInstance = (state, node) => {
       const old = state.node;
-      const { position, scale } = old;
+      const { scale } = old;
       node.#state = state;
       state.node = node;
-      Object.assign(node, { position, scale });
+      Object.assign(node, { scale }, old instanceof Node2D && { position: old.position });
     };
   }
 
   constructor(name = 'Node') {
     this.#state = new NodeState(this, name);
-    this.position = new Position(this.#state);
     this.scale = new Scale(this.#state);
-    if (new.target !== Node2D) copySharedFields(this);
+    if (!ENGINE_CLASSES.has(new.target)) copySharedFields(this);
   }
 
   /** Called once, when all nodes of the scene exist. Nodes below this one come first. */
@@ -146,41 +179,6 @@ export class Node2D {
     reshape(this.#state, this.#state.scaleX, this.#state.scaleY, skew);
   }
 
-  /** Where the node is in the world, as a new point that doesn't follow the node. */
-  get worldPosition(): Vec2 {
-    const { tx, ty } = worldMatrix(this.#state);
-    return { x: tx, y: ty };
-  }
-
-  get worldRotation(): number {
-    return worldRotation(this.#state);
-  }
-
-  /** Puts the node at a place in the world, whatever its parent is. */
-  setWorldPosition(x: number, y: number): void {
-    placeInWorld(this.#state, x, y, worldRotation(this.#state));
-  }
-
-  /** Turns the node so that its right side points to a place in the world. */
-  lookAt(x: number, y: number): void {
-    const { tx, ty } = worldMatrix(this.#state);
-    if (x !== tx || y !== ty) placeInWorld(this.#state, tx, ty, Math.atan2(y - ty, x - tx));
-  }
-
-  /** Changes a point in the world into one relative to this node. */
-  toLocal(x: number, y: number): Vec2 {
-    const local = { x: 0, y: 0, rotation: 0 };
-    poseToLocal(local, worldMatrix(this.#state), { x, y, rotation: 0 });
-    return { x: local.x, y: local.y };
-  }
-
-  /** Changes a point relative to this node into one in the world. */
-  toWorld(x: number, y: number): Vec2 {
-    const at = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
-    compose(at, worldMatrix(this.#state), x, y, 0, 1, 1);
-    return { x: at.tx, y: at.ty };
-  }
-
   /** A hidden node hides the nodes below it too. Scripts and bodies go on. */
   get visible(): boolean {
     return this.#state.visible;
@@ -199,15 +197,6 @@ export class Node2D {
     this.#state.opacity = Math.min(Math.max(opacity, 0), 1);
   }
 
-  /** The drawing layer, or null to be on the one of the parent. */
-  get layer(): string | null {
-    return this.#state.layer?.name ?? null;
-  }
-
-  set layer(name: string | null) {
-    this.#state.layer = name === null ? null : findLayer(current('node.layer').graphics.layers, name);
-  }
-
   /**
    * Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
    * At equal z, a node is drawn after its parent and its earlier siblings.
@@ -218,33 +207,6 @@ export class Node2D {
 
   set z(z: number) {
     this.#state.z = z;
-  }
-
-  /**
-   * Keeps the node and everything below it together, for a character that is made of parts: nothing
-   * else is drawn between them. Among others, only the z and the place of this node count. The z of
-   * those below puts them in order among themselves.
-   */
-  get drawsAsOne(): boolean {
-    return this.#state.drawsAsOne;
-  }
-
-  set drawsAsOne(drawsAsOne: boolean) {
-    this.#state.drawsAsOne = drawsAsOne;
-  }
-
-  /** Changes how the node and everything below it look, such as a glow. The first runs first. */
-  get effects(): EffectList {
-    return (this.#state.effects ??= new EffectList());
-  }
-
-  /** Draws this node and those below only where the picture of another node is. */
-  get mask(): Node2D | null {
-    return this.#state.mask;
-  }
-
-  set mask(mask: Node2D | null) {
-    this.#state.mask = mask;
   }
 
   /** False stops `onUpdate`, `onFixedUpdate`, timers and tweens here and below. It stays visible. */
@@ -307,12 +269,12 @@ export class Node2D {
     return this.#state.tree.scene;
   }
 
-  get parent(): Node2D | null {
+  get parent(): SceneNode | null {
     return this.#state.parent?.node ?? null;
   }
 
   /** A copy of the list, so nodes can be added and destroyed while going through it. */
-  get children(): readonly Node2D[] {
+  get children(): readonly SceneNode[] {
     return this.#state.children.map((child) => child.node);
   }
 
@@ -321,11 +283,11 @@ export class Node2D {
    * rotation, scale and skew stay the same numbers, now relative to this node. If this node is in a
    * scene and the other wasn't, its `onReady` runs before `add` returns.
    */
-  add<T extends Node2D>(child: T): T {
+  add<T extends SceneNode>(child: T): T {
     const parent = this.#state;
     const state = stateOf(child);
     if (state.parent === parent) return child;
-    takeFields(child, Node2D);
+    takeFields(child, engineClassOf(child.constructor));
     for (let above: NodeState | null = parent; above !== null; above = above.parent) {
       if (above === state) {
         throw new Error(`Can't add "${child.name}" to "${this.name}", which is itself or below it`);
@@ -364,20 +326,20 @@ export class Node2D {
    * Finds a node below this one. A name is looked for on all levels, and the nodes below a node
    * come before its next sibling. A path such as `Door/Handle` starts at this node's children.
    */
-  find<T extends Node2D = Node2D>(nameOrPath: string): T | null {
+  find<T extends SceneNode = Node2D>(nameOrPath: string): T | null {
     const names = nameOrPath.split('/');
     const found =
       names.length === 1
         ? findName(this.#state, nameOrPath)
         : findPath(this.#state, names, 0);
-    return (found?.node as T | undefined) ?? null;
+    return (found?.node as SceneNode | undefined as T | undefined) ?? null;
   }
 
   /** All nodes below this one that fit, in the order of the scene tree. */
-  findAll<T extends Node2D = Node2D>(filter: NodeFilter<T>): T[] {
-    const found: Node2D[] = [];
+  findAll<T extends SceneNode = Node2D>(filter: NodeFilter<T>): T[] {
+    const found: SceneNode[] = [];
     collect(this.#state, filter, found);
-    return found as T[];
+    return found as SceneNode[] as T[];
   }
 
   /**
@@ -388,7 +350,7 @@ export class Node2D {
   destroy(): void {
     const state = this.#state;
     if (state.destroyed) return;
-    if (state.tree?.root === this) throw new Error("The root of a scene can't be destroyed");
+    if (state.tree !== null && state === stateOf(state.tree.root)) throw new Error("The root of a scene can't be destroyed");
     markDestroyed(state);
     if (state.tree === null) detach(state);
     else state.tree.removeLater(state);
@@ -402,6 +364,12 @@ export class Node2D {
   /** Gives the node a part, in place of the one of that kind that it has. */
   addComponent<K extends PartName>(component: K, def?: PartDefs[K]): Parts[K] {
     const state = this.#state;
+    if (state.ui !== null && component !== 'timeline') {
+      throw new Error(
+        `"${this.name}" is a ${state.ui.type}, which is on the screen and can't have a ${component}. ` +
+          'Give it to a node in the world',
+      );
+    }
     const at = new Place(`"${this.name}"`);
     this.removeComponent(component);
     if (component === 'body') {
@@ -438,119 +406,213 @@ export class Node2D {
     state.tree?.orderChanged();
   }
 
-  #part<K extends PartName>(name: K): Parts[K] {
-    const part = this.#state[name];
-    if (part !== null) return part as Parts[K];
-    if (this.#state.tree === null) {
-      throw new Error(
-        `"${this.name}" has no ${name} yet. Use it in onReady or later, not in a constructor or ` +
-          'the initial value of a field',
-      );
-    }
-    throw new Error(
-      `"${this.name}" has no ${name}. Add one to the node in the scene, or check has('${name}') first`,
-    );
+  /** Animations that change properties of the node and of others. */
+  get timeline(): Parts['timeline'] {
+    return partOf(this, 'timeline');
+  }
+}
+
+/**
+ * One thing in the world. A script's default export is a class that extends this one, or the class of
+ * an element of the user interface, and the node in the scene is an instance of it.
+ */
+export class Node2D extends SceneNode {
+  /** Meters from the parent. Moving a node takes its body along at once, without colliding. */
+  readonly position: LivePoint;
+
+  static {
+    addEngineClass(this);
+  }
+
+  constructor(name = 'Node') {
+    super(name);
+    this.position = new Position(stateOf(this));
+  }
+
+  override get parent(): Node2D | null {
+    return super.parent as Node2D | null;
+  }
+
+  override get children(): readonly Node2D[] {
+    return super.children as readonly Node2D[];
+  }
+
+  /** Where the node is in the world, as a new point that doesn't follow the node. */
+  get worldPosition(): Vec2 {
+    const { tx, ty } = worldMatrix(stateOf(this));
+    return { x: tx, y: ty };
+  }
+
+  get worldRotation(): number {
+    return worldRotation(stateOf(this));
+  }
+
+  /** Puts the node at a place in the world, whatever its parent is. */
+  setWorldPosition(x: number, y: number): void {
+    placeInWorld(stateOf(this), x, y, worldRotation(stateOf(this)));
+  }
+
+  /** Turns the node so that its right side points to a place in the world. */
+  lookAt(x: number, y: number): void {
+    const { tx, ty } = worldMatrix(stateOf(this));
+    if (x !== tx || y !== ty) placeInWorld(stateOf(this), tx, ty, Math.atan2(y - ty, x - tx));
+  }
+
+  /** Changes a point in the world into one relative to this node. */
+  toLocal(x: number, y: number): Vec2 {
+    const local = { x: 0, y: 0, rotation: 0 };
+    poseToLocal(local, worldMatrix(stateOf(this)), { x, y, rotation: 0 });
+    return { x: local.x, y: local.y };
+  }
+
+  /** Changes a point relative to this node into one in the world. */
+  toWorld(x: number, y: number): Vec2 {
+    const at = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+    compose(at, worldMatrix(stateOf(this)), x, y, 0, 1, 1);
+    return { x: at.tx, y: at.ty };
+  }
+
+  /** The drawing layer, or null to be on the one of the parent. */
+  get layer(): string | null {
+    return stateOf(this).layer?.name ?? null;
+  }
+
+  set layer(name: string | null) {
+    stateOf(this).layer = name === null ? null : findLayer(current('node.layer').graphics.layers, name);
+  }
+
+  /**
+   * Keeps the node and everything below it together, for a character that is made of parts: nothing
+   * else is drawn between them. Among others, only the z and the place of this node count. The z of
+   * those below puts them in order among themselves.
+   */
+  get drawsAsOne(): boolean {
+    return stateOf(this).drawsAsOne;
+  }
+
+  set drawsAsOne(drawsAsOne: boolean) {
+    stateOf(this).drawsAsOne = drawsAsOne;
+  }
+
+  /** Changes how the node and everything below it look, such as a glow. The first runs first. */
+  get effects(): EffectList {
+    return (stateOf(this).effects ??= new EffectList());
+  }
+
+  /** Draws this node and those below only where the picture of another node is. */
+  get mask(): Node2D | null {
+    return stateOf(this).mask;
+  }
+
+  set mask(mask: Node2D | null) {
+    stateOf(this).mask = mask;
   }
 
   /** The node's image. */
   get sprite(): Parts['sprite'] {
-    return this.#part('sprite');
+    return partOf(this, 'sprite');
   }
 
   /** The node's text. */
   get text(): Parts['text'] {
-    return this.#part('text');
+    return partOf(this, 'text');
   }
 
   /** The animations of the node's image. */
   get animator(): Parts['animator'] {
-    return this.#part('animator');
-  }
-
-  /** Animations that change properties of the node and of others. */
-  get timeline(): Parts['timeline'] {
-    return this.#part('timeline');
+    return partOf(this, 'animator');
   }
 
   /** The lines and shapes that scripts draw at the node. */
   get drawing(): Parts['drawing'] {
-    return this.#part('drawing');
+    return partOf(this, 'drawing');
   }
 
   /** The node's physics body. Bodies exist from `onReady` on. */
   get body(): Parts['body'] {
-    return this.#part('body');
+    return partOf(this, 'body');
   }
 
   /** Moves the node along the ground and walls. */
   get mover(): Parts['mover'] {
-    return this.#part('mover');
+    return partOf(this, 'mover');
   }
 
   /** The small pictures that the node sends out. */
   get particles(): Parts['particles'] {
-    return this.#part('particles');
+    return partOf(this, 'particles');
   }
 
   /** The ribbon that follows the node. */
   get trail(): Parts['trail'] {
-    return this.#part('trail');
+    return partOf(this, 'trail');
   }
 
   /** The node's grid of tiles. */
   get tilemap(): Parts['tilemap'] {
-    return this.#part('tilemap');
+    return partOf(this, 'tilemap');
   }
 
   /** The light at the node. */
   get light(): Parts['light'] {
-    return this.#part('light');
+    return partOf(this, 'light');
   }
 
   /** The shadow that the node casts. */
   get occluder(): Parts['occluder'] {
-    return this.#part('occluder');
+    return partOf(this, 'occluder');
   }
 
   /** Walks the node to a place by itself. */
   get agent(): Parts['agent'] {
-    return this.#part('agent');
+    return partOf(this, 'agent');
   }
 
   /** The line that others can follow. */
   get path(): Parts['path'] {
-    return this.#part('path');
+    return partOf(this, 'path');
   }
 
   /** Takes the node along a path. */
   get follower(): Parts['follower'] {
-    return this.#part('follower');
-  }
-
-  /** The node as an element of the user interface. */
-  get ui(): Parts['ui'] {
-    return this.#part('ui');
+    return partOf(this, 'follower');
   }
 
   /** Clicks, touches and drags on the node. */
   get pointer(): Parts['pointer'] {
-    return this.#part('pointer');
+    return partOf(this, 'pointer');
   }
 
   /** The sound at the node. */
   get audio(): Parts['audio'] {
-    return this.#part('audio');
+    return partOf(this, 'audio');
   }
 
   /** The node's camera. */
   get camera(): Parts['camera'] {
-    return this.#part('camera');
+    return partOf(this, 'camera');
   }
 
   /** How the node moves against the camera. */
   get parallax(): Parts['parallax'] {
-    return this.#part('parallax');
+    return partOf(this, 'parallax');
   }
+}
+
+/** A part of a node, or an error that says that there is none. */
+function partOf<K extends PartName>(node: SceneNode, name: K): Parts[K] {
+  const state = stateOf(node);
+  const part = state[name];
+  if (part !== null) return part as Parts[K];
+  if (state.tree === null) {
+    throw new Error(
+      `"${node.name}" has no ${name} yet. Use it in onReady or later, not in a constructor or ` +
+        'the initial value of a field',
+    );
+  }
+  throw new Error(
+    `"${node.name}" has no ${name}. Add one to the node in the scene, or check has('${name}') first`,
+  );
 }
 
 function markDestroyed(state: NodeState): void {
@@ -576,7 +638,7 @@ function findName(state: NodeState, name: string): NodeState | null {
 }
 
 /** Looks below the node, then below its parent, and so on, so that what is near is found first. */
-export function findNear(state: NodeState, nameOrPath: string): Node2D | null {
+export function findNear(state: NodeState, nameOrPath: string): SceneNode | null {
   for (let from: NodeState | null = state; from !== null; from = from.parent) {
     const found = from.node.find(nameOrPath);
     if (found !== null) return found;
@@ -594,7 +656,7 @@ function findPath(state: NodeState, names: readonly string[], level: number): No
   return null;
 }
 
-function collect(state: NodeState, filter: NodeFilter, found: Node2D[]): void {
+function collect(state: NodeState, filter: NodeFilter<SceneNode>, found: SceneNode[]): void {
   const { tag, component, script } = filter;
   for (const child of state.children) {
     if (child.destroyed) continue;

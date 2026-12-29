@@ -76,7 +76,7 @@ describe('scene files', () => {
   });
 
   test.each([
-    ['an unknown key', { name: 'A', postion: [0, 0] }, 'nodes[0] has an unknown key "postion". The known keys are: name, tags, position'],
+    ['an unknown key', { name: 'A', postion: [0, 0] }, 'nodes[0] has an unknown key "postion". The known keys are: name, type, tags, position'],
     ['a missing name', {}, 'nodes[0].name is missing'],
     ['a name that looks like a path', { name: 'a/b' }, 'nodes[0].name must not contain "/"'],
     ['a point with 3 numbers', { name: 'A', position: [1, 2, 3] }, 'nodes[0].position must be a list of 2 numbers'],

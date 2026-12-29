@@ -1,7 +1,8 @@
-import type { AssetPath, LayerName, TagName } from './names.js';
+import type { AssetPath, LayerName, ProjectElements, TagName } from './names.js';
 import type { Color, Ease, Point } from './math.js';
-import type { ComponentDefs, Node2D, NodeFilter } from './node.js';
+import type { ComponentDefs, Node2D, NodeFilter, SceneNode } from './node.js';
 import type { PhysicsWorld } from './physics.js';
+import type { UiSettings, UiType } from './ui.js';
 import type { Unsubscribe } from './events.js';
 
 /** The script of a node in a scene file. */
@@ -12,8 +13,19 @@ export interface ScriptDef {
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
-/** One node with the nodes below it, as scene and prefab files describe it. */
-export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
+/** What a node is: something in the world, or an element of the user interface. */
+export type NodeType = 'Node2D' | UiType;
+
+/**
+ * One node with the nodes below it, as scene and prefab files describe it. `type` says what it is and
+ * what else can be said about it: a node in the world has parts such as `sprite`, and an element of the
+ * user interface has settings such as `width`, and of the parts only a `timeline`.
+ */
+export interface NodeDef extends Partial<Readonly<Omit<ComponentDefs, 'text'>>>, Omit<UiSettings, 'text'> {
+  /** Default `Node2D`. */
+  readonly type?: NodeType;
+  /** The words of an element, or the part of a node in the world that shows text. */
+  readonly text?: ComponentDefs['text'] | string;
   /** The node's name. */
   readonly name: string;
   /** The node's tags. */
@@ -40,7 +52,7 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
   readonly enabled?: boolean;
   /** Default false. */
   readonly runsWhenPaused?: boolean;
-  /** Values for `Node2D.properties`. Anything that JSON can hold. */
+  /** Values for `SceneNode.properties`. Anything that JSON can hold. */
   readonly properties?: Readonly<Record<string, unknown>>;
   /** The node's script. */
   readonly script?: ScriptDef;
@@ -53,8 +65,11 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
 /** Where and how to put a new node. */
 export interface SpawnOptions {
   /** The node to put it below. Default the top of the scene. */
-  readonly parent?: Node2D;
-  /** Meters from the parent, in place of the position that the prefab gives. */
+  readonly parent?: SceneNode;
+  /**
+   * Meters from the parent, in place of the position that the prefab gives. Not for elements of the
+   * user interface, which have `x` and `y`.
+   */
   readonly position?: Point;
   /** Radians. */
   readonly rotation?: number;
@@ -78,10 +93,12 @@ export interface Scene {
   readonly physics: PhysicsWorld;
   /** What `Scenes.load` was given for this scene, or undefined. */
   readonly data: unknown;
-  /** Finds a node by its name, or by its path from the top of the scene. See `Node2D.find`. */
-  find<T extends Node2D = Node2D>(nameOrPath: string): T | null;
+  /** Finds a node by its name, or by its path from the top of the scene. See `SceneNode.find`. */
+  find<Name extends keyof ProjectElements>(name: Name | `${string}/${Name}`): ProjectElements[Name] | null;
+  /** The same, for all other nodes. */
+  find<T extends SceneNode = Node2D>(nameOrPath: string): T | null;
   /** All nodes of the scene that fit, in the order of the scene tree. */
-  findAll<T extends Node2D = Node2D>(filter: NodeFilter<T>): T[];
+  findAll<T extends SceneNode = Node2D>(filter: NodeFilter<T>): T[];
   /**
    * Makes a node from a prefab or a description. Its `onReady` has run when this returns, and its
    * first `onUpdate` comes in the next frame.
@@ -91,7 +108,7 @@ export interface Scene {
    * Prefabs that the scene or an exposed field names are loaded with the scene. Load others with
    * `preload` first.
    */
-  spawn<T extends Node2D = Node2D>(what: AssetPath | NodeDef, options?: SpawnOptions): T;
+  spawn<T extends SceneNode = Node2D>(what: AssetPath | NodeDef, options?: SpawnOptions): T;
   /** Loads everything that these prefabs and descriptions use. */
   preload(...what: readonly (AssetPath | NodeDef)[]): Promise<void>;
 }
@@ -120,7 +137,7 @@ export interface LoadSceneOptions {
   /** Anything that the new scene needs to know. It reads `this.scene.data`. */
   readonly data?: unknown;
   /** Nodes to take along into the new scene, with their fields and the nodes below them. */
-  readonly keep?: readonly Node2D[];
+  readonly keep?: readonly SceneNode[];
 }
 
 /** Goes from scene to scene. */
@@ -160,7 +177,7 @@ export interface NodePoolOptions {
  * it is given back. Exposed fields start with their first values again. Other fields keep what
  * they had, so set those in `onReady`.
  */
-export declare class NodePool<T extends Node2D = Node2D> {
+export declare class NodePool<T extends SceneNode = Node2D> {
   /** Makes a pool for the present scene. It ends with the scene. */
   constructor(what: AssetPath | NodeDef, options?: NodePoolOptions);
   /** A node from the pool, or null if `max` of them are in use. */

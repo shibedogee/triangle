@@ -67,7 +67,7 @@ export class Mover implements PartHooks {
    * left of it, so it becomes 0 against a wall. Call it in `onFixedUpdate`.
    */
   move(velocity: Vec2, dt: number): void {
-    const { node, body } = this.#owner;
+    const { node2D: node, body } = this.#owner;
     const position = node.worldPosition;
     if (!this.#hasMoved) Object.assign(this.#before, position);
     this.#hasMoved = true;

@@ -3,7 +3,8 @@ import { Rect as Rects } from '../../math.ts';
 import { type Affine, compose, createAffine } from '../affine.ts';
 import { placeRect } from '../bounds.ts';
 import type { NodeState } from '../node-state.ts';
-import type { UiAnchor, UiElement } from './element.ts';
+import type { ElementState } from './element.ts';
+import type { UiAnchor } from './settings.ts';
 
 interface Size {
   readonly width: number;
@@ -21,12 +22,12 @@ const across = (anchor: UiAnchor | null, fallback: number): number =>
 const down = (anchor: UiAnchor | null, fallback: number): number =>
   anchor === null ? fallback : /^top/.test(anchor) ? 0 : /^bottom/.test(anchor) ? 1 : 0.5;
 
-export function toggleGap({ gap, fontSize }: UiElement): number {
+export function toggleGap({ gap, fontSize }: ElementState): number {
   return gap === 0 ? fontSize * TOGGLE_GAP : gap;
 }
 
 /** The elements right below a node. Nodes in between that are no elements hold them together. */
-export function elementsBelow(state: NodeState): UiElement[] {
+export function elementsBelow(state: NodeState): ElementState[] {
   return inOrder(state.children.filter(({ visible, isOn, destroyed }) => visible && isOn && !destroyed)).flatMap(
     (child) => (child.ui === null ? elementsBelow(child) : [child.ui]),
   );
@@ -40,9 +41,9 @@ function inOrder(states: readonly NodeState[]): readonly NodeState[] {
 /** Works out where the elements of a scene are. */
 export class Layout {
   /** The elements that are shown, each before those below it, which are in front of it. */
-  readonly elements: UiElement[] = [];
+  readonly elements: ElementState[] = [];
   /** For each element of this layout, how large it wants to be. */
-  readonly #sizes = new Map<UiElement, Size>();
+  readonly #sizes = new Map<ElementState, Size>();
 
   /** `screen` is all of the picture, and `safe` the part that no notch covers. Both in pixels before `scale`. */
   update(root: NodeState, screen: Rect, safe: Rect, scale: number): void {
@@ -58,7 +59,7 @@ export class Layout {
 
   // How large everything wants to be. `limit` is how wide text can be before it breaks into lines.
 
-  #sizeOf(element: UiElement, limit: number): Size {
+  #sizeOf(element: ElementState, limit: number): Size {
     const known = this.#sizes.get(element);
     if (known !== undefined) return known;
     const { width, height, padding } = element;
@@ -74,40 +75,39 @@ export class Layout {
   }
 
   /** Without what is below it. */
-  #ownSize(element: UiElement, limit: number): Size {
-    const { kind, text, fontSize, box } = element;
-    if (kind === 'label' || kind === 'button' || kind === 'toggle') {
-      const { words } = box;
-      const extra = kind === 'toggle' ? fontSize + toggleGap(element) : 0;
+  #ownSize(element: ElementState, limit: number): Size {
+    const { type, text, fontSize, box } = element;
+    if (type === 'Label' || type === 'Button' || type === 'Toggle') {
+      const { words } = element;
+      const extra = type === 'Toggle' ? fontSize + toggleGap(element) : 0;
       words.text = text;
-      words.align = kind === 'toggle' ? 'left' : element.align;
+      words.align = type === 'Toggle' ? 'left' : element.align;
       const width = text === '' ? 0 : words.fullWidth;
       const room = Math.max(limit - extra, fontSize);
       words.wrap = width > room + 0.01 ? room : null;
-      if (kind === 'toggle' && text === '') return { width: fontSize, height: fontSize };
+      if (type === 'Toggle' && text === '') return { width: fontSize, height: fontSize };
       return { width: Math.min(width, room) + extra, height: text === '' ? 0 : words.height };
     }
-    if (kind === 'slider' || kind === 'input') return { width: BAR_LENGTH, height: fontSize };
-    if (kind === 'progress') return { width: BAR_LENGTH, height: fontSize / 2 };
-    const { picture } = box;
-    return kind === 'image' && picture !== null ? picture : { width: 0, height: 0 };
+    if (type === 'Slider' || type === 'TextInput') return { width: BAR_LENGTH, height: fontSize };
+    if (type === 'ProgressBar') return { width: BAR_LENGTH, height: fontSize / 2 };
+    return box.image ?? { width: 0, height: 0 };
   }
 
-  #sizeBelow(element: UiElement, limit: number): Size {
-    const { kind, gap, box } = element;
+  #sizeBelow(element: ElementState, limit: number): Size {
+    const { type, gap, box } = element;
     const below = elementsBelow(box.owner);
     if (below.length === 0) return { width: 0, height: 0 };
-    const isScroll = kind === 'scroll';
-    const cells = kind === 'grid' ? (limit - (element.columns - 1) * gap) / element.columns : limit;
+    const isScroll = type === 'ScrollArea';
+    const cells = type === 'Grid' ? (limit - (element.columns - 1) * gap) / element.columns : limit;
     const sizes = below.map((each) => this.#sizeOf(each, cells));
     const total = (lengths: readonly number[]): number =>
       lengths.reduce((sum, length) => sum + length, 0) + gap * (lengths.length - 1);
     const widths = sizes.map(({ width }) => width);
     const heights = sizes.map(({ height }) => height);
     let size: Size;
-    if (kind === 'row') size = { width: total(widths), height: Math.max(...heights) };
-    else if (kind === 'column') size = { width: Math.max(...widths), height: total(heights) };
-    else if (kind === 'grid') {
+    if (type === 'Row') size = { width: total(widths), height: Math.max(...heights) };
+    else if (type === 'Column') size = { width: Math.max(...widths), height: total(heights) };
+    else if (type === 'Grid') {
       const { columns, rows } = this.#cells(element, below);
       size = { width: total(columns), height: total(rows) };
     } else {
@@ -127,7 +127,7 @@ export class Layout {
   }
 
   /** The widths of the columns and the heights of the rows of a grid. */
-  #cells({ columns: count }: UiElement, below: readonly UiElement[]): { columns: number[]; rows: number[] } {
+  #cells({ columns: count }: ElementState, below: readonly ElementState[]): { columns: number[]; rows: number[] } {
     const columns: number[] = Array.from({ length: Math.min(count, below.length) }, () => 0);
     const rows: number[] = [];
     below.forEach((element, index) => {
@@ -143,7 +143,7 @@ export class Layout {
   // Where everything goes
 
   /** Where an element is that holds on to a part of `area`. */
-  #hold(element: UiElement, area: Rect): Rect {
+  #hold(element: ElementState, area: Rect): Rect {
     const { anchor, x, y, width, height } = element;
     if (anchor === 'fill') {
       return {
@@ -162,8 +162,8 @@ export class Layout {
   }
 
   /** `rect` is inside the element above, whose top left corner is at `parent`. */
-  #place(element: UiElement, rect: Rect, parent: Readonly<Affine>, clip: Rect | null, alpha: number, enabled: boolean): void {
-    const { box, padding, kind } = element;
+  #place(element: ElementState, rect: Rect, parent: Readonly<Affine>, clip: Rect | null, alpha: number, enabled: boolean): void {
+    const { box, padding, type } = element;
     const { owner } = box;
     const { width, height } = rect;
     // An element that fills an area was never asked for its size, but its text has to know.
@@ -188,7 +188,7 @@ export class Layout {
       width: Math.max(width - 2 * padding, 0),
       height: Math.max(height - 2 * padding, 0),
     };
-    if (kind === 'scroll') {
+    if (type === 'ScrollArea') {
       this.#sizeBelow(element, inner.width);
       clip = visiblePart(element, clip);
       this.#scroll(element, inner);
@@ -199,7 +199,7 @@ export class Layout {
     });
   }
 
-  #scroll({ box }: UiElement, inner: { x: number; y: number; width: number; height: number }): void {
+  #scroll({ box }: ElementState, inner: { x: number; y: number; width: number; height: number }): void {
     const stop = (at: number, content: number, room: number): number =>
       Math.min(Math.max(at, 0), Math.max(content - room, 0));
     box.scrollX = stop(box.scrollX, box.contentWidth, inner.width);
@@ -210,15 +210,15 @@ export class Layout {
     inner.height = Math.max(inner.height, box.contentHeight);
   }
 
-  #arrange(element: UiElement, below: readonly UiElement[], inner: Rect): Rect[] {
-    const { kind, gap } = element;
+  #arrange(element: ElementState, below: readonly ElementState[], inner: Rect): Rect[] {
+    const { type, gap } = element;
     for (const each of below) this.#sizeOf(each, inner.width);
-    if (kind === 'row' || kind === 'column') return this.#line(below, inner, gap, kind === 'row');
-    if (kind === 'grid') return this.#grid(element, below, inner);
+    if (type === 'Row' || type === 'Column') return this.#line(below, inner, gap, type === 'Row');
+    if (type === 'Grid') return this.#grid(element, below, inner);
     return below.map((each) => this.#hold(each, inner));
   }
 
-  #line(below: readonly UiElement[], inner: Rect, gap: number, isRow: boolean): Rect[] {
+  #line(below: readonly ElementState[], inner: Rect, gap: number, isRow: boolean): Rect[] {
     const sizes = below.map((each) => this.#sizes.get(each)!);
     const length = isRow ? inner.width : inner.height;
     const used = sizes.reduce((sum, { width, height }) => sum + (isRow ? width : height), gap * (below.length - 1));
@@ -236,7 +236,7 @@ export class Layout {
     });
   }
 
-  #grid(element: UiElement, below: readonly UiElement[], inner: Rect): Rect[] {
+  #grid(element: ElementState, below: readonly ElementState[], inner: Rect): Rect[] {
     const { gap, columns: count } = element;
     const { columns, rows } = this.#cells(element, below);
     // A grid that is larger than it has to be gives the rest to all of them.
@@ -260,23 +260,23 @@ export class Layout {
 }
 
 /** Fills one side of a cell, unless the element has a size of its own there. Images are never stretched. */
-function crosswise(element: UiElement, size: number, start: number, room: number, isVertical: boolean): Partial<Rect> {
-  const { ownAnchor, kind } = element;
+function crosswise(element: ElementState, size: number, start: number, room: number, isVertical: boolean): Partial<Rect> {
+  const { ownAnchor, type } = element;
   const own = isVertical ? element.height : element.width;
-  const isFixed = own !== null || (kind === 'image' && ownAnchor !== 'fill');
+  const isFixed = own !== null || (type === 'Picture' && ownAnchor !== 'fill');
   const length = isFixed ? size : room;
   const at = start + (room - length) * (isVertical ? down(ownAnchor, 0.5) : across(ownAnchor, 0));
   return isVertical ? { y: at, height: length } : { x: at, width: length };
 }
 
 /** The part of the screen where the inside of an element can be seen. */
-function visiblePart({ box }: UiElement, clip: Rect | null): Rect {
+function visiblePart({ box }: ElementState, clip: Rect | null): Rect {
   const around = placeRect({ x: 0, y: 0, width: box.width, height: box.height }, box.at);
   return clip === null ? around : (Rects.intersection(around, clip) ?? { ...around, width: 0, height: 0 });
 }
 
 /** Nodes above that are no elements can be faded too. */
-function opacityAbove({ box }: UiElement): number {
+function opacityAbove({ box }: ElementState): number {
   let opacity = 1;
   for (let { parent } = box.owner; parent !== null; parent = parent.parent) opacity *= parent.opacity;
   return opacity;

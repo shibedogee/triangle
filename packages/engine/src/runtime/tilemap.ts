@@ -491,13 +491,13 @@ export class Tilemap implements Visual, PartHooks {
   /** The middle of a cell in the world. */
   centerOf(column: number, row: number): Vec2 {
     const { x, y } = this.#centerOf(column, row);
-    return this.#owner.node.toWorld(x, y);
+    return this.#owner.node2D.toWorld(x, y);
   }
 
   /** The cell at a point in the world. */
   cellAt(x: number, y: number): Cell {
     if (this.shape === 'hexagonal') {
-      const local = this.#owner.node.toLocal(x, y);
+      const local = this.#owner.node2D.toLocal(x, y);
       return this.#hexagonAt(local.x / this.tileSize.x, local.y / this.tileSize.y);
     }
     const at = this.toGrid(x, y);
@@ -506,7 +506,7 @@ export class Tilemap implements Visual, PartHooks {
 
   /** Counts cells, with the place in the cell after the point. For the engine, and not for hexagons. */
   toGrid(x: number, y: number): Vec2 {
-    const local = this.#owner.node.toLocal(x, y);
+    const local = this.#owner.node2D.toLocal(x, y);
     const across = local.x / this.tileSize.x;
     const down = local.y / this.tileSize.y;
     return this.shape === 'isometric' ? { x: down + across, y: down - across } : { x: across, y: down };

@@ -3,16 +3,17 @@ import { toVec2 } from '../math.ts';
 import { buildNode } from './build-node.ts';
 import { Place } from './files/check.ts';
 import { type NodeDef, readNode } from './files/scene-file.ts';
-import type { Node2D, NodeFilter } from './node.ts';
+import type { Node2D, NodeFilter, SceneNode } from './node.ts';
 import type { NodeContext } from './parts.ts';
 import type { ScenePhysics } from './physics.ts';
 import type { SceneTree } from './scene-tree.ts';
+import { isUiType } from './ui/settings.ts';
 
 /** Where and how to put a new node, in place of what its description says. */
 export interface SpawnOptions {
   /** Default the top of the scene. */
-  readonly parent?: Node2D;
-  /** Meters from the parent. */
+  readonly parent?: SceneNode;
+  /** Meters from the parent. Not for elements of the user interface. */
   readonly position?: Point;
   /** Radians, relative to the parent. */
   readonly rotation?: number;
@@ -57,13 +58,13 @@ export class Scene implements SceneInfo {
     return this.#tree.root;
   }
 
-  /** Finds a node by its name, or by its path from the top of the scene. See `Node2D.find`. */
-  find<T extends Node2D = Node2D>(nameOrPath: string): T | null {
+  /** Finds a node by its name, or by its path from the top of the scene. See `SceneNode.find`. */
+  find<T extends SceneNode = Node2D>(nameOrPath: string): T | null {
     return this.root.find<T>(nameOrPath);
   }
 
   /** All nodes of the scene that fit, in the order of the scene tree. */
-  findAll<T extends Node2D = Node2D>(filter: NodeFilter<T>): T[] {
+  findAll<T extends SceneNode = Node2D>(filter: NodeFilter<T>): T[] {
     return this.root.findAll(filter);
   }
 
@@ -72,10 +73,10 @@ export class Scene implements SceneInfo {
    * first `onUpdate` comes in the next frame. Files that the scene doesn't use have to be loaded
    * with `preload` before.
    */
-  spawn<T extends Node2D = Node2D>(what: NodeSource, options: SpawnOptions = {}): T {
+  spawn<T extends SceneNode = Node2D>(what: NodeSource, options: SpawnOptions = {}): T {
     const { at, def } = describe(what, options, this.#context);
     const { parent = this.root } = options;
-    return parent.add(buildNode(def, at, this.#context)) as T;
+    return parent.add(buildNode(def, at, this.#context)) as SceneNode as T;
   }
 
   /** Loads everything that these prefabs and descriptions use. */
@@ -100,6 +101,9 @@ export function describe(
   const base = isPath ? assets.expand(assets.prefab(what), at) : assets.expand(readNode(what, at), at);
   if (props !== undefined && base.script === undefined) {
     throw new Error(`"${base.name}" has no script that could take the props`);
+  }
+  if (position !== undefined && isUiType(base.type)) {
+    throw new Error(`"${base.name}" is a ${base.type}, which has no position. Set its x and y, which are pixels`);
   }
   const point = position && toVec2(position);
   const def: NodeDef = {

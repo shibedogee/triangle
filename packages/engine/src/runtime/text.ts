@@ -3,7 +3,7 @@ import { multiplyColors } from '../color.ts';
 import type { BlendMode } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import type { DrawList } from './draw-list.ts';
-import { type Check, color, integer, notNegative, object, oneOf, optional, parseColor, type Place, positive, text } from './files/check.ts';
+import { color, integer, notNegative, object, oneOf, optional, parseColor, type Place, positive, text, words } from './files/check.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks, Visual } from './parts.ts';
 import { type Outline, type TextAlign, TextBlock } from './text-block.ts';
@@ -32,12 +32,6 @@ export interface OutlineDef {
   readonly width: number;
 }
 
-/** Text can also be empty, for a script to fill in. */
-export const words: Check = (value, at) => {
-  if (typeof value !== 'string') at.fail('must be a text');
-};
-
-export const checkAlign = oneOf('left', 'center', 'right');
 export const checkOutline = object<OutlineDef>({ color, width: notNegative });
 
 export const checkText = object<TextDef>({
@@ -45,7 +39,7 @@ export const checkText = object<TextDef>({
   font: optional(text),
   size: optional(positive),
   color: optional(color),
-  align: optional(checkAlign),
+  align: optional(oneOf('left', 'center', 'right')),
   wrap: optional(positive),
   visibleLetters: optional(integer(0, Infinity)),
   outline: optional(checkOutline),

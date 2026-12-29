@@ -15,7 +15,7 @@ import type { NodeDef } from './files/scene-file.ts';
 import type { LayerState } from './graphics.ts';
 import { checkLight, checkOccluder, Light, type LightDef, makeLight, makeOccluder, Occluder, type OccluderDef } from './lighting.ts';
 import { checkMover, makeMover, Mover, type MoverDef } from './mover.ts';
-import type { Node2D } from './node.ts';
+import type { Node2D, SceneNode } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { checkParallax, makeParallax, Parallax, type ParallaxDef } from './parallax.ts';
 import { checkParticles, makeParticles, Particles, type ParticlesDef } from './particles.ts';
@@ -27,7 +27,7 @@ import { checkTimeline, makeTimeline, Timeline, type TimelineDef } from './timel
 import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
 import { checkTrail, makeTrail, Trail, type TrailDef } from './trail.ts';
 import { checkBody } from './files/body-file.ts';
-import { checkUi, makeUi, type UiDef, type UiElement } from './ui/element.ts';
+import { isUiType } from './ui/settings.ts';
 
 /** What the parts of a node's description can refer to. */
 export interface NodeContext {
@@ -56,7 +56,6 @@ export interface Parts {
   path: Path;
   follower: Follower;
   pointer: PointerArea;
-  ui: UiElement;
   agent: Agent;
 }
 
@@ -80,7 +79,6 @@ export interface PartDefs {
   path: PathDef;
   follower: FollowerDef;
   pointer: PointerAreaDef;
-  ui: UiDef;
   agent: AgentDef;
 }
 
@@ -89,7 +87,7 @@ export type PartName = keyof Parts;
 /** What the engine calls on a part that has it. */
 export interface PartHooks {
   /** All nodes that came with this one are in the scene. `find` looks for the nearest one with a name. */
-  link?(find: (name: string) => Node2D | null): void;
+  link?(find: (name: string) => SceneNode | null): void;
   /** The node is in a scene and has its body. `onReady` comes next. */
   enter?(): void;
   /** Before each physics step, after `onFixedUpdate`. */
@@ -170,14 +168,6 @@ const createKinds = (): Kinds => ({
   light: { check: checkLight, make: makeLight },
   occluder: { check: checkOccluder, make: makeOccluder },
   pointer: { check: checkPointerArea, make: makePointerArea },
-  ui: {
-    check: checkUi,
-    files: ({ font, background }) => [
-      [fontFile(font), 'font'],
-      [background?.startsWith('#') ? undefined : background, 'background'],
-    ],
-    make: makeUi,
-  },
 });
 
 let made: Kinds | null = null;
@@ -204,20 +194,30 @@ const NAMES = [
   'light',
   'occluder',
   'pointer',
-  'ui',
 ] as const satisfies readonly (keyof Kinds)[];
 
 export const PART_NAMES: readonly PartName[] = ['body', ...NAMES];
+/** What an element of the user interface can have. */
+export const ELEMENT_PARTS: readonly PartName[] = ['timeline'];
 
 export function checkOf(name: PartName): Check {
   return name === 'body' ? checkBody : kinds()[name].check;
 }
 
-/** Calls `add` for each file that the parts of a node name. */
+/** The parts that a description has. An element's `text` are its words, and no part. */
+export const partsIn = (def: NodeDef): readonly PartName[] =>
+  (isUiType(def.type) ? ELEMENT_PARTS : PART_NAMES).filter((name) => def[name] !== undefined);
+
+/** Calls `add` for each file that a node names, without its script and those below it. */
 export function filesOf(def: NodeDef, add: (path: string, key: string) => void): void {
-  for (const name of NAMES) {
+  // A node from a prefab may not say what it is.
+  for (const key of ['font', 'background', 'texture'] as const) {
+    const path = key === 'font' ? fontFile(def.font) : def[key];
+    if (path && !path.startsWith('#')) add(path, key);
+  }
+  for (const name of partsIn(def)) {
     const part = def[name];
-    if (part === undefined) continue;
+    if (name === 'body' || typeof part !== 'object') continue;
     const { files } = kinds()[name] as PartKind<unknown, unknown>;
     for (const [path, key] of files?.(part) ?? []) {
       if (path !== undefined) add(path, `${name}.${key}`);
@@ -227,7 +227,7 @@ export function filesOf(def: NodeDef, add: (path: string, key: string) => void):
 
 /** Makes all parts that the description has, apart from the body, which needs the physics world. */
 export function makeParts(def: NodeDef, state: NodeState, at: Place, context: NodeContext): void {
-  for (const name of NAMES) if (def[name] !== undefined) makePart(name, def[name], state, at, context);
+  for (const name of partsIn(def)) if (name !== 'body') makePart(name, def[name], state, at, context);
 }
 
 export function makePart(
@@ -253,7 +253,7 @@ export function makePart(
 /** Puts a part in its place, or takes it away. */
 export function setPart(state: NodeState, name: Exclude<PartName, 'body'>, part: object | null): void {
   (state as unknown as Record<string, unknown>)[name] = part;
-  const parts = NAMES.flatMap((each) => state[each] ?? []) as readonly (PartHooks & Partial<Visual>)[];
+  const parts = [...NAMES.map((each) => state[each]), state.ui].filter((each) => each !== null) as readonly (PartHooks & Partial<Visual>)[];
   state.visuals = parts.filter((each): each is typeof each & Visual => each.draw !== undefined);
   state.hooks = parts.filter(({ enter, step, tick, leave }) => enter ?? step ?? tick ?? leave);
 }

@@ -1,9 +1,9 @@
-/** What the inspector knows about the parts of a node: their settings, limits and first values. */
-import type { NodeDef } from 'triangle/files';
+/** What the inspector knows about nodes: the settings of their parts and of elements, with limits and first values. */
+import { isUiType, type NodeDef, type UiType } from 'triangle/files';
 
 export type PartName =
   | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
-  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent' | 'path' | 'follower' | 'timeline';
+  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'agent' | 'path' | 'follower' | 'timeline';
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
@@ -31,7 +31,7 @@ export interface Field {
 
 export interface PartInfo {
   readonly label: string;
-  readonly group: 'Drawing' | 'Physics' | 'Sound' | 'Logic' | 'Interface';
+  readonly group: 'Drawing' | 'Physics' | 'Sound' | 'Logic';
   readonly about: string;
   readonly color: string;
   readonly fields: readonly Field[];
@@ -54,8 +54,6 @@ const ramp = (key: string, label: string, fallback: unknown, more: Partial<Field
   ({ key, label, kind: 'ramp', default: fallback, ...more });
 const blend = choice('blend', 'Blend', BLENDS, 'normal');
 const alpha = number('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.05 });
-
-const isUi = (...kinds: readonly string[]) => ({ kind }: Readonly<Record<string, unknown>>): boolean => kinds.includes(kind as string);
 
 export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   sprite: {
@@ -185,26 +183,69 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     label: 'Pointer area', group: 'Logic', about: 'Reacts to clicks and drags', color: '#4CC9F0', create: () => ({}),
     fields: [choice('area', 'Area', ['sprite', 'body'], 'sprite'), boolean('draggable', 'Draggable', false), { key: 'cursor', label: 'Cursor', kind: 'text', default: 'pointer' }],
   },
-  ui: {
-    label: 'UI element', group: 'Interface', about: 'Buttons, labels, rows and sliders on the screen', color: '#C9CEDA', create: () => ({ kind: 'label', text: 'Label' }),
-    fields: [
-      choice('kind', 'Kind', ['panel', 'label', 'button', 'image', 'row', 'column', 'grid', 'toggle', 'slider', 'progress', 'input', 'scroll'], 'label'),
-      choice('anchor', 'Anchor', ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight', 'fill'], 'topLeft'),
-      { key: 'offset', label: 'Offset', kind: 'pair', default: [0, 0], unit: 'px', step: 1 }, { key: 'size', label: 'Size', kind: 'pair', unit: 'px', min: 0, step: 1 },
-      { key: 'text', label: 'Text', kind: 'multiline', when: isUi('label', 'button', 'toggle', 'input') }, { key: 'placeholder', label: 'Placeholder', kind: 'text', when: isUi('input') },
-      { key: 'font', label: 'Font', kind: 'font', when: isUi('label', 'button', 'toggle', 'input') }, number('fontSize', 'Font size', 24, { unit: 'px', min: 1, step: 1, when: isUi('label', 'button', 'toggle', 'input') }),
-      color('color', 'Color'), { key: 'align', label: 'Text align', kind: 'choice', choices: ['left', 'center', 'right'], when: isUi('label', 'button', 'input') },
-      { key: 'background', label: 'Background', kind: 'file', accept: ['texture', 'color'] }, { key: 'corner', label: 'Corner', kind: 'number', unit: 'px', min: 0, step: 1 }, { key: 'padding', label: 'Padding', kind: 'number', unit: 'px', min: 0, step: 1 },
-      number('gap', 'Gap', 0, { unit: 'px', min: 0, step: 1, when: isUi('row', 'column', 'grid', 'scroll') }), number('columns', 'Columns', 2, { min: 1, step: 1, when: isUi('grid') }),
-      number('value', 'Value', 0, { step: 0.05, when: isUi('slider', 'progress') }), number('min', 'Smallest', 0, { when: isUi('slider', 'progress') }), number('max', 'Largest', 1, { when: isUi('slider', 'progress') }),
-      number('stepSize', 'Step', 0, { min: 0, when: isUi('slider') }), boolean('checked', 'Checked', false, { when: isUi('toggle') }), boolean('enabled', 'Enabled', true), boolean('focused', 'Has the focus first', false, { when: isUi('button', 'toggle', 'slider', 'input') }),
-    ],
-  },
 };
 
 export const PART_ORDER = Object.keys(PARTS) as PartName[];
 
-export const partsOf = (def: NodeDef): PartName[] => PART_ORDER.filter((name) => def[name] !== undefined);
+/** The parts that a description has. The `text` of an element is no part, but its words. */
+export const partsOf = (def: Partial<NodeDef>): PartName[] => PART_ORDER.filter((name) => typeof def[name] === 'object');
+
+// Elements of the user interface
+
+export interface ElementInfo {
+  readonly label: string;
+  readonly about: string;
+  /** What fits this kind, beside its place and size. */
+  readonly fields: readonly Field[];
+  /** What a new one starts with. */
+  readonly create: Partial<NodeDef>;
+}
+
+/** Those of all elements that say where they are. */
+export const ELEMENT_PLACE = {
+  anchor: choice('anchor', 'Anchor', ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight', 'fill'], 'topLeft', { tip: 'The side of the screen, or of the element above, that it holds on to' }),
+  x: number('x', 'Position X', 0, { unit: 'px', step: 1 }),
+  y: number('y', 'Position Y', 0, { unit: 'px', step: 1 }),
+  width: { key: 'width', label: 'Width', kind: 'number', unit: 'px', min: 0, step: 1 },
+  height: { key: 'height', label: 'Height', kind: 'number', unit: 'px', min: 0, step: 1 },
+} as const satisfies Readonly<Record<string, Field>>;
+
+const words: readonly Field[] = [
+  { key: 'text', label: 'Text', kind: 'multiline' }, { key: 'font', label: 'Font', kind: 'font' },
+  number('fontSize', 'Font size', 24, { unit: 'px', min: 1, step: 1 }), color('color', 'Color'),
+];
+const align = (fallback: string): Field => choice('align', 'Text align', ['left', 'center', 'right'], fallback);
+const gap = (about = 'Gap', tip?: string): Field => number('gap', about, 0, { unit: 'px', min: 0, step: 1, ...(tip && { tip }) });
+const autofocus = boolean('autofocus', 'Has the focus first', false, { tip: 'Keys and the gamepad go to it as soon as it is there' });
+const isImage = (background: unknown): boolean => typeof background === 'string' && !background.startsWith('#');
+/** `background`, `corner` and `padding` are what the engine uses if the file says nothing. */
+const box = (background?: string, corner = 0, padding = 0): readonly Field[] => [
+  { key: 'background', label: 'Background', kind: 'file', accept: ['texture', 'color'], ...(background && { default: background }) },
+  { key: 'edge', label: 'Edge', kind: 'number', unit: 'px', min: 0, step: 1, when: (def) => isImage(def.background), tip: 'How much of each side of the image is not stretched. By default a third' },
+  number('corner', 'Corner', corner, { unit: 'px', min: 0, step: 1, when: (def) => !isImage(def.background) }), number('padding', 'Padding', padding, { unit: 'px', min: 0, step: 1 }),
+];
+const range: readonly Field[] = [number('value', 'Value', 0, { step: 0.05 }), number('min', 'Smallest', 0), number('max', 'Largest', 1)];
+
+/** The kinds of elements, in the order in which they are offered. */
+export const ELEMENTS: Readonly<Record<UiType, ElementInfo>> = {
+  Label: { label: 'Label', about: 'Words on the screen', create: { text: 'Label' }, fields: [...words, align('left'), ...box()] },
+  Button: { label: 'Button', about: 'Can be pressed', create: { text: 'Button' }, fields: [...words, align('center'), ...box('#3A4256', 6, 10), autofocus] },
+  Picture: { label: 'Picture', about: 'An image on the screen', create: {}, fields: [file('texture', 'Image', 'texture'), ...box()] },
+  Panel: { label: 'Panel', about: 'A box for others', create: { width: 240, height: 160, background: '#1C1F26' }, fields: box('#20242F') },
+  Row: { label: 'Row', about: 'Puts what is in it side by side', create: { gap: 8 }, fields: [gap(), ...box()] },
+  Column: { label: 'Column', about: 'Puts what is in it below each other', create: { gap: 8 }, fields: [gap(), ...box()] },
+  Grid: { label: 'Grid', about: 'Rows and columns', create: { gap: 8 }, fields: [number('columns', 'Columns', 2, { min: 1, step: 1 }), gap(), ...box()] },
+  ScrollArea: { label: 'Scroll area', about: 'A longer list in a small space', create: { width: 240, height: 200 }, fields: [color('color', 'Color of the bar'), ...box()] },
+  Toggle: { label: 'Toggle', about: 'On or off', create: { text: 'Toggle' }, fields: [boolean('checked', 'Checked', false), ...words, gap('Gap', 'Between the box and the words. With 0, it comes from the font size'), ...box(undefined, 6), autofocus] },
+  Slider: { label: 'Slider', about: 'A bar that can be dragged', create: { value: 0.5, width: 200, height: 20 }, fields: [...range, number('stepSize', 'Step', 0, { min: 0, tip: 'It goes from one multiple of this to the next. 0 is any number' }), color('color', 'Color'), ...box('#3A4256', 6), autofocus] },
+  ProgressBar: { label: 'Progress bar', about: 'Shows a number, such as health', create: { value: 0.6, width: 200, height: 16 }, fields: [...range, color('color', 'Color'), ...box('#20242F', 6)] },
+  TextInput: {
+    label: 'Text input', about: 'A line to type in', create: { width: 220, height: 36 },
+    fields: [words[0]!, { key: 'placeholder', label: 'Placeholder', kind: 'text', tip: 'What it shows while it is empty' }, { key: 'maxLength', label: 'Letters at most', kind: 'number', min: 1, step: 1 }, ...words.slice(1), ...box('#14171F', 6, 8), autofocus],
+  },
+};
+export const ELEMENT_ORDER = Object.keys(ELEMENTS) as UiType[];
+export const ELEMENT_COLOR = '#C9CEDA';
 
 /** Angles are radians in files and degrees in the editor. */
 export const toShown = (value: number, unit?: string): number => (unit === '°' ? (value * 180) / Math.PI : value);
@@ -213,9 +254,11 @@ export const fromShown = (value: number, unit?: string): number => (unit === '°
 /** What a node is called in the tree, by the first thing that says what it is for. */
 export function typeOf(def: NodeDef): { readonly label: string; readonly color: string } {
   if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
-  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path', 'timeline'];
-  const name = order.find((each) => def[each] !== undefined);
-  if (name !== undefined) return { label: name === 'body' ? 'Physics' : name === 'ui' ? 'UI' : PARTS[name].label, color: PARTS[name].color };
+  if (isUiType(def.type)) return { label: ELEMENTS[def.type].label, color: ELEMENT_COLOR };
+  const has = partsOf(def);
+  const order: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path', 'timeline'];
+  const name = order.find((each) => has.includes(each));
+  if (name !== undefined) return { label: name === 'body' ? 'Physics' : PARTS[name].label, color: PARTS[name].color };
   return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };
 }
 

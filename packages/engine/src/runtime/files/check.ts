@@ -50,7 +50,7 @@ export function optional(check: Check): OptionalCheck {
   return { optional: check };
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -156,6 +156,11 @@ export const rect: Check = object<Rect>({ x: number, y: number, width: positive,
 
 export const text: Check = (value, at) => {
   if (typeof value !== 'string' || value === '') at.fail('must be a text that is not empty');
+};
+
+/** Text can also be empty, for a script to fill in. */
+export const words: Check = (value, at) => {
+  if (typeof value !== 'string') at.fail('must be a text');
 };
 
 export const color: Check = (value, at) => {

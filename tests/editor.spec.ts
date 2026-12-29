@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { expect, type Locator, test, type Page } from '@playwright/test';
 import { AsepriteFile, createPixels } from 'aseprite-io';
+import { zip } from '../packages/export/src/zip.ts';
 import { sample, samplePicture } from '../packages/importers/test/ldtk-sample.ts';
 
 /** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
@@ -359,6 +360,91 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   await expect(page.getByText('● live')).toBeVisible();
   await expect(async () => expect(await run(page, 'scene.find("Text").position.x')).toBe('4')).toPass();
   expect(await run(page, 'scene.find("Text").timeline.names.join()')).toBe('"go"');
+});
+
+/** Where something in the user interface of the running game is in the page. */
+async function onScreen(page: Page, element: string): Promise<readonly [number, number]> {
+  const [x, y, across] = JSON.parse(JSON.parse(await run(page, `(({ x, y, width, height }) => JSON.stringify([x + width / 2, y + height / 2, Display.width]))(scene.find(${JSON.stringify(element)}).bounds)`)) as string) as [number, number, number];
+  const box = (await page.locator('canvas:visible').first().boundingBox())!;
+  return [box.x + (x * box.width) / across, box.y + (y * box.width) / across];
+}
+
+test('a menu is made of nodes of its own, which work in the game', async ({ page }) => {
+  await create(page, 'Menu');
+  await item(page, 'Slider').click();
+  await expect(page.getByLabel('Width', { exact: true })).toHaveValue('220 px');
+  await expect(page.getByLabel('Value', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Font size', { exact: true })).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/pictures/editor-menu.png' });
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Percent").text')).toBe('"100 %"');
+  await page.mouse.click(...(await onScreen(page, 'Slider')));
+  await expect(async () => expect(await run(page, 'scene.find("Percent").text')).toBe('"50 %"')).toPass();
+  await page.mouse.click(...(await onScreen(page, 'Start')));
+  await expect(async () => expect(await run(page, 'scene.name')).toBe('"Game"')).toPass();
+  await page.mouse.click(...(await onScreen(page, 'Back')));
+  await expect(async () => expect(await run(page, 'scene.name')).toBe('"Menu"')).toPass();
+});
+
+test('a button comes straight into the scene, with its own settings and a script that extends its class', async ({ page }) => {
+  await create(page, 'Empty');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Button');
+  await expect(item(page, 'Button')).toHaveAttribute('aria-level', '1');
+  await page.getByLabel('Text', { exact: true }).fill('Fight');
+  await page.getByLabel('Text', { exact: true }).press('Enter');
+  // What is for nodes in the world can't be added to it.
+  await page.getByRole('button', { name: '+ Add script or timeline' }).click();
+  const list = page.locator('.palette');
+  await expect(list.getByRole('option', { name: /Sprite|Body/ })).toHaveCount(0);
+  await list.getByRole('option', { name: /^New script/ }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('scripts/fight.ts');
+  await page.keyboard.press('Enter');
+  const code = page.locator('.cm-content');
+  await expect(code).toContainText('class Fight extends Button {');
+  await expect(code).toContainText('override onClick() {');
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.mouse.click(...(await onScreen(page, 'Button')));
+  await expect(page.locator('.console .line').filter({ hasText: 'Clicked' })).toBeVisible();
+});
+
+test('a project from before is updated when it is opened, and kept as it was beside it', async ({ page }) => {
+  const text = (value: object | string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
+  const old = await zip(new Map(Object.entries({
+    'project.triangle': text({ format: 1, name: 'Old one', version: '1.0', startScene: 'main.scene', display: { width: 1280, height: 720 }, rendering: { renderer: 'webgl2' } }),
+    'main.scene': text({
+      format: 1, name: 'Main',
+      nodes: [
+        { name: 'MainCamera', camera: {} },
+        { name: 'Count', ui: { kind: 'label', text: '0', offset: [20, 100], fontSize: 40 } },
+        { name: 'More', ui: { kind: 'button', text: 'More', offset: [20, 20], size: [200, 60] }, script: { file: 'scripts/more.ts' } },
+      ],
+    }),
+    'scripts/more.ts': text("import { Node2D } from 'incline';\n\nexport default class More extends Node2D {\n  count = 0;\n\n  override onReady() {\n    this.ui.onClick(() => {\n      this.scene.find('Count')!.ui.text = String((this.count += 1));\n    });\n  }\n}\n"),
+  })));
+  await page.goto(address);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open zip…' }).click();
+  await (await chooser).setFiles({ name: 'old.zip', mimeType: 'application/zip', buffer: Buffer.from(old) });
+  await expect(page.getByText('This project was updated')).toBeVisible();
+  await item(page, 'More').click();
+  await expect(page.getByLabel('Width', { exact: true })).toHaveValue('200 px');
+  await page.screenshot({ path: 'test-results/pictures/editor-updated.png' });
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.mouse.click(...(await onScreen(page, 'More')));
+  await expect(async () => expect(await run(page, 'scene.find("Count").text')).toBe('"1"')).toPass();
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  // The script editor knows what `find('Count')` is.
+  await tab(page, 'Script');
+  await expect(page.locator('.cm-content')).toContainText('extends Button');
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await page.getByTitle('All projects').click();
+  await expect(page.getByText('Old one (before the update)')).toBeVisible();
 });
 
 test('the hand of a character is dragged in the scene, and its arm follows', async ({ page }) => {

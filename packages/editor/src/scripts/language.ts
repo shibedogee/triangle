@@ -4,6 +4,7 @@ import { isScript } from '@triangle/scripts';
 import { kindOf } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project, toast } from '../state.ts';
+import { elementsByName, type Named, namedIn } from './names.ts';
 import type { Answer, Asked, Problem } from './protocol.ts';
 
 let worker: Worker | null = null;
@@ -41,8 +42,10 @@ function start(): Promise<void> {
 }
 let started: Promise<void> | null = null;
 
+const NAMES = 'triangle-names.d.ts';
+
 /** Names that scripts use in quotes. The types of Incline then know them, and find those that are misspelled. */
-function namesOf(open: OpenProject): string {
+function namesOf(open: OpenProject, scenes: Map<string, readonly Named[]>): string {
   const file = open.settings.value.peek();
   const { actions = {} } = file.input ?? {};
   const kinds: Record<string, string[]> = {
@@ -51,7 +54,10 @@ function namesOf(open: OpenProject): string {
     assets: open.paths.peek().filter((path) => ['texture', 'sound', 'prefab', 'scene', 'font', 'bitmapFont', 'shader', 'json', 'text'].includes(kindOf(path))),
   };
   const lines = Object.entries(kinds).filter(([kind, names]) => names.length > 0 && kind !== 'buses').map(([kind, names]) => `    ${kind}: ${names.map((name) => JSON.stringify(name)).join(' | ')};`);
-  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n}\n`;
+  for (const path of [...scenes.keys()]) if (!open.has(path)) scenes.delete(path);
+  for (const path of open.paths.peek()) if (['scene', 'prefab'].includes(kindOf(path)) && !scenes.has(path)) scenes.set(path, namedIn(open.text(path) ?? ''));
+  const elements = [...elementsByName(scenes)].map(([name, types]) => `    ${JSON.stringify(name)}: ${types.map((type) => `import('incline').${type}`).join(' | ')};`);
+  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n  interface ProjectElements {\n${elements.join('\n')}\n  }\n}\n`;
 }
 
 /** Sends what has changed since the last time, and then looks through all scripts. */
@@ -62,12 +68,15 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
   if (signalEnd.aborted) return;
   await askWorker('clear');
   const sent = new Map<string, string>();
+  /** What is in the scenes, until they change. */
+  const scenes = new Map<string, readonly Named[]>();
   let timer = 0;
+  let sceneTimer = 0;
   let isBusy = false;
   let again = false;
   sendNow = async () => {
     const changed: Record<string, string | null> = {};
-    const now = new Map<string, string>([['triangle-names.d.ts', namesOf(open)]]);
+    const now = new Map<string, string>([[NAMES, namesOf(open, scenes)]]);
     for (const path of open.paths.peek()) if (isScript(path) || path.endsWith('.d.ts') || (path.endsWith('.json') && path.startsWith('scripts/'))) now.set(path, open.text(path) ?? '');
     for (const [path, text] of now) if (sent.get(path) !== text) changed[path] = text;
     for (const path of sent.keys()) if (!now.has(path)) changed[path] = null;
@@ -100,10 +109,16 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
     }
   };
   const soon = (): void => { clearTimeout(timer); timer = window.setTimeout(() => void lookThrough(), 350); };
-  const ends = [open.onChange((path) => { if (kindOf(path) === 'script' || path.endsWith('.json')) soon(); }), effect(() => { void open.paths.value; void open.settings.value.value; soon(); })];
+  const sceneChanged = (path: string): void => {
+    scenes.delete(path);
+    clearTimeout(sceneTimer);
+    sceneTimer = window.setTimeout(() => { if (namesOf(open, scenes) !== sent.get(NAMES)) soon(); }, 700);
+  };
+  const ends = [open.onChange((path) => { if (kindOf(path) === 'script' || path.endsWith('.json')) soon(); else if (['scene', 'prefab'].includes(kindOf(path))) sceneChanged(path); }), effect(() => { void open.paths.value; void open.settings.value.value; soon(); })];
   signalEnd.addEventListener('abort', () => {
     ends.forEach((end) => end());
     clearTimeout(timer);
+    clearTimeout(sceneTimer);
     problemsOf.value = new Map();
     isReady.value = false;
   });

@@ -38,7 +38,8 @@ type Check<Result extends 'agrees'> = Result;
 /**
  * These only have a name in the definitions, and are compared where they are used:
  *
- * - AssetPath, AxisName, BusName, ButtonName, CategoryName, LayerName, ProjectNames, TagName
+ * - AssetPath, AxisName, BusName, ButtonName, CategoryName, LayerName, ProjectElements, ProjectNames,
+ *   TagName
  * - AmountEffect, BloomEffect, BlurEffect, ColorEffect, DissolveEffect, DropShadowEffect,
  *   FlashEffect, GlowEffect, OutlineEffect in `Effects`, and NoiseOptions in `Noise`
  */
@@ -104,6 +105,8 @@ export interface Types {
   NavGrid: Check<Has<Engine.NavGrid, Defined.NavGrid>>;
   NavGridOptions: Check<Same<Engine.NavGridOptions, Defined.NavGridOptions>>;
   Node2D: Check<Has<Engine.Node2D, Defined.Node2D>>;
+  SceneNode: Check<Has<Engine.SceneNode, Defined.SceneNode>>;
+  NodeType: Check<Same<Engine.NodeType, Defined.NodeType>>;
   NodeDef: Check<Same<Engine.NodeDef, Defined.NodeDef>>;
   NodeFilter: Check<Same<Engine.NodeFilter, Defined.NodeFilter>>;
   NodePool: Check<Has<Engine.NodePool, Defined.NodePool, 'giveBack'>>;
@@ -179,9 +182,21 @@ export interface Types {
   TweenStep: Check<Same<Engine.TweenStep, Defined.TweenStep>>;
   TweenValues: Check<Same<Engine.TweenValues<{ x: number }>, Defined.TweenValues<{ x: number }>>>;
   UiAnchor: Check<Same<Engine.UiAnchor, Defined.UiAnchor>>;
-  UiDef: Check<Same<Engine.UiDef, Defined.UiDef>>;
-  UiElement: Check<Has<Engine.UiElement, Defined.UiElement, 'box' | 'covers' | 'fit' | 'ownAnchor' | 'reacts'>>;
-  UiKind: Check<Same<Engine.UiKind, Defined.UiKind>>;
+  UiSettings: Check<Same<Engine.UiSettings, Defined.UiSettings>>;
+  UiType: Check<Same<Engine.UiType, Defined.UiType>>;
+  Button: Check<Has<Engine.Button, Defined.Button>>;
+  Column: Check<Has<Engine.Column, Defined.Column>>;
+  Grid: Check<Has<Engine.Grid, Defined.Grid>>;
+  Label: Check<Has<Engine.Label, Defined.Label>>;
+  Panel: Check<Has<Engine.Panel, Defined.Panel>>;
+  Picture: Check<Has<Engine.Picture, Defined.Picture>>;
+  ProgressBar: Check<Has<Engine.ProgressBar, Defined.ProgressBar>>;
+  Row: Check<Has<Engine.Row, Defined.Row>>;
+  ScrollArea: Check<Has<Engine.ScrollArea, Defined.ScrollArea>>;
+  Slider: Check<Has<Engine.Slider, Defined.Slider>>;
+  TextInput: Check<Has<Engine.TextInput, Defined.TextInput>>;
+  Toggle: Check<Has<Engine.Toggle, Defined.Toggle>>;
+  UiElement: Check<Has<Engine.UiElement, Defined.UiElement>>;
   Unsubscribe: Check<Has<Engine.Unsubscribe, Defined.Unsubscribe>>;
   Vec2: Check<Has<Engine.Vec2, Defined.Vec2>>;
   Voice: Check<Has<Engine.Voice, Defined.Voice>>;
@@ -214,6 +229,20 @@ export interface Values {
   Tweens: Check<Value<'Tweens'>>;
   Ui: Check<Value<'Ui'>>;
   Node2D: Check<Value<'Node2D'>>;
+  SceneNode: Check<Value<'SceneNode'>>;
+  Button: Check<Value<'Button'>>;
+  Column: Check<Value<'Column'>>;
+  Grid: Check<Value<'Grid'>>;
+  Label: Check<Value<'Label'>>;
+  Panel: Check<Value<'Panel'>>;
+  Picture: Check<Value<'Picture'>>;
+  ProgressBar: Check<Value<'ProgressBar'>>;
+  Row: Check<Value<'Row'>>;
+  ScrollArea: Check<Value<'ScrollArea'>>;
+  Slider: Check<Value<'Slider'>>;
+  TextInput: Check<Value<'TextInput'>>;
+  Toggle: Check<Value<'Toggle'>>;
+  UiElement: Check<Value<'UiElement'>>;
   Color: Check<Value<'Color'>>;
   expose: Check<Value<'expose'>>;
   // Everything that can be imported is in both.

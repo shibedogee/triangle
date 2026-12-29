@@ -4,7 +4,7 @@ import type { AudioEmitter, AudioEmitterDef } from './audio.js';
 import type { Body, BodyDef, Mover, MoverDef } from './physics.js';
 import type { Camera, CameraDef } from './camera.js';
 import type { EffectList } from './effects.js';
-import type { LayerName, TagName } from './names.js';
+import type { LayerName, ProjectElements, TagName } from './names.js';
 import type { LivePoint, Vec2 } from './math.js';
 import type { Owned } from './events.js';
 import type { Particles, ParticlesDef } from './particles.js';
@@ -17,9 +17,8 @@ import type { Light, LightDef, Occluder, OccluderDef } from './lighting.js';
 import type { Tilemap, TilemapDef } from './tilemap.js';
 import type { Timer } from './time.js';
 import type { Tween, TweenOptions, TweenValues } from './tween.js';
-import type { UiDef, UiElement } from './ui.js';
 
-/** The parts that a node can have, by name. A node has at most one of each. */
+/** The parts that a node in the world can have, by name. It has at most one of each. */
 export interface Components {
   /** An image. */
   sprite: Sprite;
@@ -51,8 +50,6 @@ export interface Components {
   light: Light;
   /** Casts a shadow. */
   occluder: Occluder;
-  /** An element of the game's user interface. */
-  ui: UiElement;
   /** A line that other nodes can follow. */
   path: Path;
   /** Goes along a path. */
@@ -95,8 +92,6 @@ export interface ComponentDefs {
   light: LightDef;
   /** Makes an `Occluder`. */
   occluder: OccluderDef;
-  /** Makes a `UiElement`. */
-  ui: UiDef;
   /** Makes a `Path`. */
   path: PathDef;
   /** Makes a `Follower`. */
@@ -111,29 +106,26 @@ export interface ComponentDefs {
 export type ComponentName = keyof Components;
 
 /** Which nodes `findAll` returns. A node has to fit everything that is given. */
-export interface NodeFilter<T extends Node2D = Node2D> {
+export interface NodeFilter<T extends SceneNode = Node2D> {
   /** Has this tag. */
   readonly tag?: TagName;
   /** Has this part. */
   readonly component?: ComponentName;
-  /** Has this script, or one that extends it. */
+  /** Has this script or one that extends it, or is of this class, such as `Button`. */
   readonly script?: abstract new (...args: never[]) => T;
 }
 
 /**
- * One thing in a scene. A script's default export is a class that extends this one, and the node
- * in the scene is an instance of it.
- *
- * The parts of a node, such as `sprite` and `body`, are properties. Reading one that the node
- * doesn't have throws an error that names it. `has` checks first.
+ * What everything in a scene has. There are two kinds of nodes: a `Node2D` is in the world, and the
+ * elements of the user interface, such as `Button` and `Label`, are on the screen in front of it.
+ * Scripts extend one of those, not this.
  *
  * A field in the class body can also set a property that every node has, such as `z = 5`. What the
  * scene says about the node replaces it. `position`, `scale` and the parts can't be fields.
- * (CoffeeScript sets all of these in `onReady`.)
  *
  * A script that throws doesn't stop the game: the error is reported and the other nodes go on.
  */
-export declare class Node2D {
+export declare abstract class SceneNode {
   /** Makes a node that isn't in the scene yet. `parent.add(node)` puts it there. */
   constructor(name?: string);
 
@@ -180,8 +172,6 @@ export declare class Node2D {
 
   // ---- Where it is ----
 
-  /** Meters from the parent. Moving a node takes its body along at once, without colliding. */
-  readonly position: LivePoint;
   /** Radians, clockwise on screen, relative to the parent. */
   rotation: number;
   /** Scales the picture and the nodes below. The shapes of bodies keep their size. */
@@ -191,46 +181,17 @@ export declare class Node2D {
    * the x axis. A positive one moves the top to the right. The shapes of bodies stay as they are.
    */
   skew: number;
-  /** Where the node is in the world, as a new point that doesn't follow the node. */
-  readonly worldPosition: Vec2;
-  /** The rotation in the world, in radians. */
-  readonly worldRotation: number;
-  /** Puts the node at a place in the world, whatever its parent is. */
-  setWorldPosition(x: number, y: number): void;
-  /** Turns the node so that its right side points to a place in the world. */
-  lookAt(x: number, y: number): void;
-  /** Changes a point in the world into one relative to this node. */
-  toLocal(x: number, y: number): Vec2;
-  /** Changes a point relative to this node into one in the world. */
-  toWorld(x: number, y: number): Vec2;
-
   // ---- How it is drawn ----
 
   /** A hidden node hides the nodes below it too. Scripts and bodies go on. */
   visible: boolean;
   /** Fades the node and everything below it as one picture. 0 is invisible, 1 is solid. */
   opacity: number;
-  /** The drawing layer, or null to be on the one of the parent. */
-  layer: LayerName | null;
   /**
    * Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
    * At equal z, a node is drawn after its parent and its earlier siblings.
    */
   z: number;
-  /**
-   * Keeps the node and everything below it together, for a character that is made of parts: nothing
-   * else is drawn between them. Among others, only the z and the place of this node count. The z of
-   * those below puts them in order among themselves. Default false.
-   */
-  drawsAsOne: boolean;
-  /** Changes how the node and everything below it look, such as a glow. The first runs first. */
-  readonly effects: EffectList;
-  /**
-   * Draws this node and those below only where the picture of another node is. Effects come after
-   * it, so a glow can go beyond the mask.
-   */
-  mask: Node2D | null;
-
   // ---- What it does ----
 
   /** False stops `onUpdate`, `onFixedUpdate`, timers and tweens here and below. It stays visible. */
@@ -261,22 +222,27 @@ export declare class Node2D {
   /** The scene that the node is in. Throws in a constructor, where there is none yet. */
   readonly scene: Scene;
   /** The node above, or null at the top. */
-  readonly parent: Node2D | null;
+  readonly parent: SceneNode | null;
   /** A copy of the list, so nodes can be added and destroyed while going through it. */
-  readonly children: readonly Node2D[];
+  readonly children: readonly SceneNode[];
   /**
    * Puts a node below this one, taking it from its present parent if it has one. Its position,
    * rotation, scale and skew stay the same numbers, now relative to this node. If this node is in a
    * scene and the other wasn't, its `onReady` runs before `add` returns.
    */
-  add<T extends Node2D>(child: T): T;
+  add<T extends SceneNode>(child: T): T;
   /**
    * Finds a node below this one. A name is looked for on all levels, and the nodes below a node
    * come before its next sibling. A path such as `Door/Handle` starts at this node's children.
+   *
+   * The script editor knows the elements of the user interface in the project's scenes by their names.
+   * For others, TypeScript can be told what it finds: `this.find<Label>('Coins')`.
    */
-  find<T extends Node2D = Node2D>(nameOrPath: string): T | null;
+  find<Name extends keyof ProjectElements>(name: Name | `${string}/${Name}`): ProjectElements[Name] | null;
+  /** The same, for all other nodes. */
+  find<T extends SceneNode = Node2D>(nameOrPath: string): T | null;
   /** All nodes below this one that fit, in the order of the scene tree. */
-  findAll<T extends Node2D = Node2D>(filter: NodeFilter<T>): T[];
+  findAll<T extends SceneNode = Node2D>(filter: NodeFilter<T>): T[];
   /**
    * Destroys the node, its body and all nodes below it. From now on `alive` is false, no more
    * `onUpdate` or `onFixedUpdate` is called on them, and `find` doesn't find them. They leave the
@@ -288,10 +254,81 @@ export declare class Node2D {
 
   /** Whether the node has this part. */
   has(component: ComponentName): boolean;
-  /** Gives the node a part, in place of the one of that kind that it has. */
+  /**
+   * Gives the node a part, in place of the one of that kind that it has. An element of the user
+   * interface can only have a `timeline`.
+   */
   addComponent<K extends ComponentName>(component: K, def?: ComponentDefs[K]): Components[K];
   /** Takes a part away. Does nothing if the node doesn't have it. */
   removeComponent(component: ComponentName): void;
+
+  /** Plays animations that change properties of this node and of others. */
+  readonly timeline: Timeline;
+
+  // ---- For the class itself ----
+
+  /**
+   * The fields that the inspector and scene files can set, as a list of names or as an object with
+   * `ExposeOptions` for each. It does what the decorator `@expose` does, for languages without
+   * decorators:
+   *
+   *     static exposed = ['speed', 'jumpForce'];              // TypeScript and JavaScript
+   *     @exposed: { speed: { min: 0, max: 20 } }              # CoffeeScript, in the class body
+   */
+  static exposed?: readonly string[] | Readonly<Record<string, object>>;
+}
+
+/**
+ * One thing in the world. A script's default export is a class that extends this one, or that of an
+ * element of the user interface, such as `Button`, and the node in the scene is an instance of it.
+ *
+ * The parts of a node, such as `sprite` and `body`, are properties. Reading one that the node
+ * doesn't have throws an error that names it. `has` checks first.
+ */
+export declare class Node2D extends SceneNode {
+  // ---- Where it is ----
+
+  /** Meters from the parent. Moving a node takes its body along at once, without colliding. */
+  readonly position: LivePoint;
+  /** Where the node is in the world, as a new point that doesn't follow the node. */
+  readonly worldPosition: Vec2;
+  /** The rotation in the world, in radians. */
+  readonly worldRotation: number;
+  /** Puts the node at a place in the world, whatever its parent is. */
+  setWorldPosition(x: number, y: number): void;
+  /** Turns the node so that its right side points to a place in the world. */
+  lookAt(x: number, y: number): void;
+  /** Changes a point in the world into one relative to this node. */
+  toLocal(x: number, y: number): Vec2;
+  /** Changes a point relative to this node into one in the world. */
+  toWorld(x: number, y: number): Vec2;
+
+  // ---- How it is drawn ----
+
+  /** The drawing layer, or null to be on the one of the parent. */
+  layer: LayerName | null;
+  /**
+   * Keeps the node and everything below it together, for a character that is made of parts: nothing
+   * else is drawn between them. Among others, only the z and the place of this node count. The z of
+   * those below puts them in order among themselves. Default false.
+   */
+  drawsAsOne: boolean;
+  /** Changes how the node and everything below it look, such as a glow. The first runs first. */
+  readonly effects: EffectList;
+  /**
+   * Draws this node and those below only where the picture of another node is. Effects come after
+   * it, so a glow can go beyond the mask.
+   */
+  mask: Node2D | null;
+
+  // ---- Other nodes ----
+
+  /** The node above, or null at the top. */
+  readonly parent: Node2D | null;
+  /** A copy of the list, so nodes can be added and destroyed while going through it. */
+  readonly children: readonly Node2D[];
+
+  // ---- Its parts ----
 
   /** The node's image. */
   readonly sprite: Sprite;
@@ -301,8 +338,6 @@ export declare class Node2D {
   readonly drawing: Drawing;
   /** Plays the animations of the node's sprite. */
   readonly animator: Animator;
-  /** Plays animations that change properties of this node and of others. */
-  readonly timeline: Timeline;
   /** The node's physics body. Bodies exist from `onReady` on. */
   readonly body: Body;
   /** Moves a character along the ground and walls. */
@@ -323,8 +358,6 @@ export declare class Node2D {
   readonly light: Light;
   /** What casts the node's shadow. */
   readonly occluder: Occluder;
-  /** The node as an element of the user interface. */
-  readonly ui: UiElement;
   /** The line that others can follow. */
   readonly path: Path;
   /** Takes the node along a path. */
@@ -333,16 +366,4 @@ export declare class Node2D {
   readonly pointer: PointerArea;
   /** Finds the node's way to a place. */
   readonly agent: Agent;
-
-  // ---- For the class itself ----
-
-  /**
-   * The fields that the inspector and scene files can set, as a list of names or as an object with
-   * `ExposeOptions` for each. It does what the decorator `@expose` does, for languages without
-   * decorators:
-   *
-   *     static exposed = ['speed', 'jumpForce'];              // TypeScript and JavaScript
-   *     @exposed: { speed: { min: 0, max: 20 } }              # CoffeeScript, in the class body
-   */
-  static exposed?: readonly string[] | Readonly<Record<string, object>>;
 }

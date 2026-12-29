@@ -1,7 +1,7 @@
 import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
 import { FileError } from './files/check.ts';
-import { detach, findNear, Node2D, stateOf } from './node.ts';
+import { detach, findNear, Node2D, SceneNode, stateOf } from './node.ts';
 import { Author } from './running.ts';
 import { type NodeState, refreshRunning } from './node-state.ts';
 import type { Scene } from './scene.ts';
@@ -214,7 +214,7 @@ export class SceneTree {
     const { tx: x, ty: y } = worldMatrix(state);
     const rotation = angleToWorld(parentMatrix(state), state.rotation);
     try {
-      const body = this.world.createBody(state.bodyDef, state.node, { x, y, rotation });
+      const body = this.world.createBody(state.bodyDef, state.node2D, { x, y, rotation });
       if (!state.isOn) body.enabled = false;
       this.#guardListeners(state, body);
       adoptBody(state, body);
@@ -254,8 +254,8 @@ export class SceneTree {
     this.#hasInterface = false;
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
-      if (state.node.onUpdate !== Node2D.prototype.onUpdate) this.#updated.push(state);
-      if (state.node.onFixedUpdate !== Node2D.prototype.onFixedUpdate) {
+      if (state.node.onUpdate !== SceneNode.prototype.onUpdate) this.#updated.push(state);
+      if (state.node.onFixedUpdate !== SceneNode.prototype.onFixedUpdate) {
         this.#fixedUpdated.push(state);
       }
       if (state.hooks.some(({ step }) => step !== undefined)) this.#stepped.push(state);

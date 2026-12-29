@@ -15,7 +15,7 @@ const buddy: NodeDef = {
         { name: 'Wing', position: [-0.5, 0], children: [{ name: 'Tip', position: [-1, 0] }] },
       ] },
       { name: 'Leg', children: [{ name: 'Shin', position: [0, 1] }] },
-      { name: 'Name', ui: { kind: 'label' } },
+      { name: 'Name', type: 'Label' },
     ] },
   ],
 };

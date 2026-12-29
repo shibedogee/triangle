@@ -5,11 +5,11 @@ import { type Placement, poseToLocal } from '../affine.ts';
 import type { DisplayState, TextField } from '../display.ts';
 import type { InputState } from '../input/input.ts';
 import type { Pointer } from '../input/pointer.ts';
-import type { Node2D } from '../node.ts';
 import { stateOf } from '../node.ts';
 import { api, current } from '../running.ts';
 import type { SceneTree } from '../scene-tree.ts';
-import type { UiElement } from './element.ts';
+import type { ElementState } from './element.ts';
+import type { UiElement } from './elements.ts';
 import { Layout } from './layout.ts';
 import { type Caret, UiPainter } from './paint.ts';
 
@@ -40,10 +40,10 @@ const TAKEN = new Set([...KEYS, 'gamepad 0', 'gamepad 12', 'gamepad 13', 'gamepa
 
 /** What a pointer that went down on an element does. */
 interface Grip {
-  readonly element: UiElement;
+  readonly element: ElementState;
   readonly start: Vec2;
-  /** The `scroll` that moves along with the pointer. */
-  scroll: UiElement | null;
+  /** The `ScrollArea` that moves along with the pointer. */
+  scroll: ElementState | null;
 }
 
 /** The user interface of a running game: where its elements are, and what the player does with them. */
@@ -51,7 +51,7 @@ export class UiState {
   /** Whether arrow keys and the gamepad move the focus from element to element. */
   navigation = true;
   #scale = 1;
-  #focused: UiElement | null = null;
+  #focused: ElementState | null = null;
   readonly #display: DisplayState;
   readonly #input: InputState;
   readonly #layouts = new Map<SceneTree, Layout>();
@@ -59,13 +59,13 @@ export class UiState {
   /** The scenes of the last picture, the lowest first. */
   #trees: readonly SceneTree[] = [];
   readonly #grips = new Map<Pointer, Grip>();
-  /** A `scroll` that goes on after it was let go, in pixels per second. */
-  #gliding: { readonly element: UiElement; speedX: number; speedY: number } | null = null;
+  /** A `ScrollArea` that goes on after it was let go, in pixels per second. */
+  #gliding: { readonly element: ElementState; speedX: number; speedY: number } | null = null;
   /** The direction that is held, and seconds until it counts again. */
   #held = '';
   #repeat = 0;
   /** `last` is what both had in the last frame, to see which of them has changed. */
-  #field: { readonly element: UiElement; readonly field: TextField; last: string } | null = null;
+  #field: { readonly element: ElementState; readonly field: TextField; last: string } | null = null;
   #time = 0;
 
   constructor(display: DisplayState, input: InputState) {
@@ -75,7 +75,7 @@ export class UiState {
     // Phones show their keyboard only while they tell of the finger, and not in the next frame.
     input.onLift = (x, y) => {
       const element = this.find(x, y);
-      if (element?.kind !== 'input' || !element.box.isEnabled) return;
+      if (element?.type !== 'TextInput' || !element.box.isEnabled) return;
       for (const grip of this.#grips.values()) if (grip.element === element) this.focus(element);
     };
   }
@@ -93,7 +93,7 @@ export class UiState {
   // Places
 
   /** Works out where the elements of a scene are now. */
-  arrange(tree: SceneTree): readonly UiElement[] {
+  arrange(tree: SceneTree): readonly ElementState[] {
     let layout = this.#layouts.get(tree);
     if (layout === undefined) this.#layouts.set(tree, (layout = new Layout()));
     if (!tree.hasInterface) {
@@ -114,7 +114,7 @@ export class UiState {
   }
 
   /** The element in front at a point of the picture, as it was last drawn, if it is in the way of a click. */
-  find(x: number, y: number): UiElement | null {
+  find(x: number, y: number): ElementState | null {
     for (const tree of this.#trees.toReversed()) {
       const found = this.#layouts.get(tree)?.elements.findLast((element) => element.covers && isAt(element, x, y));
       if (found !== undefined) return found;
@@ -130,11 +130,11 @@ export class UiState {
 
   // Focus
 
-  get focused(): UiElement | null {
+  get focused(): ElementState | null {
     return this.#focused;
   }
 
-  focus(element: UiElement | null): void {
+  focus(element: ElementState | null): void {
     if (element === this.#focused) return;
     if (this.#field !== null) {
       this.#field.field.close();
@@ -143,14 +143,14 @@ export class UiState {
     this.#focused = element;
     if (element === null) return;
     this.#reveal(element);
-    if (element.kind !== 'input') return;
+    if (element.type !== 'TextInput') return;
     const { text, maxLength } = element;
     this.#field = { element, field: this.#display.page.openField({ text, maxLength }), last: text };
     this.#time = 0;
   }
 
   /** Scrolls so that an element can be seen. */
-  #reveal(element: UiElement): void {
+  #reveal(element: ElementState): void {
     for (const scroll of scrollsAbove(element)) {
       const { box } = scroll;
       const inside = scroll.bounds;
@@ -163,7 +163,7 @@ export class UiState {
   }
 
   /** What the focus can go to, in the scene on top that has anything. */
-  get #choices(): readonly UiElement[] {
+  get #choices(): readonly ElementState[] {
     for (const tree of this.#trees.toReversed()) {
       const elements = this.#layouts.get(tree)?.elements ?? [];
       const choices = elements.filter((element) => {
@@ -195,7 +195,7 @@ export class UiState {
     this.#takeKeys();
   }
 
-  #isShown(element: UiElement): boolean {
+  #isShown(element: ElementState): boolean {
     const { tree } = element.box.owner;
     const elements = tree === null ? undefined : this.#layouts.get(tree)?.elements;
     // Before its first picture nobody knows.
@@ -205,8 +205,8 @@ export class UiState {
   #point(seconds: number): void {
     const input = this.#input;
     const { pointers } = input;
-    const over = new Set<UiElement>();
-    let wheelOver: UiElement | null = null;
+    const over = new Set<ElementState>();
+    let wheelOver: ElementState | null = null;
     for (const pointer of this.#grips.keys()) if (!pointers.includes(pointer)) this.#letGo(pointer, null);
     for (const pointer of pointers) {
       const found = this.find(pointer.x, pointer.y);
@@ -231,7 +231,7 @@ export class UiState {
     this.#glide(seconds);
   }
 
-  #take(pointer: Pointer, element: UiElement): void {
+  #take(pointer: Pointer, element: ElementState): void {
     this.#gliding = null;
     this.#grips.set(pointer, { element, start: { x: pointer.x, y: pointer.y }, scroll: null });
     // Clicking beside an input ends typing.
@@ -242,7 +242,7 @@ export class UiState {
     const grip = this.#grips.get(pointer);
     if (grip === undefined) return;
     const { element, start } = grip;
-    if (element.kind === 'slider') {
+    if (element.type === 'Slider') {
       const { x, y } = pointer.moved;
       if (element.box.isEnabled && (pointer.pressed || x !== 0 || y !== 0)) this.#slideTo(element, pointer);
       return;
@@ -272,7 +272,7 @@ export class UiState {
     if (Math.hypot(gliding.speedX, gliding.speedY) < 5) this.#gliding = null;
   }
 
-  #slideTo(element: UiElement, pointer: Pointer): void {
+  #slideTo(element: ElementState, pointer: Pointer): void {
     const { box, min, max } = element;
     const inside: Placement = { x: 0, y: 0, rotation: 0 };
     if (!poseToLocal(inside, box.at, { x: pointer.x, y: pointer.y, rotation: 0 })) return;
@@ -282,17 +282,17 @@ export class UiState {
     this.#setValue(element, min + part * (max - min));
   }
 
-  #setValue(element: UiElement, value: number): void {
+  #setValue(element: ElementState, value: number): void {
     const before = element.value;
     element.value = value;
-    if (element.value !== before) element.box.changed.emit(element);
+    if (element.value !== before) element.tell('onChange');
   }
 
-  #letGo(pointer: Pointer, found: UiElement | null): void {
+  #letGo(pointer: Pointer, found: ElementState | null): void {
     const grip = this.#grips.get(pointer);
     this.#grips.delete(pointer);
     if (grip === undefined || grip.scroll !== null || grip.element !== found) return;
-    if (found.kind === 'input') {
+    if (found.type === 'TextInput') {
       if (!found.box.isEnabled) return;
       this.focus(found);
       if (this.#field === null) return;
@@ -304,13 +304,13 @@ export class UiState {
     }
   }
 
-  #click(element: UiElement): void {
+  #click(element: ElementState): void {
     if (!element.box.isEnabled) return;
-    if (element.kind === 'toggle') {
+    if (element.type === 'Toggle') {
       element.checked = !element.checked;
-      element.box.changed.emit(element);
+      element.tell('onChange');
     }
-    element.box.clicked.emit();
+    element.tell('onClick');
   }
 
   /** Brings what the player has typed into the element. */
@@ -324,12 +324,12 @@ export class UiState {
       const before = element.text;
       element.text = field.text;
       this.#time = 0;
-      if (element.text !== before) element.box.changed.emit(element);
+      if (element.text !== before) element.tell('onChange');
     }
     this.#field.last = element.text;
     for (const key of field.takeKeys()) {
       if (this.#field?.field !== field) return;
-      if (key === 'Enter') element.box.submitted.emit(element.text);
+      if (key === 'Enter') element.tell('onSubmit');
       else if (key === 'Escape') this.focus(null);
       else if (key === 'Tab' || key === 'BackTab') this.#step(key === 'Tab' ? 1 : -1);
       else this.#move(ARROWS[key]!);
@@ -353,7 +353,7 @@ export class UiState {
       this.#repeat = key === this.#held ? this.#repeat - seconds : 0;
       if (this.#repeat <= 0) {
         this.#repeat += key === this.#held ? NEXT_REPEAT : FIRST_REPEAT;
-        if (focused?.kind === 'slider' && x !== 0) this.#slideBy(focused, x);
+        if (focused?.type === 'Slider' && x !== 0) this.#slideBy(focused, x);
         else this.#move(direction);
       }
       this.#held = key;
@@ -380,7 +380,7 @@ export class UiState {
     return null;
   }
 
-  #slideBy(element: UiElement, direction: number): void {
+  #slideBy(element: ElementState, direction: number): void {
     const { min, max, stepSize, value } = element;
     this.#setValue(element, Math.min(Math.max(value + direction * (stepSize || (max - min) / 20), min), max));
   }
@@ -394,7 +394,7 @@ export class UiState {
       return;
     }
     const from = focused.bounds;
-    let best: UiElement | null = null;
+    let best: ElementState | null = null;
     let least = Infinity;
     for (const element of choices) {
       if (element === focused) continue;
@@ -468,7 +468,7 @@ export class UiState {
     const element = this.#grips.get(pointer)?.element ?? this.find(pointer.x, pointer.y);
     if (element === null) return null;
     if (!element.box.isEnabled || !element.reacts) return 'default';
-    return element.kind === 'input' ? 'text' : 'pointer';
+    return element.type === 'TextInput' ? 'text' : 'pointer';
   }
 
   /** Lets go of everything, before the game starts over or ends. */
@@ -482,7 +482,7 @@ export class UiState {
 
 const NOTHING: ReadonlySet<string> = new Set();
 
-function isAt({ box }: UiElement, x: number, y: number): boolean {
+function isAt({ box }: ElementState, x: number, y: number): boolean {
   if (box.clip !== null && !Rect.contains(box.clip, x, y)) return false;
   const inside: Placement = { x: 0, y: 0, rotation: 0 };
   return (
@@ -492,16 +492,16 @@ function isAt({ box }: UiElement, x: number, y: number): boolean {
   );
 }
 
-function isBelow(element: UiElement, above: UiElement): boolean {
+function isBelow(element: ElementState, above: ElementState): boolean {
   for (let state = element.box.owner.parent; state !== null; state = state.parent) if (state.ui === above) return true;
   return false;
 }
 
 /** The nearest first. */
-function scrollsAbove(element: UiElement, withItself = false): UiElement[] {
-  const found: UiElement[] = withItself && element.kind === 'scroll' ? [element] : [];
+function scrollsAbove(element: ElementState, withItself = false): ElementState[] {
+  const found: ElementState[] = withItself && element.type === 'ScrollArea' ? [element] : [];
   for (let state = element.box.owner.parent; state !== null; state = state.parent) {
-    if (state.ui?.kind === 'scroll') found.push(state.ui);
+    if (state.ui?.type === 'ScrollArea') found.push(state.ui);
   }
   return found;
 }
@@ -510,9 +510,9 @@ const ui = (): UiState => current('Ui').ui;
 
 /** The user interface as a whole. */
 export const Ui = api({
-  /** The node of the element that has the focus, or null. */
-  get focused(): Node2D | null {
-    return ui().focused?.box.owner.node ?? null;
+  /** The element that has the focus, or null. */
+  get focused(): UiElement | null {
+    return ui().focused?.node ?? null;
   },
   /** Takes the focus away from whatever has it. */
   blur: (): void => ui().focus(null),

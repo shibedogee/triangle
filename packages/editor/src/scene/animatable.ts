@@ -1,13 +1,13 @@
 /** The settings of a node that a timeline can change, by the names that scripts have for them. */
-import type { NodeDef } from 'triangle/files';
+import { isUiType, type NodeDef } from 'triangle/files';
 import type { TimelineValue } from 'triangle/editor';
-import { type Field, type PartName, PARTS, partsOf } from '../parts.ts';
+import { ELEMENT_PLACE, ELEMENTS, type Field, type PartName, PARTS, partsOf } from '../parts.ts';
 import { isEqual, withKey } from '../project/nodes.ts';
 
 export interface Animatable {
   /** As scripts write it after the node, such as `sprite.tint`. */
   readonly property: string;
-  /** Null for what every node has. */
+  /** Null for what every node or element has. */
   readonly part: PartName | null;
   /** Where the value is in the description. Of a pair, `index` is the one of the two that counts. */
   readonly key: string;
@@ -40,24 +40,28 @@ const KEYS: Partial<Readonly<Record<PartName, readonly string[]>>> = {
   follower: ['progress', 'speed', 'rotate', 'active'],
   agent: ['speed'],
   audio: ['volume', 'pitch'],
-  ui: ['color', 'text', 'fontSize', 'value', 'checked', 'enabled', 'gap', 'padding', 'corner'],
 };
 
-/** Pairs whose halves have names of their own at runtime. */
-const HALVES: readonly { readonly part: PartName; readonly key: string; readonly names: readonly (readonly [name: string, label: string])[]; readonly needed: boolean }[] = [
-  { part: 'ui', key: 'offset', names: [['x', 'Offset X'], ['y', 'Offset Y']], needed: false },
-  { part: 'ui', key: 'size', names: [['width', 'Width'], ['height', 'Height']], needed: true },
-];
+/** The same for elements of the user interface. */
+const ELEMENT_KEYS: readonly string[] = ['color', 'text', 'fontSize', 'value', 'checked', 'gap', 'padding', 'corner'];
+const ENABLED: Field = { key: 'enabled', label: 'Enabled', kind: 'boolean', default: true };
+
+function ofElement(whole: NodeDef): readonly Field[] {
+  if (!isUiType(whole.type)) return [];
+  const { x, y, width, height } = ELEMENT_PLACE;
+  // There is nothing between "as large as what is in it" and a number.
+  const sizes = [width, height].filter(({ key }) => whole[key] !== undefined);
+  return [x, y, ...sizes, ENABLED, ...ELEMENTS[whole.type].fields.filter(({ key, when }) => ELEMENT_KEYS.includes(key) && (when?.(whole as unknown as Values) ?? true))];
+}
 
 type Values = Readonly<Record<string, unknown>>;
 const holderOf = (def: Partial<NodeDef>, part: PartName | null): Values => (part === null ? def : def[part] ?? {}) as Values;
 
 /** Everything that can be animated about a node. `whole` is its description with what it has from a prefab. */
 export function animatables(whole: NodeDef): Animatable[] {
-  const hasPlace = whole.ui === undefined;
-  // Shapes of bodies can't be scaled, and a node on a path has its place from there.
-  const own = OWN.filter(({ key }) => (key === 'position' || key === 'rotation' ? hasPlace : key === 'scale' || key === 'skew' ? hasPlace && whole.body === undefined : true));
-  const list: Animatable[] = own.map((field) => ({ property: field.key, part: null, key: field.key, field }));
+  // Shapes of bodies can't be scaled.
+  const own = OWN.filter(({ key }) => (key === 'position' ? !isUiType(whole.type) : key === 'scale' || key === 'skew' ? whole.body === undefined : true));
+  const list: Animatable[] = [...ofElement(whole), ...own].map((field) => ({ property: field.key, part: null, key: field.key, field }));
   for (const part of partsOf(whole)) {
     const settings = holderOf(whole, part);
     for (const key of KEYS[part] ?? []) {
@@ -65,14 +69,6 @@ export function animatables(whole: NodeDef): Animatable[] {
       // A picture that is cut out by hand has no name that a key could hold.
       const isRectangle = key === 'frame' && typeof settings.frame === 'object';
       if ((field.when?.(settings) ?? true) && !isRectangle) list.push({ property: `${part}.${key}`, part, key, field });
-    }
-    for (const { part: owner, key, names, needed } of HALVES) {
-      if (owner !== part || (needed && settings[key] === undefined)) continue;
-      const { default: first, ...field } = PARTS[part].fields.find((each) => each.key === key)!;
-      names.forEach(([name, label], index) => list.push({
-        property: `${part}.${name}`, part, key, index: index as 0 | 1,
-        field: { ...field, label, kind: 'number', ...(Array.isArray(first) && { default: first[index] as unknown }) },
-      }));
     }
   }
   return list;

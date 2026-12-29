@@ -9,6 +9,7 @@ import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { pointIndex } from './path-tool.ts';
 import { shownCharacters } from './pose-tool.ts';
+import { elementOf } from './prefabs.ts';
 import { type Point, round, stage } from './stage.ts';
 import { animationName, isRecording, isShown, time } from './timeline.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
@@ -214,7 +215,10 @@ export function placeFile(path: string, world: Point, onSelected: boolean): void
   };
   switch (kindOf(path)) {
     case 'texture':
-      if (onSelected && node !== null) editDef(node.id, 'Change texture', (def) => ({ ...def, sprite: { ...def.sprite, texture: path } }));
+      if (onSelected && node !== null) {
+        const element = elementOf(node);
+        editDef(node.id, 'Change texture', (def) => (element === 'Picture' ? { ...def, texture: path } : element !== null ? { ...def, background: path } : { ...def, sprite: { ...def.sprite, texture: path } }));
+      }
       else at(spriteOf(path));
       break;
     case 'prefab': at({ prefab: path }); break;

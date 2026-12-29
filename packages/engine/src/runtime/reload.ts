@@ -1,6 +1,6 @@
 /** Gives the nodes of a running game the new code of their scripts. */
 import type { ScriptClass } from './assets.ts';
-import { Node2D, replaceInstance, stateOf } from './node.ts';
+import { engineClassOf, type Node2D, replaceInstance, SceneNode, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { takeFields } from './script-fields.ts';
 
@@ -20,7 +20,7 @@ function isPlain(value: object): value is Fields {
  */
 function isData(value: unknown, seen = new Set<object>()): boolean {
   if (typeof value === 'function') return false;
-  if (typeof value !== 'object' || value === null || value instanceof Node2D || seen.has(value)) return true;
+  if (typeof value !== 'object' || value === null || value instanceof SceneNode || seen.has(value)) return true;
   seen.add(value);
   if (!Array.isArray(value) && !isPlain(value)) return false;
   return Object.values(value).every((each) => isData(each, seen));
@@ -28,7 +28,7 @@ function isData(value: unknown, seen = new Set<object>()): boolean {
 
 /** Puts the new instances in the place of the old ones, also in lists and objects. */
 function renew(value: unknown, seen = new Set<object>()): unknown {
-  if (value instanceof Node2D) return stateOf(value).node;
+  if (value instanceof SceneNode) return stateOf(value).node;
   if (typeof value !== 'object' || value === null || seen.has(value)) return value;
   seen.add(value);
   if (Object.isFrozen(value) || !(Array.isArray(value) || isPlain(value))) return value;
@@ -41,7 +41,7 @@ function renew(value: unknown, seen = new Set<object>()): unknown {
 }
 
 /** A node that nobody uses, to see which values the script starts with. */
-function pristine(node: Node2D): Fields {
+function pristine(node: SceneNode): Fields {
   try {
     return new (node.constructor as ScriptClass)() as unknown as Fields;
   } catch {
@@ -53,7 +53,7 @@ function pristine(node: Node2D): Fields {
  * What the game has changed stays, and so does what the script has set in its hooks. What still has
  * its first value gets the one of the new code.
  */
-function carryOver(old: Node2D, fresh: Node2D): void {
+function carryOver(old: SceneNode, fresh: SceneNode): void {
   const before = pristine(old);
   const to = fresh as unknown as Fields;
   for (const [key, value] of Object.entries(old)) {
@@ -76,10 +76,12 @@ export function replaceScripts(
   const made = states.flatMap((state) => {
     if (state.script === null) return [];
     const { node, script, name } = state;
-    let fresh: Node2D;
+    let fresh: SceneNode;
     try {
       fresh = new (scriptOf(script))();
-      takeFields(fresh, Node2D);
+      const [before, now] = [node, fresh].map((each) => engineClassOf(each.constructor));
+      if (before !== now) throw new Error(`it extends ${now!.name} now, and not ${before!.name}. Start the game again`);
+      takeFields(fresh, now!);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`${script} failed while "${name}" was made again: ${reason}`, { cause: error });
@@ -92,7 +94,7 @@ export function replaceScripts(
     state.endOwned();
     replaceInstance(state, fresh);
     state.version += 1;
-    if (state.body !== null) (state.body as { owner: Node2D }).owner = fresh;
+    if (state.body !== null) (state.body as { owner: Node2D }).owner = fresh as Node2D;
   }
   // Now that all new ones are there, those that held an old one get the new one.
   for (const { node } of states) {

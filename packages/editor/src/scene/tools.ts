@@ -5,6 +5,7 @@ import type { NodeDef } from 'triangle/files';
 import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts';
 import { active, dockTab, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
+import { elementOf, inheritedDef } from './prefabs.ts';
 import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { addPoint, pathHandles } from './path-tool.ts';
 import { poseHandles, settled, startPosing } from './pose-tool.ts';
@@ -67,10 +68,7 @@ export function startMoving(from: Point, axis: 'x' | 'y' | null = null): Drag {
     }
     const view = stage.view.peek();
     editNodes(moved.length === 1 ? `Move ${lead.def.name}` : `Move ${moved.length} nodes`, (all) => places.reduce((result, { node, x, y, inverse }) => {
-      if (node.def.ui !== undefined) {
-        const [ox, oy] = node.def.ui.offset ?? [0, 0];
-        return setDef(result, node.id, (def) => ({ ...def, ui: { ...def.ui!, offset: [Math.round(ox + dx * pixels), Math.round(oy + dy * pixels)] } }));
-      }
+      if (elementOf(node) !== null) return setDef(result, node.id, (def) => shifted(node, def, dx * pixels, dy * pixels));
       // What follows a path is moved along it.
       const progress = view?.progressAt(node.id, x + dx, y + dy) ?? null;
       if (progress !== null) return setDef(result, node.id, (def) => ({ ...def, follower: { ...def.follower, progress: round(progress) } }));
@@ -80,13 +78,19 @@ export function startMoving(from: Point, axis: 'x' | 'y' | null = null): Drag {
   };
 }
 
+/** An element with another place. What it holds on to stays the same. */
+function shifted(node: EditNode, def: NodeDef, dx: number, dy: number): NodeDef {
+  const { x = 0, y = 0 } = { ...inheritedDef(node), ...node.def };
+  return { ...def, x: Math.round(x + dx), y: Math.round(y + dy) };
+}
+
 const setDef = (nodes: readonly EditNode[], id: string, change: (def: NodeDef) => NodeDef): readonly EditNode[] =>
   changeNode(nodes, id, (node) => ({ ...node, def: change(node.def) }));
 
 function startTurning(from: Point): Drag {
   const { nodes } = scene.peek()!;
-  const turned = topmost(nodes, selection.peek()).filter(({ id, def }) => !stage.isLocked(id) && def.ui === undefined);
-  const { tx, ty } = stage.matrixOf(active.peek()!.id);
+  const turned = topmost(nodes, selection.peek()).filter(({ id }) => !stage.isLocked(id));
+  const { x: tx, y: ty } = stage.pivotOf(active.peek()!);
   const start = Math.atan2(from.y - ty, from.x - tx);
   project.peek()!.history.seal();
   let by = 0;
@@ -130,7 +134,8 @@ function startScaling(node: EditNode, corner: Point, box: Box, at: Affine, from:
   if (inverse === null) return () => {};
   const horizontal = Math.abs(corner.x) > 1e-6;
   const vertical = Math.abs(corner.y) > 1e-6;
-  const lean = horizontal !== vertical && def.ui === undefined && def.body === undefined ? startLeaning(node, vertical ? 'y' : 'x', from) : null;
+  const isElement = elementOf(node) !== null;
+  const lean = horizontal !== vertical && !isElement && def.body === undefined ? startLeaning(node, vertical ? 'y' : 'x', from) : null;
   return (to, event, screen) => {
     if (event.altKey && lean !== null) return lean(to, event, screen);
     const { x, y } = apply(inverse, to.x, to.y);
@@ -144,7 +149,7 @@ function startScaling(node: EditNode, corner: Point, box: Box, at: Affine, from:
       else [fx, fy] = [fx === 1 ? 1 : Math.max(snapped(fx * w, step), step) / w, fy === 1 ? 1 : Math.max(snapped(fy * h, step), step) / h];
     }
     [fx, fy] = [Math.max(fx, 0.01), Math.max(fy, 0.01)];
-    if (def.ui !== undefined) editNodes('Resize', (all) => setDef(all, id, (each) => ({ ...each, ui: { ...each.ui!, size: [Math.round(box.width * fx), Math.round(box.height * fy)] } })), 'scale');
+    if (isElement) editNodes('Resize', (all) => setDef(all, id, (each) => ({ ...each, ...(horizontal && { width: Math.round(box.width * fx) }), ...(vertical && { height: Math.round(box.height * fy) }) })), 'scale');
     else if (def.body !== undefined && def.sprite !== undefined) editNodes('Resize sprite', (all) => setDef(all, id, (each) => ({ ...each, sprite: { ...each.sprite!, size: [round(box.width * fx), round(box.height * fy)] } })), 'scale');
     else editNodes('Scale', (all) => setDef(all, id, (each) => ({ ...each, scale: [round(sx * fx), round(sy * fy)] })), 'scale');
   };
@@ -154,12 +159,11 @@ function startScaling(node: EditNode, corner: Point, box: Box, at: Affine, from:
 export function handlesOf(): Handle[] {
   const node = active.peek();
   if (node === null || stage.isLocked(node.id)) return [];
-  const { tx, ty } = stage.matrixOf(node.id);
-  const center = { x: tx, y: ty };
+  const center = stage.pivotOf(node);
+  const isElement = elementOf(node) !== null;
   const from = stage.toScreen(center);
   switch (tool.peek()) {
     case 'move': {
-      if (node.def.ui !== undefined) return [];
       return [
         { kind: 'x', at: center, to: { x: from.x + 64, y: from.y }, cursor: 'ew-resize', start: (at) => startMoving(at, 'x') },
         { kind: 'y', at: center, to: { x: from.x, y: from.y - 64 }, cursor: 'ns-resize', start: (at) => startMoving(at, 'y') },
@@ -167,23 +171,21 @@ export function handlesOf(): Handle[] {
       ];
     }
     case 'rotate': {
-      if (node.def.ui !== undefined) return [];
-      const { a, b } = stage.matrixOf(node.id);
+      const { a, b } = (isElement ? stage.boxOf(node.id)?.at : null) ?? stage.matrixOf(node.id);
       return [{ kind: 'turn', at: center, to: direction(Math.atan2(b, a) - Math.PI / 2, from, 46), cursor: 'grab', start: startTurning }];
     }
     case 'scale': {
       const box = stage.boxOf(node.id);
       if (box === null || (node.def.body !== undefined && node.def.sprite === undefined)) return [];
       const { rect, at } = box;
-      const isUi = node.def.ui !== undefined;
       const [left, top, right, bottom] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
-      const [middleX, middleY] = isUi ? [left + rect.width / 2, top + rect.height / 2] : [Math.min(Math.max(0, left), right), Math.min(Math.max(0, top), bottom)];
+      const [middleX, middleY] = isElement ? [left + rect.width / 2, top + rect.height / 2] : [Math.min(Math.max(0, left), right), Math.min(Math.max(0, top), bottom)];
       const places: [Handle['kind'], number, number][] = [
         ['corner', left, top], ['corner', right, top], ['corner', right, bottom], ['corner', left, bottom],
         ['edge', middleX, top], ['edge', right, middleY], ['edge', middleX, bottom], ['edge', left, middleY],
       ];
       // UI elements hang on their top left corner, so only the other sides make them larger.
-      return places.filter(([, x, y]) => !isUi || ((x === right || x === middleX) && (y === bottom || y === middleY)))
+      return places.filter(([, x, y]) => !isElement || ((x === right || x === middleX) && (y === bottom || y === middleY)))
         .map(([kind, x, y]) => ({
           kind, at: apply(at, x, y), cursor: kind === 'corner' ? 'nwse-resize' : x === middleX ? 'ns-resize' : 'ew-resize',
           start: (from) => startScaling(node, { x: kind === 'edge' && x === middleX ? 0 : x, y: kind === 'edge' && y === middleY ? 0 : y }, rect, at, from),
@@ -352,17 +354,18 @@ const topLevel = (nodes: readonly EditNode[], isPrefab: boolean): readonly EditN
 export function nudge(x: number, y: number, far: boolean): void {
   if (selection.peek().length === 0) return;
   const step = far ? 1 : settings.snap.peek() ? settings.snapSize.peek() : 1 / displayOf(project.peek()?.settings.value.peek()).perMeter;
-  startMovingBy(x * step, y * step);
+  startMovingBy(x * step, y * step, far ? 10 : 1);
 }
 
-function startMovingBy(dx: number, dy: number): void {
+/** Elements move by whole pixels. */
+function startMovingBy(dx: number, dy: number, pixels: number): void {
   const { nodes } = scene.peek()!;
-  editNodes('Move', (all) => topmost(nodes, selection.peek()).reduce((result, { id }) => {
+  editNodes('Move', (all) => topmost(nodes, selection.peek()).reduce((result, node) => {
+    const { id } = node;
+    if (elementOf(node) !== null) return setDef(result, id, (def) => shifted(node, def, Math.sign(dx) * pixels, Math.sign(dy) * pixels));
     const { tx, ty } = stage.matrixOf(id);
     const place = stage.toLocal(id, { x: tx + dx, y: ty + dy });
-    return setDef(result, id, (def) => def.ui !== undefined
-      ? { ...def, ui: { ...def.ui, offset: [(def.ui.offset?.[0] ?? 0) + Math.sign(dx), (def.ui.offset?.[1] ?? 0) + Math.sign(dy)] } }
-      : place === null ? def : { ...def, position: [round(place.x), round(place.y)] });
+    return setDef(result, id, (def) => (place === null ? def : { ...def, position: [round(place.x), round(place.y)] }));
   }, all), 'nudge');
 }
 

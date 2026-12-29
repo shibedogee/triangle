@@ -113,9 +113,24 @@ is written in, and `game.reloadScripts` puts new code into a game that is runnin
 
 ### What a node has are parts
 
-`runtime/parts.ts` lists the parts of a node (`sprite`, `body`, `ui` …), each with a check for files
+`runtime/parts.ts` lists the parts of a node (`sprite`, `body`, `light` …), each with a check for files
 and a function that makes it. Any part with a `draw` method is drawn, and any with `step`, `tick`,
 `enter` or `leave` is called at that time, so a new part needs no changes in the loop.
+
+### An element of the user interface is a node
+
+The developer wanted "UI Elements to be their own objects instead of components assigned under other objects". So
+`SceneNode` is what every node has, and `Node2D` and the elements (`Button`, `Label` …) extend it.
+
+- In files, `type` says what a node is, and what else can be said depends on it (`runtime/ui/settings.ts`).
+  The inspector and the errors of the engine go by the same list.
+- `ElementState` in `runtime/ui/element.ts` is what the engine keeps for one. The classes in `runtime/ui/elements.ts`
+  only pass its settings on to scripts, for the same reason as `NodeState`.
+- A script has to extend the class of its node's type. The engine says which one if it doesn't.
+- Projects from before that are converted by the editor when it opens them (`packages/editor/src/project/convert.ts`), and
+  never by the engine, so that the player stays small. The editor first puts a copy into the list of projects.
+- CoffeeScript sets the fields of a class body on the class. The engine's properties notice that no node is
+  there yet, keep the value in the class, and `runtime/script-fields.ts` gives it to each node.
 
 ### Shaders are written once, in WGSL
 

@@ -34,13 +34,13 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Tile maps | `tilemap` | `Tilemap` |
 | Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` |
 | Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` |
-| User interface | `ui` | `UiElement`, `Ui` |
+| User interface | `ui` | `Button`, `Label`, `Picture`, `Panel`, `Row`, `Column`, `Grid`, `ScrollArea`, `Toggle`, `Slider`, `ProgressBar`, `TextInput`, `Ui` |
 | Files | `assets` | `Assets` |
 | Saved games | `save` | `Save`, `Settings` |
 | Screen and device | `display` | `Display`, `Device` |
 | Debugging | `debug` | `Debug` |
 | Numbers and colors | `math` | `Vec2`, `Rect`, `Calc`, `Color`, `Random`, `Noise`, `Easing` |
-| Names of a project | `names` | `ProjectNames`, which the editor will fill in |
+| Names of a project | `names` | `ProjectNames` and `ProjectElements`, which the script editor fills in |
 
 Lights use the normal map of a sprite (`Sprite.normalMap`), and `Light.height` says how far the light is
 in front of it. In a normal map red is right, green is up and blue is ahead, as in Godot and Unity. A
@@ -198,11 +198,70 @@ For a character that goes limp, give its parts bodies whose `enabled` is false, 
 play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
 same in all three languages.
 
+### The user interface
+
+A button, a label or a slider is a node of its own, beside the nodes of the world. Each kind has only the
+settings that fit it. A row, column, grid, panel or scroll area holds the elements below it.
+
+| Class | What it is |
+|---|---|
+| `Label`, `Picture`, `Panel` | Words, an image, and a box with a color or an image |
+| `Button`, `Toggle`, `Slider`, `TextInput` | What the player clicks, switches, drags and types in |
+| `ProgressBar` | A number as a bar |
+| `Row`, `Column`, `Grid` | Put the elements below them side by side, one under the other, or both |
+| `ScrollArea` | Shows a part of what is below it |
+
+A script extends the class of its node, and has its properties as its own. `onClick`, `onChange` and
+`onSubmit` are methods to write there. Another script listens with `clicked`, `changed` and `submitted`:
+
+    // TypeScript
+    export default class Volume extends Slider {
+      override onChange() {
+        Audio.master.volume = this.value;
+        this.scene.find<Label>('Percent')!.text = `${Math.round(this.value * 100)} %`;
+      }
+    }
+    this.scene.find<Button>('Start')!.clicked.on(() => Scenes.load('scenes/level_01.scene'));
+
+    // JavaScript
+    export default class Volume extends Slider {
+      onChange() {
+        Audio.master.volume = this.value;
+        this.scene.find('Percent').text = `${Math.round(this.value * 100)} %`;
+      }
+    }
+    this.scene.find('Start').clicked.on(() => Scenes.load('scenes/level_01.scene'));
+
+    # CoffeeScript
+    export default class Volume extends Slider
+      onChange: ->
+        Audio.master.volume = @value
+        @scene.find('Percent').text = "#{Math.round @value * 100} %"
+    @scene.find('Start').clicked.on -> Scenes.load 'scenes/level_01.scene'
+
+What is different: only TypeScript can be told with `<Label>` what `find` returns, and it wants a `!` for
+"it is there". In the editor `<Label>` can be left out, because the editor knows the elements of the
+project's scenes by name, and completes `text` and `clicked` in all three languages. JavaScript and
+CoffeeScript have no way to say it, so for an element that a script has made they complete what a `Node2D` has.
+
+- `new Button()` makes one, and `add` puts it in the scene: `this.add(new Label('Score')).text = '0'`.
+- Settings can be fields of the class, in all three languages: `text = 'Start'`, or `text: 'Start'` in CoffeeScript.
+  What the scene says replaces them.
+- `position`, `sprite`, `body` and the other parts are for the world. An element has `x`, `y`, `width` and
+  `height` in pixels, and of the parts only a `timeline`.
+- What is in the world isn't seen below an element. An element below a node of the world is on the screen all the same.
+- `enabled = false` makes an element gray, and it ignores clicks. Its script goes on, unlike that of a `Node2D`.
+  `visible = false` hides it.
+
+In scene and prefab files, `type` says what a node is, and the settings have the names of the properties:
+
+    { "name": "Start", "type": "Button", "anchor": "center", "width": 200, "text": "Start" }
+
 ## Rules that hold everywhere
 
 - The world is in meters, x to the right and y down. Angles are radians, clockwise. Time is in
   seconds. Colors are `0xRRGGBB`. Only images, the screen and the user interface use pixels.
-- `onReady`, `onUpdate` and the like on a script are methods to write. `thing.onX(listener)` on
+- `onReady`, `onUpdate`, `onClick` and the like on a script are methods to write. `thing.onX(listener)` on
   anything else adds a listener and returns a function that removes it.
 - `this.own(…)` ends a listener, tween or voice together with the node.
 - `find` returns null if there is nothing. A part such as `this.sprite` throws if it is missing,
@@ -226,7 +285,8 @@ What is different:
 |---|---|---|---|
 | Fields for the inspector | `@expose speed = 5`, or `static exposed` | the same | `@exposed: ['speed']` and `speed: 5`. It has no decorators. |
 | Settings of such a field | `@expose({ min: 0, max: 9 }) speed = 5` | the same | `@exposed: { speed: { min: 0, max: 9 } }` |
-| Changing what every node has, such as `visible` or `z`, in the class body | `visible = false` | the same | Fails when the script is loaded. Write `@visible = false` in `onReady`. |
+| Changing what every node has, such as `visible` or `z`, in the class body | `visible = false` | the same | `visible: false` |
+| Saying what `find` returns | `find<Label>('Coins')` | It can't be said, and works without | It can't be said, and works without |
 | Private fields, `#hits` | yes | yes | No: `#` starts a comment. |
 | `get` and `set` in a class | yes | yes | No. It can use those of the engine and of other scripts. |
 | Types | Written in the script. Building only takes them out. | From comments (`/** @type … */`), if you like | None |
@@ -295,6 +355,15 @@ Renamed or different:
 - A field in a class body such as `visible = false` sets the property of the node. In plain
   JavaScript it would hide it.
 
+Changed before v1.0:
+
+- Elements of the user interface are nodes of their own. They were a part called `ui` of other nodes:
+  `node.ui.text` is now `node.text`, `node.ui.onClick(…)` is `node.clicked.on(…)`, and `UiDef` and `UiKind` are gone.
+  `image` is called `Picture`, `progress` is `ProgressBar`, `input` is `TextInput` and `scroll` is `ScrollArea`. The
+  editor converts a project when it opens it, scripts in all three languages included, and keeps a copy of how it was.
+- `SceneNode` is what a `Node2D` and an element have in common, such as `name`, `visible`, `find` and the hooks.
+- In a class body of CoffeeScript, `visible: false` works. Before, the script failed when it was loaded.
+
 New:
 
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
@@ -314,10 +383,8 @@ New:
 - Text: `letterCount`, `outline`, and `visibleLetters` in files. `Trail.blend`.
 - Input: `Input.nameOf(binding)`, `Gamepad.pressed` and `value`, `Pointer.inside`, `PointerArea.cursor`,
   and keys as plain texts in `bind`: `Input.bind('jump', ['Space'])`.
-- User interface: `Ui.blur()`, and `width`, `height`, `columns`, `placeholder`, `maxLength`, `edge`,
-  `corner`, `stepSize`, `checked`, `enabled` and `focused` in files. Scripts can also change `padding`,
-  `gap`, `columns`, `align`, `font`, `corner`, `placeholder`, `maxLength`, `stepSize`, `scrollX` and
-  `scrollY`.
+- User interface: `Ui.blur()`, and `columns`, `placeholder`, `maxLength`, `edge`, `corner`, `stepSize`, `checked`,
+  `autofocus`, `padding`, `gap`, `align`, `font`, `scrollX` and `scrollY`.
 - Exposed fields of the type `'shader'`, which loads the shader with the scene.
 - Settings of a shader can have a usual value and a range, in a comment: `strength: f32, // = 0.5 [0, 1]`.
   A `ShaderEffect` begins with these values. This is the same in TypeScript, JavaScript and CoffeeScript.

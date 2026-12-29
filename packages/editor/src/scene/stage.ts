@@ -1,13 +1,14 @@
 /** The picture of the scene that is being edited, and where everything is in it. */
 import { effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, cornersOf, createSceneView, invert, multiply, type NodeBox, type SceneView } from 'triangle/editor';
-import { kindOf, type NodeDef, type ProjectFile } from 'triangle/files';
+import { isUiType, kindOf, type NodeDef, type ProjectFile } from 'triangle/files';
 import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '../project/nodes.ts';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
 import { bonesAt } from './pose-tool.ts';
 import { curveOf } from './path-tool.ts';
+import { elementOf, holderFor } from './prefabs.ts';
 
 export interface Point { readonly x: number; readonly y: number }
 export interface Box extends Point { readonly width: number; readonly height: number }
@@ -312,6 +313,14 @@ class Stage {
     return layer !== undefined && locked.has(`layer ${layer}`);
   }
 
+  /** What a node turns around: its own place, or the middle of an element. */
+  pivotOf(node: EditNode): Point {
+    const box = elementOf(node) === null ? null : this.boxOf(node.id);
+    if (box !== null) return apply(box.at, box.rect.width / 2, box.rect.height / 2);
+    const { tx, ty } = this.matrixOf(node.id);
+    return { x: tx, y: ty };
+  }
+
   /** Where a node has to be inside its parent to be at a place in the world. */
   toLocal(id: string, world: Point): Point | null {
     const inverse = invert(this.parentMatrixOf(id));
@@ -322,7 +331,7 @@ class Stage {
 /** Nodes that would be invisible without a mark. */
 export function marked(nodes: readonly EditNode[]): EditNode[] {
   return [...walk(nodes)].map(({ node }) => node).filter(({ def }) =>
-    def.prefab === undefined && def.sprite === undefined && def.text === undefined && def.ui === undefined && def.tilemap === undefined
+    def.prefab === undefined && def.sprite === undefined && def.text === undefined && !isUiType(def.type) && def.tilemap === undefined
     && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || def.path !== undefined || (def.script !== undefined && def.body === undefined)));
 }
 
@@ -349,10 +358,13 @@ export const turnBetween = (from: number, to: number): number => Math.atan2(Math
 
 export const stage = new Stage();
 
+placing.holder = holderFor;
+
 /** Keeps a node where it is in the world when it gets another parent. */
-placing.keep = ({ id, def }, parent): NodeDef => {
+placing.keep = (node, parent): NodeDef => {
+  const { id, def } = node;
   const inverse = invert(stage.matrixOf(parent));
-  if (inverse === null || def.ui !== undefined) return def;
+  if (inverse === null || elementOf(node) !== null) return def;
   const { a, b, c, d, tx, ty } = multiply(inverse, stage.matrixOf(id));
   const flip = a * d - b * c < 0 ? -1 : 1;
   const scale = [round(Math.hypot(a, b)), round(Math.hypot(c, d) * flip)] as const;

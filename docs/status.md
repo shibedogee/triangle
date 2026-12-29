@@ -91,6 +91,11 @@ he was picked up, swung, thrown against a wall, and got up.
 
 Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platformer_example" of LDtk's samples, were
 dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
+The "Menu" template was played there too: its slider, its button into the game, and the one back.
+
+A project from before v1.0, in which elements were a part of other nodes, is converted when it is opened
+(`src/project/convert.ts`): scenes, prefabs, timelines and scripts. Tried with projects made for the tests, not with a
+large one of someone else.
 
 Never tried: Safari, a screen to touch, and a large project.
 
@@ -106,7 +111,7 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
-directional light. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+directional light. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws

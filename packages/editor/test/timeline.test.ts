@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import type { NodeDef } from 'triangle/files';
-import type { TimelineAnimation, TimelineTrack } from 'triangle/editor';
+import type { incline, TimelineAnimation, TimelineTrack } from 'triangle/editor';
 import { STEP, startTestGame } from '../../engine/test/runtime/fakes.ts';
-import { PARTS, type PartName } from '../src/parts.ts';
+import { ELEMENT_ORDER, ELEMENTS, PARTS, type PartName } from '../src/parts.ts';
 import { changeNode, type EditNode, findNear, fromDef, keepNames, removeNodes, withKey } from '../src/project/nodes.ts';
 import { animatable, animatables, readValue, restoreValue, writeValue } from '../src/scene/animatable.ts';
 import { editPosed, EVENTS, posed, withCopiedKeys, withMovedKeys, withoutKeys } from '../src/scene/timeline.ts';
@@ -52,7 +52,7 @@ test('a change to anything else goes into the scene', () => {
 
 test('while recording, everything gets a track that starts with how it was', () => {
   const nodes = scene();
-  const next = change(nodes, 'Door/Sign', (def) => ({ ...def, opacity: 0.5, text: { ...def.text!, text: 'Ho' } }), 0.5, true);
+  const next = change(nodes, 'Door/Sign', (def) => ({ ...def, opacity: 0.5, text: { text: 'Ho' } }), 0.5, true);
   expect(at(next, 'Door/Sign')).toBe(at(nodes, 'Door/Sign'));
   expect(tracks(next).slice(2)).toEqual([
     { node: 'Sign', property: 'opacity', keys: [{ time: 0, value: 1 }, { time: 0.5, value: 0.5 }] },
@@ -88,14 +88,21 @@ test('keys are moved, copied and taken out', () => {
 });
 
 test('halves of pairs leave the other half alone', () => {
-  const def: NodeDef = { name: 'A', position: [1, 2], ui: { kind: 'label', offset: [3, 4] } };
   const y = animatable({ name: 'A', position: [1, 2] }, 'position.y')!;
   expect(writeValue(y, { name: 'A' }, 7).position).toEqual([0, 7]);
   expect(restoreValue(y, { name: 'A', position: [9, 7] }, { name: 'A', position: [1, 2] }).position).toEqual([9, 2]);
   expect(restoreValue(y, { name: 'A', position: [0, 7] }, { name: 'A' }).position).toBeUndefined();
-  const x = animatable(def, 'ui.x')!;
+});
+
+test('an element has its own settings, and those of its kind', () => {
+  const def: NodeDef = { name: 'A', type: 'Slider', x: 3 };
+  const names = animatables(def).map(({ property }) => property);
+  expect(names).toEqual(expect.arrayContaining(['x', 'y', 'value', 'enabled', 'rotation', 'opacity']));
+  // It has no words, and without a width there is nothing to go on from.
+  for (const name of ['position', 'text', 'checked', 'width']) expect(names).not.toContain(name);
+  const x = animatable(def, 'x')!;
   expect(readValue(x, def)).toBe(3);
-  expect(writeValue(x, def, 8).ui!.offset).toEqual([8, 4]);
+  expect(writeValue(x, def, 8)).toEqual({ name: 'A', type: 'Slider', x: 8 });
 });
 
 /** Nodes that have the part and what it needs. */
@@ -105,9 +112,11 @@ const NEEDS: Partial<Record<PartName, readonly Partial<NodeDef>[]>> = {
   animator: [{ sprite: { texture: 'a.png' }, animator: {} }],
   audio: [{ audio: { clip: 'a.wav' } }],
   follower: [{ path: { points: [[0, 0], [1, 0]] }, children: [{ name: 'B', follower: {} }] }],
-  ui: (['label', 'button', 'input', 'slider', 'toggle', 'progress', 'row', 'panel'] as const).map((kind) => ({ ui: { kind, size: [10, 10] } })),
 };
-const holders = (Object.keys(PARTS) as PartName[]).flatMap((part) => (NEEDS[part] ?? [{ [part]: PARTS[part].create() }]).map((def) => ({ about: def.ui?.kind ?? part, holder: { name: 'A', ...def } as NodeDef })));
+const holders: { readonly about: string; readonly holder: NodeDef }[] = [
+  ...(Object.keys(PARTS) as PartName[]).flatMap((part) => (NEEDS[part] ?? [{ [part]: PARTS[part].create() }]).map((def) => ({ about: part, holder: { name: 'A', ...def } as NodeDef }))),
+  ...ELEMENT_ORDER.map((type) => ({ about: type, holder: { name: 'A', type, ...ELEMENTS[type].create, width: 10, height: 10 } })),
+];
 
 test.each(holders)('the engine can animate all that the editor offers for $about', async ({ holder }) => {
   const target = holder.children?.[0] ?? holder;
@@ -127,5 +136,5 @@ test.each(holders)('the engine can animate all that the editor offers for $about
   });
   for (let i = 0; i < 5; i++) game.advance(STEP);
   expect(errors.map(({ message }) => message)).toEqual([]);
-  expect(game.scene.find('A')!.timeline.playing).toBe(true);
+  expect(game.scene.find<incline.SceneNode>('A')!.timeline.playing).toBe(true);
 });

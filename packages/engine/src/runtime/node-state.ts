@@ -4,10 +4,11 @@ import { checkBody } from './files/body-file.ts';
 import type { Place } from './files/check.ts';
 import type { EffectList } from './effects.ts';
 import type { LayerState } from './graphics.ts';
-import type { Node2D } from './node.ts';
+import type { Node2D, SceneNode } from './node.ts';
 import type { NodePool } from './node-pool.ts';
 import type { PartHooks, Parts, Visual } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
+import type { ElementState } from './ui/element.ts';
 
 /** The last pose taken from or given to a node's body, and the parent it was worked out for. */
 export interface SeenPose extends Placement {
@@ -17,12 +18,12 @@ export interface SeenPose extends Placement {
 type PartFields = { [K in keyof Parts]: Parts[K] | null };
 
 /**
- * What the engine keeps for a node. It is apart from `Node2D` so that the class that scripts
+ * What the engine keeps for a node. It is apart from `SceneNode` so that the class that scripts
  * extend shows only what scripts may use, and a script's own fields can't clash with it.
  */
 export class NodeState implements Placement, PartFields {
   /** Another one after the script was changed while the game plays. */
-  node: Node2D;
+  node: SceneNode;
   /** Counts how often that happened. */
   version = 0;
   name: string;
@@ -46,7 +47,7 @@ export class NodeState implements Placement, PartFields {
   /** What ends together with the node. */
   owned: Set<object> | null = null;
   /** The pool that gets the node back, if it came from one. */
-  pool: NodePool | null = null;
+  pool: NodePool<SceneNode> | null = null;
 
   /** Position, rotation, scale and skew inside the parent. See transform.ts for how bodies change it. */
   x = 0;
@@ -93,7 +94,8 @@ export class NodeState implements Placement, PartFields {
   path: Parts['path'] | null = null;
   follower: Parts['follower'] | null = null;
   pointer: Parts['pointer'] | null = null;
-  ui: Parts['ui'] | null = null;
+  /** Not null for an element of the user interface, which has no other part than a timeline. */
+  ui: ElementState | null = null;
   /** The parts above that can be seen, from back to front, and those that do something. */
   visuals: readonly Visual[] = [];
   hooks: readonly PartHooks[] = [];
@@ -103,9 +105,14 @@ export class NodeState implements Placement, PartFields {
   /** Where the node was described, such as `scenes/level.scene: nodes[2]`, for error messages. */
   origin: string | null = null;
 
-  constructor(node: Node2D, name: string) {
+  constructor(node: SceneNode, name: string) {
     this.node = node;
     this.name = name;
+  }
+
+  /** The same node, for parts that only nodes in the world have. */
+  get node2D(): Node2D {
+    return this.node as Node2D;
   }
 
   /** Sets what the node's body is made from when it enters a scene. */

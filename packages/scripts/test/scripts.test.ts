@@ -141,11 +141,9 @@ import { Node2D } from 'incline'
 export default class Box extends Node2D
   items: []
   sizes: { small: [1], names: new Set ['a'] }
+  visible: false
+  z: 4
   turned: 0
-  constructor: ->
-    super()
-    @visible = false
-    @z = 4
   onUpdate: (dt) -> @turned += dt
 `,
 };
@@ -181,13 +179,63 @@ test('a field can\'t take the place of a part or of the position', async () => {
   await expect(start('position = [1, 2]')).rejects.toThrow('in onReady with this.position.set(x, y)');
 });
 
-test('CoffeeScript can\'t set what every node has in a class body, and says what to do', async () => {
+test('a part can\'t be a field in CoffeeScript either, which says so when the script is loaded', async () => {
   const { loadScript } = await load({
-    'scripts/a.coffee': "import { Node2D } from 'incline'\nexport default class A extends Node2D\n  visible: false",
+    'scripts/a.coffee': "import { Node2D } from 'incline'\nexport default class A extends Node2D\n  body: 3",
   });
   const start = startTestGame({
     options: { loadScript },
     nodes: [{ name: 'A', script: { file: 'scripts/a.coffee' } }],
   });
-  await expect(start).rejects.toThrow('such as "visible", can\'t be set in the class body. Set it in onReady');
+  await expect(start).rejects.toThrow('such as "sprite" or "scene", can\'t be a field in the class body');
+});
+
+const volumes = {
+  'scripts/volume.ts': `
+    import { expose, Label, Slider } from 'incline';
+    export default class Volume extends Slider {
+      @expose label = 'Words';
+      max = 10;
+      background = null;
+      override onChange() { this.scene.find<Label>(this.label)!.text = \`\${this.value} of \${this.max}\`; }
+    }`,
+  'scripts/volume.js': `
+    import { Slider } from 'incline';
+    export default class Volume extends Slider {
+      static exposed = ['label'];
+      label = 'Words';
+      max = 10;
+      background = null;
+      onChange() { this.scene.find(this.label).text = \`\${this.value} of \${this.max}\`; }
+    }`,
+  'scripts/volume.coffee': `
+import { Slider } from 'incline'
+export default class Volume extends Slider
+  @exposed: ['label']
+  label: 'Words'
+  max: 10
+  background: null
+  onChange: -> @scene.find(@label).text = "#{@value} of #{@max}"
+`,
+};
+
+test.each(Object.keys(volumes))('%s extends an element of the user interface', async (file) => {
+  const { loadScript } = await load(volumes);
+  const slider = { type: 'Slider', width: 100, height: 20, script: { file, props: { label: 'Count' } } } as const;
+  const { game, canvas } = await startTestGame({
+    options: { loadScript },
+    nodes: [{ name: 'A', ...slider }, { name: 'B', ...slider, y: 50, max: 4 }, { name: 'Count', type: 'Label', y: 90 }],
+  });
+  const [a, b] = ['A', 'B'].map((name) => game.scene.find<incline.Slider>(name)!) as [incline.Slider, incline.Slider];
+  expect(a).toBeInstanceOf(incline.Slider);
+  // The scene comes before the class, and each node has its own.
+  expect([a.max, a.background, Object.hasOwn(a, 'max'), b.max]).toEqual([10, null, false, 4]);
+  game.advance(0.05);
+  canvas.pointer('down', 99, 10, 1);
+  game.advance(0.05);
+  canvas.pointer('up', 99, 10, 0);
+  game.advance(0.05);
+  expect(a.value).toBeGreaterThan(8);
+  expect(game.scene.find<incline.Label>('Count')!.text).toBe(`${a.value} of 10`);
+  game.destroy();
 });

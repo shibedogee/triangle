@@ -3,7 +3,7 @@ import { Curve, type CurvePlace, type PathPoint } from '../curve.ts';
 import type { Vec2 } from '../math.ts';
 import { type Affine, angleToWorld, apply } from './affine.ts';
 import { arrayOf, boolean, type Check, fraction, number, object, oneOf, optional, pair, type Place, text } from './files/check.ts';
-import type { Node2D } from './node.ts';
+import type { Node2D, SceneNode } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks } from './parts.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
@@ -86,7 +86,7 @@ export class Path {
 
   /** How many meters from the start the place is that is nearest to a point in the world. */
   nearest(x: number, y: number): number {
-    const at = this.#owner.node.toLocal(x, y);
+    const at = this.#owner.node2D.toLocal(x, y);
     return this.curve.nearest(at.x, at.y);
   }
 
@@ -165,18 +165,18 @@ export class Follower implements PartHooks {
     this.#name = name;
   }
 
-  link(find: (name: string) => Node2D | null): void {
+  link(find: (name: string) => SceneNode | null): void {
     const name = this.#name;
     if (this.#path !== null) return;
     if (name === null) {
       const above = this.#owner.parent?.node;
-      if (above?.has('path')) this.path = above;
+      if (above?.has('path')) this.path = above as Node2D;
       return;
     }
     const at = this.#at.key('path');
     const target = find(name) ?? at.fail(`names the node "${name}", which isn't in the scene`);
     if (!target.has('path')) at.fail(`names the node "${name}", which has no path`);
-    this.path = target;
+    this.path = target as Node2D;
   }
 
   /** The node with the path, or null. A new one is followed from its start. */
@@ -187,7 +187,7 @@ export class Follower implements PartHooks {
   set path(path: Node2D | null) {
     if (path !== null && !path.has('path')) throw new Error(`"${path.name}" has no path to follow`);
     const { node, name } = this.#owner;
-    for (let above = path; above !== null; above = above.parent) {
+    for (let above: SceneNode | null = path; above !== null; above = above.parent) {
       if (above === node) throw new Error(`"${name}" can't follow the path of "${path!.name}", which moves with it`);
     }
     // Without a path it remembers how far it was.

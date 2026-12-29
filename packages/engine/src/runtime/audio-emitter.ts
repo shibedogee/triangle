@@ -88,7 +88,7 @@ export class AudioEmitter implements PartHooks {
     this.#voice = Audio.play(this.clip, {
       ...{ volume: this.#volume, pitch: this.#pitch, loop: this.loop },
       ...(bus !== undefined && { bus }),
-      ...(spatial && { at: this.#owner.node }),
+      ...(spatial && { at: this.#owner.node2D }),
       ...(minDistance !== undefined && { minDistance }),
       ...(maxDistance !== undefined && { maxDistance }),
     });

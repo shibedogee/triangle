@@ -4,23 +4,60 @@ import { zip } from '@triangle/export';
 import { kindOf, type ProjectFile } from 'triangle/files';
 import { savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
+import { convertProject, type Left } from './project/convert.ts';
 import { formatJson } from './project/format.ts';
-import { encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
+import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
 import { type Language, type NewProject, starterScript, type Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
 import { toDef } from './project/nodes.ts';
 import {
-  active, ask, askName, attempt, checkPath, chosenFile, confirm, dockTab, editNodes, openScene, openScript, openShader, project,
+  active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, openScene, openScript, openShader, project,
   scenePath, selection, toast, workspace,
 } from './state.ts';
+import { log } from './play/play.ts';
+import { elementOf } from './scene/prefabs.ts';
 import { SAMPLES, writeGraph } from './shader/graph.ts';
 
-/** Things to do before a project is closed, such as stopping the game. */
-export const beforeClose: (() => void)[] = [];
+/** Converts a project of an older version, and keeps a copy of how it was. Returns what someone has to look at. */
+async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<string, Bytes>): Promise<readonly Left[] | null> {
+  const texts = new Map([...files].filter(([path]) => ['scene', 'prefab', 'script'].includes(kindOf(path))).map(([path, data]) => [path, decode(data)]));
+  const { files: changed, left } = convertProject(texts);
+  if (changed.size === 0) return left.length > 0 ? left : null;
+  const database = await openDatabase();
+  if (!info.isOld) {
+    const id = crypto.randomUUID();
+    const { folder: _folder, ...rest } = info;
+    await database.files(id).writeAll(new Map(files));
+    await database.putProject({ ...rest, id, kind: 'browser', name: `${readName(files) ?? info.name} (before the update)`, isOld: true });
+  }
+  const written = new Map([...changed].map(([path, text]) => [path, encode(text)]));
+  await store.writeAll(written);
+  for (const [path, data] of written) files.set(path, data);
+  return left;
+}
+
+function readName(files: ReadonlyMap<string, Bytes>): string | null {
+  try {
+    return (JSON.parse(decode(files.get(PROJECT_FILE)!)) as ProjectFile).name;
+  } catch {
+    return null;
+  }
+}
+
+/** Says what the update has done, and lists in the console what is still to do. */
+function tellOfUpdate(left: readonly Left[], isOld: boolean): void {
+  const copy = isOld ? '' : ' The project as it was is in the list of projects, with “(before the update)” after its name.';
+  const how = 'Buttons, labels and the like are nodes of their own now, no longer parts of other nodes. Scenes, prefabs and scripts were changed to fit.';
+  if (left.length === 0) return toast('good', 'This project was updated', how + copy);
+  for (const { path, line, text } of left) log('warn', `Still to update${line > 0 ? '' : ` in ${path}`}: ${text}`, line > 0 ? { path, line, column: 1 } : null);
+  toast('bad', `This project was updated, up to ${left.length === 1 ? 'one place' : `${left.length} places`}`, `${how} The console lists what has to be changed by hand.${copy}`, { label: 'Show the console', run: () => { dockTab.value = 'Console'; } });
+}
 
 async function show(info: ProjectInfo, store: FileStore): Promise<void> {
-  const opened = await OpenProject.open(info, store);
+  const files = await store.readAll();
+  const left = await bringUpToDate(info, store, files);
+  const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
   const database = await openDatabase();
   await database.putProject({ ...info, name: settings.name, opened: Date.now(), renderer: settings.rendering?.renderer ?? 'auto' });
@@ -38,6 +75,7 @@ async function show(info: ProjectInfo, store: FileStore): Promise<void> {
     workspace.value = 'Scene';
     project.value = opened;
   });
+  if (left !== null) tellOfUpdate(left, info.isOld ?? false);
 }
 
 export async function openProject(info: ProjectInfo): Promise<void> {
@@ -297,7 +335,7 @@ export async function newScript(attach = false, language?: Language): Promise<st
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const path = await askName('New script', 'The ending .ts, .js or .coffee chooses the language', freePath('scripts/', base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee)$/.test(text.trim()) ? null : 'It has to end in .ts, .js or .coffee'));
   if (path === null) return null;
-  await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, '')));
+  await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
   if (node !== null) editNodesScript(node.id, path);
   openFile(path);
   return path;

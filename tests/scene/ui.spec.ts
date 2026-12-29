@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { Button, TextInput, UiElement } from '../../packages/engine/src/incline.ts';
 import type { NodeDef } from '../../packages/engine/src/runtime/files/scene-file.ts';
 import { difference, image, play, startScene } from './scene.ts';
 
@@ -8,33 +9,33 @@ const FRAME = image('AAA\nABA\nAAA', { A: [255, 200, 40, 255], B: [40, 60, 120, 
 const nodes: NodeDef[] = [
   {
     name: 'Panel',
-    ui: { kind: 'panel', background: 'frame.png', edge: 1, anchor: 'left', offset: [20, 0], width: 250, padding: 12 },
+    type: 'Panel', background: 'frame.png', edge: 1, anchor: 'left', x: 20, y: 0, width: 250, padding: 12,
     children: [
       {
         name: 'Column',
-        ui: { kind: 'column', anchor: 'fill', gap: 8 },
+        type: 'Column', anchor: 'fill', gap: 8,
         children: [
-          { name: 'Title', ui: { kind: 'label', text: 'Settings', align: 'center', color: '#ffd060' } },
-          { name: 'Start', ui: { kind: 'button', text: 'Start', focused: true, fontSize: 18 } },
-          { name: 'Off', ui: { kind: 'button', text: 'Not yet', enabled: false, fontSize: 18 } },
-          { name: 'Sound', ui: { kind: 'toggle', text: 'Sound', checked: true, fontSize: 18 } },
-          { name: 'Volume', ui: { kind: 'slider', value: 0.4, fontSize: 18, color: '#60c0ff' } },
-          { name: 'Health', ui: { kind: 'progress', value: 0.7, height: 12, padding: 2, color: '#e04040' } },
-          { name: 'Name', ui: { kind: 'input', placeholder: 'Your name', fontSize: 18, maxLength: 12 } },
+          { name: 'Title', type: 'Label', text: 'Settings', align: 'center', color: '#ffd060' },
+          { name: 'Start', type: 'Button', text: 'Start', autofocus: true, fontSize: 18 },
+          { name: 'Off', type: 'Button', text: 'Not yet', enabled: false, fontSize: 18 },
+          { name: 'Sound', type: 'Toggle', text: 'Sound', checked: true, fontSize: 18 },
+          { name: 'Volume', type: 'Slider', value: 0.4, height: 18, color: '#60c0ff' },
+          { name: 'Health', type: 'ProgressBar', value: 0.7, height: 12, padding: 2, color: '#e04040' },
+          { name: 'Name', type: 'TextInput', placeholder: 'Your name', fontSize: 18, maxLength: 12 },
         ],
       },
     ],
   },
   {
     name: 'List',
-    ui: { kind: 'scroll', anchor: 'right', offset: [-20, 0], size: [150, 100], padding: 6 },
+    type: 'ScrollArea', anchor: 'right', x: -20, y: 0, width: 150, height: 100, padding: 6,
     children: [
       {
         name: 'Rows',
-        ui: { kind: 'column', gap: 4 },
+        type: 'Column', gap: 4,
         children: Array.from({ length: 6 }, (_, index) => ({
           name: `Row ${index}`,
-          ui: { kind: 'button', text: `Level ${index + 1}`, fontSize: 16, padding: 6, width: 130 } as const,
+          type: 'Button', text: `Level ${index + 1}`, fontSize: 16, padding: 6, width: 130,
         })),
       },
     ],
@@ -57,17 +58,17 @@ test('the mouse and the keyboard of the page reach the elements', async ({ page 
   await page.evaluate(() => {
     const log: unknown[] = [];
     Object.assign(window, { log });
-    const find = (name: string) => window.game.scene.find(name)!.ui;
-    find('Start').onClick(() => log.push('start'));
-    find('Row 1').onClick(() => log.push('row 1'));
-    find('Name').onChange(({ text }) => log.push(text));
-    find('Name').onSubmit((text) => log.push(`submit ${text}`));
+    const find = <T extends UiElement = Button>(name: string) => window.game.scene.find<T>(name)!;
+    find('Start').clicked.on(() => log.push('start'));
+    find('Row 1').clicked.on(() => log.push('row 1'));
+    find<TextInput>('Name').changed.on(({ text }) => log.push(text));
+    find<TextInput>('Name').submitted.on((text) => log.push(`submit ${text}`));
     window.game.resume();
   });
   const log = () => page.evaluate(() => (window as unknown as { log: unknown[] }).log);
   const center = (name: string) =>
     page.evaluate((name) => {
-      const { x, y, width, height } = window.game.scene.find(name)!.ui.bounds;
+      const { x, y, width, height } = window.game.scene.find<UiElement>(name)!.bounds;
       return [x + width / 2, y + height / 2] as const;
     }, name);
   await page.mouse.click(...(await center('Start')));

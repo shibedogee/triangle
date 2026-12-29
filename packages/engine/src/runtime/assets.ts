@@ -7,11 +7,11 @@ import type { NodeDef, SceneFile } from './files/scene-file.ts';
 import type { SheetFile } from './files/sheet-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
-import { Node2D } from './node.ts';
+import { SceneNode } from './node.ts';
 import type { TextCanvas } from './text-block.ts';
 
 /** The class that a script file exports. */
-export type ScriptClass = new () => Node2D;
+export type ScriptClass = new () => SceneNode;
 
 export type LoadScript = (path: string) => Promise<unknown>;
 
@@ -58,7 +58,7 @@ function messageOf(error: unknown): string {
 }
 
 function isNodeClass(value: unknown): value is ScriptClass {
-  return typeof value === 'function' && value.prototype instanceof Node2D;
+  return typeof value === 'function' && value.prototype instanceof SceneNode;
 }
 
 /** What a loaded file turned into. */
@@ -248,10 +248,10 @@ export class Assets {
     try {
       module = await load(path);
     } catch (error) {
-      // CoffeeScript sets the fields of a class body on the class, where a node's own properties fail.
+      // CoffeeScript sets the fields of a class body on the class, where what can only be read fails.
       const hint =
-        path.endsWith('.coffee') && error instanceof TypeError && error.message.includes('private')
-          ? '. A property that every node has, such as "visible", can\'t be set in the class body. Set it in onReady'
+        path.endsWith('.coffee') && error instanceof TypeError && /getter|readonly/.test(error.message)
+          ? '. What a node only has for reading, such as "sprite" or "scene", can\'t be a field in the class body'
           : '';
       throw new Error(`${path} could not be loaded: ${messageOf(error)}${hint}`, { cause: error });
     }
@@ -428,7 +428,7 @@ function checkScript(module: unknown, path: string): ScriptClass {
   if (isNodeClass(exported)) return exported;
   throw new Error(
     `${path} must have a class that extends Node2D as its default export, such as ` +
-      '"export default class Player extends Node2D { … }"',
+      '"export default class Player extends Node2D { … }", or one that extends an element such as Button',
   );
 }
 

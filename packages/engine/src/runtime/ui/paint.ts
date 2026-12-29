@@ -4,13 +4,14 @@ import type { View } from '../../render/types.ts';
 import { type Affine, type Placement, poseToLocal } from '../affine.ts';
 import { DrawList } from '../draw-list.ts';
 import { Drawing } from '../drawing.ts';
-import { TextBlock } from '../text-block.ts';
-import type { UiElement } from './element.ts';
+import type { Sprite } from '../sprite.ts';
+import type { TextBlock } from '../text-block.ts';
+import type { ElementState } from './element.ts';
 import { toggleGap } from './layout.ts';
 
 /** What the player types into. */
 export interface Caret {
-  readonly element: UiElement;
+  readonly element: ElementState;
   /** The first and the last letter that are chosen. Both are the same if there is only a cursor. */
   readonly from: number;
   readonly to: number;
@@ -33,12 +34,12 @@ const GRAY = 0x8a90a0;
 
 /** What is left of the opacity of an element that is not enabled. */
 const FADED = 0.45;
-/** How wide the bar of a `scroll` is. */
+/** How wide the bar of a `ScrollArea` is. */
 const BAR = 4;
 
 /** Draws the elements of all scenes. */
 export class UiPainter {
-  readonly #looks = new WeakMap<UiElement, Look>();
+  readonly #looks = new WeakMap<ElementState, Look>();
   readonly #lists: DrawList[] = [];
   #used = 0;
 
@@ -47,7 +48,7 @@ export class UiPainter {
     this.#used = 0;
   }
 
-  #lookOf(element: UiElement): Look {
+  #lookOf(element: ElementState): Look {
     let look = this.#looks.get(element);
     if (look === undefined) {
       look = { shapes: new Drawing(), key: '', first: 0, caret: new Drawing() };
@@ -57,14 +58,14 @@ export class UiPainter {
   }
 
   /**
-   * One view for elements that can be seen whole, and more for the insides of a `scroll`. `density`
+   * One view for elements that can be seen whole, and more for the insides of a `ScrollArea`. `density`
    * is how many pixels of the canvas make one of the game.
    */
   views(
-    elements: readonly UiElement[],
+    elements: readonly ElementState[],
     screen: { readonly width: number; readonly height: number },
     density: number,
-    focused: UiElement | null,
+    focused: ElementState | null,
     caret: Caret | null,
   ): View[] {
     const views: View[] = [];
@@ -98,38 +99,40 @@ export class UiPainter {
     return views;
   }
 
-  #paint(list: DrawList, element: UiElement, focused: boolean, caret: Caret | null): void {
-    const { box, kind } = element;
-    const { at, width, height, picture } = box;
+  #paint(list: DrawList, element: ElementState, focused: boolean, caret: Caret | null): void {
+    const { box, type } = element;
+    const { at, width, height, picture, image } = box;
     const alpha = box.isEnabled ? box.alpha : box.alpha * FADED;
     const shade = this.#shade(element);
-    if (picture !== null) {
-      picture.width = width;
-      picture.height = height;
-      picture.tint = shade === 1 ? 0xffffff : multiplyColors(0xffffff, Color.rgb(shade, shade, shade));
-      picture.alpha = alpha;
-      picture.draw(list, at, 0);
-    }
+    const draw = (sprite: Sprite, place: Readonly<Affine>, inset: number): void => {
+      sprite.width = Math.max(width - 2 * inset, 0);
+      sprite.height = Math.max(height - 2 * inset, 0);
+      sprite.tint = shade === 1 ? 0xffffff : multiplyColors(0xffffff, Color.rgb(shade, shade, shade));
+      sprite.alpha = alpha;
+      sprite.draw(list, place, 0);
+    };
+    if (picture !== null) draw(picture, at, 0);
     const look = this.#lookOf(element);
     this.#build(look, element, shade, focused, picture === null);
     look.shapes.alpha = alpha;
     look.shapes.draw(list, at, 0);
-    if (kind === 'input') this.#input(list, look, element, alpha, caret);
+    if (image !== null) draw(image, moved(at, element.padding, element.padding), element.padding);
+    if (type === 'TextInput') this.#input(list, look, element, alpha, caret);
     else if (element.text !== '') this.#words(list, element, alpha);
   }
 
   /** How bright the background is. */
-  #shade({ box, kind }: UiElement): number {
-    if (!box.isEnabled || !['button', 'toggle', 'slider'].includes(kind)) return 1;
+  #shade({ box, type }: ElementState): number {
+    if (!box.isEnabled || !['Button', 'Toggle', 'Slider'].includes(type)) return 1;
     return box.pressed ? 0.8 : box.hovered ? 1.2 : 1;
   }
 
   /** The shapes behind the words. */
-  #build(look: Look, element: UiElement, shade: number, focused: boolean, isFlat: boolean): void {
-    const { kind, box, background, color, value, min, max, corner, fontSize, padding } = element;
+  #build(look: Look, element: ElementState, shade: number, focused: boolean, isFlat: boolean): void {
+    const { type, box, background, color, value, min, max, corner, fontSize, padding } = element;
     const { width, height } = box;
-    const checked = kind === 'toggle' && element.checked;
-    const scrolled = kind === 'scroll' ? `${box.scrollY} ${box.contentHeight}` : '';
+    const checked = type === 'Toggle' && element.checked;
+    const scrolled = type === 'ScrollArea' ? `${box.scrollY} ${box.contentHeight}` : '';
     const key = [width, height, scrolled, background, color, value, min, max, corner, fontSize, padding, shade, focused, checked].join();
     if (key === look.key) return;
     look.key = key;
@@ -140,7 +143,7 @@ export class UiPainter {
     const back = typeof background === 'number' && isFlat ? paint(background) : null;
     const part = max === min ? 0 : (value - min) / (max - min);
 
-    if (kind === 'slider') {
+    if (type === 'Slider') {
       const thick = Math.max(height / 4, 2);
       const knob = Math.min(height, width) / 2;
       const middle = knob + (width - 2 * knob) * part;
@@ -149,12 +152,12 @@ export class UiPainter {
       if (middle > 0) shapes.rect(track.x, track.y, middle, thick, { fill: paint(color), corner });
       shapes.circle(middle, height / 2, knob, { fill: paint(color) });
     } else {
-      if (back !== null && kind !== 'toggle') shapes.rect(0, 0, width, height, { fill: back, corner });
-      if (kind === 'progress' && part > 0) {
+      if (back !== null && type !== 'Toggle') shapes.rect(0, 0, width, height, { fill: back, corner });
+      if (type === 'ProgressBar' && part > 0) {
         shapes.rect(padding, padding, (width - 2 * padding) * part, height - 2 * padding, { fill: color, corner });
       }
     }
-    if (kind === 'toggle') {
+    if (type === 'Toggle') {
       const top = (height - fontSize) / 2;
       const line = Math.max(fontSize / 12, 1);
       const inset = line / 2;
@@ -169,7 +172,7 @@ export class UiPainter {
       }
     }
     const room = height - 2 * padding;
-    if (kind === 'scroll' && box.contentHeight > room + 0.5) {
+    if (type === 'ScrollArea' && box.contentHeight > room + 0.5) {
       // Beside what is in it, if there is any padding.
       const length = Math.max((room * room) / box.contentHeight, 12);
       const top = padding + ((room - length) * box.scrollY) / (box.contentHeight - room);
@@ -180,21 +183,22 @@ export class UiPainter {
     }
   }
 
-  #words(list: DrawList, element: UiElement, alpha: number): void {
-    const { box, kind, align, padding, color, fontSize } = element;
-    const { words, width, height, at } = box;
+  #words(list: DrawList, element: ElementState, alpha: number): void {
+    const { box, type, align, padding, color, fontSize } = element;
+    const { width, height, at } = box;
+    const { words } = element;
     if (width === 0 || height === 0) return;
     words.color = color;
-    const start = padding + (kind === 'toggle' ? fontSize + toggleGap(element) : 0);
-    const x = align === 'left' || kind === 'toggle' ? start : align === 'right' ? width - padding : width / 2;
+    const start = padding + (type === 'Toggle' ? fontSize + toggleGap(element) : 0);
+    const x = align === 'left' || type === 'Toggle' ? start : align === 'right' ? width - padding : width / 2;
     write(list, words, at, x, height / 2, alpha);
   }
 
-  #input(list: DrawList, look: Look, element: UiElement, alpha: number, caret: Caret | null): void {
+  #input(list: DrawList, look: Look, element: ElementState, alpha: number, caret: Caret | null): void {
     const { box, padding, text, placeholder, color, fontSize } = element;
-    const { at, width, height, words } = box;
-    const line = (box.line ??= new TextBlock(box.assets, words.font, words.size));
-    if (line.font !== words.font) line.font = words.font;
+    const { at, width, height } = box;
+    const { line, font } = element;
+    if (line.font !== font) line.font = font;
     line.size = fontSize;
     line.align = 'left';
     const room = width - 2 * padding;
@@ -227,7 +231,7 @@ export class UiPainter {
   }
 
   /** Before which letter of an input a point of the picture is. */
-  letterAt(element: UiElement, x: number, y: number): number {
+  letterAt(element: ElementState, x: number, y: number): number {
     const { box, text, padding } = element;
     const { first } = this.#lookOf(element);
     const { line } = box;
@@ -244,10 +248,15 @@ export class UiPainter {
   }
 }
 
+/** The same place, but further to the right and further down inside it. */
+function moved(at: Readonly<Affine>, x: number, y: number): Affine {
+  return { ...at, tx: at.a * x + at.c * y + at.tx, ty: at.b * x + at.d * y + at.ty };
+}
+
 /** Puts text at a point inside an element, on whole pixels of the canvas so that it is sharp. */
 function write(list: DrawList, words: TextBlock, at: Readonly<Affine>, x: number, y: number, alpha: number): void {
   const { sharpness } = list.eye;
-  const place = { ...at, tx: at.a * x + at.c * y + at.tx, ty: at.b * x + at.d * y + at.ty };
+  const place = moved(at, x, y);
   const mesh = words.mesh(sharpness * Math.hypot(at.a, at.b));
   if (at.b === 0 && at.c === 0) {
     // What has to be on a whole pixel is the top left corner, which is half a text away from the middle.
@@ -259,7 +268,7 @@ function write(list: DrawList, words: TextBlock, at: Readonly<Affine>, x: number
   words.settle();
 }
 
-function isIn({ bounds }: UiElement, clip: Rect): boolean {
+function isIn({ bounds }: ElementState, clip: Rect): boolean {
   return Rect.overlaps(bounds, clip);
 }
 

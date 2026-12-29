@@ -2,17 +2,17 @@
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { knotOf } from 'triangle/editor';
-import type { NodeDef } from 'triangle/files';
+import { hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
-import { PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
+import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
 import { type EditNode, isEqual, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { active, addNode, askName, attempt, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
-import { buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
+import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
-import { inheritedDef } from './prefabs.ts';
+import { elementOf, inheritedDef } from './prefabs.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
 import { round, stage } from './stage.ts';
 import { createMap, openMap } from './tiles.ts';
@@ -31,7 +31,8 @@ export function Inspector() {
   const count = selection.value.length;
   const inherited = inheritedDef(node);
   const whole = { ...inherited, ...def };
-  const names = PART_ORDER.filter((name) => whole[name] !== undefined);
+  const element = isUiType(whole.type) ? whole.type : null;
+  const names = partsOf(whole);
   return (
     <>
       <div class="head"><span class="grow">Inspector</span><span>{count > 1 ? `${count} nodes, showing the last` : typeOf(def).label}</span></div>
@@ -41,8 +42,8 @@ export function Inspector() {
           <Row label="Prefab"><FileField label="Prefab" kinds={['prefab']} value={def.prefab} onChange={(path) => { if (path !== undefined) setKey(id, 'prefab', path); }} />
             <Button small flat title="Make it an ordinary node" onClick={() => unpack(node)}>Unpack</Button></Row>
         )}
-        {whole.ui === undefined && <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} />}
-        <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />
+        {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
+        {element === null && <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />}
         <Row label="Z, opacity" changed={def.z !== undefined || def.opacity !== undefined} mark={<><KeyMark id={id} property="z" /><KeyMark id={id} property="opacity" /></>}>
           <NumberField label="Z" step={1} value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === 0 ? undefined : value, dragging ? 'z' : null)} />
           <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
@@ -51,14 +52,16 @@ export function Inspector() {
         <div class="row" style="flex-wrap: wrap; padding: 4px 12px 4px 106px">
           <Check value={(def.visible ?? inherited.visible) !== false} onChange={(value) => setKey(id, 'visible', value ? undefined : false)}>Visible</Check>
           <KeyMark id={id} property="visible" />
-          <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title="Off: its scripts and body rest">Enabled</Check>
+          <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title={element === null ? 'Off: its scripts and body rest' : 'Off: it is gray and can’t be clicked. Its scripts go on'}>Enabled</Check>
+          {element !== null && <KeyMark id={id} property="enabled" />}
           <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
-          <Check value={(def.drawsAsOne ?? inherited.drawsAsOne) === true} onChange={(value) => setKey(id, 'drawsAsOne', value || (inherited.drawsAsOne === true ? false : undefined))} title="For a character that is made of parts. Nothing else is drawn between it and the nodes below it, and the scene shows its bones">Draw as one</Check>
+          {element === null && <Check value={(def.drawsAsOne ?? inherited.drawsAsOne) === true} onChange={(value) => setKey(id, 'drawsAsOne', value || (inherited.drawsAsOne === true ? false : undefined))} title="For a character that is made of parts. Nothing else is drawn between it and the nodes below it, and the scene shows its bones">Draw as one</Check>}
         </div>
         <Values id={id} own={def.properties} inherited={inherited.properties} />
-        <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} />
+        {element !== null && <ElementPart node={node} type={element} inherited={inherited} />}
+        <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} element={element} />
         {names.map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
-        <div style="padding: 14px 12px"><Button style="width: 100%" onClick={() => pickPart(node)}>+ Add component</Button></div>
+        <div style="padding: 14px 12px"><Button style="width: 100%" onClick={() => pickPart(node)}>{element === null ? '+ Add component' : '+ Add script or timeline'}</Button></div>
       </div>
     </>
   );
@@ -128,16 +131,42 @@ function SceneSettings() {
 
 function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inherited: Partial<NodeDef>; hasBody: boolean }) {
   const [x, y] = def.position ?? inherited.position ?? [0, 0];
-  const [sx, sy] = def.scale ?? inherited.scale ?? [1, 1];
-  const angle = def.rotation ?? inherited.rotation ?? 0;
-  const skew = def.skew ?? inherited.skew ?? 0;
   const move = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'position', index === 0 ? [value ?? 0, y] : [x, value ?? 0], dragging ? 'position' : null);
-  const scale = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'scale', index === 0 ? [value ?? 1, sy] : [sx, value ?? 1], dragging ? 'scale' : null);
   void stage.drawn.value;
   const follows = (stage.view.value?.progressAt(id, 0, 0) ?? null) !== null;
   return (
     <>
       {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)} mark={<KeyMark id={id} property="position" />}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>}
+      <Turn node={{ id, def }} inherited={inherited} hasBody={hasBody} />
+    </>
+  );
+}
+
+/** What elements have in place of `Place`. */
+function ElementPlace({ node, inherited }: { node: EditNode; inherited: Partial<NodeDef> }) {
+  const { id, def } = node;
+  const { anchor } = ELEMENT_PLACE;
+  const field = (key: 'x' | 'y' | 'width' | 'height', first?: number) => (
+    <NumberField label={ELEMENT_PLACE[key].label} unit="px" step={1} min={first === undefined ? 0 : undefined} placeholder="auto" value={def[key] ?? inherited[key] ?? first} changed={def[key] !== undefined} onChange={(value, dragging) => setKey(id, key, value === null || (value === first && inherited[key] === undefined) ? undefined : value, dragging ? key : null)} />
+  );
+  const reset = (...keys: readonly string[]): void => editDef(id, 'Reset', (each) => keys.reduce((all, key) => withKey(all, key, undefined), each));
+  return (
+    <>
+      <FieldRow field={anchor} value={def.anchor} first={inherited.anchor ?? anchor.default} onChange={(value) => setKey(id, 'anchor', value)} />
+      <Row label="Position" title="From the anchor, to the right and down" changed={def.x !== undefined || def.y !== undefined} onReset={() => reset('x', 'y')} mark={<><KeyMark id={id} property="x" /><KeyMark id={id} property="y" /></>}>{field('x', 0)}{field('y', 0)}</Row>
+      <Row label="Size" title="If it is empty, as large as what is in it" changed={def.width !== undefined || def.height !== undefined} onReset={() => reset('width', 'height')} mark={<><KeyMark id={id} property="width" /><KeyMark id={id} property="height" /></>}>{field('width')}{field('height')}</Row>
+      <Turn node={node} inherited={inherited} hasBody={false} />
+    </>
+  );
+}
+
+function Turn({ node: { id, def }, inherited, hasBody }: { node: Pick<EditNode, 'id' | 'def'>; inherited: Partial<NodeDef>; hasBody: boolean }) {
+  const [sx, sy] = def.scale ?? inherited.scale ?? [1, 1];
+  const angle = def.rotation ?? inherited.rotation ?? 0;
+  const skew = def.skew ?? inherited.skew ?? 0;
+  const scale = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'scale', index === 0 ? [value ?? 1, sy] : [sx, value ?? 1], dragging ? 'scale' : null);
+  return (
+    <>
       <Row label="Rotation" changed={def.rotation !== undefined} onReset={() => setKey(id, 'rotation', undefined)} mark={<KeyMark id={id} property="rotation" />}><NumberField label="Rotation" unit="°" step={1} value={toShown(angle, '°')} onChange={(value, dragging) => setKey(id, 'rotation', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'rotation' : null)} /></Row>
       {hasBody
         ? def.scale !== undefined && <div class="note bad">Nodes with a body can’t have a scale. <a onClick={() => setKey(id, 'scale', undefined)}>Take it out</a></div>
@@ -193,6 +222,32 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
       {name === 'timeline' && <TimelineTools id={id} timeline={whole as NonNullable<NodeDef['timeline']>} isOwn={def.timeline !== undefined} prefab={def.prefab} />}
       {name === 'occluder' && <div class="row mut">Lights with shadows see its shape.</div>}
+    </Section>
+  );
+}
+
+/** The settings of an element that fit its kind. */
+function ElementPart({ node, type, inherited }: { node: EditNode; type: UiType; inherited: Partial<NodeDef> }) {
+  void stage.drawn.value;
+  const { id, def } = node;
+  const { label, fields } = ELEMENTS[type];
+  const whole = { ...inherited, ...def } as Readonly<Record<string, unknown>>;
+  const [own, from] = [def, inherited] as unknown as readonly Readonly<Record<string, unknown>>[];
+  const found = stage.view.value?.problems.get(id);
+  const problem = fields.map(({ key }) => found?.get(key)).find((each) => each !== undefined);
+  /** What another kind has no use for goes. */
+  const become = (next: UiType): void => editDef(id, `Make it a ${ELEMENTS[next].label}`, (each) => {
+    const kept = UI_SETTINGS.filter((key) => !hasSetting(next, key)).reduce((all, key) => withKey(all, key, undefined), each);
+    return { ...kept, type: next };
+  });
+  return (
+    <Section name="element" title={label} color={ELEMENT_COLOR} problem={problem} onMenu={(button) => openMenu(button, [
+      { label: 'Make it another kind…', disabled: def.type === undefined, run: () => pick(`Make ${def.name} another kind`, ELEMENT_ORDER.filter((each) => each !== type).map((each) => ({ label: ELEMENTS[each].label, about: ELEMENTS[each].about, color: ELEMENT_COLOR, run: () => become(each) }))) },
+      { label: 'Reset', run: () => editDef(id, `Reset ${label}`, (each) => fields.reduce((all, { key }) => withKey(all, key, undefined), each)) },
+    ])}>
+      {fields.filter(({ when }) => when?.(whole) ?? true).map((field) => (
+        <FieldRow key={field.key} field={field} value={own![field.key]} first={from![field.key] ?? field.default} onChange={(value, key) => setKey(id, field.key, value, key)} mark={<KeyMark id={id} property={field.key} />} />
+      ))}
     </Section>
   );
 }
@@ -293,6 +348,8 @@ function MapTools({ node: { id, def } }: { node: EditNode }) {
 export function pickPart(node: EditNode): void {
   const has = new Set(partsOf(node.def));
   const { id } = node;
+  // An element is on the screen, and all parts but this one are for the world.
+  const offered = elementOf(node) === null ? PART_ORDER : (['timeline'] as const);
   const add = (name: PartName): void => {
     const { create, needs, label } = PARTS[name];
     const put = (file?: string): void => {
@@ -313,19 +370,20 @@ export function pickPart(node: EditNode): void {
   };
   const scripts = project.peek()!.filesOfKind('script');
   const choices: Choice[] = [
-    ...PART_ORDER.filter((name) => !has.has(name) && !(name === 'mover' && has.has('body')) && !(name === 'body' && has.has('mover'))).map((name) => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add(name) })),
+    ...offered.filter((name) => !has.has(name) && !(name === 'mover' && has.has('body')) && !(name === 'body' && has.has('mover'))).map((name) => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add(name) })),
     ...(node.def.properties === undefined ? addValue(id, []).map(({ label, run }) => ({ label: label.replace('Add a ', 'Value: ').replace('…', ''), about: 'For scripts, as this.properties.name', color: '#9AA4B2', group: 'Logic', run })) : []),
     { label: 'New script…', about: 'Makes a file and gives it to the node', color: '#4CC9F0', group: 'Scripts', run: () => void newScript(true) },
     ...scripts.map((path) => ({ label: nameOf(path), about: path, color: '#4CC9F0', group: 'Scripts', run: () => editDef(id, 'Attach script', (def) => ({ ...def, script: { file: path } })) })),
   ];
-  const groups = ['Drawing', 'Physics', 'Logic', 'Sound', 'Interface', 'Scripts'];
+  const groups = ['Drawing', 'Physics', 'Logic', 'Sound', 'Scripts'];
   pick(`Add to ${node.def.name}`, choices.toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
 }
 
 // The script and what it exposes
 
-function ScriptPart({ node: { id, def }, script }: { node: EditNode; script: NodeDef['script'] }) {
+function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; script: NodeDef['script']; element: UiType | null }) {
   const [fields, setFields] = useState<readonly ExposedField[] | null>(null);
+  const [base, setBase] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const file = script?.file;
   const builds = buildCount.value;
@@ -333,8 +391,10 @@ function ScriptPart({ node: { id, def }, script }: { node: EditNode; script: Nod
     if (file === undefined || !project.peek()!.has(file)) return;
     let isOver = false;
     exposedOf(file).then((list) => { if (!isOver) { setFields(list); setError(null); } }, (reason: unknown) => { if (!isOver) setError(messageOf(reason)); });
+    baseOf(file).then((name) => { if (!isOver) setBase(name); }, () => { if (!isOver) setBase(null); });
     return () => { isOver = true; };
   }, [file, builds, problems.value]);
+  const type = element ?? 'Node2D';
   if (script === undefined || file === undefined) return null;
   const props = script.props ?? {};
   const setProp = (name: string, value: unknown, key: string | null): void => editDef(id, `Change ${name}`, (each) => {
@@ -351,6 +411,7 @@ function ScriptPart({ node: { id, def }, script }: { node: EditNode; script: Nod
       null, { label: 'Remove', danger: true, disabled: def.script === undefined, run: () => editDef(id, 'Remove script', (each) => withKey(each, 'script', undefined)) },
     ])}>
       <Row label="File"><FileField label="Script" kinds={['script']} value={file} onChange={(path) => editDef(id, 'Change script', (each) => withKey(each, 'script', path === undefined ? undefined : { file: path }))} /></Row>
+      {base !== null && base !== type && <div class="note bad">This node is a {type}, and the script is for a {base}. Its class has to say “extends {type}”.</div>}
       {groups.map((group) => (
         <div key={group ?? ''}>
           {group !== undefined && <div class="row mut" style="font-weight: 600">{group}</div>}

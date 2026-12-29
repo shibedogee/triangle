@@ -12,6 +12,8 @@ export type Workspace = 'Scene' | 'Script' | 'Physics' | 'Audio' | 'Assets' | 'S
 export const TABS: readonly Workspace[] = ['Scene', 'Script', 'Physics', 'Audio', 'Assets', 'Shaders'];
 
 export const project: Signal<OpenProject | null> = signal(null);
+/** Things to do before a project is closed, such as stopping the game. */
+export const beforeClose: (() => void)[] = [];
 export const workspace: Signal<Workspace> = signal('Scene');
 export const scenePath: Signal<string | null> = signal(null);
 export const selection: Signal<readonly string[]> = signal([]);
@@ -174,7 +176,9 @@ export function paste(text = clipboard): boolean {
   if (model === null || !text.startsWith(CLIP)) return false;
   const defs = JSON.parse(text.slice(CLIP.length)) as NodeDef[];
   const chosen = selection.peek().at(-1);
-  const target = chosen === undefined ? (model.kind === 'prefab' ? model.nodes[0]!.id : null) : (findParent(model.nodes, chosen)?.id ?? (model.kind === 'prefab' ? model.nodes[0]!.id : null));
+  const top = model.kind === 'prefab' ? model.nodes[0]!.id : null;
+  const beside = chosen === undefined ? null : (findParent(model.nodes, chosen)?.id ?? null);
+  const target = defs.reduce((parent, def) => placing.holder(model.nodes, parent, { def }), beside) ?? top;
   const taken = childNames(model.nodes, target);
   const nodes = defs.map((def) => {
     const name = freeName(def.name, taken);
@@ -191,6 +195,8 @@ export function moveNodes(ids: readonly string[], parent: string | null, index: 
   const model = scene.peek();
   if (model === null || (parent === null && model.kind === 'prefab')) return;
   const moved = topmost(model.nodes, ids);
+  const stray = moved.find((node) => placing.holder(model.nodes, parent, node) !== parent);
+  if (stray !== undefined) return toast('warn', `${stray.def.name} can’t go there`, 'Elements of the user interface are on the screen. Below them, only other elements can be seen, and nothing that is in the world.');
   for (const node of moved) for (const { node: below } of walk([node])) if (below.id === parent) return;
   const siblings = parent === null ? model.nodes : findNode(model.nodes, parent)!.children;
   const before = siblings.slice(0, index).filter(({ id }) => moved.some((node) => node.id === id)).length;
@@ -207,8 +213,11 @@ export function moveNodes(ids: readonly string[], parent: string | null, index: 
   });
 }
 
-/** The viewport knows where nodes are, and sets this. */
-export const placing = { keep: (node: EditNode, _parent: string | null): NodeDef => node.def };
+/** The viewport knows where nodes are and what is shown below what, and sets this. */
+export const placing = {
+  keep: (node: EditNode, _parent: string | null): NodeDef => node.def,
+  holder: (_nodes: Nodes, parent: string | null, _node: Pick<EditNode, 'def'>): string | null => parent,
+};
 const keepPlace = (node: EditNode, parent: string | null): NodeDef => placing.keep(node, parent);
 
 // Messages

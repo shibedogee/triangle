@@ -20,10 +20,13 @@ import { InputState } from './input/input.ts';
 import { collectLight, LightingState } from './lighting.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
-import { makePart, type NodeContext, PART_NAMES, type PartName, setPart } from './parts.ts';
+import { makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
 import { worldMatrix } from './transform.ts';
+import { applySettings, type ElementState } from './ui/element.ts';
+import { classOf } from './ui/elements.ts';
 import { UiState } from './ui/interface.ts';
+import { checkSetting, isUiType, UI_SETTINGS } from './ui/settings.ts';
 
 /** A node as the editor keeps it. It is never changed: a change makes a new one with the same id. */
 export interface ViewNode {
@@ -267,16 +270,20 @@ export class SceneView {
     const { state } = shown;
     const { layer, ...rest } = def;
     const { node } = state;
-    const base = def.prefab === undefined ? {} : this.#expand(def, shown);
+    const base = def.prefab === undefined ? {} : this.#expand(def, shown.problems);
     const all: NodeDef = { ...base, ...rest };
     state.name = def.name;
-    node.position.set(...(all.position ?? [0, 0]));
     node.scale.set(...(all.scale ?? [1, 1]));
     node.rotation = all.rotation ?? 0;
     node.skew = all.skew ?? 0;
     node.z = all.z ?? 0;
     node.visible = all.visible ?? true;
     node.opacity = all.opacity ?? 1;
+    if (!(node instanceof Node2D)) {
+      node.enabled = all.enabled ?? true;
+      return;
+    }
+    node.position.set(...(all.position ?? [0, 0]));
     node.drawsAsOne = all.drawsAsOne ?? false;
     const name = layer ?? (base as NodeDef).layer;
     state.layer = name === undefined ? null : (this.#context.layers.get(name) ?? null);
@@ -286,7 +293,7 @@ export class SceneView {
     }
   }
 
-  #expand(def: NodeDef, { problems }: Shown): Partial<NodeDef> {
+  #expand(def: NodeDef, problems: Map<string, string>): Partial<NodeDef> {
     try {
       return this.#assets.expand(def, new Place(def.name));
     } catch (error) {
@@ -298,21 +305,45 @@ export class SceneView {
 
   #make(source: ViewNode): Shown {
     const { def } = source;
-    const node = new Node2D(def.name);
-    const shown: Shown = { state: stateOf(node), source, problems: new Map() };
-    if (def.prefab === undefined) {
-      this.#makeParts(shown.state, def, shown.problems);
-      return shown;
-    }
+    const problems = new Map<string, string>();
+    if (def.prefab === undefined) return { state: this.#makeNode(def, problems), source, problems };
     const strip = (each: ViewNode): NodeDef => ({ ...each.def, children: each.children.map(strip) });
-    const full = this.#expand({ ...def, children: source.children.map(strip) }, shown);
-    this.#makeParts(shown.state, { ...def, ...full }, shown.problems);
-    for (const child of full.children ?? []) this.#makeInside(shown.state, child, shown.problems);
-    return shown;
+    const full = this.#expand({ ...def, children: source.children.map(strip) }, problems);
+    const state = this.#makeNode({ ...def, ...full }, problems);
+    for (const child of full.children ?? []) this.#makeInside(state, child, problems);
+    return { state, source, problems };
+  }
+
+  /** A node with what can be seen of it. */
+  #makeNode(def: NodeDef, problems: Map<string, string>): NodeState {
+    const state = stateOf(new (isUiType(def.type) ? classOf(def.type) : Node2D)(def.name));
+    if (state.ui !== null) this.#makeElement(state.ui, def, problems);
+    this.#makeParts(state, def, problems);
+    return state;
+  }
+
+  #makeElement(element: ElementState, def: NodeDef, problems: Map<string, string>): void {
+    element.context = this.#context;
+    const onProblem = (key: string, error: unknown): void => {
+      const reason = this.#failed.get(String(def[key as 'texture']));
+      if (reason !== undefined || !this.loading) problems.set(key, reason ?? messageOf(error));
+    };
+    const at = new Place(def.name);
+    const usable = UI_SETTINGS.filter((key) => {
+      if (def[key] === undefined) return false;
+      try {
+        checkSetting(element.type, key, def[key], at);
+        return true;
+      } catch (error) {
+        onProblem(key, error);
+        return false;
+      }
+    });
+    applySettings(element, Object.fromEntries(usable.map((key) => [key, def[key]])), onProblem);
   }
 
   #makeInside(parent: NodeState, def: NodeDef, problems: Map<string, string>): void {
-    const state = stateOf(new Node2D(def.name));
+    const state = this.#makeNode(def, problems);
     try {
       placeNode(state, { ...def, tags: undefined } as unknown as NodeDef, new Place(def.name), this.#context);
     } catch (error) {
@@ -320,14 +351,13 @@ export class SceneView {
     }
     state.parent = parent;
     parent.children.push(state);
-    this.#makeParts(state, def, problems);
     for (const child of def.children ?? []) this.#makeInside(state, child, problems);
   }
 
   #makeParts(state: NodeState, def: NodeDef, problems: Map<string, string>): void {
-    for (const name of PART_NAMES) {
+    for (const name of partsIn(def)) {
       const part = def[name];
-      if (part === undefined || name === 'body' || NOT_SHOWN.has(name)) continue;
+      if (name === 'body' || NOT_SHOWN.has(name)) continue;
       try {
         makePart(name, part, state, new Place(def.name), this.#context);
       } catch (error) {

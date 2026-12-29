@@ -1,4 +1,4 @@
-import type { Node2D } from './node.ts';
+import type { SceneNode } from './node.ts';
 
 // Browsers don't have decorators yet, so the bundler turns them into plain code, and that code
 // stores decorator metadata under this symbol. Some tools leave the metadata out if the symbol
@@ -75,11 +75,11 @@ export const expose = ((first: ExposeOptions | undefined, context?: ClassFieldDe
  * The fields that a script class exposes with their options, in the order they are written, with
  * those of the classes it extends first. `new Script()[name]` gives the initial value of one.
  */
-export function exposedOptions(script: typeof Node2D | (new () => Node2D)): ReadonlyMap<string, ExposeOptions> {
+export function exposedOptions(script: typeof SceneNode | (new () => SceneNode)): ReadonlyMap<string, ExposeOptions> {
   const fields = new Map<string, ExposeOptions>();
-  const collect = (script: typeof Node2D | null): void => {
+  const collect = (script: typeof SceneNode | null): void => {
     if (script === null) return;
-    collect(Object.getPrototypeOf(script) as typeof Node2D | null);
+    collect(Object.getPrototypeOf(script) as typeof SceneNode | null);
     // Both are also inherited, so what a class doesn't have itself is skipped.
     if (Object.hasOwn(script, metadataKey)) {
       const metadata = (script as unknown as Record<symbol, object>)[metadataKey]!;
@@ -89,16 +89,16 @@ export function exposedOptions(script: typeof Node2D | (new () => Node2D)): Read
       for (const [name, options] of listed(script)) fields.set(name, options);
     }
   };
-  collect(script as typeof Node2D);
+  collect(script as typeof SceneNode);
   return fields;
 }
 
 /** The names of the fields that a script class exposes. */
-export function exposedFields(script: typeof Node2D | (new () => Node2D)): readonly string[] {
+export function exposedFields(script: typeof SceneNode | (new () => SceneNode)): readonly string[] {
   return [...exposedOptions(script).keys()];
 }
 
-function listed({ name, exposed = [] }: typeof Node2D): (readonly [string, ExposeOptions])[] {
+function listed({ name, exposed = [] }: typeof SceneNode): (readonly [string, ExposeOptions])[] {
   if (Array.isArray(exposed)) {
     if (exposed.every((field) => typeof field === 'string')) return exposed.map((field) => [field, {}]);
   } else if (typeof exposed === 'object' && exposed !== null) {

@@ -3,7 +3,7 @@ import { signal, type Signal } from '@preact/signals';
 import { buildScripts, type Esbuild, isScript, ScriptBuildError, type ScriptProblem } from '@triangle/scripts';
 import * as wasm from 'esbuild-wasm';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
-import { type ExposeOptions, exposedOptions, incline } from 'triangle/editor';
+import { type ExposeOptions, exposedOptions, incline, typeOfScript } from 'triangle/editor';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project } from '../state.ts';
 
@@ -197,11 +197,19 @@ export interface ExposedField {
 const hex = (value: unknown): unknown => (typeof value === 'number' ? `#${value.toString(16).padStart(6, '0').toUpperCase()}` : value);
 const same = (value: unknown): unknown => value;
 
+async function classIn(path: string): Promise<new () => incline.SceneNode> {
+  const { loadScript } = await build();
+  const { default: Script } = (await loadScript(path)) as { default?: new () => incline.SceneNode };
+  if (typeof Script !== 'function') throw new Error(`${path} has no default export. It needs "export default class … extends Node2D"`);
+  return Script;
+}
+
+/** What the nodes of a script have to be, such as `Node2D` or `Button`. */
+export const baseOf = async (path: string): Promise<string> => typeOfScript(await classIn(path));
+
 /** The fields that the class of a script exposes. */
 export async function exposedOf(path: string): Promise<readonly ExposedField[]> {
-  const { loadScript } = await build();
-  const { default: Script } = (await loadScript(path)) as { default?: new () => InstanceType<typeof incline.Node2D> };
-  if (typeof Script !== 'function') throw new Error(`${path} has no default export. It needs "export default class … extends Node2D"`);
+  const Script = await classIn(path);
   const fields = exposedOptions(Script);
   if (fields.size === 0) return [];
   let node: Record<string, unknown> = {};

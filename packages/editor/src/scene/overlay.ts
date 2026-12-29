@@ -5,7 +5,7 @@ import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
 import { boneLines, poseHandles, shownCharacters } from './pose-tool.ts';
-import { expandedDef } from './prefabs.ts';
+import { elementOf, expandedDef } from './prefabs.ts';
 import { marked, type Point, stage } from './stage.ts';
 import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
 
@@ -297,7 +297,7 @@ export function drawOverlay(context: Context, width: number, height: number): vo
     const { tx, ty } = stage.matrixOf(id);
     const { x, y } = stage.toScreen({ x: tx, y: ty });
     const node = findNode(model.nodes, id);
-    if (node === null || node.def.ui !== undefined) continue;
+    if (node === null || elementOf(node) !== null) continue;
     context.strokeStyle = PIVOT;
     context.lineWidth = 1.5;
     context.beginPath();

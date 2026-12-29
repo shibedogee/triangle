@@ -1,5 +1,5 @@
 import type { PhysicsWorld } from '../physics/types.ts';
-import { type Node2D, stateOf } from './node.ts';
+import { type Node2D, type SceneNode, stateOf } from './node.ts';
 import type { NodeContext } from './parts.ts';
 import { activeNode, current } from './running.ts';
 import type { Scene } from './scene.ts';
@@ -15,7 +15,7 @@ export interface LoadSceneOptions {
   /** Anything that the new scene needs to know. It reads `this.scene.data`. */
   readonly data?: unknown;
   /** Nodes to take along into the new scene, with their fields and the nodes below them. */
-  readonly keep?: readonly Node2D[];
+  readonly keep?: readonly SceneNode[];
 }
 
 /** What the game does for the scenes. */
@@ -148,7 +148,7 @@ export class SceneStack {
     }
   }
 
-  #swap(next: Stage, keep: readonly Node2D[], between: () => void): void {
+  #swap(next: Stage, keep: readonly SceneNode[], between: () => void): void {
     const old = this.#main;
     const kept = keep.map((node) => stateOf(node));
     for (const { tree, destroyed, name } of kept) {

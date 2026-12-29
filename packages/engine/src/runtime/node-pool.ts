@@ -2,7 +2,7 @@ import { buildNode, placeNode } from './build-node.ts';
 import { exposedFields } from './expose.ts';
 import type { Place } from './files/check.ts';
 import type { NodeDef } from './files/scene-file.ts';
-import { type Node2D, stateOf } from './node.ts';
+import { Node2D, type SceneNode, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { activeNode, current } from './running.ts';
 import { describe, type NodeSource, type Scene, type SpawnOptions } from './scene.ts';
@@ -32,7 +32,7 @@ interface Rested {
  * it is given back. Exposed fields start with their first values again. Other fields keep what
  * they had, so set those in `onReady`.
  */
-export class NodePool<T extends Node2D = Node2D> {
+export class NodePool<T extends SceneNode = Node2D> {
   readonly #scene: Scene;
   readonly #def: NodeDef;
   readonly #at: Place;
@@ -66,7 +66,7 @@ export class NodePool<T extends Node2D = Node2D> {
     const all = listDown(state);
     const fields = all.map(({ node }) => {
       const values = node as unknown as Record<string, unknown>;
-      const names = exposedFields(node.constructor as typeof Node2D);
+      const names = exposedFields(node.constructor as typeof SceneNode);
       return Object.fromEntries(names.map((name) => [name, copy(values[name])]));
     });
     const rested = { state, all, fields };
@@ -86,13 +86,13 @@ export class NodePool<T extends Node2D = Node2D> {
       }
     });
     const { def } = describe(this.#def, options, context);
-    if (def.position === undefined) state.node.position.set(0, 0);
+    if (def.position === undefined && state.node instanceof Node2D) state.node.position.set(0, 0);
     placeNode(state, { rotation: 0, z: 0, visible: true, opacity: 1, drawsAsOne: false, ...def }, this.#at, context);
     state.name = def.name;
     Object.assign(state.node, structuredClone(options.props ?? {}));
     this.#used += 1;
     const { parent = this.#scene.root } = options;
-    return parent.add(state.node) as T;
+    return parent.add(state.node) as SceneNode as T;
   }
 
   /** The scene calls this once the node has left it. */

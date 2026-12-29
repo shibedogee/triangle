@@ -22,7 +22,7 @@ export type { Drawing, DrawingDef, DrawStyle } from './runtime/drawing.ts';
 export { type Effect, type EffectList, Effects, ShaderEffect } from './runtime/effects.ts';
 export { Events, type GameEvents } from './runtime/events.ts';
 export { expose, type ExposeOptions } from './runtime/expose.ts';
-export type { NodeDef, ScriptDef } from './runtime/files/scene-file.ts';
+export type { NodeDef, NodeType, ScriptDef } from './runtime/files/scene-file.ts';
 export type { AnimationDef, AnimationEvent } from './runtime/files/sheet-file.ts';
 export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
 export { Host } from './runtime/host.ts';
@@ -34,7 +34,7 @@ export { type Light, type LightDef, Lighting, type LightKind, type Occluder, typ
 export type { Mover, MoverDef } from './runtime/mover.ts';
 export type { NavGrid, PathOptions } from './runtime/nav-grid.ts';
 export { Navigation, type NavGridOptions } from './runtime/navigation.ts';
-export { type LivePoint, Node2D, type NodeFilter } from './runtime/node.ts';
+export { type LivePoint, Node2D, type NodeFilter, SceneNode } from './runtime/node.ts';
 export { NodePool, type NodePoolOptions } from './runtime/node-pool.ts';
 export type { Owned } from './runtime/node-state.ts';
 export type { Parallax, ParallaxDef } from './runtime/parallax.ts';
@@ -64,7 +64,10 @@ export type {
 export { Time, type Timer } from './runtime/time.ts';
 export type { Trail, TrailDef } from './runtime/trail.ts';
 export type { Transition } from './runtime/transitions.ts';
-export type { UiAnchor, UiDef, UiElement, UiKind } from './runtime/ui/element.ts';
+export {
+  Button, Column, Grid, Label, Panel, Picture, ProgressBar, Row, ScrollArea, Slider, TextInput, Toggle, UiElement,
+} from './runtime/ui/elements.ts';
+export type { UiAnchor, UiSettings, UiType } from './runtime/ui/settings.ts';
 export { Ui } from './runtime/ui/interface.ts';
 export { type Tween, type TweenOptions, Tweens, type TweenStep, type TweenValues } from './runtime/tween.ts';
 

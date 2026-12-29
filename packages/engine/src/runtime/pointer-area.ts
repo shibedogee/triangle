@@ -167,7 +167,7 @@ export class PointerArea implements PartHooks {
       this.#dragging = true;
     }
     const { x, y } = camera.toWorld(pointer.x, pointer.y);
-    const { body, node, tree } = this.#owner;
+    const { body, node2D: node, tree } = this.#owner;
     if (body?.alive && body.type === 'dynamic') {
       if (this.#joint?.alive) {
         this.#joint.setTarget(x, y);

@@ -1,5 +1,5 @@
 /** What a new project starts with. */
-import type { ProjectFile, SceneFile } from 'triangle/files';
+import type { NodeType, ProjectFile, SceneFile } from 'triangle/files';
 import { formatJson } from './format.ts';
 import buddyScript from './little-buddy/buddy.ts?raw';
 import { pictures as buddyPictures } from './little-buddy/pictures.ts';
@@ -23,16 +23,77 @@ export interface Template {
   readonly make: (options: NewProject) => Promise<Map<string, Bytes>>;
 }
 
-/** A new script: the smallest one that does something. */
-export function starterScript(language: Language, name: string): string {
-  const Name = name.replace(/(^|[^a-z0-9]+)([a-z0-9])/gi, (_, __, letter: string) => letter.toUpperCase()).replace(/^\d/, '_$&') || 'Script';
+/** What a new script does, for each kind of node that it can be for. The hook, its argument, and the line in it. */
+const STARTS: Partial<Readonly<Record<NodeType, readonly [hook: string, line: string, argument?: readonly [name: string, type: string]]>>> = {
+  Button: ['onClick', "Debug.log('Clicked');"],
+  Toggle: ['onChange', 'Debug.log(this.checked);'],
+  Slider: ['onChange', 'Debug.log(this.value);'],
+  TextInput: ['onSubmit', 'Debug.log(text);', ['text', 'string']],
+};
+
+/** A new script: the smallest one that does something. `type` is what its nodes are. */
+export function starterScript(language: Language, name: string, type: NodeType = 'Node2D'): string {
+  let Name = name.replace(/(^|[^a-z0-9]+)([a-z0-9])/gi, (_, __, letter: string) => letter.toUpperCase()).replace(/^\d/, '_$&') || 'Script';
+  // A class can't extend one with its own name.
+  if (Name === type || Name === 'expose') Name = `${Name}Script`;
+  const isElement = type !== 'Node2D';
+  const [hook, line, [argument, argumentType] = []] = isElement ? (STARTS[type] ?? ['onReady', '']) : ['onUpdate', 'this.rotation += this.speed * dt;', ['dt', 'number'] as const];
+  // In the order of the alphabet, with `expose` before `Node2D`.
+  const names = [type, ...(line.startsWith('Debug') ? ['Debug'] : []), ...(isElement || language === 'coffee' ? [] : ['expose'])].toSorted((a, b) => a.localeCompare(b)).join(', ');
   if (language === 'coffee') {
-    return `import { Node2D } from 'incline'\n\nexport default class ${Name} extends Node2D\n  @exposed: ['speed']\n  speed: 1\n\n  onReady: ->\n\n  onUpdate: (dt) ->\n    @rotation += @speed * dt\n`;
+    const field = isElement ? '' : "  @exposed: ['speed']\n  speed: 1\n\n  onReady: ->\n\n";
+    const body = line.replaceAll('this.', '@').replace(';', '').replace(/^Debug\.log\((.*)\)$/, 'Debug.log $1');
+    return `import { ${names} } from 'incline'\n\nexport default class ${Name} extends ${type}\n${field}  ${hook}: ${argument ? `(${argument}) ` : ''}->\n${body && `    ${body}\n`}`;
   }
   const over = language === 'ts' ? 'override ' : '';
-  const type = language === 'ts' ? ': number' : '';
-  return `import { expose, Node2D } from 'incline';\n\nexport default class ${Name} extends Node2D {\n  @expose speed = 1;\n\n  ${over}onReady() {}\n\n  ${over}onUpdate(dt${type}) {\n    this.rotation += this.speed * dt;\n  }\n}\n`;
+  const field = isElement ? '' : `  @expose speed = 1;\n\n  ${over}onReady() {}\n\n`;
+  const typed = argument === undefined ? '' : language === 'ts' ? `${argument}: ${argumentType}` : argument;
+  return `import { ${names} } from 'incline';\n\nexport default class ${Name} extends ${type} {\n${field}  ${over}${hook}(${typed}) {${line && `\n    ${line}\n  `}}\n}\n`;
 }
+
+const GO_TO = `import { Button, expose, Scenes } from 'incline';
+
+/** A button that goes to another scene. */
+export default class GoTo extends Button {
+  @expose({ type: 'scene' }) target = 'scenes/game.scene';
+
+  override onClick() {
+    Scenes.load(this.target, { transition: 'fade' });
+  }
+}
+`;
+
+const VOLUME = `import { Audio, Label, Slider } from 'incline';
+
+/** A slider for how loud the game is. */
+export default class Volume extends Slider {
+  override onReady() {
+    this.value = Audio.master.volume;
+    this.show();
+  }
+
+  override onChange() {
+    Audio.master.volume = this.value;
+    this.show();
+  }
+
+  show() {
+    this.scene.find<Label>('Percent')!.text = \`\${Math.round(this.value * 100)} %\`;
+  }
+}
+`;
+
+const SPIN = `import { expose, Node2D } from 'incline';
+
+export default class Spin extends Node2D {
+  /** Radians per second. */
+  @expose speed = 1;
+
+  override onUpdate(dt: number) {
+    this.rotation += this.speed * dt;
+  }
+}
+`;
 
 const TOPDOWN = `import { expose, Input, Node2D } from 'incline';
 
@@ -224,6 +285,48 @@ export const TEMPLATES: readonly Template[] = [
     make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: [{ name: 'MainCamera', camera: {} }] }),
   },
   { id: 'platformer', name: 'Platformer', about: 'A small level with coins, crates and sound', make: (options) => example('first-playable', options) },
+  {
+    id: 'menu', name: 'Menu', about: 'Buttons, a slider and a way into the game',
+    make: async (options) => {
+      const size = (pixels: number): number => Math.max(Math.round((pixels * options.height) / 720), 1);
+      return files(
+        projectFile(options),
+        {
+          format: 1, name: 'Menu',
+          nodes: [
+            { name: 'MainCamera', camera: {} },
+            {
+              name: 'Menu', type: 'Column', anchor: 'center', gap: size(20), padding: size(36), background: '#101826', corner: size(16),
+              children: [
+                { name: 'Title', type: 'Label', anchor: 'center', text: options.name, fontSize: size(52), color: '#F2CC5B' },
+                { name: 'Start', type: 'Button', anchor: 'fill', text: 'Start', fontSize: size(28), background: '#2F6FED', autofocus: true, script: { file: 'scripts/go-to.ts', props: { target: 'scenes/game.scene' } } },
+                {
+                  name: 'Volume', type: 'Row', gap: size(14),
+                  children: [
+                    { name: 'Words', type: 'Label', anchor: 'center', text: 'Volume', fontSize: size(24) },
+                    { name: 'Slider', type: 'Slider', anchor: 'center', width: size(220), height: size(24), value: 1, color: '#F2CC5B', script: { file: 'scripts/volume.ts' } },
+                    { name: 'Percent', type: 'Label', anchor: 'center', width: size(72), text: '100 %', align: 'right', fontSize: size(24) },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          'scenes/game.scene': {
+            format: 1, name: 'Game',
+            nodes: [
+              { name: 'MainCamera', camera: {} },
+              { name: 'Box', layer: 'Entities', sprite: { texture: 'sprites/box.png', size: [3, 3] }, script: { file: 'scripts/spin.ts' } },
+              { name: 'Back', type: 'Button', x: size(20), y: size(20), text: 'Back to the menu', fontSize: size(22), script: { file: 'scripts/go-to.ts', props: { target: 'scenes/main.scene' } } },
+            ],
+          } satisfies SceneFile,
+          'scripts/go-to.ts': GO_TO, 'scripts/volume.ts': VOLUME, 'scripts/spin.ts': SPIN,
+          'sprites/box.png': await box(64, 64, '#4CC9F0', '#23708a', 4),
+        },
+      );
+    },
+  },
   {
     id: 'topdown', name: 'Top-down', about: 'Eight-way movement',
     make: async (options) => {
