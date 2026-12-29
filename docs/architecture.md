@@ -112,6 +112,25 @@ and has one maintainer, so its version is pinned and none of its objects leave `
 - A sound that fails to load gives a warning in the console, and the game goes on without it.
 - MP3 and WAV play in every browser. Ogg does not in Safari before 18.4.
 
+### Songs are exact to the sample, and their clock is what is heard
+
+`Audio.playSynced` (`synced.ts`) goes past zvuk and uses the browser's own sources, on the inputs of zvuk's buses.
+
+- All tracks get each command for the same block of 128 samples, about 60 ms ahead. None is ever moved alone, so nothing
+  can drift apart. `tests/audio/synced.ts` records what leaves the mixer and compares it with what the song says.
+- Where the song is comes from the commands and the audio clock (`playhead.ts`), never from adding up frames.
+- The clock of a song is what the player hears: `heard-clock.ts` turns a moment of `performance.now()` into one of the audio
+  clock. In Chrome, `getOutputTimestamp` says it to 0.15 ms. In Firefox 146 it leaves the delay of the sound card out, and
+  `currentTime` goes in steps of 21 ms, so there it is worked out from the smallest difference of both clocks and the
+  delays that the browser tells of. The 32 samples that our limiter looks ahead are counted too.
+- Nobody tells the browser how late wireless headphones are. `Audio.offset` adds that. The timing test measures it.
+- Firefox plays a sound only at speeds that make a whole number of samples a second out of it. So all browsers get the
+  nearest one of those (`exactSpeed`), and none is off by milliseconds after some minutes.
+- `Song` (`runtime/song.ts`) adds beats, and `playAt`, which hands a sound to the browser 0.3 s ahead for an exact moment.
+  `TempoMap` (`tempo.ts`) counts beats and bars over changes of the tempo. The editor draws its lines with it.
+- `Input.events` keeps each press with the time of the browser's event. Browsers have no events for gamepads, so those
+  are read every 4 ms between frames once a script asks for events.
+
 ### Scripts are node classes
 
 As in the editor design: a script file's default export is a class that extends `Node2D`, and the

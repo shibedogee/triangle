@@ -1,6 +1,6 @@
 /** Everything that menus, shortcuts and the command palette can do. */
 import { batch } from '@preact/signals';
-import { closeProject, downloadProject, newScene, newScript, newShader, openFolder, save, saveAsPrefab } from './files.ts';
+import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab } from './files.ts';
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
 import { walk } from './project/nodes.ts';
 import { game, restart, start, state, step, stop, togglePause } from './play/play.ts';
@@ -81,6 +81,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'file.newScene', title: 'File: New scene…', enabled: isOpen, run: newScene },
     { id: 'file.newScript', title: 'File: New script…', enabled: isOpen, run: () => newScript() },
     { id: 'file.newShader', title: 'File: New shader…', enabled: isOpen, run: newShader },
+    { id: 'file.newTiming', title: 'File: New timing test, for rhythm games', enabled: isOpen, run: newTimingTest },
     { id: 'file.openFolder', title: 'File: Open folder…', run: async () => { if (await closeProject()) await openFolder(); } },
     { id: 'file.download', title: 'File: Download project as zip', enabled: isOpen, run: downloadProject },
     { id: 'file.close', title: 'File: Close project', enabled: isOpen, run: closeProject },

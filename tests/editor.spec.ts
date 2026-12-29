@@ -1607,3 +1607,108 @@ test('the mixer sets the ceiling of the whole game, and lights up while the limi
   await expect(limiter).toHaveText(/^Limiter −\d+\.\d$/);
   await page.screenshot({ path: 'test-results/pictures/editor-mixer-limiter.png' });
 });
+
+/** Presses the keys of the rhythm template by itself, at the moment in which the player hears each note. */
+const PLAYER = `(() => {
+  const stage = Scenes.current.find('Stage');
+  const canvas = document.querySelector('.game canvas');
+  setInterval(() => {
+    for (const note of stage.song ? stage.notes : []) {
+      if (note.done || note.time > stage.song.timeOf({ time: Time.clock })) continue;
+      note.done = true;
+      if (globalThis.isAsleep) continue;
+      for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'][note.lane], bubbles: true }));
+    }
+  }, 1);
+  return 'plays';
+})()`;
+/** Clicks so many seconds after each beat of the metronome. */
+const TAPPER = (late: number): string => `(() => {
+  const { song } = Scenes.current.find('Timing');
+  const canvas = document.querySelector('.game canvas');
+  let last = null;
+  globalThis.taps = setInterval(() => {
+    const beat = Math.floor(song.timeToBeat(song.timeOf({ time: Time.clock }) - ${late}));
+    if (beat === last || song.time < 0) return;
+    if (last !== null) for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: 'Space', bubbles: true }));
+    last = beat;
+  }, 1);
+  return 'taps';
+})()`;
+
+test('the rhythm template judges each press to the millisecond, and the voice falls silent after a miss', async ({ page }) => {
+  test.setTimeout(60_000);
+  await create(page, 'Rhythm');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.locator('.game canvas').click();
+  expect(await run(page, PLAYER)).toBe('"plays"');
+  const stage = "Scenes.current.find('Stage')";
+  // The first note comes after two bars and a lead-in of two and a half seconds.
+  await expect(async () => expect(Number(await run(page, `${stage}.combo`))).toBeGreaterThan(3)).toPass({ timeout: 15_000 });
+  await page.screenshot({ path: 'test-results/pictures/editor-rhythm.png' });
+  // The timer of a page can be some milliseconds late, and the engine isn't.
+  const late = JSON.parse(JSON.parse(await run(page, `JSON.stringify(${stage}.late)`)) as string) as number[];
+  for (const each of late) expect(Math.abs(each)).toBeLessThan(0.03);
+  expect(await run(page, `[${stage}.misses, ${stage}.song.track('voice').muted]`)).toBe('[0, false]');
+  await run(page, 'globalThis.isAsleep = true');
+  await expect(async () => expect(await run(page, `[${stage}.combo, ${stage}.misses > 0, ${stage}.song.track('voice').muted]`)).toBe('[0, true, true]')).toPass({ timeout: 5000 });
+  // Until the end of the song, and what it says then.
+  await run(page, `${stage}.song.time = ${stage}.song.duration - 0.2`);
+  await expect(async () => expect(await run(page, "Scenes.current.find('Message').text")).toMatch(/\d+ of 89 notes, \d+ points.*On average \d+ ms (late|early).*Press Enter/s)).toPass({ timeout: 5000 });
+});
+
+test('any project can have the timing test, which moves the songs to where the player hears them', async ({ page }) => {
+  test.setTimeout(60_000);
+  await create(page, 'Empty');
+  await page.locator('.menus').getByText('File', { exact: true }).click();
+  await page.getByRole('menuitem', { name: /New timing test/ }).click();
+  await expect(item(page, 'Timing')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await run(page, "Scenes.load('scenes/timing.scene')");
+  await expect(async () => expect(await run(page, 'Scenes.current.name')).toBe('"Timing"')).toPass();
+  await page.locator('.game canvas').click();
+  expect(await run(page, TAPPER(0.12))).toBe('"taps"');
+  await expect(async () => expect(await run(page, "Scenes.current.find('Words').text")).toMatch(/^"Done\. The timing is moved by 1[23]\d ms/)).toPass({ timeout: 20_000 });
+  expect(Number(await run(page, 'Audio.offset'))).toBeCloseTo(0.12, 1);
+  await page.screenshot({ path: 'test-results/pictures/editor-timing.png' });
+  await run(page, 'clearInterval(globalThis.taps)');
+  await page.getByText('Start again').first().click();
+  await expect(async () => expect(Number(await run(page, 'Audio.offset'))).toBeGreaterThan(0.11)).toPass();
+});
+
+test('the tempo of a song and its changes are set in the Audio sheet, and can be heard', async ({ page }) => {
+  await create(page, 'Rhythm');
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'band.wav' }).first().click();
+  const change = page.getByRole('group', { name: 'Tempo change 1' });
+  await expect(change.getByLabel('From this beat on')).toHaveValue('56 beat');
+  await expect(change.getByLabel('Beats per minute from there on')).toHaveValue('132 bpm');
+  await page.getByRole('button', { name: '+ Change' }).click();
+  const second = page.getByRole('group', { name: 'Tempo change 2' });
+  await expect(second.getByLabel('From this beat on')).toHaveValue('72 beat');
+  // It can't go before the first.
+  await second.getByLabel('From this beat on').click();
+  await page.waitForTimeout(50);
+  await page.keyboard.type('20');
+  await page.keyboard.press('Enter');
+  await expect(second.getByLabel('From this beat on')).toHaveValue('56 beat');
+  await second.getByTitle('Take it out').click();
+  await expect(second).toBeHidden();
+  await page.getByText('Hear beats').click();
+  await page.getByRole('button', { name: '▶ Preview' }).click();
+  await expect(page.getByRole('button', { name: '■ Stop' })).toBeVisible();
+  // The beats play on SFX, and the band on Music. Each is so short that every picture has to be looked at.
+  await page.waitForFunction(() => {
+    const strip = [...document.querySelectorAll('.card')].find((each) => each.textContent!.startsWith('SFX'))!;
+    return [...strip.querySelectorAll<HTMLElement>('span span')].some(({ style }) => parseFloat(style.height) > 1);
+  });
+  await page.screenshot({ path: 'test-results/pictures/editor-tempo.png' });
+  await page.getByRole('button', { name: '■ Stop' }).click();
+  // Without a tempo there is nothing to change.
+  await page.getByLabel('Beats per minute', { exact: true }).fill('');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Tempo changes')).toBeHidden();
+  await expect(page.getByText('Hear beats')).toBeHidden();
+});

@@ -31,7 +31,7 @@ export interface InputConnection {
 
 type KeyEvent = Pick<
   KeyboardEvent,
-  'code' | 'repeat' | 'ctrlKey' | 'metaKey' | 'altKey' | 'target' | 'preventDefault'
+  'code' | 'repeat' | 'timeStamp' | 'ctrlKey' | 'metaKey' | 'altKey' | 'target' | 'preventDefault'
 >;
 
 const MODIFIERS = [
@@ -68,17 +68,17 @@ export function connectInput(input: InputState, window: InputWindow, screen: Inp
       if (isTextField(key.target) || isShortcut(key, input)) return;
       if (input.isBound(key.code)) key.preventDefault();
       // A key that was held while the focus came back repeats too, but nobody pressed it.
-      if (!key.repeat) input.setKey(key.code, true);
+      if (!key.repeat) input.setKey(key.code, true, key.timeStamp);
     },
     { signal },
   );
   window.addEventListener(
     'keyup',
     (event) => {
-      const { code } = event as Event & KeyEvent;
+      const { code, timeStamp } = event as Event & KeyEvent;
       // macOS doesn't tell of keys that are let go while Command is held.
       if (code.startsWith('Meta')) input.releaseAll();
-      else input.setKey(code, false);
+      else input.setKey(code, false, timeStamp);
     },
     { signal },
   );
@@ -101,20 +101,41 @@ export function connectInput(input: InputState, window: InputWindow, screen: Inp
 
   /** Whether the browser lets the page read gamepads. */
   let allowed = navigator.getGamepads !== undefined;
+  /** Returns whether there is one. */
+  const readPads = (): boolean => {
+    if (!allowed || !document.hasFocus()) return false;
+    try {
+      const pads = navigator.getGamepads!();
+      input.setGamepads(pads);
+      return pads.some((pad) => pad !== null);
+    } catch {
+      allowed = false;
+      return false;
+    }
+  };
+  let next: ReturnType<typeof setTimeout> | undefined;
+  /** Reads them until the next frame too, or it would only know of the last press before it. */
+  const readOn = (times: number): void => {
+    next = setTimeout(() => {
+      if (readPads() && times > 1) readOn(times - 1);
+    }, PAD_WAIT);
+  };
   return {
     poll() {
-      if (!allowed || !document.hasFocus()) return;
-      try {
-        input.setGamepads(navigator.getGamepads!());
-      } catch {
-        allowed = false;
-      }
+      clearTimeout(next);
+      if (readPads() && input.usesEvents) readOn(MOST_READS);
     },
     disconnect() {
+      clearTimeout(next);
       listeners.abort();
     },
   };
 }
+
+/** Milliseconds between two looks at the gamepads. Browsers don't know their buttons much better. */
+const PAD_WAIT = 4;
+/** How many looks a frame gets. A game that stands still has no more frames, and reads nothing. */
+const MOST_READS = 8;
 
 /** How many pixels the wheel means by one step, for each of its units: pixels, lines and pages. */
 const WHEEL_UNITS = [1, 100 / 3, 800];
@@ -135,7 +156,7 @@ function connectPointers(input: InputState, { canvas, size }: InputScreen, signa
   const update = (event: PointerEvent, buttons = event.buttons): void => {
     const [x, y] = place(event);
     input.width = size.width;
-    input.setPointer(event.pointerId, event.pointerType as PointerKind, x, y, buttons);
+    input.setPointer(event.pointerId, event.pointerType as PointerKind, x, y, buttons, event.timeStamp);
   };
   listen('pointerdown', (event) => {
     // So that the game hears when the button is let go beside the canvas.

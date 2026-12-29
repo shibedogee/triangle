@@ -151,6 +151,9 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (worldResult.status === 'rejected') throw worldResult.reason;
     if (audioResult.status === 'rejected') throw audioResult.reason;
 
+    const { offset } = (storage.getSetting('sound') ?? {}) as { readonly offset?: unknown };
+    if (typeof offset === 'number') audioResult.value.offset = offset;
+
     const { width, height } = project.display;
     /** Everything that needs the size of the picture has this one object. */
     const picture = { width, height };

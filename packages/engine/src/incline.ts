@@ -2,7 +2,9 @@
 import type * as physics from './physics/types.ts';
 import type { Node2D } from './runtime/node.ts';
 
-export type { AudioEffect, AudioEffectKind, Bus, MasterBus, MusicOptions, Voice } from './audio/types.ts';
+export type {
+  AudioEffect, AudioEffectKind, Bus, MasterBus, MusicOptions, SyncedTrack, SyncedTrackDef, TempoChange, Voice,
+} from './audio/types.ts';
 export { Color } from './color.ts';
 export { type Ease, type EaseName, Easing } from './easing.ts';
 export { Calc, type Point, type Ramp, Rect, Vec2 } from './math.ts';
@@ -28,7 +30,7 @@ export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
 export { Host } from './runtime/host.ts';
 export type { AxisBindings, Binding, BindingDef } from './runtime/input/bindings.ts';
 export type { Gamepad } from './runtime/input/gamepad.ts';
-export { Input, type InputDevice } from './runtime/input/input.ts';
+export { type ButtonEvent, Input, type InputDevice } from './runtime/input/input.ts';
 export type { Pointer } from './runtime/input/pointer.ts';
 export { type Light, type LightDef, Lighting, type LightKind, type Occluder, type OccluderDef } from './runtime/lighting.ts';
 export type { Mover, MoverDef } from './runtime/mover.ts';
@@ -49,6 +51,8 @@ export { GameControl as Game, type GameState } from './runtime/play-state.ts';
 export { Save, type SaveInfo, Settings } from './runtime/save.ts';
 export type { Scene, SpawnOptions } from './runtime/scene.ts';
 export { type LoadSceneOptions, Scenes } from './runtime/scenes.ts';
+export type { Song, SongOptions, SongSoundOptions } from './runtime/song.ts';
+export type { Tempo } from './audio/tempo.ts';
 export { Signal, type Unsubscribe } from './runtime/signal.ts';
 export type { PointerArea, PointerAreaDef } from './runtime/pointer-area.ts';
 export type { Edges, Sprite, SpriteDef, SpriteFit } from './runtime/sprite.ts';

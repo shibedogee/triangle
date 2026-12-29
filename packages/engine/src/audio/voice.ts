@@ -142,15 +142,14 @@ export class PlayingVoice implements Voice {
   }
 
   /**
-   * How many seconds to wait until the sound is `every` seconds of its clip further, counted from
-   * `first`. A sound that repeats begins to count again with its clip.
+   * How many seconds to wait until the sound comes to the next of some places in its clip, such as the beats.
+   * `placeAfter` says which one comes after a time. A sound that repeats begins again with the first.
    */
-  secondsUntil(first: number, every: number): number {
+  secondsUntil(placeAfter: (time: number) => number): number {
     const { time } = this;
-    // A little later than now, or the beat that has just begun would count.
-    const next = first + Math.max(Math.floor((time - first) / every + 1e-3) + 1, 0) * every;
+    const next = placeAfter(time);
     const wraps = this.#loop && next >= this.duration;
-    return ((wraps ? this.duration + first : next) - time) / this.#pitch;
+    return ((wraps ? this.duration + placeAfter(-Infinity) : next) - time) / this.#pitch;
   }
 
   fadeTo(volume: number, seconds: number): void {

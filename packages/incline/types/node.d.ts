@@ -215,6 +215,8 @@ export declare abstract class SceneNode {
   nextFrame(): Promise<void>;
   /** Changes numbers smoothly: `this.tween(this.position, { x: 5 }, { duration: 0.3 })`. */
   tween<T extends object>(target: T, to: TweenValues<T>, options?: TweenOptions): Tween;
+  /** The same for what every node has, such as `this.tween(this, { opacity: 0 })`. */
+  tween(target: SceneNode, to: TweenValues<SceneNode>, options?: TweenOptions): Tween;
   /**
    * Ends something together with this node: a listener, a tween, a voice, another node.
    * `this.own(Events.on('coin', …))`. Returns what it was given.

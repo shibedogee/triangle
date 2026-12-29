@@ -41,7 +41,7 @@ writes `names.md` again. The samples are checked by `packages/editor/test/shippe
 | Paths | `path` | `Path`, `Follower` |
 | Tile maps | `tilemap` | `Tilemap` |
 | Finding a way | `navigation` | `NavMesh`, `NavGrid`, `NavPoints`, `RouteMap`, `Agent`, `Navigation` |
-| Sound | `audio` | `Audio`, `Voice`, `Bus`, `MasterBus`, `AudioEmitter` |
+| Sound | `audio` | `Audio`, `Voice`, `Song`, `Bus`, `MasterBus`, `AudioEmitter` |
 | User interface | `ui` | `Button`, `Label`, `Picture`, `Panel`, `Row`, `Column`, `Grid`, `ScrollArea`, `Toggle`, `Slider`, `ProgressBar`, `TextInput`, `Ui` |
 | Files | `assets` | `Assets` |
 | Saved games | `save` | `Save`, `Settings` |
@@ -274,6 +274,83 @@ For a character that goes limp, give its parts bodies whose `enabled` is false, 
 `Physics.join`. A body that is out of the world is carried along by the node above it, so animations
 play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
 same in all three languages.
+
+### Games to a rhythm
+
+`Audio.playSynced` plays several clips as one song. They wait for each other to load, start on the same sample, and
+pause, repeat and change their speed together, so they can't drift apart. Each track can still be silenced or faded
+alone, such as the voice after a miss. The song's `time` and `beat` are what the player hears in this frame. They follow
+the sound and not the frames, so notes that are placed by them stay with the music, however uneven the frames are.
+
+    // TypeScript
+    export default class Stage extends Node2D {
+      private song!: Song;
+
+      override onReady() {
+        this.song = this.own(Audio.playSynced(['band.ogg', { clip: 'voice.ogg', name: 'voice' }], { delay: 2 }));
+        this.own(this.song.onBeat((beat) => this.nod(beat)));
+        this.song.playAt(this.song.beatToTime(16), 'cheer.wav');
+      }
+
+      override onUpdate() {
+        this.find('Note')!.position.y = (this.song.beatToTime(8) - this.song.time) * 10;
+        for (const press of Input.events('left', 'right')) {
+          if (!press.down) continue;
+          const late = this.song.timeOf(press) - this.song.beatToTime(8);
+          this.song.track('voice').muted = Math.abs(late) > 0.1;
+          Debug.log(`${Math.round(late * 1000)} ms`);
+        }
+      }
+
+      nod(beat: number) {
+        this.rotation = beat % 2 === 0 ? 0.1 : -0.1;
+        this.tween(this, { rotation: 0 }, { duration: 0.2 });
+      }
+    }
+
+    // JavaScript: the same, without `private`, `override`, `!` and the types
+    song = null;
+
+    # CoffeeScript
+    export default class Stage extends Node2D
+      onReady: ->
+        @song = @own Audio.playSynced ['band.ogg', { clip: 'voice.ogg', name: 'voice' }], delay: 2
+        @own @song.onBeat (beat) => @nod beat
+        @song.playAt @song.beatToTime(16), 'cheer.wav'
+
+      onUpdate: ->
+        @find('Note').position.y = (@song.beatToTime(8) - @song.time) * 10
+        for press in Input.events 'left', 'right' when press.down
+          late = @song.timeOf(press) - @song.beatToTime 8
+          @song.track('voice').muted = Math.abs(late) > 0.1
+          Debug.log "#{Math.round late * 1000} ms"
+
+      nod: (beat) ->
+        @rotation = if beat % 2 is 0 then 0.1 else -0.1
+        @tween this, { rotation: 0 }, { duration: 0.2 }
+
+The calls are the same in all three languages. Only TypeScript has types to write.
+
+- **Tempo.** The Audio sheet has the beats per minute of a clip, the first beat, and where the tempo changes. The song takes
+  them from its first clip that has some, or from `tempo` in the options. Beats and bars count from 0, and below 0 before
+  the first one: with `delay`, `onBeat` counts in with -4, -3, -2, -1.
+- **Presses.** `Input.events` has every press since the last frame with the moment in which the player did it, and `song.timeOf`
+  says what they heard then. `Input.pressed` only knows the frame, which is up to 17 ms late at 60 frames a second. A gamepad
+  has no events in browsers. It is read every 4 ms once a script uses `Input.events`.
+- **Sounds.** `song.playAt` starts a sound on the exact sample. Ask for it 0.1 seconds ahead or more. It plays once. If its place
+  is over already, it waits until the song comes by again. `when` in `Audio.play` does the same for a time of `Audio.time`.
+- **Late sound.** The song counts with the delay that the browser tells of. Wireless headphones can have more, which nobody
+  tells the browser. `Audio.offset` is for that, and is remembered. "New timing test" in the File menu adds a scene in
+  which the player taps along with a metronome, which sets it.
+- **Pause.** `song.paused = true` pauses all tracks. `Game.pause()` doesn't, as with other music. `Audio.pauseAll('Music')`
+  pauses a song if one of its tracks is on that bus.
+- `speed` changes the pitch too, and goes from 0.1 to 8. A shorter track that repeats waits for the longest one.
+- A song that has ended or was stopped is over. Play it again with `Audio.playSynced`. It isn't in `Audio.playing`, and
+  `maxVoices` doesn't count it.
+- An extra limiter on one bus makes that bus 0.7 ms later than the others. The one at the end of the mixer is counted in.
+- OGG and WAV fit best. MP3 files can begin with a short silence that not every browser cuts off.
+
+The template "Rhythm" is a small game with all of this.
 
 ### The user interface
 

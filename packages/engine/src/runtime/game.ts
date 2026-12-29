@@ -24,6 +24,7 @@ import type { Scene } from './scene.ts';
 import { listDown } from './scene-tree.ts';
 import { SceneStack } from './scenes.ts';
 import { ScriptErrors } from './script-errors.ts';
+import { SongList } from './song.ts';
 import { GameTime } from './time.ts';
 import { TweenList } from './tween.ts';
 import { UiState } from './ui/interface.ts';
@@ -84,7 +85,8 @@ export class Game {
     });
     this.#shown = { views: [], background: graphics.background };
     const errors = new ScriptErrors(onError);
-    const time = new GameTime();
+    const time = new GameTime(() => parts.clock.now());
+    input.now = () => parts.clock.now();
     const play = new PlayState(project.name, project.version, parts.state);
     const context = { assets, project, picture: parts.picture, layers: graphics.layers };
     const scenes = new SceneStack(project.startScene, context, errors, {
@@ -101,6 +103,7 @@ export class Game {
       display,
       events: new EventHub(),
       host: new HostMessages(parts.onMessage, onError),
+      songs: new SongList(),
       tweens: new TweenList(),
       ui: new UiState(display, input),
     };
@@ -143,12 +146,14 @@ export class Game {
     });
   };
 
-  #simulateAndDraw({ dt, real, steps, alpha }: Readonly<FrameTiming>): void {
+  #simulateAndDraw({ at, dt, real, steps, alpha }: Readonly<FrameTiming>): void {
     const { clock, pollInput } = this.#parts;
-    const { input, time, tweens, play, scenes, audio, debug, ui } = this.#services;
+    const { input, time, tweens, play, scenes, songs, audio, debug, ui } = this.#services;
     const started = clock.now();
     pollInput();
     input.beginFrame(real);
+    audio.beginFrame(at);
+    songs.update();
     ui.update(scenes.stages.map(({ tree }) => tree), real);
     this.#pointers.update(scenes.stages, input.pointers, play.paused, input.isCovered);
     debug.measured.clear();
@@ -298,8 +303,9 @@ export class Game {
   }
 
   #startOver(): void {
-    const { audio, errors, input, play, time, tweens, events, host, ui } = this.#services;
+    const { audio, errors, input, play, songs, time, tweens, events, host, ui } = this.#services;
     audio.stopAll();
+    songs.clear();
     ui.reset();
     errors.forget();
     input.forgetChanges();

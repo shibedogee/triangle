@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { nameOf } from '../../src/runtime/input/bindings.ts';
 import { connectInput } from '../../src/runtime/input/dom-input.ts';
 import type { InputAction } from '../../src/runtime/files/project-file.ts';
@@ -269,6 +269,40 @@ describe('the keyboard of the page', () => {
     expect(input.down('jump')).toBe(true);
   });
 
+  test('gamepads are read between frames too, once a script wants the exact moments', () => {
+    vi.useFakeTimers();
+    try {
+      const { window, input, connection } = connect();
+      let reads = 0;
+      window.navigator.getGamepads = () => {
+        reads++;
+        return window.pads;
+      };
+      const readsIn = (ms: number): number => {
+        reads = 0;
+        connection.poll();
+        vi.advanceTimersByTime(ms);
+        return reads;
+      };
+      window.pads.push(pad(1, true));
+      expect(readsIn(100)).toBe(1);
+      input.usesEvents = true;
+      expect(readsIn(17)).toBe(5);
+      // Without more frames, it stops.
+      expect(readsIn(1000)).toBe(9);
+      window.pads.length = 0;
+      expect(readsIn(100)).toBe(1);
+      window.pads.push(pad(1, true));
+      connection.poll();
+      connection.disconnect();
+      reads = 0;
+      vi.advanceTimersByTime(100);
+      expect(reads).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('after disconnecting, keys belong to the page again', () => {
     const { window, input, connection } = connect();
     connection.disconnect();
@@ -527,5 +561,99 @@ describe('a game that is only a part of a page', () => {
     canvas.dispatchEvent(new Event('blur'));
     game.advance(STEP);
     expect(watcher.frames).toEqual(['pd', 'r']);
+  });
+});
+
+describe('the exact moments of presses', () => {
+  const lanes: Record<string, InputAction> = {
+    left: { kind: 'button', bindings: ['KeyA', 'ArrowLeft', { gamepadButton: 14 }] },
+    right: { kind: 'button', bindings: ['KeyD', { mouse: 0 }] },
+    walk: { kind: 'axis', negative: ['KeyA'] },
+  };
+
+  /** Writes down all events that a frame and a step see. */
+  class Lanes extends Node2D {
+    frames: string[] = [];
+    steps: string[] = [];
+    override onUpdate() {
+      this.frames.push(tell(Input.events('left', 'right')));
+    }
+    override onFixedUpdate() {
+      this.steps.push(tell(Input.events()));
+    }
+  }
+  const tell = (events: readonly { button: string; down: boolean; time: number }[]): string =>
+    events.map(({ button, down, time }) => `${button}${down ? '+' : '-'}${Math.round(time * 1000)}`).join(' ');
+
+  async function startLanes() {
+    const setup = await startTestGame({ project: { input: { actions: lanes } }, scripts: { 'l.ts': Lanes }, nodes: [{ name: 'L', script: { file: 'l.ts' } }] });
+    return { ...setup, lanes: setup.game.scene.find('L') as Lanes };
+  }
+
+  test('all of them are there in their order, also several in one frame', async () => {
+    const { game, window, lanes } = await startLanes();
+    window.key('keydown', 'KeyA', { timeStamp: 101 });
+    window.key('keydown', 'KeyD', { timeStamp: 104 });
+    window.key('keyup', 'KeyA', { timeStamp: 109 });
+    window.key('keydown', 'KeyA', { timeStamp: 113 });
+    game.advance(STEP);
+    game.advance(STEP);
+    expect(lanes.frames).toEqual(['left+101 right+104 left-109 left+113', '']);
+    expect(lanes.steps).toEqual(['left+101 right+104 left-109 left+113', '']);
+    // A second key of the same action is not a second press.
+    window.key('keydown', 'ArrowLeft', { timeStamp: 120 });
+    window.key('keyup', 'KeyA', { timeStamp: 125 });
+    window.key('keyup', 'ArrowLeft', { timeStamp: 130 });
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('left-130');
+    expect(() => Input.events('lift')).toThrow('There is no input action "lift"');
+    expect(() => Input.events('walk')).toThrow('is an axis');
+    game.destroy();
+  });
+
+  test('frames without a step keep them for the next one, and a pause forgets them', async () => {
+    const { game, window, lanes } = await startLanes();
+    window.key('keydown', 'KeyA', { timeStamp: 101 });
+    game.advance(STEP / 2);
+    window.key('keyup', 'KeyA', { timeStamp: 109 });
+    game.advance(STEP / 2);
+    expect(lanes.frames).toEqual(['left+101', 'left-109']);
+    expect(lanes.steps).toEqual(['left+101 left-109']);
+    window.key('keydown', 'KeyA', { timeStamp: 120 });
+    game.resume();
+    game.pause();
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('');
+    game.destroy();
+  });
+
+  test('pointers and gamepads have them too', async () => {
+    const { game, window, canvas, clock, lanes } = await startLanes();
+    canvas.pointer('down', 5, 5, 1, { timeStamp: 201 });
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('right+201');
+    expect(Input.pointer.time).toBeCloseTo(0.201, 9);
+    canvas.pointer('move', 6, 5, 1, { timeStamp: 205 });
+    canvas.pointer('up', 6, 5, 0, { timeStamp: 207 });
+    game.advance(STEP);
+    expect(Input.pointer.time).toBeCloseTo(0.207, 9);
+    clock.time = 300;
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false }));
+    window.pads[0] = { mapping: 'standard', axes: [0, 0, 0, 0], buttons, timestamp: 290 };
+    game.advance(STEP);
+    clock.time = 316;
+    // The pad says when it has changed.
+    window.pads[0] = { ...window.pads[0], buttons: buttons.with(14, { pressed: true }), timestamp: 307 };
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('left+307');
+    // One that says nothing of use is taken to have changed now.
+    clock.time = 333;
+    window.pads[0] = { ...window.pads[0], buttons, timestamp: 0 };
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('left-333');
+    Input.setVirtual('left', 1);
+    game.advance(STEP);
+    expect(lanes.frames.at(-1)).toBe('left+333');
+    game.destroy();
   });
 });

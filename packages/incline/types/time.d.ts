@@ -19,6 +19,11 @@ export declare const Time: {
   readonly now: number;
   /** Seconds since the last frame. Inside a physics step, the length of the step. */
   readonly delta: number;
+  /**
+   * Seconds on the exact clock of the player's device, on which `Input.events` have their times. It goes on during a
+   * frame, a pause and a freeze. It doesn't start at 0, so only the difference of two times means something.
+   */
+  readonly clock: number;
   /** Seconds between physics steps: always 1/60. */
   readonly step: number;
   /** Counts the frames. */

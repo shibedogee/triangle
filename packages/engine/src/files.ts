@@ -7,3 +7,4 @@ export type { NodeDef, NodeType, SceneFile } from './runtime/files/scene-file.ts
 export type { AnimationDef, SheetFile, SliceDef } from './runtime/files/sheet-file.ts';
 export { hasSetting, isUiType, UI_SETTINGS, UI_TYPES, type UiSettings, type UiType } from './runtime/ui/settings.ts';
 export type { LooseTile, TileChunk, TileDef, TilemapFile, TilesetFile } from './runtime/files/tile-files.ts';
+export { type Tempo, TempoMap } from './audio/tempo.ts';

@@ -26,6 +26,7 @@ export class Pointer {
   #buttons = 0;
   #last = 0;
   #inside = true;
+  #time = 0;
 
   constructor(id: number, kind: PointerKind, x: number, y: number, surface: PointerSurface) {
     this.id = id;
@@ -76,6 +77,11 @@ export class Pointer {
     return this.#last;
   }
 
+  /** When a button or finger went down or was let go last, in seconds on the clock of `Time.clock`. */
+  get time(): number {
+    return this.#time;
+  }
+
   /** False for a mouse that has left the picture, for the engine. */
   get inside(): boolean {
     return this.#inside || this.#buttons !== 0;
@@ -83,9 +89,9 @@ export class Pointer {
 
   /**
    * Takes what an event of the browser says. Returns the buttons that have changed, or null if
-   * nothing has changed that anybody would call using it.
+   * nothing has changed that anybody would call using it. `seconds` is when it happened.
    */
-  set(x: number, y: number, buttons: number): readonly { button: number; down: boolean }[] | null {
+  set(x: number, y: number, buttons: number, seconds: number): readonly { button: number; down: boolean }[] | null {
     const isStill = this.#next.x === x && this.#next.y === y;
     this.#next.x = x;
     this.#next.y = y;
@@ -98,6 +104,7 @@ export class Pointer {
       return [{ button, down }];
     });
     this.#buttons = buttons;
+    if (changes.length > 0) this.#time = seconds;
     return isStill && changes.length === 0 ? null : changes;
   }
 

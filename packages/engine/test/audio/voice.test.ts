@@ -1,5 +1,6 @@
 import type { Voice as ZvukVoice } from '@schmooky/zvuk';
 import { expect, test } from 'vitest';
+import { TempoMap } from '../../src/audio/tempo.ts';
 import { type Bus } from '../../src/audio/types.ts';
 import { PlayingVoice } from '../../src/audio/voice.ts';
 
@@ -48,10 +49,12 @@ test('the time in the clip follows pauses, pitch, a late start and repeats', () 
 test('it knows when the next beat and bar come', () => {
   const voice = createVoice({ loop: true, pitch: 2 });
   now = 0.6;
+  const tempo = new TempoMap({ bpm: 120, firstBeat: 0.1 });
+  const until = (what: 'beat' | 'bar'): number => voice.secondsUntil((time) => tempo.timeOfNext(what, time));
   // At 1.2 in the clip, with a beat every half second from 0.1 on, heard at double speed.
-  expect(voice.secondsUntil(0.1, 0.5)).toBeCloseTo(0.2);
-  expect(voice.secondsUntil(0.1, 2)).toBeCloseTo(0.45);
+  expect(until('beat')).toBeCloseTo(0.2);
+  expect(until('bar')).toBeCloseTo(0.45);
   now = 4.9;
   // The clip starts again before the next beat.
-  expect(voice.secondsUntil(0.1, 0.5)).toBeCloseTo(0.15);
+  expect(until('beat')).toBeCloseTo(0.15);
 });

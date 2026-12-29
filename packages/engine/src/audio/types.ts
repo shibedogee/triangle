@@ -23,6 +23,8 @@ export interface PlayOptions {
   readonly fadeIn?: number;
   /** Seconds to wait first. Default 0. */
   readonly delay?: number;
+  /** The exact moment to start at, in seconds on the clock of `time`. If it is over, it starts at once. */
+  readonly when?: number;
   /** Seconds into the clip to start from. Default 0. */
   readonly from?: number;
   /** Changes volume and pitch by up to this much at random, so that steps don't sound the same. */
@@ -63,6 +65,80 @@ export interface Voice {
   stop(fadeSeconds?: number): void;
   /** Done when it ends or is stopped. */
   readonly finished: Promise<void>;
+}
+
+/** A clip that plays together with others, with settings of its own. */
+export interface SyncedTrackDef {
+  readonly clip: string;
+  /** What to call it. Default the name of the file without its ending. */
+  readonly name?: string;
+  /** Default that of the song. */
+  readonly bus?: string;
+  /** 0 to 1. Default 1. */
+  readonly volume?: number;
+  /** -1 is left, 1 is right. Default 0. */
+  readonly pan?: number;
+  /** Plays along without being heard. Default false. */
+  readonly muted?: boolean;
+}
+
+export interface SyncedOptions {
+  /** The bus of the tracks that name none. Default "Music". */
+  readonly bus?: string;
+  /** 0 to 1. Default 1. */
+  readonly volume?: number;
+  /** 2 is twice as fast and an octave higher. From 0.1 to 8. Default 1. */
+  readonly speed?: number;
+  /** Repeat until stopped. A shorter track waits for the longest one. Default false. */
+  readonly loop?: boolean;
+  /** Seconds to go from silence to `volume`. Default 0. */
+  readonly fadeIn?: number;
+  /** Seconds of silence first, in which the time counts up to the start. Default 0. */
+  readonly delay?: number;
+  /** Seconds into the song to start from. Default 0. */
+  readonly from?: number;
+  /** Waits until `paused` is set to false. Default false. */
+  readonly paused?: boolean;
+}
+
+/** One of several clips that play as one. */
+export interface SyncedTrack {
+  readonly clip: string;
+  readonly name: string;
+  readonly bus: Bus;
+  /** 0 to 1. */
+  volume: number;
+  /** Silences it. It goes on with the others. */
+  muted: boolean;
+  /** -1 is left, 1 is right. */
+  pan: number;
+  /** Goes to another volume within this many seconds. */
+  fadeTo(volume: number, seconds: number): void;
+}
+
+/** Clips that play as one, to the exact sample. */
+export interface SyncedTracks {
+  readonly tracks: readonly SyncedTrack[];
+  /** Done when all clips are there, just before they start. */
+  readonly loaded: Promise<void>;
+  /** False when it has ended or was stopped. */
+  readonly playing: boolean;
+  /** Done when it ends or is stopped. */
+  readonly finished: Promise<void>;
+  /** Seconds of the longest clip. 0 until all are loaded. */
+  readonly duration: number;
+  /** Where it is, in seconds, as the player hears it. Negative before the start. Setting it goes there. */
+  time: number;
+  paused: boolean;
+  speed: number;
+  loop: boolean;
+  volume: number;
+  fadeTo(volume: number, seconds: number): void;
+  stop(fadeSeconds?: number): void;
+  /** Where it is at a moment of the clock of the sound. */
+  placeAt(at: number): number;
+  /** The moment in which it comes to a place, on the clock of the sound. Null if it doesn't for now. */
+  whenAt(place: number): number | null;
 }
 
 /** An effect on a bus. Its settings can be changed at any time. */
@@ -153,6 +229,14 @@ export interface AudioPlayer {
   playOneShot(clip: string, volume?: number): void;
   /** Plays music on the bus "Music", in place of what plays there. Null fades it out. */
   playMusic(clip: string | null, options?: MusicOptions): Voice | null;
+  /** Starts clips on the same sample and keeps them together. It waits until all of them are loaded. */
+  playSynced(tracks: readonly (string | SyncedTrackDef)[], options?: SyncedOptions): SyncedTracks;
+  /** Seconds on the clock of the sound, at which it is mixed now. */
+  readonly time: number;
+  /** Seconds from there to the ear, as far as the browser knows. */
+  readonly latency: number;
+  /** How much later than that the player hears it, in seconds. */
+  offset: number;
   /** Pauses all sounds, or those on one bus. Sounds that start later play. */
   pauseAll(bus?: string): void;
   /** Goes on with what `pauseAll` has paused. */
@@ -177,6 +261,10 @@ export interface AudioPlayer {
 export interface AudioSystem extends AudioPlayer {
   /** Loads a sound that wasn't there from the start. One that can't be loaded is reported as a warning. */
   load(path: string): Promise<void>;
+  /** Call at the start of each frame, with its time as `performance.now()` has it. */
+  beginFrame(ms: number): void;
+  /** The moment, on the clock of the sound, that the player hears at a time of `performance.now()`. */
+  heardAt(ms: number): number;
   /** Call once per frame. `camera` is where the world is heard from, unless there is a listener. */
   update(camera: Readonly<Vec2>): void;
   /** Holds everything where it is until `resume`. */
@@ -217,15 +305,28 @@ export interface MasterDef extends Pick<BusDef, 'volume' | 'effects'> {
   readonly ceiling?: number;
 }
 
+/** Where a song changes its tempo: at a beat, or at a time in seconds. */
+export type TempoChange = (
+  | { readonly beat: number; readonly time?: undefined }
+  | { readonly time: number; readonly beat?: undefined }
+) & {
+  /** Beats per minute from there on. */
+  readonly bpm: number;
+  /** Begins a new bar there, with so many beats from then on. */
+  readonly beatsPerBar?: number;
+};
+
 export interface ClipDef {
   /** The bus that it plays on. Default "SFX". */
   readonly bus?: string;
-  /** For music: beats per minute, so that it can be changed on a beat. */
+  /** For music: beats per minute, so that songs count their beats and music can change on one. */
   readonly bpm?: number;
   /** Default 4. */
   readonly beatsPerBar?: number;
   /** Seconds until the first beat of the first bar. Default 0. */
   readonly firstBeat?: number;
+  /** Where the music gets faster or slower, in the order of the clip. */
+  readonly tempoChanges?: readonly TempoChange[];
 }
 
 export interface MixerDef {

@@ -25,6 +25,16 @@ const VIRTUAL = 'virtual';
 /** What the player used last. The mouse counts as part of the keyboard. */
 export type InputDevice = 'keyboard' | 'touch' | 'gamepad';
 
+/** A button that went down or was let go. */
+export interface ButtonEvent {
+  /** The name of the action. */
+  readonly button: string;
+  /** True if it went down, false if it was let go. */
+  readonly down: boolean;
+  /** When that was, in seconds on the clock of `Time.clock`. */
+  readonly time: number;
+}
+
 interface ButtonAction {
   readonly kind: 'button';
   readonly button: Button;
@@ -71,6 +81,13 @@ export class InputState {
   /** Everything that an action is bound to. */
   readonly #sources = new Set<string>();
 
+  /** The names of the actions that are buttons. */
+  readonly #names = new Map<Button, string>();
+  /** What happened to them, for the next frame, this frame, and the next step. */
+  #events: Readonly<Record<'waiting' | 'frame' | 'step', readonly ButtonEvent[]>> = { waiting: [], frame: [], step: [] };
+  /** When the gamepads were read last. */
+  #padsReadAt = 0;
+
   /** All keys that were ever pressed, and those that scripts have asked for by their code. */
   readonly #keys = new Map<string, Button>();
   readonly #asked = new Set<string>();
@@ -90,6 +107,10 @@ export class InputState {
   #caught: Binding | null | undefined;
   readonly #swallowed = new Set<string>();
 
+  /** The time now, as `performance.now()` and the events of the browser have it. */
+  now: () => number = () => performance.now();
+  /** Whether scripts want the exact moments of buttons, so that gamepads are read more often. */
+  usesEvents = false;
   /** Where a pixel of the picture is in the world. */
   toWorld: (x: number, y: number) => Vec2 = (x, y) => ({ x, y });
   /** Whether something of the user interface is there, which keeps the pointer from the actions. */
@@ -124,7 +145,9 @@ export class InputState {
     this.#pointer = new Pointer(-1, 'mouse', 0, 0, this.#surface);
     for (const [name, definition] of Object.entries(actions)) {
       if (definition.kind === 'button') {
-        this.#actions.set(name, { kind: 'button', button: new Button(), bindings: [] });
+        const button = new Button();
+        this.#names.set(button, name);
+        this.#actions.set(name, { kind: 'button', button, bindings: [] });
       } else {
         const buttons = { negative: new Button(), positive: new Button() };
         const bindings = { negative: [], positive: [], analog: [] };
@@ -141,7 +164,7 @@ export class InputState {
     const action = this.#find(name);
     if (action.kind === 'button') action.bindings = readBindings(from.bindings);
     else action.bindings = readAxisBindings(from);
-    for (const button of buttonsOf(action)) button.releaseAll();
+    for (const button of buttonsOf(action)) if (button.releaseAll()) this.#tell(button, false);
   }
 
   /** Sorts the buttons of all actions by what they are bound to. */
@@ -261,11 +284,18 @@ export class InputState {
     return this.#bound.has(code) || this.#asked.has(code) || this.claimed.has(code) || this.#waiting !== null;
   }
 
-  #hold(source: string, on: boolean): void {
-    for (const button of this.#bound.get(source) ?? []) button.hold(source, on);
+  #hold(source: string, on: boolean, ms = this.now()): void {
+    for (const button of this.#bound.get(source) ?? []) if (button.hold(source, on)) this.#tell(button, on, ms);
   }
 
-  setKey(code: string, down: boolean): void {
+  #tell(of: Button, down: boolean, ms = this.now()): void {
+    const button = this.#names.get(of);
+    if (button === undefined) return;
+    this.#events = { ...this.#events, waiting: [...this.#events.waiting, { button, down, time: ms / 1000 }] };
+  }
+
+  /** `ms` is when it happened, as `performance.now()` has it. */
+  setKey(code: string, down: boolean, ms = this.now()): void {
     if (down) {
       this.#used = 'keyboard';
       if (this.#catches({ key: code })) return;
@@ -274,14 +304,14 @@ export class InputState {
     let key = this.#keys.get(code);
     if (key === undefined) this.#keys.set(code, (key = new Button()));
     key.hold(code, down);
-    if (!down || !this.claimed.has(code)) this.#hold(code, down);
+    if (!down || !this.claimed.has(code)) this.#hold(code, down, ms);
   }
 
   /**
    * Takes an event of the mouse, a finger or a pen. `buttons` is as in `PointerEvent`, and 0 when
-   * a finger is lifted. `x` and `y` are pixels of the game's resolution.
+   * a finger is lifted. `x` and `y` are pixels of the game's resolution. `ms` is when it happened.
    */
-  setPointer(id: number, kind: PointerKind, x: number, y: number, buttons: number): void {
+  setPointer(id: number, kind: PointerKind, x: number, y: number, buttons: number, ms = this.now()): void {
     let pointer = this.#pointers.get(id);
     const isNew = pointer === undefined || this.#lifted.has(id);
     if (pointer === undefined || isNew) {
@@ -291,7 +321,7 @@ export class InputState {
       this.#pointers.set(id, pointer);
       this.#lifted.delete(id);
     }
-    const changes = pointer.set(x, y, buttons);
+    const changes = pointer.set(x, y, buttons, ms / 1000);
     if (changes === null && !isNew) return;
     this.#used = kind === 'mouse' ? 'keyboard' : 'touch';
     // The first finger stays the main one until it is lifted.
@@ -300,24 +330,24 @@ export class InputState {
     }
     if (kind === 'touch' && buttons === 0) this.#lifted.add(id);
     for (const { button, down } of changes ?? []) {
-      if (kind === 'touch') this.#touch(id, x, y, down);
-      else this.#click(button, x, y, down);
+      if (kind === 'touch') this.#touch(id, x, y, down, ms);
+      else this.#click(button, x, y, down, ms);
       if (!down) this.onLift(x, y);
     }
   }
 
-  #click(button: number, x: number, y: number, down: boolean): void {
+  #click(button: number, x: number, y: number, down: boolean, ms: number): void {
     if (down && this.#catches({ mouse: button })) return;
     const source = sourceOf({ mouse: button });
     this.#swallowed.delete(source);
     if (down && this.isCovered(x, y)) return;
-    this.#hold(source, down);
+    this.#hold(source, down, ms);
   }
 
   /** The finger that holds each half of the screen can be another one than the first. */
   readonly #sides = new Map<number, 'left' | 'right'>();
 
-  #touch(id: number, x: number, y: number, down: boolean): void {
+  #touch(id: number, x: number, y: number, down: boolean, ms: number): void {
     if (down) {
       if (this.isCovered(x, y)) return;
       this.#sides.set(id, x < this.width / 2 ? 'left' : 'right');
@@ -325,7 +355,7 @@ export class InputState {
     const side = this.#sides.get(id);
     if (side === undefined) return;
     if (!down) this.#sides.delete(id);
-    this.#hold(`touch ${side}`, [...this.#sides.values()].includes(side));
+    this.#hold(`touch ${side}`, [...this.#sides.values()].includes(side), ms);
   }
 
   /** The mouse has left the picture. */
@@ -341,6 +371,12 @@ export class InputState {
   }
 
   setGamepads(states: readonly (GamepadState | null)[]): void {
+    if (this.#pads.size === 0 && states.every((state) => state === null)) return;
+    const now = this.now();
+    // Some pads don't say when they have changed, or count from another moment.
+    const changes = states.flatMap((state) => state?.timestamp ?? []).filter((ms) => ms > this.#padsReadAt && ms <= now);
+    const changedAt = Math.min(...changes, now);
+    this.#padsReadAt = now;
     const gone = new Set(this.#pads.keys());
     states.forEach((state, index) => {
       if (state === null || state.mapping !== 'standard') return;
@@ -358,7 +394,7 @@ export class InputState {
       const source = sourceOf({ gamepadButton: button });
       const down = [...this.#pads.values()].some((pad) => pad.value(button) > 0 && pad.down(button));
       if (!down) this.#swallowed.delete(source);
-      this.#hold(source, down && this.#isFree(source));
+      this.#hold(source, down && this.#isFree(source), changedAt);
     }
     this.#readSticks();
   }
@@ -398,14 +434,15 @@ export class InputState {
    */
   setVirtual(name: string, value: number): void {
     const action = this.#find(name);
-    if (action.kind === 'button') action.button.hold(VIRTUAL, value !== 0);
-    else action.virtual = Math.min(Math.max(value, -1), 1);
+    if (action.kind === 'button') {
+      if (action.button.hold(VIRTUAL, value !== 0)) this.#tell(action.button, value !== 0);
+    } else action.virtual = Math.min(Math.max(value, -1), 1);
   }
 
   /** For when the game loses the focus: it won't hear of keys that are let go from then on. */
   releaseAll(): void {
     for (const action of this.#actions.values()) {
-      for (const button of buttonsOf(action)) button.releaseAll();
+      for (const button of buttonsOf(action)) if (button.releaseAll()) this.#tell(button, false);
       if (action.kind !== 'axis') continue;
       action.stick = 0;
       action.virtual = 0;
@@ -441,6 +478,10 @@ export class InputState {
       }
     }
     for (const each of this.#everything()) each.beginFrame(seconds);
+    const { waiting, step } = this.#events;
+    if (waiting.length > 0 || this.#events.frame.length > 0) {
+      this.#events = { waiting: [], frame: waiting, step: [...step, ...waiting] };
+    }
     this.#wheel = { waiting: 0, frame: this.#wheel.waiting };
     const used = this.#used;
     this.#used = null;
@@ -465,11 +506,13 @@ export class InputState {
   endStep(): void {
     this.#inStep = false;
     for (const each of this.#everything()) each.endStep();
+    if (this.#events.step.length > 0) this.#events = { ...this.#events, step: [] };
   }
 
   /** Drops presses and releases that no frame has seen, such as those made during a pause. */
   forgetChanges(): void {
     for (const each of this.#everything()) each.forgetChanges();
+    this.#events = { waiting: [], frame: [], step: [] };
     for (const id of this.#lifted) this.#pointers.delete(id);
     this.#lifted.clear();
     this.#wheel = { waiting: 0, frame: 0 };
@@ -502,6 +545,15 @@ export class InputState {
 
   heldFor(name: string): number {
     return this.#button(name).heldFor(this.#inStep);
+  }
+
+  /** What happened to some buttons, or to all, in its order. */
+  events(names: readonly string[]): readonly ButtonEvent[] {
+    this.usesEvents = true;
+    for (const name of names) this.#button(name);
+    const { frame, step } = this.#events;
+    const all = this.#inStep ? step : frame;
+    return names.length === 0 ? all : all.filter(({ button }) => names.includes(button));
   }
 
   keyDown(code: string): boolean {
@@ -594,6 +646,11 @@ export const Input = api({
   released: (name: string): boolean => input().released(name),
   /** Seconds that the button has been held, still when it is let go, or 0. */
   heldFor: (name: string): number => input().heldFor(name),
+  /**
+   * Each press and release of these buttons since the last frame, or since the last physics step in
+   * `onFixedUpdate`, with the exact moment. In the order in which they happened. Without names, of all buttons.
+   */
+  events: (...names: string[]): readonly ButtonEvent[] => input().events(names),
   /** Does as if the player used an action, such as from your own touch buttons. -1 to 1. */
   setVirtual: (name: string, value: number): void => input().setVirtual(name, value),
 

@@ -97,6 +97,7 @@ export interface Types {
   JointDef: Check<Same<Engine.JointDef, Defined.JointDef>>;
   Layer: Check<Has<Engine.Layer, Defined.Layer>>;
   Light: Check<Has<Engine.Light, Defined.Light, 'shine' | 'reaches'>>;
+  ButtonEvent: Check<Same<Engine.ButtonEvent, Defined.ButtonEvent>>;
   LightDef: Check<Same<Engine.LightDef, Defined.LightDef>>;
   LightKind: Check<Same<Engine.LightKind, Defined.LightKind>>;
   LivePoint: Check<Has<Engine.LivePoint, Defined.LivePoint>>;
@@ -158,6 +159,13 @@ export interface Types {
   ShapeDef: Check<Same<Engine.ShapeDef, Defined.ShapeDef>>;
   ShapeGeometry: Check<Same<Engine.ShapeGeometry, Defined.ShapeGeometry>>;
   Signal: Check<Has<Engine.Signal<{ x: number }>, Defined.Signal<{ x: number }>, 'used'>>;
+  Song: Check<Has<Engine.Song, Defined.Song, 'update'>>;
+  SongOptions: Check<Same<Engine.SongOptions, Defined.SongOptions>>;
+  SongSoundOptions: Check<Same<Engine.SongSoundOptions, Defined.SongSoundOptions>>;
+  SyncedTrack: Check<Has<Engine.SyncedTrack, Defined.SyncedTrack>>;
+  SyncedTrackDef: Check<Same<Engine.SyncedTrackDef, Defined.SyncedTrackDef>>;
+  Tempo: Check<Same<Engine.Tempo, Defined.Tempo>>;
+  TempoChange: Check<Same<Engine.TempoChange, Defined.TempoChange>>;
   SpawnOptions: Check<Same<Engine.SpawnOptions, Defined.SpawnOptions>>;
   Spread: Check<Same<Engine.Spread, Defined.Spread>>;
   Spring: Check<Same<Engine.Spring, Defined.Spring>>;
