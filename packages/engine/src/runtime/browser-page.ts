@@ -1,4 +1,5 @@
-import type { Page } from './display.ts';
+import type { Rect } from '../math.ts';
+import type { Page, TextField } from './display.ts';
 import type { Edges } from './sprite.ts';
 
 /** What `createPage` needs of the browser's `window`. Whatever is missing counts as not there. */
@@ -10,7 +11,11 @@ export interface PageWindow extends EventTarget {
 const NO_EDGES: Edges = Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 });
 
 /** The page that shows the game in `canvas`. */
-export function createPage(canvas: HTMLCanvasElement, win: PageWindow): Page {
+export function createPage(
+  canvas: HTMLCanvasElement,
+  win: PageWindow,
+  size: { readonly width: number; readonly height: number },
+): Page {
   const window = win as Partial<Window> & PageWindow;
   const document = win.document as Partial<Document> & PageWindow['document'];
   const navigator = win.navigator as Partial<Navigator>;
@@ -80,6 +85,7 @@ export function createPage(canvas: HTMLCanvasElement, win: PageWindow): Page {
         return false;
       }
     },
+    openField: (options) => openField(canvas, document, size, options),
     disconnect() {
       listeners.abort();
       measure.remove();
@@ -128,5 +134,77 @@ function createSafeAreaProbe(
       };
     },
     remove: () => probe.remove(),
+  };
+}
+
+/** The keys that leave a text field or say that it is done. The others are for typing. */
+const FIELD_KEYS = ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown'];
+
+/** An input of the page that nobody sees. The game draws what is in it. */
+function openField(
+  canvas: HTMLCanvasElement,
+  document: Partial<Document>,
+  size: { readonly width: number; readonly height: number },
+  { text, maxLength }: { readonly text: string; readonly maxLength: number },
+): TextField {
+  const field = document.createElement?.('input');
+  if (field === undefined) return { text, selection: [text.length, text.length], takeKeys: () => [], place() {}, close() {} };
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  let keys: string[] = [];
+  field.type = 'text';
+  field.autocomplete = 'off';
+  field.spellcheck = false;
+  field.setAttribute('aria-label', 'Text');
+  if (maxLength !== Infinity) field.maxLength = maxLength;
+  field.value = text;
+  // Safari zooms in on fields with smaller letters.
+  field.style.cssText = 'position:fixed;opacity:0;pointer-events:none;border:0;padding:0;font-size:16px;z-index:-1';
+  field.addEventListener(
+    'keydown',
+    (event) => {
+      // While a letter is put together, as in Japanese, these keys belong to that.
+      if (!FIELD_KEYS.includes(event.key) || event.isComposing) return;
+      event.preventDefault();
+      keys.push(event.key === 'Tab' && event.shiftKey ? 'BackTab' : event.key);
+    },
+    { signal },
+  );
+  field.addEventListener('blur', () => keys.push('Escape'), { signal });
+  // A click on the picture would take the keyboard away.
+  canvas.addEventListener('mousedown', (event) => event.preventDefault(), { signal });
+  (canvas.parentElement ?? document.body!).append(field);
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(text.length, text.length);
+  return {
+    get text() {
+      return field.value;
+    },
+    set text(text) {
+      field.value = text;
+    },
+    get selection(): readonly [number, number] {
+      return [field.selectionStart ?? 0, field.selectionEnd ?? 0];
+    },
+    set selection([from, to]: readonly [number, number]) {
+      field.setSelectionRange(from, to);
+    },
+    takeKeys() {
+      const taken = keys;
+      if (taken.length > 0) keys = [];
+      return taken;
+    },
+    place({ x, y, width, height }: Rect) {
+      const box = canvas.getBoundingClientRect();
+      const scale = Math.min(box.width / size.width, box.height / size.height);
+      const left = box.left + (box.width - size.width * scale) / 2 + x * scale;
+      const top = box.top + (box.height - size.height * scale) / 2 + y * scale;
+      const places = { left, top, width: width * scale, height: height * scale };
+      for (const [side, value] of Object.entries(places)) field.style.setProperty(side, `${Math.round(value)}px`);
+    },
+    close() {
+      listeners.abort();
+      field.remove();
+    },
   };
 }

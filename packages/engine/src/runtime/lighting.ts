@@ -7,7 +7,7 @@ import { arrayOf, boolean, type Check, color, notNegative, number, object, oneOf
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
 import { MeshBuilder, packColor } from './quads.ts';
-import { current } from './running.ts';
+import { api, current } from './running.ts';
 
 /** The light of one scene. */
 export class LightingState {
@@ -20,7 +20,7 @@ export class LightingState {
 const lighting = (): LightingState => current('Lighting').scenes.main.lighting;
 
 /** The light of the running scene. */
-export const Lighting = Object.freeze({
+export const Lighting = api({
   get enabled(): boolean {
     return lighting().enabled;
   },

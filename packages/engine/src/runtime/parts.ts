@@ -24,6 +24,7 @@ import { checkText, makeText, Text, type TextDef } from './text.ts';
 import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
 import { checkTrail, makeTrail, Trail, type TrailDef } from './trail.ts';
 import { checkBody } from './files/body-file.ts';
+import { checkUi, makeUi, type UiDef, type UiElement } from './ui/element.ts';
 
 /** What the parts of a node's description can refer to. */
 export interface NodeContext {
@@ -48,6 +49,7 @@ export interface Parts {
   light: Light;
   occluder: Occluder;
   pointer: PointerArea;
+  ui: UiElement;
   agent: Agent;
 }
 
@@ -67,6 +69,7 @@ export interface PartDefs {
   light: LightDef;
   occluder: OccluderDef;
   pointer: PointerAreaDef;
+  ui: UiDef;
   agent: AgentDef;
 }
 
@@ -146,6 +149,14 @@ const createKinds = (): Kinds => ({
   light: { check: checkLight, make: makeLight },
   occluder: { check: checkOccluder, make: makeOccluder },
   pointer: { check: checkPointerArea, make: makePointerArea },
+  ui: {
+    check: checkUi,
+    files: ({ font, background }) => [
+      [fontFile(font), 'font'],
+      [background?.startsWith('#') ? undefined : background, 'background'],
+    ],
+    make: makeUi,
+  },
 });
 
 let made: Kinds | null = null;
@@ -167,6 +178,7 @@ const NAMES = [
   'light',
   'occluder',
   'pointer',
+  'ui',
 ] as const satisfies readonly (keyof Kinds)[];
 
 export const PART_NAMES: readonly PartName[] = ['body', ...NAMES];

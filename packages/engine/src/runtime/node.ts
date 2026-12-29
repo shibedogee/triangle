@@ -547,6 +547,11 @@ export class Node2D {
     return this.#part('agent');
   }
 
+  /** The node as an element of the user interface. */
+  get ui(): Parts['ui'] {
+    return this.#part('ui');
+  }
+
   /** Clicks, touches and drags on the node. */
   get pointer(): Parts['pointer'] {
     return this.#part('pointer');

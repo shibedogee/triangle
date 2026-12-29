@@ -47,6 +47,11 @@ export class Signal<T = void> {
     }
   }
 
+  /** Whether anybody listens. */
+  get used(): boolean {
+    return this.#entries.length > 0;
+  }
+
   /** Removes all listeners. */
   clear(): void {
     for (const entry of this.#entries) entry.removed = true;

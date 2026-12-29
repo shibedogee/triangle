@@ -132,7 +132,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
 
     const connection = connectInput(input, window, { canvas, ...project.display });
     cleanup.push(() => connection.disconnect());
-    const page = createPage(canvas, window);
+    const page = createPage(canvas, window, project.display);
     cleanup.push(() => page.disconnect());
     let stopFollowing = (): void => {};
     const game = new Game({

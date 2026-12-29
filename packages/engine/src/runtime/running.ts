@@ -14,6 +14,7 @@ import type { HookName, ScriptErrors } from './script-errors.ts';
 import type { Storage } from './save.ts';
 import type { GameTime } from './time.ts';
 import type { TweenList } from './tween.ts';
+import type { UiState } from './ui/interface.ts';
 
 /** The parts of a running game that scripts can reach. */
 export interface Services {
@@ -31,6 +32,7 @@ export interface Services {
   readonly storage: Storage;
   readonly time: GameTime;
   readonly tweens: TweenList;
+  readonly ui: UiState;
 }
 
 let running: Services | null = null;
@@ -42,6 +44,15 @@ export function bind(services: Services): void {
 
 export function unbind(services: Services): void {
   if (running === services) running = null;
+}
+
+/**
+ * For what scripts import: nothing in it can be replaced, but what has a setter can be set.
+ * TypeScript takes everything in the result of `Object.freeze` as read-only.
+ */
+export function api<T extends object>(parts: T): T {
+  Object.freeze(parts);
+  return parts;
 }
 
 /** `name` is what the script used, for the message. */

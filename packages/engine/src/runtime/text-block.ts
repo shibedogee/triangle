@@ -103,6 +103,8 @@ export class TextBlock {
   #lines: readonly Line[] = [];
   #width = 0;
   #layoutKey = '';
+  #fullKey = '';
+  #fullWidth = 0;
   #texture: Texture | null = null;
   #textureKey = '';
   /** Pixels per unit that the texture was made for, and those that it has, which can be fewer. */
@@ -133,6 +135,7 @@ export class TextBlock {
     this.#face = kind === 'font' || kind === 'bitmapFont' ? this.#assets.font(font) : font;
     this.#font = font;
     this.#layoutKey = '';
+    this.#fullKey = '';
     this.#textureKey = '';
   }
 
@@ -159,6 +162,21 @@ export class TextBlock {
   get letterCount(): number {
     this.#layOut();
     return this.#lines.reduce((sum, { letters }) => sum + letters.length, 0);
+  }
+
+  /** How wide the text would be if no line was broken. */
+  get fullWidth(): number {
+    const key = `${this.size} ${this.text}`;
+    if (key !== this.#fullKey) {
+      this.#fullKey = key;
+      this.#fullWidth = Math.max(...this.text.split('\n').map((line) => this.#measure(line.trimEnd())));
+    }
+    return this.#fullWidth;
+  }
+
+  /** How wide a part of the text is, for the cursor of an input. */
+  widthOf(part: string): number {
+    return this.#measure(part);
   }
 
   #context(size: number): OffscreenCanvasRenderingContext2D {

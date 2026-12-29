@@ -73,8 +73,18 @@ export class DrawList {
    * Lists everything visible, each node before those below it. `alpha` is as in `placeDrawn`.
    */
   collect(root: NodeState, alpha: number, eye: Eye): void {
-    this.eye = eye;
+    this.begin(eye);
     this.#alpha = alpha;
+    const parent = root.parent === null ? IDENTITY : root.parent.drawn;
+    this.#visit(root, parent, 0, null, true);
+    if (this.#sortsByHeight) this.#sortByHeight();
+    this.#wrapLayers();
+    this.trim();
+  }
+
+  /** Starts an empty list, for whoever adds to it. */
+  begin(eye: Eye): this {
+    this.eye = eye;
     this.#spriteCount = 0;
     this.#meshCount = 0;
     this.#scene.length = 0;
@@ -82,10 +92,12 @@ export class DrawList {
     this.#layers.length = 0;
     this.#sortsByHeight = false;
     this.#items = this.#scene;
-    const parent = root.parent === null ? IDENTITY : root.parent.drawn;
-    this.#visit(root, parent, 0, null, true);
-    if (this.#sortsByHeight) this.#sortByHeight();
-    this.#wrapLayers();
+    this.#layer = null;
+    return this;
+  }
+
+  /** Drops what an earlier picture needed and this one doesn't. */
+  trim(): void {
     // Records of what is gone would keep textures alive.
     if (this.#sprites.length > 2 * this.#spriteCount + 64) this.#sprites.length = this.#spriteCount;
     if (this.#meshes.length > 2 * this.#meshCount + 64) this.#meshes.length = this.#meshCount;

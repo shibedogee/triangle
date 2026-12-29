@@ -53,6 +53,7 @@ export class SceneTree {
   #cameras: NodeState[] = [];
   #lit: NodeState[] = [];
   #touchable: NodeState[] = [];
+  #hasInterface = false;
   #camera: NodeState | null = null;
   #listed = false;
 
@@ -87,6 +88,12 @@ export class SceneTree {
   get touchable(): readonly NodeState[] {
     this.#makeLists();
     return this.#touchable.filter(isVisible);
+  }
+
+  /** Whether there are elements of the user interface. */
+  get hasInterface(): boolean {
+    this.#makeLists();
+    return this.#hasInterface;
   }
 
   /** The node whose camera makes the picture: the chosen one, or else the first. */
@@ -232,6 +239,7 @@ export class SceneTree {
     this.#cameras = [];
     this.#lit = [];
     this.#touchable = [];
+    this.#hasInterface = false;
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
       if (state.node.onUpdate !== Node2D.prototype.onUpdate) this.#updated.push(state);
@@ -244,6 +252,7 @@ export class SceneTree {
       if (state.camera !== null) this.#cameras.push(state);
       if (state.light !== null || state.occluder !== null) this.#lit.push(state);
       if (state.pointer !== null) this.#touchable.push(state);
+      if (state.ui !== null) this.#hasInterface = true;
     }
   }
 

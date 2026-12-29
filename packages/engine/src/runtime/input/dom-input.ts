@@ -152,7 +152,7 @@ function connectPointers(input: InputState, { canvas, width, height }: InputScre
   listen('pointerleave', (event) => input.exitPointer(event.pointerId));
   listen('contextmenu', (event) => event.preventDefault());
   listen('wheel', (event) => {
-    if (!input.usesWheel) return;
+    if (!input.usesWheel && !input.scrolls) return;
     event.preventDefault();
     input.turnWheel(event.deltaY * (WHEEL_UNITS[event.deltaMode] ?? 1));
   });

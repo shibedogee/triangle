@@ -67,4 +67,6 @@ export type { Cell, Tile, Tilemap, TilemapDef, TilePlacement } from './runtime/t
 export { Time, type Timer } from './runtime/time.ts';
 export type { Trail, TrailDef } from './runtime/trail.ts';
 export type { Transition } from './runtime/transitions.ts';
+export type { UiAnchor, UiDef, UiElement, UiKind } from './runtime/ui/element.ts';
+export { Ui } from './runtime/ui/interface.ts';
 export { type Tween, type TweenOptions, Tweens, type TweenStep, type TweenValues } from './runtime/tween.ts';

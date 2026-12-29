@@ -1,6 +1,19 @@
+import type { Rect } from '../math.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import type { Edges } from './sprite.ts';
+
+/** What a player types into, which the browser keeps so that all its keyboards and languages work. */
+export interface TextField {
+  text: string;
+  /** The first letter that is chosen, and the one after the last. */
+  selection: readonly [from: number, to: number];
+  /** `Enter`, `Escape`, `Tab`, `BackTab`, `ArrowUp` and `ArrowDown` that came since the last call. */
+  takeKeys(): readonly string[];
+  /** Where it is in the picture, so that a phone keeps that part in view. Pixels of the game's resolution. */
+  place(bounds: Rect): void;
+  close(): void;
+}
 
 /** What the game asks the page and the device about. `browser-page.ts` answers in a browser. */
 export interface Page {
@@ -20,6 +33,8 @@ export interface Page {
   vibrate(seconds: number): void;
   openUrl(url: string): void;
   copyText(text: string): Promise<boolean>;
+  /** Opens the keyboard of a phone too. */
+  openField(options: { readonly text: string; readonly maxLength: number }): TextField;
   /** Called after `visible`, `fullscreen` or `safeArea` have changed. */
   onChange: (() => void) | null;
   disconnect(): void;

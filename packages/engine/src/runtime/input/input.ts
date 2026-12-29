@@ -2,7 +2,7 @@ import type { Vec2 } from '../../math.ts';
 import { Vec2 as Vec } from '../../math.ts';
 import { Place } from '../files/check.ts';
 import type { InputAction } from '../files/project-file.ts';
-import { current } from '../running.ts';
+import { api, current } from '../running.ts';
 import { Signal, type Unsubscribe } from '../signal.ts';
 import {
   type AxisBindings,
@@ -68,6 +68,8 @@ export class InputState {
   readonly #changed = new Set<string>();
   /** The buttons of the actions, by what they are bound to. */
   readonly #bound = new Map<string, Button[]>();
+  /** Everything that an action is bound to. */
+  readonly #sources = new Set<string>();
 
   /** All keys that were ever pressed, and those that scripts have asked for by their code. */
   readonly #keys = new Map<string, Button>();
@@ -94,9 +96,13 @@ export class InputState {
   isCovered: (x: number, y: number) => boolean = () => false;
   /** The width of the picture in pixels, for bindings to a half of the screen. */
   width = 1;
-  /** Whether anybody uses the wheel, so that it doesn't scroll the page. */
+  /** Called at once when a button or finger is let go, for what browsers allow only then. */
+  onLift: (x: number, y: number) => void = () => {};
+  /** Whether scripts use the wheel, so that it doesn't scroll the page. */
   usesWheel = false;
-  /** Keys that the user interface uses. */
+  /** Whether the wheel would scroll a part of the user interface now. */
+  scrolls = false;
+  /** Keys and the like that the user interface uses. The actions don't get them. */
   claimed: ReadonlySet<string> = new Set();
   /** How the mouse looks: a CSS cursor. */
   cursor = 'default';
@@ -141,8 +147,10 @@ export class InputState {
   /** Sorts the buttons of all actions by what they are bound to. */
   #connect(): void {
     this.#bound.clear();
+    this.#sources.clear();
     const add = (button: Button, bindings: readonly Binding[], isAxis: boolean): void => {
       for (const binding of bindings) {
+        this.#sources.add(sourceOf(binding));
         // An axis takes how far a trigger is pressed. See `#readSticks`.
         if (isAxis && 'gamepadButton' in binding) continue;
         const source = sourceOf(binding);
@@ -157,6 +165,7 @@ export class InputState {
       } else {
         add(action.negative, action.bindings.negative, true);
         add(action.positive, action.bindings.positive, true);
+        for (const stick of action.bindings.analog) this.#sources.add(sourceOf(stick));
       }
     }
   }
@@ -242,6 +251,11 @@ export class InputState {
 
   // What the browser tells
 
+  /** Whether an action is bound to it. */
+  hasAction(source: string): boolean {
+    return this.#sources.has(source);
+  }
+
   /** Whether the game uses the key. `code` is `KeyboardEvent.code`. */
   isBound(code: string): boolean {
     return this.#bound.has(code) || this.#asked.has(code) || this.claimed.has(code) || this.#waiting !== null;
@@ -260,7 +274,7 @@ export class InputState {
     let key = this.#keys.get(code);
     if (key === undefined) this.#keys.set(code, (key = new Button()));
     key.hold(code, down);
-    this.#hold(code, down);
+    if (!down || !this.claimed.has(code)) this.#hold(code, down);
   }
 
   /**
@@ -288,6 +302,7 @@ export class InputState {
     for (const { button, down } of changes ?? []) {
       if (kind === 'touch') this.#touch(id, x, y, down);
       else this.#click(button, x, y, down);
+      if (!down) this.onLift(x, y);
     }
   }
 
@@ -343,9 +358,14 @@ export class InputState {
       const source = sourceOf({ gamepadButton: button });
       const down = [...this.#pads.values()].some((pad) => pad.value(button) > 0 && pad.down(button));
       if (!down) this.#swallowed.delete(source);
-      this.#hold(source, down && !this.#swallowed.has(source));
+      this.#hold(source, down && this.#isFree(source));
     }
     this.#readSticks();
+  }
+
+  /** Whether the actions can have it. */
+  #isFree(source: string): boolean {
+    return !this.#swallowed.has(source) && !this.claimed.has(source);
   }
 
   #readSticks(): void {
@@ -355,10 +375,9 @@ export class InputState {
       for (const binding of bindings) {
         for (const pad of pads) {
           let value = 0;
+          if (!this.#isFree(sourceOf(binding))) continue;
           if ('gamepadAxis' in binding) value = pad.axis(binding.gamepadAxis);
-          else if ('gamepadButton' in binding && !this.#swallowed.has(sourceOf(binding))) {
-            value = pad.value(binding.gamepadButton);
-          }
+          else if ('gamepadButton' in binding) value = pad.value(binding.gamepadButton);
           if (Math.abs(value) > Math.abs(most)) most = value;
         }
       }
@@ -500,6 +519,11 @@ export class InputState {
     return this.#keys.get(code)?.pressed(this.#inStep) ?? false;
   }
 
+  /** `keyDown` for the engine. */
+  isDown(code: string): boolean {
+    return this.#keys.get(code)?.down(this.#inStep) ?? false;
+  }
+
   #ask(code: string): void {
     if (this.#asked.has(code)) return;
     checkKey(code, new Place('Input.keyDown', 'code'));
@@ -553,7 +577,7 @@ function wrongKind(name: string, kind: string, instead: string): Error {
 const input = (): InputState => current('Input').input;
 
 /** The player's input. Actions such as `jump` are set up in the project file. */
-export const Input = Object.freeze({
+export const Input = api({
   /** -1 to 1. The keys count as all or nothing, a stick as anything between. */
   axis: (name: string): number => input().axis(name),
   /** Two axes as a direction, at most 1 long, so that walking diagonally isn't faster. */

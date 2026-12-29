@@ -3,7 +3,7 @@ import type { GraphicsFeature, Renderer, RendererBackend, Texture } from '../ren
 import { EffectList } from './effects.ts';
 import type { Project } from './files/project-file.ts';
 import type { Node2D } from './node.ts';
-import { current } from './running.ts';
+import { api, current } from './running.ts';
 
 /** A drawing layer from the project settings. */
 export class LayerState {
@@ -71,7 +71,7 @@ export function findLayer(layers: ReadonlyMap<string, LayerState>, name: string)
 const graphics = (): GraphicsState => current('Graphics').graphics;
 
 /** How the game is drawn. */
-export const Graphics = Object.freeze({
+export const Graphics = api({
   /** What draws the game in this browser. */
   get backend(): RendererBackend {
     return graphics().backend;

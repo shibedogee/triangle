@@ -1,9 +1,10 @@
-import { type Point, toVec2 } from '../math.ts';
+import { type Point, toVec2, type Vec2 } from '../math.ts';
 import type { MeshDraw, View } from '../render/types.ts';
 import { Drawing } from './drawing.ts';
-import { current } from './running.ts';
+import { api, current } from './running.ts';
 import type { Unsubscribe } from './signal.ts';
 import type { Stage } from './stage.ts';
+import { TextBlock } from './text-block.ts';
 
 /** Of the last frame, except `fps`, which is an average. Times are in milliseconds. */
 export interface GameStats {
@@ -37,9 +38,17 @@ interface Mark {
   readonly until: number;
 }
 
+interface Label {
+  readonly at: Vec2;
+  readonly text: string;
+  readonly color: number;
+  readonly until: number;
+}
+
 const GREEN = 0x33ff66;
 /** Pixels of the game's resolution. */
 const LINE = 1.5;
+const LETTERS = 14;
 
 /** What `Debug` does for one game. */
 export class DebugTools {
@@ -62,6 +71,9 @@ export class DebugTools {
   readonly #log: LogTarget;
   #marks: Mark[] = [];
   readonly #drawing = new Drawing();
+  #labels: Label[] = [];
+  /** The texts of the last picture. Most of them are there in the next one too. */
+  #blocks = new Map<string, TextBlock>();
 
   constructor(enabled: boolean, log: LogTarget) {
     this.enabled = enabled;
@@ -76,9 +88,15 @@ export class DebugTools {
     if (this.enabled) this.#marks.push({ draw, until: current('Debug').time.now + duration });
   }
 
+  label({ duration = 0, color = GREEN }: DebugStyle, at: Vec2, text: string): void {
+    if (this.enabled) this.#labels.push({ at, text, color, until: current('Debug').time.now + duration });
+  }
+
   /** The help lines, as one more view over the world. Null if there are none. */
-  view(stage: Stage, now: number): View | null {
-    if (this.#marks.length === 0 && !this.showColliders) return null;
+  view(stage: Stage, now: number, density: number): View | null {
+    const texts = this.#write(stage, density);
+    this.#labels = this.#labels.filter(({ until }) => until > now);
+    if (this.#marks.length === 0 && texts.length === 0 && !this.showColliders) return null;
     const { camera } = stage;
     const drawing = this.#drawing.clear();
     const lineWidth = LINE / camera.pixelsPerMeter;
@@ -92,14 +110,33 @@ export class DebugTools {
       alpha: 1,
       z: 0,
     };
-    return { camera: camera.lookAt, items: [item], viewport: camera.viewport };
+    return { camera: camera.lookAt, items: [item, ...texts], viewport: camera.viewport };
+  }
+
+  /** `density` is how many pixels of the canvas make one of the game. */
+  #write({ camera }: Stage, density: number): MeshDraw[] {
+    const before = this.#blocks;
+    const blocks = new Map<string, TextBlock>();
+    const items = this.#labels.map(({ at, text, color }): MeshDraw => {
+      const { assets, project } = current('Debug');
+      const block = blocks.get(text) ?? before.get(text) ?? new TextBlock(assets, project.text.font, 1);
+      blocks.set(text, block);
+      block.text = text;
+      block.size = LETTERS;
+      const scale = 1 / camera.pixelsPerMeter;
+      const mesh = block.mesh(density);
+      return { mesh, a: scale, b: 0, c: 0, d: scale, tx: at.x, ty: at.y, tint: color, alpha: 1, z: 1 };
+    });
+    for (const [text, block] of before) if (!blocks.has(text)) block.free();
+    this.#blocks = blocks;
+    return items;
   }
 }
 
 const debug = (): DebugTools => current('Debug').debug;
 
 /** Helps to find out what a game does. In a release export these calls do nothing, except `error`. */
-export const Debug = Object.freeze({
+export const Debug = api({
   /** False in a release export. */
   get enabled(): boolean {
     return debug().enabled;
@@ -138,6 +175,10 @@ export const Debug = Object.freeze({
     debug().mark(style, (drawing, lineWidth) =>
       drawing.rect(x - width / 2, y - height / 2, width, height, { stroke, lineWidth }),
     );
+  },
+  /** Writes text in the world, around a point. */
+  text(at: Point, text: string, style: DebugStyle = {}): void {
+    debug().label(style, toVec2(at), String(text));
   },
   /** Shows the shapes of all bodies. */
   get showColliders(): boolean {

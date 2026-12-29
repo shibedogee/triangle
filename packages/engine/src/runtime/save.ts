@@ -1,4 +1,4 @@
-import { current } from './running.ts';
+import { api, current } from './running.ts';
 
 /** A saved game, without what is in it. */
 export interface SaveInfo {
@@ -98,7 +98,7 @@ export class Storage {
 const storage = (what: string): Storage => current(what).storage;
 
 /** Keeps things in the player's browser: anything that `structuredClone` copies. */
-export const Save = Object.freeze({
+export const Save = api({
   /** Saves a game, in place of the one in that slot. Done once it is safely stored. */
   write: (slot: string, data: unknown): Promise<void> => storage('Save').write(slot, data),
   /** Reads a saved game, or null if the slot is empty. */
@@ -119,7 +119,7 @@ export const Save = Object.freeze({
 const OWN = 'setting ';
 
 /** Small settings, such as the volume. They are there at once, without waiting. */
-export const Settings = Object.freeze({
+export const Settings = api({
   /** Reads a setting, or `fallback` if it was never set. */
   get<T extends string | number | boolean>(name: string, fallback: T): T {
     const value = storage('Settings').getSetting(OWN + name);

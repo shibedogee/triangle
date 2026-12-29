@@ -1,6 +1,6 @@
 import type { NodeState } from './node-state.ts';
 import { STEP } from './game-loop.ts';
-import { activeNode, callScript, current } from './running.ts';
+import { activeNode, api, callScript, current } from './running.ts';
 
 /** Something that happens later, from `after` or `every`. */
 export interface Timer {
@@ -158,7 +158,7 @@ export class GameTime {
 const time = (): GameTime => current('Time').time;
 
 /** The game's clock. It stands still while the game is paused and follows `Time.scale`. */
-export const Time = Object.freeze({
+export const Time = api({
   /** Seconds of play since the game started. */
   get now(): number {
     return time().now;

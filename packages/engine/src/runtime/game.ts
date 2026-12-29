@@ -22,6 +22,7 @@ import { SceneStack } from './scenes.ts';
 import { ScriptErrors } from './script-errors.ts';
 import { GameTime } from './time.ts';
 import { TweenList } from './tween.ts';
+import { UiState } from './ui/interface.ts';
 
 export type { GameStats } from './debug.ts';
 
@@ -79,12 +80,14 @@ export class Game {
       undisturbed: (run) => this.#undisturbed(run),
       restarted: () => this.#startOver(),
     });
+    const display = new DisplayState(project.display, page);
     this.#services = {
       ...{ project, assets, audio, errors, graphics, input, play, scenes, storage, time },
       debug: new DebugTools(parts.debug, parts.onLog),
-      display: new DisplayState(project.display, page),
+      display,
       events: new EventHub(),
       tweens: new TweenList(),
+      ui: new UiState(display, input),
     };
     this.#loop = new GameLoop(
       parts.clock,
@@ -127,10 +130,11 @@ export class Game {
 
   #simulateAndDraw({ dt, real, steps, alpha }: Readonly<FrameTiming>): void {
     const { clock, pollInput } = this.#parts;
-    const { input, time, tweens, play, scenes, audio, debug } = this.#services;
+    const { input, time, tweens, play, scenes, audio, debug, ui } = this.#services;
     const started = clock.now();
     pollInput();
     input.beginFrame(real);
+    ui.update(scenes.stages.map(({ tree }) => tree), real);
     this.#pointers.update(scenes.stages, input.pointers, play.paused, input.isCovered);
     debug.measured.clear();
     let physicsMs = 0;
@@ -156,7 +160,7 @@ export class Game {
     this.#look(play.paused ? 0 : dt, alpha);
     audio.update(scenes.main.camera.lookAt);
     this.#draw();
-    this.#parts.page.cursor = this.#pointers.cursor ?? input.cursor;
+    this.#parts.page.cursor = ui.cursor ?? this.#pointers.cursor ?? input.cursor;
     const drawn = clock.now();
 
     const { stats } = debug;
@@ -170,15 +174,17 @@ export class Game {
 
   /** Decides what the picture shows. */
   #look(dt: number, alpha: number): void {
-    const { scenes, graphics, debug, display, time } = this.#services;
+    const { scenes, graphics, debug, display, time, ui } = this.#services;
     this.#picture += 1;
     const density = this.#parts.renderer.canvas.width / display.width;
     const views: View[] = [];
+    ui.begin();
     for (const stage of scenes.stages) {
       stage.look(this.#picture, dt, alpha, density);
       views.push(...stage.views);
-      const help = stage === scenes.main ? debug.view(stage, time.now) : null;
+      const help = stage === scenes.main ? debug.view(stage, time.now, density) : null;
       if (help !== null) views.push(help);
+      views.push(...ui.views(stage.tree, density));
     }
     this.#shown = {
       views,
@@ -266,8 +272,9 @@ export class Game {
   }
 
   #startOver(): void {
-    const { audio, errors, input, play, time, tweens, events } = this.#services;
+    const { audio, errors, input, play, time, tweens, events, ui } = this.#services;
     audio.stopAll();
+    ui.reset();
     errors.forget();
     input.forgetChanges();
     play.reset();
@@ -341,6 +348,7 @@ export class Game {
     disconnect();
     bind(this.#services);
     this.#services.scenes.end();
+    this.#services.ui.reset();
     unbind(this.#services);
     audio.destroy();
     assets.destroy();
