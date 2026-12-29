@@ -99,6 +99,8 @@ class WebGpuBackend implements PixiBackend {
     // Firefox complains about buffers that go while it still draws the last frame, which nobody sees any more.
     this.#errors.abort();
     this.renderer.destroy();
-    this.#device.destroy();
+    // When the device goes while the last frame is still drawn, Firefox can wait for that frame for good, and the page stands still.
+    const device = this.#device;
+    void device.queue.onSubmittedWorkDone().finally(() => device.destroy());
   }
 }

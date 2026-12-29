@@ -15,7 +15,7 @@ import { encode, PROJECT_FILE } from './project.ts';
 import { rhythm } from './rhythm/index.ts';
 import type { Bytes } from './store.ts';
 
-export type Language = 'ts' | 'js' | 'coffee';
+export type Language = 'ts' | 'js' | 'coffee' | 'dart';
 
 export interface NewProject {
   readonly name: string;
@@ -50,6 +50,11 @@ export function starterScript(language: Language, name: string, type: NodeType =
     const field = isElement ? '' : "  @exposed: ['speed']\n  speed: 1\n\n  onReady: ->\n\n";
     const body = line.replaceAll('this.', '@').replace(';', '').replace(/^Debug\.log\((.*)\)$/, 'Debug.log $1');
     return `export default class ${Name} extends ${type}\n${field}  ${hook}: ${argument ? `(${argument}) ` : ''}->\n${body && `    ${body}\n`}`;
+  }
+  if (language === 'dart') {
+    const field = isElement ? '' : '  @expose\n  double speed = 1;\n\n  @override\n  void onReady() {}\n\n';
+    const given = argument === undefined ? '' : `${argumentType === 'number' ? 'double' : 'String'} ${argument}`;
+    return `class ${Name} extends ${type} {\n${field}  @override\n  void ${hook}(${given}) {${line && `\n    ${line.replaceAll('this.', '')}\n  `}}\n}\n`;
   }
   const over = language === 'ts' ? 'override ' : '';
   const field = isElement ? '' : `  @expose speed = 1;\n\n  ${over}onReady() {}\n\n`;
@@ -541,5 +546,5 @@ export const TEMPLATES: readonly Template[] = [
       { 'scripts/firework.ts': FIREWORK },
     ),
   },
-  { id: 'languages', name: 'Three languages', about: 'A script each in TypeScript, JavaScript and CoffeeScript', make: (options) => example('three-languages', options) },
+  { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', make: (options) => example('four-languages', options) },
 ];

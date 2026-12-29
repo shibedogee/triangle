@@ -120,3 +120,11 @@ test('the browser’s words for a mistake in GLSL become a message with the plac
   expect(fromLog('0(14) : error C1503: undefined variable "colour"\n', 12, glsl)).toMatchObject({ line: 2, column: 10, message: 'undefined variable "colour" (line 2, column 10)' });
   expect(fromLog('Something else', 12, glsl)).toMatchObject({ line: 0, message: 'Something else' });
 });
+
+test('a mistake in an archived file is told without the name of the file, as in any other', () => {
+  const wanted = { message: 'must have a function "vec4 apply(vec4 color, vec2 uv)"', line: 0 };
+  for (const path of ['shaders/a.glsl', 'shaders/a.glsl.archived', 'shaders/a.wgsl.glsl.2.archived']) {
+    const { message, line } = mistakeIn(path, '', ['webgpu'])!;
+    expect({ message, line }, path).toEqual(wanted);
+  }
+});

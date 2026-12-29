@@ -17,7 +17,8 @@ import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
-import { codeState, EditorView, showNames, showProblems } from './code.ts';
+import { codeName, codeState, EditorView, showNames, showProblems } from './code.ts';
+import { dartState, retryDart } from './dart.ts';
 import { wanted } from './goto.ts';
 import { askNow, follow, isReady, problemsOf, unfollow, withDocs } from './language.ts';
 import type { Fix, Found, Hover, OutlineEntry, Problem, TextEdit } from './protocol.ts';
@@ -102,7 +103,7 @@ export function ScriptSheet() {
   );
 }
 
-const tagOf = (path: string): string => ({ ts: 'TS', js: 'JS', mjs: 'JS', coffee: 'CS', json: '{}' })[path.split('.').at(-1)!] ?? '';
+const tagOf = (path: string): string => ({ ts: 'TS', js: 'JS', mjs: 'JS', coffee: 'CS', dart: 'DA', json: '{}' })[path.split('.').at(-1)!] ?? '';
 
 /** The nodes of all scenes that have this script. */
 function usersOf(path: string): { scene: string; id: string; name: string }[] {
@@ -321,6 +322,14 @@ const matches = computed((): readonly Found[] => {
   return list;
 });
 
+/** Dart takes longer to be there than the other languages, and may have to be downloaded. */
+function DartState() {
+  const state = dartState.value;
+  if (state === 'loading') return <span>Starting Dart…</span>;
+  if (typeof state !== 'object') return null;
+  return <><span style="color: var(--bad-text)" title={state.error}>Dart couldn’t be loaded</span><Button small icon="restart" onClick={() => void retryDart()}>Try again</Button></>;
+}
+
 const STRENGTHS: readonly Problem['severity'][] = ['error', 'warning', 'info'];
 
 /** How many errors there are, and how many warnings. */
@@ -343,7 +352,7 @@ function Below({ path }: { path: string | null }) {
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" style="gap: 4px; padding: 0 8px">
         {([['Problems', 'warning', <>Problems <Counts problems={all} /></>], ['Console', 'console', 'Console'], ['Find', 'search', 'Find in files']] as const).map(([name, icon, label]) => <Button key={name} small flat icon={icon} on={tab.value === name} onClick={() => { tab.value = name; }}>{label}</Button>)}
-        <span class="grow" />{!isReady.value && <span>Reading the types…</span>}
+        <span class="grow" />{!isReady.value ? <span>Reading the types…</span> : <DartState />}
       </div>
       {tab.value === 'Console' && <Console />}
       {tab.value === 'Problems' && (
@@ -351,7 +360,7 @@ function Below({ path }: { path: string | null }) {
           {buildProblems.value.map((each, index) => <div key={`build ${index}`} class="line error"><span>build</span><span class="grow"><Long text={each.message} /></span>{each.path !== '' && <a onClick={() => { batch(() => { openScript.value = each.path; wanted.value = each; }); }}>{each.path}:{each.line}:{each.column}</a>}</div>)}
           {all.toSorted((a, b) => STRENGTHS.indexOf(a.severity) - STRENGTHS.indexOf(b.severity)).map((each, index) => {
             const place = lineOf(each.path, each.from);
-            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow"><Long text={each.message} /></span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
+            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow"><Long text={each.message} /></span>{each.code !== 0 && <span class="mut">{codeName(each.code)}</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
               ? <Button small flat icon="fix" onClick={() => void fixNow(each.path, each)}>{shortNames(each.fix)}</Button>
               : each.fixable && each.path === path && <Button small flat icon="fix" onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
           })}
@@ -383,7 +392,7 @@ function About({ path }: { path: string | null }) {
     exposedOf(path).then((list) => withDocs(path, list)).then((list) => { if (!isOver) setFields(list); }, () => { if (!isOver) setFields([]); });
     return () => { isOver = true; };
   }, [path, buildCount.value]);
-  const language = path === null ? '' : ({ TS: 'TypeScript', JS: 'JavaScript', CS: 'CoffeeScript', '{}': 'JSON' })[tagOf(path)];
+  const language = path === null ? '' : ({ TS: 'TypeScript', JS: 'JavaScript', CS: 'CoffeeScript', DA: 'Dart', '{}': 'JSON' })[tagOf(path)];
   return (
     <>
       <div class="head">Reference</div>
@@ -399,7 +408,7 @@ function About({ path }: { path: string | null }) {
         <Row label="Language"><span>{language}</span></Row>
         <Row label="On Ctrl+S"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }}>Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
         <div class="section">New script</div>
-        <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript']] as const).map(([ending, title]) => <Button key={ending} small icon={iconOfFile(`.${ending}`)} onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
+        <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript'], ['dart', 'Dart']] as const).map(([ending, title]) => <Button key={ending} small icon={iconOfFile(`.${ending}`)} onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
         <div class="row mut">A script can import one in another language.</div>
         <div class="section">Keys</div>
         {[['Go to definition', 'F12'], ['Find all uses', 'Shift+F12'], ['Rename symbol', 'F2'], ['Quick fix', 'Ctrl+.'], ['Find in files', 'Ctrl+Shift+F'], ['Comment out', 'Ctrl+/']].map(([label, key]) => <div key={key} class="row"><span class="grow mut">{label}</span><span class="mono mut">{key}</span></div>)}

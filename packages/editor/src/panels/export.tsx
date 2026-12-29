@@ -11,6 +11,7 @@ import { canOpenFolders, pickFolder } from '../project/store.ts';
 import { troublesOf } from '../remedies.ts';
 import { beforeClose, kept, project, toast } from '../state.ts';
 import { esbuild } from '../scripts/build.ts';
+import { exportTools } from '../scripts/dart.ts';
 import { Button, Check, Select, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Problem, Ways } from '../ui/ways.tsx';
@@ -61,7 +62,7 @@ async function run(deliver: boolean): Promise<void> {
     const [compiler] = await Promise.all([esbuild(), startNaga()]);
     step('Checking the project, building the scripts');
     const game = await exportGame({
-      esbuild: compiler, engine, shape: shape.peek() === 'html' ? 'html' : 'folder', debug: debug.peek(), onlyUsedFiles: onlyUsed.peek(), checkGlsl,
+      esbuild: compiler, dart: exportTools, engine, shape: shape.peek() === 'html' ? 'html' : 'folder', debug: debug.peek(), onlyUsedFiles: onlyUsed.peek(), checkGlsl,
       source: { list: async () => open.paths.peek(), read: async (path) => open.bytes(path) },
       ...(title.peek().trim() !== '' && { title: title.peek().trim() }), ...(icon.peek() !== undefined && { icon: icon.peek()! }), ...(renderer.peek() !== 'project' && { renderer: renderer.peek() as 'auto' }),
     });

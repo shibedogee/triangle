@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "name": "Main",
+  "nodes": [
+    { "name": "Camera", "camera": {} },
+    { "name": "Label 1", "position": [-11.25, 5], "text": { "text": "TypeScript", "size": 1 } },
+    { "name": "Label 2", "position": [-3.75, 5], "text": { "text": "JavaScript", "size": 1 } },
+    { "name": "Label 3", "position": [3.75, 5], "text": { "text": "CoffeeScript", "size": 1 } },
+    { "name": "Label 4", "position": [11.25, 5], "text": { "text": "Dart", "size": 1 } },
+    {
+      "name": "Wheel",
+      "position": [-11.25, 0],
+      "script": { "file": "scripts/wheel.ts", "props": { "spokes": 7 } },
+      "drawing": {}
+    },
+    {
+      "name": "Lamp",
+      "position": [-3.75, 0],
+      "script": { "file": "scripts/lamp.js", "props": { "color": 16765506 } },
+      "drawing": {}
+    },
+    { "name": "Fountain", "position": [3.75, 0], "script": { "file": "scripts/fountain.coffee", "props": { "limit": 9 } } },
+    { "name": "Moons", "position": [11.25, 0], "script": { "file": "scripts/moons.dart", "props": { "count": 7 } }, "drawing": {} }
+  ]
+}

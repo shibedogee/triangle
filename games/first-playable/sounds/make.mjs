@@ -2,11 +2,12 @@
 // Needs ffmpeg for the music: node games/first-playable/sounds/make.mjs
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const RATE = 44100;
 const TAU = 2 * Math.PI;
 
-const at = (name) => new URL(name, import.meta.url).pathname;
+const at = (name) => join(import.meta.dirname, name);
 
 function writeWav(name, channels) {
   const count = channels[0].length;
@@ -89,7 +90,7 @@ effect('coin.wav', 0.5, 0.45, (t) => {
   return note(1318.5, t) * swell(0.086 - t, 0.008) + note(1760, t - 0.08);
 });
 // The lamps of the other example flash with the same sound.
-copyFileSync(at('coin.wav'), at('../../three-languages/sounds/ping.wav'));
+copyFileSync(at('coin.wav'), at('../../four-languages/sounds/ping.wav'));
 
 // The music: 8 bars of 4 beats. What rings on after the end goes to the start, so it has no seam.
 const BEAT = 60 / 96;

@@ -1,12 +1,15 @@
 /** The page's side of the language worker: keeps it up to date with the project, and asks it. */
 import { effect, signal, type Signal } from '@preact/signals';
+import { isOutdated } from '@triangle/dart/page';
 import { isScript } from '@triangle/scripts';
 import { kindOf } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project, toast } from '../state.ts';
 import type { ExposedField } from './build.ts';
+import { DartAnswers, join } from './dart-answers.ts';
+import { dartState, dartFailed, inclineForDart, onRetry } from './dart.ts';
 import { type Named, namedIn, namesFile } from './names.ts';
-import type { Answer, Asked, Problem } from './protocol.ts';
+import type { Answer, Asked, Found, Problem } from './protocol.ts';
 
 let worker: Worker | null = null;
 let count = 0;
@@ -67,7 +70,13 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
   let sceneTimer = 0;
   let isBusy = false;
   let again = false;
+  let knowsDart = false;
   sendNow = async () => {
+    if (!knowsDart && open.paths.peek().some(isDart)) {
+      const { files } = await inclineForDart();
+      knowsDart = true;
+      await askWorker('startDart', files['incline.dart']!);
+    }
     const changed: Record<string, string | null> = {};
     const now = new Map<string, string>([[NAMES, namesOf(open, scenes)]]);
     for (const path of open.paths.peek()) if (isScript(path) || path.endsWith('.d.ts') || (path.endsWith('.json') && path.startsWith('scripts/'))) now.set(path, open.text(path) ?? '');
@@ -77,6 +86,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
     for (const [path, text] of Object.entries(changed)) text === null ? sent.delete(path) : sent.set(path, text);
     await askWorker('update', changed);
   };
+  dart = new DartAnswers(open, askWorker, () => sendNow());
   isSendable();
   const lookThrough = async (): Promise<void> => {
     if (isBusy) { again = true; return; }
@@ -86,13 +96,22 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
         again = false;
         await sendNow();
         const found = new Map<string, readonly Problem[]>();
-        for (const path of open.paths.peek().filter(isScript)) {
+        const scripts = open.paths.peek().filter(isScript);
+        for (const path of scripts.filter((each) => !isDart(each))) {
           if (signalEnd.aborted || again) break;
           const problems = await askWorker('check', path);
           if (problems.length > 0) found.set(path, problems);
         }
-        if (!again && !signalEnd.aborted) problemsOf.value = found;
+        const others = scripts.filter(isDart);
+        // Dart takes a while to start. What is known by now doesn't wait for it.
+        if (others.length > 0 && !again && !signalEnd.aborted && dartState.peek() !== 'ready') problemsOf.value = new Map([...problemsOf.peek()].filter(([path]) => isDart(path)).concat([...found]));
         isReady.value = true;
+        for (const path of others) {
+          if (signalEnd.aborted || again) break;
+          const problems = await askDart('check', path);
+          if (problems.length > 0) found.set(path, problems);
+        }
+        if (!again && !signalEnd.aborted) problemsOf.value = found;
       } while (again && !signalEnd.aborted);
     } catch (error) {
       console.error(error);
@@ -108,6 +127,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
     sceneTimer = window.setTimeout(() => { if (namesOf(open, scenes) !== sent.get(NAMES)) soon(); }, 700);
   };
   const ends = [open.onChange((path) => { if (kindOf(path) === 'script' || path.endsWith('.json')) soon(); else if (['scene', 'prefab'].includes(kindOf(path))) sceneChanged(path); }), effect(() => { void open.paths.value; void open.settings.value.value; soon(); })];
+  ends.push(onRetry(soon));
   signalEnd.addEventListener('abort', () => {
     ends.forEach((end) => end());
     clearTimeout(timer);
@@ -124,8 +144,43 @@ let sendable: Promise<void> = Promise.resolve();
 /** Asks about a script as it is at this moment. */
 export async function askNow<K extends keyof Asked>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
   await sendable;
+  const [path] = input as readonly unknown[];
+  if (what === 'typeFile' && isDart(path)) return ((await inclineForDart()).files[path.slice('incline/'.length)] ?? null) as never;
+  if (isDart(path) && Object.hasOwn(NOTHING, what)) return askDart(what as DartQuestion, ...(input as unknown as Asked[DartQuestion]['input'])) as never;
   await sendNow();
-  return askWorker(what, ...input);
+  const answer = await askWorker(what, ...input);
+  if (what === 'references' && dartState.peek() === 'ready') {
+    // Dart knows of its own scripts only.
+    const [at] = await askWorker('definition', ...(input as Asked['definition']['input']));
+    if (at !== undefined && !at.path.startsWith('incline/')) return join(answer as readonly Found[], await dart!.usesOf(at)) as never;
+  }
+  return answer;
+}
+
+const isDart = (path: unknown): path is string => typeof path === 'string' && path.endsWith('.dart');
+
+let dart: DartAnswers | null = null;
+/** What there is to say about a script in Dart as long as Dart couldn't be loaded. */
+const NOTHING = { check: [], complete: { list: [], isMember: false }, details: null, api: { names: [], unread: [] }, hover: null, definition: [], references: [], signature: null, outline: [], format: null, fixes: [] } satisfies Partial<{ [K in keyof Asked]: Asked[K]['output'] }>;
+type DartQuestion = keyof typeof NOTHING;
+
+async function askDart<K extends DartQuestion>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
+  const nothing = NOTHING[what] as Asked[K]['output'];
+  if (typeof dartState.peek() === 'object') return nothing;
+  try {
+    return await (dart![what] as (...input: unknown[]) => Promise<Asked[K]['output']>)(...input);
+  } catch (error) {
+    if (isOutdated(error)) return nothing;
+    if (typeof dartState.peek() !== 'object') throw error;
+    dartFailed();
+    return nothing;
+  }
+}
+
+/** What scripts in Dart can use of those in other languages, for a build. */
+export async function askForDart(paths: readonly string[]): Promise<Asked['describeForDart']['output']> {
+  follow();
+  return askNow('describeForDart', paths);
 }
 
 /** Begins with a new worker, as if the script sheet were opened for the first time. */

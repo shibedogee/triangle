@@ -1,0 +1,5 @@
+name: incline
+description: Incline, the script API of Triangle, for scripts in Dart.
+publish_to: none
+environment:
+  sdk: ^3.12.0

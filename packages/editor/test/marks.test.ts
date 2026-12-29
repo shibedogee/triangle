@@ -251,6 +251,7 @@ describe('errors that only JavaScript can have', () => {
     ["this.worth: number = 1;", ':', /expected/],
     ['const f = () => { await this.wait(1); };\nf();', 'await', /only allowed within async functions/],
     ['nowhere = 1;', 'nowhere', /Cannot find name/],
+    ['5++;', '5', /increment or decrement/],
   ])('%s', async (line, place, message) => {
     const found = marks('js', line);
     expect(found[0]).toEqual(['error', place, expect.stringMatching(message)]);
@@ -307,4 +308,13 @@ test.each<[Language, string, string]>([
   const apply = (edits: readonly TextEdit[]): string => edits.reduce((text, { from, to, text: next }) => text.slice(0, from) + next + text.slice(to), code);
   const fixes = answers.fixes(path, problem!.from, problem!.to, problem!.code);
   expect(fixes.map(({ title, edits }) => [title, apply(edits)])).toContainEqual([expect.stringMatching(/^Change to '/), SCRIPTS[language](fixed)]);
+});
+
+test.each(['let 1 = 2;', '1 = 2;', "'a' = 1;", '1 += 2;', '5++;', 'make() = 2;', 'this. = 2;', 'this[] = 1;', '[1, make()] = [2];', '({ a: 1 } = {});', 'for (1 of [2]) {}'])('a line that is only half written, or wrong, keeps the marks of the others: %s', (line) => {
+  for (const language of ['js', 'ts'] as const) {
+    expect(marks(language, line).filter(([severity]) => severity === 'error'), language).not.toEqual([]);
+    // Also those of other scripts, which are looked at together.
+    answers.update({ 'scripts/other.js': "export default class Other extends Node2D {\n  onReady() { Input.down('jmp'); }\n}\n" });
+    expect(answers.check('scripts/other.js'), language).toHaveLength(1);
+  }
 });

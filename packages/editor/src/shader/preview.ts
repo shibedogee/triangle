@@ -192,7 +192,8 @@ export async function createGpuPreview(): Promise<Preview | null> {
       picture.close();
     },
     destroy() {
-      device.destroy();
+      // Firefox can stand still if the device goes while it still draws, as in the engine.
+      void device.queue.onSubmittedWorkDone().finally(() => device.destroy());
     },
   };
 }

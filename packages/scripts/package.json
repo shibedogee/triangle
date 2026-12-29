@@ -4,9 +4,10 @@
   "private": true,
   "license": "MIT-0",
   "type": "module",
-  "description": "Turns the TypeScript, JavaScript and CoffeeScript of a game into one JavaScript file.",
+  "description": "Turns the TypeScript, JavaScript, CoffeeScript and Dart of a game into one JavaScript file.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./dart": "./src/dart/index.ts"
   },
   "dependencies": {
     "coffeescript": "2.7.1"

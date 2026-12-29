@@ -6,7 +6,12 @@ import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
 import { type ExposeOptions, exposedOptions, incline, typeOfScript } from 'triangle/editor';
 import { LoadError } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
-import { beforeClose, messageOf, project } from '../state.ts';
+import { beforeClose, project } from '../state.ts';
+import { playTools } from './dart.ts';
+import { loadModule, Places } from './module.ts';
+
+export type { Place } from './module.ts';
+export { Places } from './module.ts';
 
 export type LoadScript = (path: string) => Promise<object>;
 
@@ -56,8 +61,10 @@ export const buildCount = signal(0);
 
 let latest: { readonly open: OpenProject; readonly version: number; readonly built: Promise<Built> } | null = null;
 let version = 0;
+/** Counts builds, for which one began last. */
+let newest = 0;
 
-beforeClose.push(() => { problems.value = []; });
+beforeClose.push(() => { newest += 1; problems.value = []; isBuilding.value = false; });
 
 /** Tells the builder that scripts have changed. */
 export const scriptsChanged = (): void => void (version += 1);
@@ -72,132 +79,28 @@ export function build(): Promise<Built> {
 }
 
 async function run(open: OpenProject): Promise<Built> {
+  const own = (newest += 1);
+  // An older build can end after a newer one, or after its project was closed. What it found no longer counts.
+  const isNewest = (): boolean => own === newest;
   isBuilding.value = true;
   try {
     const { code, map, warnings, ignored } = await buildScripts({
-      esbuild: await esbuild(), scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, console: CONSOLE, sourceMap: 'separate',
+      esbuild: await esbuild(), dart: playTools, scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, console: CONSOLE, sourceMap: 'separate',
       read: async (path) => open.text(path),
     });
     const places = new Places(map);
     const { loadScript } = (await loadModule(code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map)) as { loadScript: LoadScript };
-    problems.value = warnings;
-    buildCount.value += 1;
+    if (isNewest()) {
+      problems.value = warnings;
+      buildCount.value += 1;
+    }
     return { loadScript, warnings, ignored, places };
   } catch (error) {
-    if (error instanceof ScriptBuildError) problems.value = error.problems;
+    if (error instanceof ScriptBuildError && isNewest()) problems.value = error.problems;
     throw error;
   } finally {
-    isBuilding.value = false;
+    if (isNewest()) isBuilding.value = false;
   }
-}
-
-/** Runs the text of a module. The names in the source map make the browser's own tools show the scripts. */
-async function loadModule(code: string, map: string | null): Promise<object> {
-  const text = map === null ? code : `${code}//# sourceMappingURL=data:application/json;base64,${toBase64(map)}\n`;
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
-  try {
-    return (await import(/* @vite-ignore */ url)) as object;
-  } catch (error) {
-    // A page may forbid modules from such addresses, but allow them in the page itself.
-    if (!/fetch|import|load/i.test(messageOf(error))) throw error;
-    return await loadInPage(text);
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
-
-function loadInPage(code: string): Promise<object> {
-  return new Promise((resolve, reject) => {
-    const key = `triangle-${crypto.randomUUID()}`;
-    const shared = globalThis as unknown as Record<string, unknown>;
-    const script = document.createElement('script');
-    script.type = 'module';
-    const done = (run: () => void): void => {
-      delete shared[key];
-      removeEventListener('error', failed);
-      script.remove();
-      run();
-    };
-    const failed = (event: ErrorEvent): void => done(() => reject(event.error ?? new Error(event.message)));
-    shared[key] = (module: object) => done(() => resolve(module));
-    addEventListener('error', failed);
-    script.textContent = code.replace(/\nexport \{([^}]*)\};?/, (_all, names: string) =>
-      `\nglobalThis[${JSON.stringify(key)}]({ ${names.split(',').map((each) => { const [own, as] = each.trim().split(' as '); return `${as ?? own}: ${own}`; }).join(', ')} });`);
-    document.head.append(script);
-  });
-}
-
-function toBase64(text: string): string {
-  let binary = '';
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-// From the built code back to the scripts
-
-export interface Place { readonly path: string; readonly line: number; readonly column: number }
-
-const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-/** Reads a source map, to say where in the scripts an error comes from. */
-export class Places {
-  readonly #map: { readonly sources: readonly string[]; readonly mappings: string } | null;
-  #lines: (readonly [column: number, source: number, line: number, from: number])[][] | null = null;
-
-  constructor(map: string | null) {
-    this.#map = map === null ? null : JSON.parse(map);
-  }
-
-  /** Counts from 1, as the browser does. */
-  find(line: number, column: number): Place | null {
-    if (this.#map === null) return null;
-    this.#lines ??= decode(this.#map.mappings);
-    const segment = this.#lines[line - 1]?.findLast(([at]) => at <= column - 1);
-    if (segment === undefined) return null;
-    const source = this.#map.sources[segment[1]] ?? '';
-    const path = source.replace(/^.*?(project|incline):/, '');
-    return source.includes('incline:') ? null : { path, line: segment[2] + 1, column: segment[3] + 1 };
-  }
-
-  /** The first place in a script that the stack of an error names. */
-  ofError(error: unknown): Place | null {
-    for (let each = error; each instanceof Error; each = each.cause) {
-      if (each.cause instanceof Error) continue;
-      for (const [, line, column] of (each.stack ?? '').matchAll(/blob:[^\s)]*?:(\d+):(\d+)/g)) {
-        const place = this.find(Number(line), Number(column));
-        if (place !== null) return place;
-      }
-    }
-    return null;
-  }
-}
-
-function decode(mappings: string): (readonly [number, number, number, number])[][] {
-  let [source, line, from] = [0, 0, 0];
-  return mappings.split(';').map((row) => {
-    let column = 0;
-    const segments: [number, number, number, number][] = [];
-    for (const text of row.split(',')) {
-      if (text === '') continue;
-      const values: number[] = [];
-      let [value, shift] = [0, 0];
-      for (const letter of text) {
-        const digit = DIGITS.indexOf(letter);
-        value += (digit & 31) << shift;
-        shift += 5;
-        if (digit & 32) continue;
-        values.push(value & 1 ? -(value >> 1) : value >> 1);
-        [value, shift] = [0, 0];
-      }
-      column += values[0]!;
-      if (values.length < 4) continue;
-      source += values[1]!;
-      line += values[2]!;
-      from += values[3]!;
-      segments.push([column, source, line, from]);
-    }
-    return segments;
-  });
 }
 
 // What scripts let the inspector change
@@ -218,7 +121,7 @@ const same = (value: unknown): unknown => value;
 async function classIn(path: string): Promise<new () => incline.SceneNode> {
   const { loadScript } = await build();
   const { default: Script } = (await loadScript(path)) as { default?: new () => incline.SceneNode };
-  if (typeof Script !== 'function') throw new LoadError(path, `${path} has no default export. It needs "export default class … extends Node2D"`);
+  if (typeof Script !== 'function') throw new LoadError(path, path.endsWith('.dart') ? `${path} has no class for a node. It needs "class … extends Node2D"` : `${path} has no default export. It needs "export default class … extends Node2D"`);
   return Script;
 }
 

@@ -95,8 +95,9 @@ function factsOf(file: ts.SourceFile): Facts {
     if (ts.isBinaryExpression(target)) return write(target.left, value, how, around);
     const name = lastName(target);
     if (name !== null) put(facts.writes, name, { target, value, how });
-    if (ts.isIdentifier(target)) return;
-    const { expression: object } = target as ts.PropertyAccessExpression;
+    // While a line is written, anything can be on the left, such as `1 = 2`.
+    if (!ts.isPropertyAccessExpression(target) && !ts.isElementAccessExpression(target)) return;
+    const { expression: object } = target;
     if (name === null) {
       if (isThis(object) && around !== null) around.isOpen = true;
       const list = lastName(object);

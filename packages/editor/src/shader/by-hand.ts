@@ -39,7 +39,7 @@ export interface Mistake {
 }
 
 export function mistakeOf(error: unknown): Mistake {
-  const [, message = '', line = 0, column = 0] = /^(?:[^\n:]*\.glsl: )?([\s\S]*?)(?: \(line (\d+), column (\d+)\))?$/.exec(messageOf(error)) ?? [];
+  const [, message = '', line = 0, column = 0] = /^(?:[^\n:]*\.glsl(?:\.\d+)?(?:\.archived)?: )?([\s\S]*?)(?: \(line (\d+), column (\d+)\))?$/.exec(messageOf(error)) ?? [];
   return { message, line: Number(line), column: Number(column), api: error instanceof ShaderError ? error.api : null };
 }
 

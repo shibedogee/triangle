@@ -2,6 +2,7 @@
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { dartTools } from '@triangle/dart/node';
 import * as esbuild from 'esbuild';
 import { openFolder } from './folder.ts';
 import { exportGame, zip } from './index.ts';
@@ -44,7 +45,7 @@ async function run(): Promise<void> {
   const root = resolve(folder);
   const out = resolve(values.out ?? join(root, 'build/web'));
   const { files, warnings, notes, unused } = await exportGame({
-    esbuild,
+    ...{ esbuild, dart: dartTools },
     source: openFolder(root, (name) => name.startsWith('.') || ['node_modules', 'dist', 'build'].includes(name)),
     engine: openFolder(join(import.meta.dirname, '../dist')),
     shape: out.endsWith('.html') ? 'html' : 'folder',

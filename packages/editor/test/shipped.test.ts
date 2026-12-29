@@ -1,5 +1,7 @@
 /** The scripts that come with Triangle: templates, example games and the samples of Incline. */
 import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { dartTools } from '@triangle/dart/node';
 import { buildScripts, isScript } from '@triangle/scripts';
 import * as esbuild from 'esbuild';
 import type { ProjectFile } from 'triangle/files';
@@ -11,7 +13,7 @@ import { PROJECT_FILE } from '../src/project/project.ts';
 import { TEMPLATES } from '../src/project/templates.ts';
 import { typeFiles } from '../static-files.ts';
 
-const root = new URL('../../../', import.meta.url).pathname;
+const root = join(import.meta.dirname, '../../..');
 const NEW = { name: 'New', renderer: 'auto', width: 1280, height: 720 } as const;
 
 beforeAll(() => {
@@ -22,10 +24,10 @@ beforeAll(() => {
   vi.stubGlobal('ImageData', class { readonly data: Uint8ClampedArray; constructor(width: number, height: number) { this.data = new Uint8ClampedArray(width * height * 4); } });
 });
 
-const folder = (path: string, pattern: string): Record<string, string> => Object.fromEntries(globSync(pattern, { cwd: root + path }).filter((file) => !file.endsWith('.mjs')).map((file) => [file, readFileSync(`${root}${path}/${file}`, 'utf8')]));
+const folder = (path: string, pattern: string): Record<string, string> => Object.fromEntries(globSync(pattern, { cwd: join(root, path) }).filter((file) => !file.endsWith('.mjs')).map((file) => [file, readFileSync(join(root, path, file), 'utf8')]));
 
 const projects: Record<string, () => Promise<Record<string, string>>> = {
-  ...Object.fromEntries(['first-playable', 'three-languages', 'hosted'].map((name) => [`games/${name}`, async () => folder(`games/${name}`, '{project.triangle,{prefabs,scenes,scripts,shaders,sounds,sprites}/**/*.*}')])),
+  ...Object.fromEntries(['first-playable', 'four-languages', 'hosted'].map((name) => [`games/${name}`, async () => folder(`games/${name}`, '{project.triangle,{prefabs,scenes,scripts,shaders,sounds,sprites}/**/*.*}')])),
   'the samples of Incline': async () => folder('packages/incline/samples', '*.*'),
   ...Object.fromEntries(TEMPLATES.filter(({ id }) => id !== 'platformer' && id !== 'languages').map(({ name, make }) => [`the template "${name}"`, async () => Object.fromEntries([...(await make(NEW))].filter(([path]) => !path.endsWith('.png')).map(([path, data]) => [path, new TextDecoder().decode(data)]))])),
 };
@@ -40,7 +42,8 @@ function marksIn(files: Readonly<Record<string, string>>): string[] {
     'triangle-names.d.ts': namesFile(settings, Object.keys(files), scenes),
     ...Object.fromEntries(Object.entries(files).filter(([path]) => /\.(?:ts|js|coffee)$/.test(path))),
   });
-  return Object.keys(files).filter(isScript).flatMap((path) => answers.check(path).filter(({ severity }) => severity !== 'info').map(({ from, to, message }) => `${path}: ${files[path]!.slice(from, to)}: ${message}`));
+  // Dart has a server of its own, which only runs in browsers. Its compiler still finds the errors.
+  return Object.keys(files).filter((path) => isScript(path) && !path.endsWith('.dart')).flatMap((path) => answers.check(path).filter(({ severity }) => severity !== 'info').map(({ from, to, message }) => `${path}: ${files[path]!.slice(from, to)}: ${message}`));
 }
 
 test.each(Object.keys(projects))('%s has scripts without mistakes, and imports nothing that is there anyway', async (name) => {
@@ -48,7 +51,7 @@ test.each(Object.keys(projects))('%s has scripts without mistakes, and imports n
   const scripts = Object.keys(files).filter(isScript);
   if (name !== 'the template "Empty"' && name !== 'the template "Motion"') expect(scripts).not.toEqual([]);
   expect(marksIn(files)).toEqual([]);
-  const { ignored, warnings } = await buildScripts({ esbuild, scripts, read: async (path) => files[path] ?? null, incline: './incline.js' });
+  const { ignored, warnings } = await buildScripts({ esbuild, dart: dartTools, scripts, read: async (path) => files[path] ?? null, incline: './incline.js' });
   expect([ignored, warnings]).toEqual([[], []]);
 });
 
@@ -61,3 +64,16 @@ test.each(Object.keys(projects))('the TypeScript in %s has no marks as JavaScrip
   }));
   expect(marksIn(files)).toEqual([]);
 });
+
+test('the examples in Dart in the script guide can be built', async () => {
+  const guide = readFileSync(join(root, 'packages/incline/README.md'), 'utf8');
+  const examples = [...guide.matchAll(/^ {4}\/\/ Dart(?:,.*)?\n((?: {4}.*\n|\n(?= {4}))+)/gm)].map(([, text]) => text!.replaceAll(/^ {4}/gm, ''));
+  expect(examples.length).toBeGreaterThan(9);
+  const files = new Map(examples.map((text, index) => {
+    const [, classes = '', rest] = /^(class[^]*?\n}\n)?([^]*)$/.exec(text)!;
+    const inner = /^(?:@|late |\/\/\/)/.test(rest!) ? rest : `Future<void> example() async {\n${rest}\n}`;
+    return [`example${index}.dart`, `${classes}${rest === '' ? '' : `class Example extends Node2D {\n  late Node2D other;\n  int health = 1;\n${inner}\n}\n`}`];
+  }));
+  const { warnings } = await buildScripts({ esbuild, dart: dartTools, scripts: [...files.keys()], read: async (path) => files.get(path) ?? null, incline: './incline.js' });
+  expect(warnings).toEqual([]);
+}, 30_000);

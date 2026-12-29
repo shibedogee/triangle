@@ -11,6 +11,7 @@ import { brief, shortNames } from '../brief.ts';
 import { coffeeScript } from './coffeescript.ts';
 import { API_COLORS, colors } from './colors.ts';
 import { askNow } from './language.ts';
+import { dart } from './dart-colors.ts';
 import type { Asked, Problem, Signature } from './protocol.ts';
 import { glsl, wgsl } from './shading.ts';
 
@@ -41,6 +42,7 @@ export function languageOf(path: string): Extension {
   const shader = shaderIn(path);
   if (shader !== null) return shader;
   if (path.endsWith('.coffee')) return coffeeScript;
+  if (path.endsWith('.dart')) return dart;
   if (path.endsWith('.md')) return EditorView.lineWrapping;
   return javascript({ typescript: path.endsWith('.ts') });
 }
@@ -86,7 +88,8 @@ const completeFor = (path: string) => async (context: CompletionContext): Promis
       }).catch(console.warn);
     },
   }));
-  return { from, options, validFor: inText ? /^[^"'`\n]*$/ : /^[\w$]*$/ };
+  // Dart only answers with what fits the letters that are there.
+  return { from, options, ...(!path.endsWith('.dart') && { validFor: inText ? /^[^"'`\n]*$/ : /^[\w$]*$/ }) };
 };
 
 const setSignature = StateEffect.define<{ readonly at: number; readonly value: Signature } | null>();
@@ -201,12 +204,15 @@ export function codeState({ path, text, onChange, onCursor, extensions = [], rea
   });
 }
 
+/** `ts(2304)`, or `dart(undefined_identifier)`. */
+export const codeName = (code: Problem['code']): string => (typeof code === 'number' ? `ts(${code})` : `dart(${code})`);
+
 /** What can be put right with a click has a button for that where the problem is described. */
 export function showProblems(view: EditorView, problems: readonly Problem[], onFix?: (problem: Problem) => void): void {
   const { length } = view.state.doc;
   view.dispatch(setDiagnostics(view.state, problems.map((problem): Diagnostic => {
     const { from, to, message, severity, code, fix } = problem;
-    return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message: brief(message), severity, ...(code !== 0 && { source: `ts(${code})` }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: shortNames(fix), apply: () => onFix(problem) }] }) };
+    return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message: brief(message), severity, ...(code !== 0 && { source: codeName(code) }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: shortNames(fix), apply: () => onFix(problem) }] }) };
   })));
 }
 

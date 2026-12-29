@@ -9,7 +9,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 - Physics is Box2D's own C code, compiled to WebAssembly.
 - A game is data plus scripts: `project.triangle`, `.scene` and `.prefab` files, images, sounds,
   shaders and script files. The visual editor writes the same files that the player reads.
-- Scripts are TypeScript, JavaScript or CoffeeScript, and see only Incline, which they have without importing it.
+- Scripts are TypeScript, JavaScript, CoffeeScript or Dart, and see only Incline, which they have without importing it.
 
 ## Parts
 
@@ -22,8 +22,9 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
 | `packages/engine/src/runtime` | Scene tree, scripts, input, user interface, the game loop, and everything that nodes can have. | the `types.ts` of the other three, and their `create…` functions |
 | `packages/engine/src/runtime/files` | The checks for every kind of game file, and which other files each uses. The export uses it too. | `math.ts` and the like |
-| `packages/incline` | Incline, the script API: what scripts have. `names.md` lists it. `src` passes on the engine's exports, `types` describes them. | `triangle/incline` |
-| `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
+| `packages/incline` | Incline, the script API: what scripts have. `names.md` lists it. `src` passes on the engine's exports, `types` describes them, and `dart` is the same for Dart. | `triangle/incline` |
+| `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript, what `packages/dart` gives it |
+| `packages/dart` | Dart's compilers and its language server, for the editor and the command line. | `packages/scripts` |
 | `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
 | `packages/importers` | Turns files of Aseprite and LDtk into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
@@ -181,12 +182,48 @@ and its comments with types move.
 - The compiler passes some things on that no browser can start with, such as HTML tags or a `break` outside of
   loops. `packages/scripts/src/coffee-faults.ts` finds them, for the script editor and for a build that failed. A test
   builds a file with all of the syntax, so that the two agree.
-- Which names belong to Incline is asked of TypeScript, in all three languages (`api` in `answers.ts`).
+- Which names belong to Incline is asked of TypeScript, in these three languages (`api` in `answers.ts`).
 - Comments that begin with `#**` or `###**` become the `/** … */` that TypeScript knows, in `docsOf`. `fieldDocs` in
   `answers.ts` gives the inspector what they say about exposed fields. The running game knows nothing of them.
 - `coffee-format.ts` moves spaces only where the compiled JavaScript stays the same.
 - The editor bundles CoffeeScript's files for Node. In those that npm has for browsers, the classes have lost their
   names, which the syntax tree is made of.
+
+### A script in Dart is two objects
+
+A class in Dart can't extend one of JavaScript, and a scene has nodes that are JavaScript. So each node with a script in Dart is a pair: a
+node of the engine, whose class is made for the script, and a Dart object that holds it. `Node2D` in Dart is a class of `packages/incline/dart` that
+asks the engine's node for everything (`Scripted.js`). The engine knows nothing of Dart.
+
+- `packages/scripts/src/dart/read.ts` reads the classes of a script without Dart, from the text: names, types, fields, parameters, comments.
+  `program.ts` writes the JavaScript class for each class of a node, with a method or property for each public member, and
+  what connects them, which `runtime.ts` runs. The overridden hooks and methods of one side are found from the other, so that classes can extend each other
+  over any number of files. Only JavaScript that extends Dart can't be extended by Dart again: Dart would have to know it before it starts.
+- Incline is imported in each script by a line that is put in front of its first import. Behind the text stands a function that tells the program about
+  its classes. Places of errors are counted without both.
+- Incline for Dart is generated: `packages/incline/make-dart.ts` writes `dart/lib/incline.dart` out of `types`. Settings of a call become named parameters, and
+  lists of words become enums. What has no counterpart is in `dart/by-hand.dart`. An entry there that nothing needs any more is an error.
+- What scripts in other languages offer is written down for Dart by `packages/editor/src/scripts/dart-view.ts`, with types that TypeScript finds.
+  A build without the editor does the same (`packages/dart/src/describe.ts`).
+- A script that is reloaded gets a new Dart object, and `program.ts` copies over what the game has changed, private fields included.
+
+The compilers are Dart's own, and nothing of it is loaded for a project without Dart:
+
+- Play and the script editor use what Dart makes for its web page DartPad: one worker with the development compiler (DDC) and the
+  language server. The editor's server downloads it from Dart when it is first asked for it (`packages/dart/src/files.ts`), checks it, and keeps it in `.cache`.
+  A built editor has the files in `dart/`. If they can't be had, the build leaves them out, and the editor says so in projects with Dart.
+- Exports use `dart2js`, which `packages/dart/build` has built as WebAssembly, since Dart doesn't publish it for browsers.
+- The worker does one thing at a time, so a Play that is asked for goes before questions of the script editor (`compiling` in `dart.ts`).
+- DDC gives a piece of code for each file. The editor keeps the pieces whose text is the same, so a change of one script is built in some 30 ms.
+- One script with an error stops the whole build, since the compiler makes one program of them all.
+
+In the script editor, `dart-answers.ts` turns the language server's answers into those that the other languages give. Good to know about that server:
+
+- It ignores changes of files that don't end in `.dart`. So the views of other languages are called `turning.ts.dart`, and the imports in the
+  text that it gets are changed to match. `Shown` counts all places over these changes.
+- It answers a question for fixes with those of the whole line. They are sorted out by the error that they belong to.
+- When asked for names twice, it drops the first question. So questions for names wait for each other.
+- Its fixes for a misspelled name only know what the script itself has made, so `#nearest` looks among all names that can stand there.
 
 ### What a node has are parts
 

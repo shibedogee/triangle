@@ -400,10 +400,10 @@ export async function newTimingTest(): Promise<void> {
 export async function newScript(attach = false, language?: Language): Promise<string | null> {
   const open = project.peek()!;
   const used = open.filesOfKind('script')[0]?.split('.').at(-1) as Language | undefined;
-  const ending = language ?? (used && ['ts', 'js', 'coffee'].includes(used) ? used : 'ts');
+  const ending = language ?? (used && ['ts', 'js', 'coffee', 'dart'].includes(used) ? used : 'ts');
   const node = attach ? active.peek() : null;
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  const path = await askName('New script', 'The ending .ts, .js or .coffee chooses the language', freePath('scripts/', base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee)$/.test(text.trim()) ? null : 'It has to end in .ts, .js or .coffee'));
+  const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath('scripts/', base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
   if (path === null) return null;
   await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
   if (node !== null) editNodesScript(node.id, path);
