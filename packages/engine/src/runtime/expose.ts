@@ -13,6 +13,7 @@ const metadataKey: symbol = (() => {
 export interface ExposeOptions {
   /** Shown instead of the field's name. */
   readonly label?: string;
+  /** The editor takes a comment above the field if this is missing. */
   readonly tooltip?: string;
   /** Fields with the same group are shown together under this heading. */
   readonly group?: string;

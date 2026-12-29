@@ -1,5 +1,3 @@
-import { expose, Node2D, Random, type RouteMap } from 'incline';
-
 /** Chicks that all run after the hero. */
 export default class Crowd extends Node2D {
   @expose({ type: 'prefab' }) chick = 'prefabs/chick.prefab';

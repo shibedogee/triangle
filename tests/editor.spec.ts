@@ -232,14 +232,15 @@ test('CoffeeScript is colored, completed, explained, checked and formatted like 
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
   await code.click();
   await page.keyboard.press('Control+a');
-  await page.keyboard.type("import { Node2D } from 'incline'\n\nexport default class Coin extends Node2D\nworth: 5\n\nonReady: ->\nreturn unless @posi");
+  await page.keyboard.type("export default class Coin extends Node2D\nworth: 5\n\nonReady: ->\nreturn unless @posi");
   // Lines after a class and a function are indented by themselves.
   await expect(code).toContainText('    return unless @posi');
   await page.locator('.cm-tooltip-autocomplete').getByText('position', { exact: true }).click();
-  // The name is imported, too.
+  // The names of Incline are there by themselves.
   await page.keyboard.type('.x > 1\nspeed = Rando');
   await page.locator('.cm-tooltip-autocomplete').getByText('Random', { exact: true }).click();
-  await expect(code).toContainText("import { Node2D, Random } from 'incline'");
+  await expect(code).toContainText('speed = Random');
+  await expect(code).not.toContainText('import');
   await page.keyboard.type('.range ');
   await expect(page.locator('.cm-tooltip b')).toContainText('min');
   await page.keyboard.type("1,2\nspeed.trim()");
@@ -261,9 +262,9 @@ test('the names of Incline have their colors in all three languages, and tags in
   await tab(page, 'Script');
   const code = page.locator('.cm-content');
   const scripts = [
-    ['TypeScript', 'ts', "import { expose, Node2D, Random } from 'incline';\n\nexport default class Coin extends Node2D {\n  @expose worth = 1;\n  visible = false;\n\n  override onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
-    ['JavaScript', 'js', "import { Node2D, Random } from 'incline';\n\nexport default class Coin extends Node2D {\n  static exposed = ['worth'];\n  worth = 1;\n  visible = false;\n\n  onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
-    ['CoffeeScript', 'coffee', "import { Node2D, Random } from 'incline'\n\nexport default class Coin extends Node2D\n  @exposed: ['worth']\n  worth: 1\n  visible: no\n\n  onReady: ->\n    @position.x = Random.range 1, @worth\n"],
+    ['TypeScript', 'ts', "export default class Coin extends Node2D {\n  @expose worth = 1;\n  visible = false;\n\n  override onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
+    ['JavaScript', 'js', "export default class Coin extends Node2D {\n  static exposed = ['worth'];\n  worth = 1;\n  visible = false;\n\n  onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
+    ['CoffeeScript', 'coffee', "export default class Coin extends Node2D\n  @exposed: ['worth']\n  worth: 1\n  visible: no\n\n  onReady: ->\n    @position.x = Random.range 1, @worth\n"],
   ] as const;
   for (const [language, ending, text] of scripts) {
     await page.getByRole('button', { name: language, exact: true }).click();
@@ -274,8 +275,8 @@ test('the names of Incline have their colors in all three languages, and tags in
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(text);
     await expect(code.locator('.cm-api-property')).toHaveText(['visible', 'position', 'x'], { timeout: 10_000 });
-    await expect(code.locator('.cm-api-class')).toHaveText(['Node2D', 'Random', 'Node2D', 'Random']);
-    await expect(code.locator('.cm-api-function')).toContainText([/^expose/, 'onReady', 'range']);
+    await expect(code.locator('.cm-api-class')).toHaveText(['Node2D', 'Random']);
+    await expect(code.locator('.cm-api-function')).toContainText(ending === 'ts' ? ['expose', 'onReady', 'range'] : ['onReady', 'range']);
     // The color of the grammar is outside of it.
     const colorOf = (word: string) => code.getByText(word, { exact: true }).last().evaluate((each) => getComputedStyle(each).color);
     expect(await colorOf('position')).toBe('rgb(154, 213, 236)');
@@ -286,11 +287,77 @@ test('the names of Incline have their colors in all three languages, and tags in
   await page.keyboard.press('Control+End');
   // A line that isn't finished keeps its colors, and so does the rest.
   await page.keyboard.type('    @scale.x = <-/>');
-  await expect(page.locator('.console .line.error')).toHaveText(/This is read as an HTML tag.*coin_coffee\.coffee:10:16/);
+  await expect(page.locator('.console .line.error')).toHaveText(/This is read as an HTML tag.*coin_coffee\.coffee:8:16/);
   await expect(code.locator('.cm-api-property')).toHaveText(['visible', 'position', 'x', 'scale', 'x']);
   await page.keyboard.press('Control+b');
   await expect(page.locator('.console .line.error').filter({ hasText: 'HTML tag' })).toHaveCount(2);
   await expect(page.getByText('JSX syntax extension')).toHaveCount(0);
+});
+
+test('scripts in all three languages have Incline without an import, and their ** comments describe their settings', async ({ page }) => {
+  const text = (value: object | string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
+  const node = (name: string, file: string) => ({ name, script: { file: `scripts/${file}`, props: { speed: 3 } } });
+  const project = await zip(new Map(Object.entries({
+    'project.triangle': text({ format: 1, name: 'No imports', version: '1.0', startScene: 'main.scene', display: { width: 1280, height: 720 }, rendering: { renderer: 'webgl2' } }),
+    'main.scene': text({ format: 1, name: 'Main', nodes: [{ name: 'MainCamera', camera: {} }, node('Typed', 'typed.ts'), node('Plain', 'plain.js'), node('Second', 'plain.js'), node('Coffee', 'coffee.coffee')] }),
+    'scripts/typed.ts': text('export default class Typed extends Node2D {\n  /** How fast it goes, in meters per second. */\n  @expose speed = 1;\n\n  override onReady(): void {\n    this.position.x = Calc.lerp(0, this.speed, 1);\n  }\n}\n'),
+    'scripts/plain.js': text("import { Calc, Node2D } from 'incline';\nimport { Debug as Log } from 'incline';\n\nexport default class Plain extends Node2D {\n  static exposed = ['speed'];\n\n  /** How far it goes. */\n  speed = 1;\n\n  onReady() {\n    this.position.x = Calc.lerp(0, this.speed, 1);\n    Log.log(`${this.name} is ready`);\n  }\n}\n"),
+    'scripts/coffee.coffee': text("class Audio\n  constructor: -> @loud = 7\n\nexport default class Coffee extends Node2D\n  @exposed: ['speed']\n\n  #** How often it turns.\n  speed: 1\n\n  onReady: ->\n    @position.x = Calc.lerp 0, @speed, 1\n    @position.y = new Audio().loud\n"),
+  })));
+  await page.goto(address);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open zip…' }).click();
+  await (await chooser).setFiles({ name: 'none.zip', mimeType: 'application/zip', buffer: Buffer.from(project) });
+
+  // What the comments say is the tooltip of the setting.
+  for (const [name, says] of [['Typed', 'How fast it goes, in meters per second.'], ['Plain', 'How far it goes.'], ['Coffee', 'How often it turns.']] as const) {
+    await item(page, name).click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+    await expect(page.locator(`.label[title^="${says}"]`)).toBeVisible({ timeout: 20_000 });
+  }
+
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await expect(page.locator('.console .line').first()).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-without-imports.png' });
+  for (const name of ['Typed', 'Plain', 'Second', 'Coffee']) await expect(async () => expect(await run(page, `scene.find("${name}").position.x`)).toBe('3')).toPass();
+  // A name that the script gives to something of its own is its own.
+  expect(await run(page, 'scene.find("Coffee").position.y')).toBe('7');
+  // Importing anyway is told once for the script, though two nodes have it, and only for the import that does nothing.
+  const lines = page.locator('.console .line').filter({ hasText: 'Engine classes are already imported, so this is ignored.' });
+  await expect(lines).toHaveCount(1);
+  await expect(lines).toContainText('plain.js:1');
+  await expect(lines).not.toHaveClass(/error|warn/);
+  await expect(page.locator('.console .line').filter({ hasText: 'Second is ready' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+});
+
+test('an empty script is offered every name of Incline, and a page lists them all', async ({ page }) => {
+  await create(page, 'Empty');
+  await tab(page, 'Script');
+  const code = page.locator('.cm-content');
+  for (const [language, ending] of [['TypeScript', 'ts'], ['JavaScript', 'js'], ['CoffeeScript', 'coffee']] as const) {
+    await page.getByRole('button', { name: language, exact: true }).click();
+    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/empty_${ending}.${ending}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chip[aria-selected=true]')).toContainText(`empty_${ending}`);
+    await code.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('Scen');
+    await expect(page.locator('.cm-tooltip-autocomplete').getByText('Scenes', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.locator('.cm-tooltip-autocomplete').getByText('Scenes', { exact: true }).click();
+    await expect(code).toHaveText('Scenes');
+    // The help is that of the engine.
+    await expect(page.getByText('const Scenes:')).toBeVisible();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+  }
+  await page.keyboard.press('Escape');
+  await page.getByText('All names of the engine').click();
+  await expect(code).toContainText('Every name of Incline');
+  await expect(code).toHaveAttribute('aria-readonly', 'true');
+  await page.screenshot({ path: 'test-results/pictures/editor-names.png' });
 });
 
 test('tiles that are painted are solid in the game', async ({ page }) => {
@@ -1159,11 +1226,13 @@ test('a light with shadows says that nothing blocks it, and gives an occluder to
   await item(page, 'Lamp').click();
   await expect(page.locator('.row', { hasText: 'Shadows' }).getByRole('checkbox')).toBeChecked();
   await expect(note).toBeHidden();
-  await item(page, 'Plates').click();
-  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeVisible();
-  await page.getByTitle('More about Occluder').click();
-  await page.getByRole('menuitem', { name: 'Remove' }).click();
-  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeHidden();
+  for (const [name, shade] of [['Plates', 'its solid tiles'], ['Stone', 'its picture']] as const) {
+    await item(page, name).click();
+    await expect(page.getByText(`Casts a shadow of ${shade}`)).toBeVisible();
+    await page.getByTitle('More about Occluder').click();
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    await expect(page.getByText(`Casts a shadow of ${shade}`)).toBeHidden();
+  }
   await item(page, 'Lamp').click();
   await expect(note).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-no-shade.png' });

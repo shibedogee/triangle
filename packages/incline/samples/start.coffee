@@ -1,5 +1,3 @@
-import { Button, Scenes } from 'incline'
-
 export default class Start extends Button
   text: 'Start'
 

@@ -2,7 +2,7 @@
 export interface ExposeOptions {
   /** Shown instead of the field's name. */
   readonly label?: string;
-  /** Explains the field when the mouse rests on it. */
+  /** Explains the field when the mouse rests on it. Without it, a comment above the field that begins with `**` does. */
   readonly tooltip?: string;
   /** Fields with the same group are shown together under this heading. */
   readonly group?: string;

@@ -67,6 +67,16 @@ test('files that nothing names can be left out', async () => {
   expect(files.has('scripts.js.map')).toBe(true);
 });
 
+test('a script that imports the engine anyway is noted, without a warning', async () => {
+  const { notes, warnings } = await run({
+    'main.scene': scene({ name: 'A', script: { file: 'a.js' } }, { name: 'B', script: { file: 'b.js' } }),
+    'a.js': `\n${SCRIPT}`,
+    'b.js': 'export default class B extends Node2D {}',
+  });
+  expect(notes).toEqual(['a.js:2: Engine classes are already imported, so this is ignored.']);
+  expect(warnings).toEqual([]);
+});
+
 test('one HTML file holds everything', async () => {
   const { files } = await run(
     { 'main.scene': scene({ name: 'A', script: { file: 'a.js' } }), 'a.js': SCRIPT, 'i.png': 'icon' },

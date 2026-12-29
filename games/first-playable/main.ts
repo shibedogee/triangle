@@ -1,6 +1,5 @@
+import { loadScript } from 'game:scripts';
 import { startGame, type Game, type RendererPreference } from 'triangle/player';
-
-const scripts = import.meta.glob('./scripts/*.ts');
 
 const names = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -34,11 +33,7 @@ async function start(renderer: RendererPreference | undefined): Promise<void> {
     game = await startGame({
       canvas,
       project: new URL('project.triangle', document.baseURI),
-      loadScript: async (path) => {
-        const load = scripts[`./${path}`];
-        if (load === undefined) throw new Error('There is no such script in this game');
-        return load();
-      },
+      loadScript,
       onError: show,
       ...(renderer && { renderer }),
     });

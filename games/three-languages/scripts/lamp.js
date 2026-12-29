@@ -1,4 +1,3 @@
-import { Audio, expose, ShaderEffect } from 'incline';
 import { Turning } from './turning';
 
 export default class Lamp extends Turning {

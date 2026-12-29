@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { Random } from 'incline';
 import { expect, test, vi } from 'vitest';
 import type { NodeDef } from 'triangle/files';
 import { STEP, startTestGame } from '../../engine/test/runtime/fakes.ts';
 import { createPhysicsWorld } from '../../engine/test/runtime/real-physics.ts';
-import Buddy from '../src/project/little-buddy/buddy.ts';
 import { FLOOR, IMAGES, LAYERS, nodes, WALL } from '../src/project/little-buddy/scene.ts';
+import { classesOf } from './built.ts';
+
+const scripts = await classesOf({ 'scripts/buddy.ts': readFileSync(new URL('../src/project/little-buddy/buddy.ts', import.meta.url), 'utf8') });
 
 /** How far his middle is above the ground when he stands. */
 const STANDING = 2.15;
@@ -16,7 +19,7 @@ async function start() {
     project: { display: { width: 800, height: 450 }, world: { pixelsPerMeter: 20, gravity: [0, 9.81] }, layers: LAYERS },
     images: Object.fromEntries(IMAGES.map((path) => [path, [64, 64]])),
     platform: { createPhysicsWorld },
-    scripts: { 'scripts/buddy.ts': Buddy },
+    scripts,
     nodes: nodes as readonly NodeDef[],
   });
   const { game, canvas } = started;

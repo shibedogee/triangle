@@ -1,5 +1,3 @@
-import { Input, Node2D } from 'incline';
-
 /** Opens and closes with the space bar. */
 export default class Gate extends Node2D {
   override onUpdate() {

@@ -29,6 +29,8 @@ const INCLINE = `const incline = globalThis[Symbol.for('triangle.incline')];\n${
 export interface Built {
   readonly loadScript: LoadScript;
   readonly warnings: readonly ScriptProblem[];
+  /** Imports of Incline that do nothing. */
+  readonly ignored: readonly ScriptProblem[];
   readonly places: Places;
 }
 
@@ -56,7 +58,7 @@ export function build(): Promise<Built> {
 async function run(open: OpenProject): Promise<Built> {
   isBuilding.value = true;
   try {
-    const { code, map, warnings } = await buildScripts({
+    const { code, map, warnings, ignored } = await buildScripts({
       esbuild: await esbuild(), scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, sourceMap: 'separate',
       read: async (path) => open.text(path),
     });
@@ -64,7 +66,7 @@ async function run(open: OpenProject): Promise<Built> {
     const { loadScript } = (await loadModule(code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map)) as { loadScript: LoadScript };
     problems.value = warnings;
     buildCount.value += 1;
-    return { loadScript, warnings, places };
+    return { loadScript, warnings, ignored, places };
   } catch (error) {
     if (error instanceof ScriptBuildError) problems.value = error.problems;
     throw error;

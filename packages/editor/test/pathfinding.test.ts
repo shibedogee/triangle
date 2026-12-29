@@ -1,15 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import CoffeeScript from 'coffeescript';
 import { expect, test } from 'vitest';
 import type { NodeDef } from 'triangle/files';
 import { SceneView, type ViewNode } from '../../engine/src/runtime/scene-view.ts';
 import { FakeRenderer, projectFile, STEP, startTestGame } from '../../engine/test/runtime/fakes.ts';
 import { createPhysicsWorld } from '../../engine/test/runtime/real-physics.ts';
 import baked from '../src/project/pathfinding/baked.json' with { type: 'json' };
-import Crowd from '../src/project/pathfinding/crowd.ts';
-import Gate from '../src/project/pathfinding/gate.ts';
-import guardScript from '../src/project/pathfinding/guard.coffee?raw';
 import { CHICK, nodes } from '../src/project/pathfinding/scene.ts';
+import { classesOf } from './built.ts';
 
 const LAYERS = ['Background', 'World', 'Entities', 'UI'].map((name, index) => ({ name, z: index * 10 }));
 const IMAGES = ['wall', 'pillar', 'floor', 'gate', 'flag', 'guard', 'hero', 'chick'].map((name) => `sprites/${name}.png`);
@@ -27,15 +25,9 @@ test('its mesh was baked from the walls as they are', async () => {
   else expect(baked).toEqual(now);
 });
 
-/** The guard as he runs in a game. Tests can't import CoffeeScript. */
-async function load(source: string): Promise<unknown> {
-  const incline = await import('incline');
-  const code = CoffeeScript.compile(source, { bare: true }).replace(/^import [^;]*;$/m, '').replace('export default', 'return');
-  return new Function('Navigation', 'Node2D', code)(incline.Navigation, incline.Node2D);
-}
+const scripts = await classesOf(Object.fromEntries(['hero.js', 'crowd.ts', 'gate.ts', 'guard.coffee'].map((name) => [`scripts/${name}`, readFileSync(new URL(`../src/project/pathfinding/${name}`, import.meta.url), 'utf8')])));
 
 async function start() {
-  const hero = (await import('../src/project/pathfinding/hero.js' as string)) as { default: unknown };
   const { game, canvas, errors } = await startTestGame({
     project: {
       layers: LAYERS, world: { pixelsPerMeter: 32, gravity: [0, 0] },
@@ -43,7 +35,7 @@ async function start() {
     },
     images: Object.fromEntries(IMAGES.map((path) => [path, [32, 32]])), platform: { createPhysicsWorld }, nodes,
     files: { 'prefabs/chick.prefab': JSON.stringify({ format: 1, name: 'Chick', node: CHICK }) },
-    scripts: { 'scripts/hero.js': hero.default, 'scripts/crowd.ts': Crowd, 'scripts/gate.ts': Gate, 'scripts/guard.coffee': await load(guardScript) },
+    scripts,
   });
   canvas.show(1280, 720);
   const find = (name: string) => game.scene.find(name)!;

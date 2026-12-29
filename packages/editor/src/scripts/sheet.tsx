@@ -16,7 +16,7 @@ import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
 import { codeState, EditorView, showNames, showProblems } from './code.ts';
 import { wanted } from './goto.ts';
-import { askNow, follow, isReady, problemsOf, unfollow } from './language.ts';
+import { askNow, follow, isReady, problemsOf, unfollow, withDocs } from './language.ts';
 import type { Fix, Found, Hover, OutlineEntry, Problem, TextEdit } from './protocol.ts';
 
 /** The files that have a tab. */
@@ -357,7 +357,7 @@ function About({ path }: { path: string | null }) {
   useEffect(() => {
     if (path === null || !isScript(path)) return setFields([]);
     let isOver = false;
-    exposedOf(path).then((list) => { if (!isOver) setFields(list); }, () => { if (!isOver) setFields([]); });
+    exposedOf(path).then((list) => withDocs(path, list)).then((list) => { if (!isOver) setFields(list); }, () => { if (!isOver) setFields([]); });
     return () => { isOver = true; };
   }, [path, buildCount.value]);
   const language = path === null ? '' : ({ TS: 'TypeScript', JS: 'JavaScript', CS: 'CoffeeScript', '{}': 'JSON' })[tagOf(path)];
@@ -367,9 +367,10 @@ function About({ path }: { path: string | null }) {
       <div class="scroll">
         <div style="padding: 10px 12px; display: grid; gap: 8px">
           {help === null ? <span class="mut">Put the cursor on a name to see what it is. Ctrl+Space lists what fits.</span> : <><span class="mono" style="white-space: pre-wrap; overflow-wrap: anywhere">{help.signature}</span>{help.docs !== '' && <span class="mut" style="white-space: pre-wrap">{help.docs}</span>}</>}
+          <span><a onClick={() => { openScript.value = 'incline/names.md'; }}>All names of the engine</a></span>
         </div>
         <div class="section"><span class="grow">Exposed to the inspector</span><span class="mono mut small">@expose</span></div>
-        {fields.map(({ name, options, first }) => <div key={name} class="row mono"><span class="label">{name}</span><span class="grow cut">{first === undefined ? '' : JSON.stringify(first)} {options.unit ?? ''}</span></div>)}
+        {fields.map(({ name, options, first }) => <div key={name} class="row mono" title={options.tooltip}><span class="label">{name}</span><span class="grow cut">{first === undefined ? '' : JSON.stringify(first)} {options.unit ?? ''}</span></div>)}
         {fields.length === 0 && <div class="row mut">None in this file.</div>}
         <div class="section">This file</div>
         <Row label="Language"><span>{language}</span></Row>

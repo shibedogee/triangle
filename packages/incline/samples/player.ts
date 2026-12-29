@@ -1,5 +1,3 @@
-import { Audio, Effects, Game, Input, Node2D, Physics, Scenes, Signal, expose } from 'incline';
-
 export default class Player extends Node2D {
   @expose speed = 6.9;
   @expose({ min: 0, max: 30, unit: 'N s' }) jumpForce = 15;

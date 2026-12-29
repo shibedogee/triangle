@@ -23,6 +23,8 @@ export function typeFiles(): Record<string, string> {
   for (const name of globSync('*.d.ts', { cwd: join(root, 'packages/incline/types') })) {
     files[`incline/${name}`] = read(`packages/incline/types/${name}`);
   }
+  // Not a type file, but it can be read in the same way.
+  files['incline/names.md'] = read('packages/incline/names.md');
   return files;
 }
 

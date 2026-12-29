@@ -5,22 +5,23 @@ import { buildScripts } from '../../scripts/src/index.ts';
 import { type Language, starterScript } from '../src/project/templates.ts';
 
 test('a new script extends the class of its node, and does something', () => {
-  expect(starterScript('ts', 'start', 'Button')).toBe(`import { Button, Debug } from 'incline';
-
-export default class Start extends Button {
+  expect(starterScript('ts', 'start', 'Button')).toBe(`export default class Start extends Button {
   override onClick() {
     Debug.log('Clicked');
   }
 }
 `);
-  expect(starterScript('js', 'name', 'TextInput')).toContain("import { Debug, TextInput } from 'incline';\n\nexport default class Name extends TextInput {\n  onSubmit(text) {\n    Debug.log(text);");
-  expect(starterScript('coffee', 'slider', 'Slider')).toBe(`import { Debug, Slider } from 'incline'
-
-export default class SliderScript extends Slider
+  expect(starterScript('js', 'name', 'TextInput')).toBe("export default class Name extends TextInput {\n  onSubmit(text) {\n    Debug.log(text);\n  }\n}\n");
+  expect(starterScript('coffee', 'slider', 'Slider')).toBe(`export default class SliderScript extends Slider
   onChange: ->
     Debug.log @value
 `);
-  expect(starterScript('ts', 'one')).toMatch(/^import \{ expose, Node2D \} from 'incline';\n\nexport default class One extends Node2D \{\n {2}@expose speed = 1;/);
+  expect(starterScript('ts', 'one')).toMatch(/^export default class One extends Node2D \{\n {2}@expose speed = 1;/);
+});
+
+test('a new script whose name is one of Incline gets another, so that it can use both', () => {
+  expect(starterScript('ts', 'debug', 'Button')).toMatch(/^export default class DebugScript extends Button/);
+  expect(starterScript('coffee', 'input')).toMatch(/^export default class InputScript extends Node2D/);
 });
 
 test('all of them can be built', async () => {

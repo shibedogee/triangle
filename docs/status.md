@@ -10,7 +10,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
-| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
+| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
@@ -40,7 +40,7 @@ Triangle is under MIT-0 (`LICENSE`).
 ## What was tested
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
-  drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
+  drives the built editor: change, undo, save and open again; a new script in each language; scripts in each language without an import, the log for one that imports anyway, completion of every name in an empty script, and `**` comments as tooltips in the inspector; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
@@ -68,7 +68,7 @@ All 13 sheets of the design are there. Tried in Chrome:
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
-- Script: completion, help, errors, outline, formatting and exposed fields, in all three languages.
+- Script: completion, help, errors, outline, formatting and exposed fields, in all three languages. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project, meters, which show the running game too. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
@@ -124,7 +124,7 @@ A new project doesn't ask for a script language, which the design still shows. T
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
-shadows, and the tiles cast them. The ball has no occluder on purpose: with one, the whole wall gets dark while the lamp is over it. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws

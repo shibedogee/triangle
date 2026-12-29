@@ -142,7 +142,7 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     }
   }
 
-  let built: BuiltScripts = { code: '', map: null, warnings: [], files: [] };
+  let built: BuiltScripts = { code: '', map: null, warnings: [], ignored: [], files: [] };
   try {
     built = await buildScripts({ ...options, scripts: [...scripts].sort(), read: readText });
     for (const { path, line, message } of built.warnings) {

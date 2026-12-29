@@ -1,9 +1,11 @@
 import CoffeeScript, { type Location, type SourceMap } from 'coffeescript';
 import type { BuildFailure, Message, OnLoadResult, PartialMessage, Plugin } from 'esbuild';
 import { faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
+import { ALREADY_IMPORTED, INCLINE_NAMES, needlessImport } from './incline.ts';
 import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
+export { INCLINE_NAMES } from './incline.ts';
 export { isScript } from './paths.ts';
 
 /** What is used of esbuild. In a browser it is `esbuild-wasm`, after its `initialize`. */
@@ -65,6 +67,8 @@ export interface BuiltScripts {
   /** For `sourceMap: 'separate'`. */
   readonly map: string | null;
   readonly warnings: readonly ScriptProblem[];
+  /** Imports of Incline that do nothing, since scripts have it anyway: the first in each script. Nothing is wrong with them. */
+  readonly ignored: readonly ScriptProblem[];
   /** The paths of all files that are in it. */
   readonly files: readonly string[];
 }
@@ -72,17 +76,23 @@ export interface BuiltScripts {
 const ENTRY = 'triangle:scripts';
 const NAMESPACE = 'project';
 const INCLINE = 'incline';
+/** A module with the names that scripts have without importing them. */
+const NAMES = 'names';
 const LOADERS = { ts: 'ts', js: 'js', mjs: 'js', json: 'json' } as const;
 
 /**
  * Makes one JavaScript module out of the scripts of a game, whichever of the three languages each
  * is written in. A script can import any other, also one in another language.
  *
+ * The names of Incline need no import. Where a script uses one that it hasn't made or imported itself, it
+ * gets the one of Incline.
+ *
  * Types are not checked, only taken out. That is the script editor's work.
  */
 export async function buildScripts(options: BuildOptions): Promise<BuiltScripts> {
   const { esbuild, scripts, sourceMap = 'none', minify = false } = options;
   const coffees = new Map<string, Coffee>();
+  const ignored = new Map<string, ScriptProblem>();
   try {
     const { outputFiles, warnings, metafile } = await esbuild.build({
       entryPoints: [ENTRY],
@@ -102,13 +112,15 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       keepNames: true,
       sourcemap: ({ none: false, inline: 'inline', separate: 'linked' } as const)[sourceMap],
       tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
-      plugins: [projectFiles(scripts, options, coffees)],
+      inject: [NAMES],
+      plugins: [projectFiles(scripts, options, coffees, ignored)],
     });
     const find = (ending: string) => outputFiles.find(({ path }) => path.endsWith(ending))?.text;
     return {
       code: find('.js')!,
       map: find('.map') ?? null,
       warnings: warnings.map(toProblem),
+      ignored: [...ignored.values()].sort((a, b) => (a.path < b.path ? -1 : 1)),
       files: Object.keys(metafile.inputs)
         .filter((input) => !input.startsWith(`${INCLINE}:`))
         .map((input) => input.slice(input.indexOf(':') + 1))
@@ -151,7 +163,7 @@ function placeIn(source: string, at: number): { line: number; column: number; te
 }
 
 /** Lets esbuild find and read the files of the project, wherever they are kept. */
-function projectFiles(scripts: readonly string[], { read, incline }: BuildOptions, coffees: Map<string, Coffee>): Plugin {
+function projectFiles(scripts: readonly string[], { read, incline }: BuildOptions, coffees: Map<string, Coffee>, ignored: Map<string, ScriptProblem>): Plugin {
   const known = new Map<string, Promise<string | null>>();
   const readOnce = (path: string): Promise<string | null> => {
     const text = known.get(path) ?? read(path);
@@ -171,7 +183,8 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
     name: 'triangle-project',
     setup(build) {
       build.onResolve({ filter: /.*/ }, async ({ path, importer, kind }) => {
-        if (kind === 'entry-point') return { path: ENTRY, namespace: NAMESPACE };
+        // esbuild asks for this one as if it was an entry, too.
+        if (kind === 'entry-point') return path === NAMES ? { path, namespace: INCLINE } : { path: ENTRY, namespace: NAMESPACE };
         if (path === 'incline') return typeof incline === 'string' ? { path: incline, external: true } : { path: 'incline', namespace: INCLINE };
         if (/^https?:/.test(path)) return { path, external: true };
         const isFromEntry = importer === ENTRY;
@@ -185,16 +198,32 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
         return { errors: [{ text: `There is no file ${wanted ?? path} in the project` }] };
       });
 
-      if (typeof incline !== 'string') build.onLoad({ filter: /.*/, namespace: INCLINE }, () => ({ contents: incline.code, loader: 'js' }));
+      build.onLoad({ filter: /.*/, namespace: INCLINE }, ({ path }) => {
+        if (path === NAMES) return { contents: `export { ${INCLINE_NAMES.join(', ')} } from '${INCLINE}';`, loader: 'js' };
+        return typeof incline === 'string' ? null : { contents: incline.code, loader: 'js' };
+      });
 
       build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async ({ path }) => {
         if (path === ENTRY) return { contents: entryCode(scripts), loader: 'js' };
         const source = await readOnce(path);
         if (source === null) return { errors: [{ text: `There is no file ${path} in the project` }] };
         const ending = path.slice(path.lastIndexOf('.') + 1);
-        if (ending === 'coffee') return compileCoffee(path, source, coffees);
+        if (ending === 'coffee') {
+          const compiled = compileCoffee(path, source, coffees);
+          const at = needlessImport((compiled.contents as string | undefined) ?? '');
+          if (at >= 0) {
+            const { line, column } = placeIn(compiled.contents as string, at);
+            const [row, from] = coffees.get(path)!.map.sourceLocation([line - 1, column - 1]) ?? [0, 0];
+            ignored.set(path, { path, line: row + 1, column: from + 1, message: ALREADY_IMPORTED, text: source.split('\n')[row]! });
+          }
+          return compiled;
+        }
         const loader = LOADERS[ending as keyof typeof LOADERS];
-        if (loader !== undefined) return { contents: source, loader };
+        if (loader !== undefined) {
+          const at = loader === 'json' ? -1 : needlessImport(source);
+          if (at >= 0) ignored.set(path, { path, message: ALREADY_IMPORTED, ...placeIn(source, at) });
+          return { contents: source, loader };
+        }
         return { errors: [{ text: `Scripts can only import scripts and .json files. Load ${path} with Assets` }] };
       });
     },

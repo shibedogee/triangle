@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import { noticesOf } from '../../packages/export/src/notices.ts';
+import { gameScripts } from './game-scripts.ts';
 
 /** Copies the files that the game loads by path into the build. While developing, Vite serves them. */
 function gameFiles(): Plugin {
@@ -33,5 +34,5 @@ export default defineConfig({
   // Relative addresses, so that the build works from any folder of a web server.
   base: './',
   build: { target: 'es2022' },
-  plugins: [gameFiles(), licenses],
+  plugins: [gameScripts(), gameFiles(), licenses],
 });

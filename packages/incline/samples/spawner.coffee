@@ -1,5 +1,3 @@
-import { Node2D, Random } from 'incline'
-
 export default class Spawner extends Node2D
   @exposed: ['interval', 'limit']
   interval: 2

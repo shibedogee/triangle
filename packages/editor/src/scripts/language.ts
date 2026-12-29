@@ -4,6 +4,7 @@ import { isScript } from '@triangle/scripts';
 import { kindOf } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project, toast } from '../state.ts';
+import type { ExposedField } from './build.ts';
 import { elementsByName, type Named, namedIn } from './names.ts';
 import type { Answer, Asked, Problem } from './protocol.ts';
 
@@ -146,6 +147,17 @@ export function follow(): void {
     console.error(error);
     toast('bad', 'The script editor can’t look things up', messageOf(error));
   });
+}
+
+/** Fields of a script with what the comments above them say, where the script gives no `tooltip`. */
+export async function withDocs(path: string, fields: readonly ExposedField[]): Promise<readonly ExposedField[]> {
+  const open = project.peek();
+  const names = fields.filter(({ options }) => options.tooltip === undefined).map(({ name }) => name);
+  // The types of the browser are large. They are only read if a comment is there to be found.
+  if (open === null || names.length === 0 || !open.paths.peek().some((each) => isScript(each) && /\/\*\*|#\*\*|###\*/.test(open.text(each) ?? ''))) return fields;
+  follow();
+  const docs = await askNow('fieldDocs', path, names);
+  return fields.map((field) => (docs[field.name] === undefined ? field : { ...field, options: { ...field.options, tooltip: docs[field.name]! } }));
 }
 
 export function unfollow(): void {

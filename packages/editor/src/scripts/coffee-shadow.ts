@@ -36,6 +36,25 @@ type Part = string | Word | Whole | readonly Part[];
 interface Word { readonly at: number; readonly word: string; readonly isCopy: boolean }
 interface Whole { readonly from: number; readonly to: number; readonly inside: Part }
 
+/** A comment that describes what is below it: `#** …`, `###** … ###`, and `###* … ###`, which CoffeeScript has always had. */
+interface Doc { readonly range: readonly [number, number]; readonly lines: readonly Word[]; readonly isLine: boolean }
+
+function docsOf(comments: readonly Tree[], source: string): readonly Doc[] {
+  const docs: Doc[] = [];
+  for (const { type, value, range: [from, to] } of comments) {
+    const isLine = type === 'CommentLine';
+    const stars = /^\**/.exec(value)![0].length;
+    // More of them are a line that someone has drawn.
+    if (stars !== 2 && (isLine || stars !== 1)) continue;
+    const line: Word = { at: from + (isLine ? 1 : 3) + stars, word: value.slice(stars).replaceAll('*/', '∗/'), isCopy: false };
+    const last = docs.at(-1);
+    // Lines right below each other are one comment.
+    if (isLine && last?.isLine && /^\r?\n[^\S\n]*$/.test(source.slice(last.range[1], from))) docs[docs.length - 1] = { range: [last.range[0], to], lines: [...last.lines, line], isLine };
+    else docs.push({ range: [from, to], lines: [line], isLine });
+  }
+  return docs;
+}
+
 /** What happens to the value of the last expression of a block. */
 type Sink = { readonly kind: 'none' } | { readonly kind: 'return' } | { readonly kind: 'set' | 'push'; readonly name: string };
 const NONE: Sink = { kind: 'none' };
@@ -242,7 +261,7 @@ const RESERVED = /^(?:default|class|new|delete|in|of|if|else|for|while|do|switch
 
 class Writer {
   readonly #source: string;
-  readonly #docs: readonly Tree[];
+  readonly #docs: readonly Doc[];
   /** Where the comments start that have been written before a value. */
   readonly #casts = new Set<number>();
   readonly #variables: Variables;
@@ -259,7 +278,7 @@ class Writer {
   constructor(source: string, tree: Tree, isScript: (js: string) => boolean) {
     this.#source = source;
     this.#isScript = isScript;
-    this.#docs = (tree.comments as Tree[]).filter(({ type, value }) => type === 'CommentBlock' && value.startsWith('*'));
+    this.#docs = docsOf(tree.comments, source);
     this.#variables = new Variables(tree.program, (node) => this.#docs.some(({ range }) => this.#isBefore(range[1], node.range[0])));
   }
 
@@ -280,7 +299,7 @@ class Writer {
 
   /** Comments with types or explanations. */
   #docsIn(from: number, to: number): Part {
-    return this.#docs.filter(({ range }) => range[0] >= from && range[1] <= to).map(({ range, value }) => ['/*', this.#word(range[0] + 3, value.replaceAll('*/', '* ')), '*/ ']);
+    return this.#docs.filter(({ range }) => range[0] >= from && range[1] <= to).map(({ lines }) => ['/**', this.#list(lines, '\n'), '*/ ']);
   }
 
   #declare(node: Tree): Part {

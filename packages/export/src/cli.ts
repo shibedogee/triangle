@@ -43,7 +43,7 @@ async function run(): Promise<void> {
   }
   const root = resolve(folder);
   const out = resolve(values.out ?? join(root, 'build/web'));
-  const { files, warnings, unused } = await exportGame({
+  const { files, warnings, notes, unused } = await exportGame({
     esbuild,
     source: openFolder(root, (name) => name.startsWith('.') || ['node_modules', 'dist', 'build'].includes(name)),
     engine: openFolder(join(import.meta.dirname, '../dist')),
@@ -54,6 +54,7 @@ async function run(): Promise<void> {
     ...(values['only-used'] === true && { onlyUsedFiles: true }),
     ...(values.debug === true && { debug: true }),
   });
+  for (const note of notes) console.log(note);
   for (const warning of warnings) console.warn(`Warning: ${warning}`);
   if (unused.length > 0) console.warn(`No file names these: ${unused.join(', ')}`);
 

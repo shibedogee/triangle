@@ -1,9 +1,10 @@
 /** Knows what scripts mean: TypeScript's language service for all three languages. It runs in the worker, and in tests. */
-import { NO_TAGS } from '@triangle/scripts';
+import { isScript, NO_TAGS } from '@triangle/scripts';
 import ts from 'typescript-js';
 import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs } from './coffee.ts';
 import { formatCoffee } from './coffee-format.ts';
 import { HELPERS } from './coffee-shadow.ts';
+import { headFor, type InclineName, namesIn } from './head.ts';
 import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
 
 const ROOT = '/project/';
@@ -14,6 +15,10 @@ const HELPERS_FILE = '/triangle-coffee.d.ts';
 interface File { text: string; version: number }
 const files = new Map<string, File>();
 const coffees = new Map<string, Reading>();
+/** The names of Incline, which are there without an import. */
+const incline = new Map<string, InclineName>();
+/** How long the line is that each script has before it in the service. See head.ts */
+const heads = new Map<string, number>();
 let version = 0;
 
 const isCoffee = (path: string): boolean => path.endsWith(COFFEE);
@@ -25,9 +30,17 @@ function put(name: string, text: string): void {
   if (files.get(name)?.text !== text) files.set(name, { text, version: (version += 1) });
 }
 
+/** A script, with the names of Incline. From here on, places are of the script alone, except in what the service gets and says. */
+function putScript(name: string, js: string): void {
+  const head = headFor(js, name.endsWith('.ts'), incline);
+  heads.set(name, head.length);
+  put(name, head + js);
+}
+const headOf = (name: string): number => heads.get(name) ?? 0;
+
 // CoffeeScript is asked about as JavaScript that is written for that. See coffee-shadow.ts
 
-function isScript(js: string): boolean {
+function isJavaScript(js: string): boolean {
   const file = ts.createSourceFile('a.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
   const hasTags = (node: ts.Node): boolean => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || ts.forEachChild(node, hasTags) === true;
   return (file as unknown as { readonly parseDiagnostics: readonly unknown[] }).parseDiagnostics.length === 0 && !(js.includes('<') && hasTags(file));
@@ -35,16 +48,16 @@ function isScript(js: string): boolean {
 
 function setCoffee(path: string, source: string): void {
   if (coffees.get(path)?.source === source) return;
-  const reading = read(source, isScript)!;
+  const reading = read(source, isJavaScript)!;
   coffees.set(path, reading);
   // If nothing can be understood, others go on with what was there before.
-  if (reading.shadow.js !== '' || !files.has(nameOf(path))) put(nameOf(path), reading.shadow.js);
+  if (reading.shadow.js !== '' || !files.has(nameOf(path))) putScript(nameOf(path), reading.shadow.js);
 }
 
 /** Puts the code of a cursor in the place of a script, until something else is asked about it. */
-function showCursor(path: string, { js }: Cursor): void { put(nameOf(path), js); }
+function showCursor(path: string, { js }: Cursor): void { putScript(nameOf(path), js); }
 function showScripts(): void {
-  for (const [path, { shadow }] of coffees) if (shadow.js !== '') put(nameOf(path), shadow.js);
+  for (const [path, { shadow }] of coffees) if (shadow.js !== '') putScript(nameOf(path), shadow.js);
 }
 
 const placeAt = (text: string, at: number): { line: number; column: number } => {
@@ -113,9 +126,11 @@ function check(path: string): Problem[] {
   if (!files.has(name)) return [];
   const service = serviceFor(path);
   const coffee = coffees.get(path);
+  const head = headOf(name);
   const all = [...(coffee === undefined ? service.getSyntacticDiagnostics(name) : []), ...service.getSemanticDiagnostics(name), ...service.getSuggestionDiagnostics(name).filter(({ reportsUnnecessary }) => reportsUnnecessary)];
-  const found = all.flatMap(({ start = 0, length = 1, messageText, code, category }): Problem[] => {
-    if (QUIET.has(code)) return [];
+  const found = all.flatMap(({ start: place = head, length = 1, messageText, code, category }): Problem[] => {
+    const start = place - head;
+    if (QUIET.has(code) || start < 0) return [];
     // Scripts can't install anything.
     const message = code === JSX ? NO_TAGS : ts.flattenDiagnosticMessageText(messageText, '\n').replace(/ Do you need to (?:install type definitions|change your target library)[\s\S]*$/, '');
     const severity = category === ts.DiagnosticCategory.Error ? 'error' : category === ts.DiagnosticCategory.Warning ? 'warning' : 'info';
@@ -177,7 +192,9 @@ function api(path: string): Asked['api']['output'] {
     const found = checker.getSymbolAtLocation(node);
     const symbol = found !== undefined && found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
     if (symbol === undefined || !isIncline(checker, symbol)) return;
-    const range = coffee === undefined ? { from: node.getStart(file), to: node.end } : toCoffee(coffee.shadow, node.getStart(file), node.text.length);
+    const start = node.getStart(file) - headOf(file.fileName);
+    if (start < 0) return;
+    const range = coffee === undefined ? { from: start, to: start + node.text.length } : toCoffee(coffee.shadow, start, node.text.length);
     // Some names are only in the JavaScript.
     if (range === null || (coffee !== undefined && coffee.source.slice(range.from, range.to) !== node.text)) return;
     const isValue = (symbol.flags & (ts.SymbolFlags.Property | ts.SymbolFlags.Accessor | ts.SymbolFlags.Method | ts.SymbolFlags.Function)) !== 0;
@@ -189,17 +206,29 @@ function api(path: string): Asked['api']['output'] {
   return { names: [...names.values()].sort((a, b) => a.from - b.from), unread: coffee?.leftOut ?? [] };
 }
 
+function fieldDocs(path: string, names: readonly string[]): Readonly<Record<string, string>> {
+  showScripts();
+  const program = serviceFor(path).getProgram()!;
+  const checker = program.getTypeChecker();
+  const file = program.getSourceFile(nameOf(path));
+  const script = file && checker.getSymbolAtLocation(file)?.exports?.get(ts.InternalSymbolName.Default);
+  if (script === undefined) return {};
+  const node = checker.getDeclaredTypeOfSymbol(script.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(script) : script);
+  return Object.fromEntries(names.map((name) => [name, textOf(node.getProperty(name)?.getDocumentationComment(checker)).trim()]).filter(([, docs]) => docs !== ''));
+}
+
 const preferences: ts.UserPreferences = { includeCompletionsForModuleExports: true, includeCompletionsWithInsertText: true, includeCompletionsWithClassMemberSnippets: true, includeCompletionsWithSnippetText: false, importModuleSpecifierPreference: 'shortest', importModuleSpecifierEnding: 'minimal', quotePreference: 'single', allowIncompleteCompletions: true };
 
-/** Everything of Incline is imported from `incline`, and not from one of its files. */
-const isInside = (source: string | undefined, file: string | undefined): boolean => source !== 'incline' && /^\/incline\/(?!index)/.test(file ?? source ?? '');
+/** Nothing of Incline has to be imported. If it has no such name here, the script has one of its own. */
+const isOfIncline = (source: string | undefined, file: string | undefined): boolean => source === 'incline' || /^\/incline\//.test(file ?? source ?? '');
 
 type Entries = { list: Completion[]; isMember: boolean };
 
 function entriesAt(path: string, name: string, at: number): Entries {
-  const found = serviceFor(path).getCompletionsAtPosition(name, at, preferences);
-  const list = (found?.entries ?? []).filter(({ name: each, source, data }) => !each.startsWith('__tri') && !isInside(source, data?.fileName)).map(({ name: each, kind, sortText, insertText, source, data }): Completion => ({
-    name: each, kind, sort: sortText, ...(insertText !== undefined && insertText !== each && { insert: insertText }), ...(source !== undefined && { source, data }),
+  const found = serviceFor(path).getCompletionsAtPosition(name, at + headOf(name), preferences);
+  // TypeScript also offers every word of a file with JavaScript as a "warning", and the head has many.
+  const list = (found?.entries ?? []).filter(({ name: each, kind, source, data }) => !each.startsWith('__tri') && !isOfIncline(source, data?.fileName) && !(kind === 'warning' && incline.has(each))).map(({ name: each, kind, sortText, insertText, source, data }): Completion => ({
+    name: each, kind: (kind === 'alias' && incline.get(each)?.kind) || kind, sort: sortText, ...(insertText !== undefined && insertText !== each && { insert: insertText }), ...(source !== undefined && { source, data }),
   }));
   return { list, isMember: found?.isMemberCompletion ?? false };
 }
@@ -214,7 +243,7 @@ function complete(path: string, at: number): Entries {
 const COFFEE_WORDS = 'and await break by catch class continue debugger default delete do else export extends false finally for from if import in instanceof is isnt loop new no not null of off on or own return super switch then this throw true try typeof undefined unless until when while yes yield'.split(' ');
 
 function completeCoffee(path: string, source: string, at: number): Entries {
-  const { key, value } = cursorsAt(source, at, isScript);
+  const { key, value } = cursorsAt(source, at, isJavaScript);
   const ask = (cursor: Cursor | null): Entries => {
     if (cursor === null) return { list: [], isMember: false };
     showCursor(path, cursor);
@@ -246,7 +275,8 @@ function coffeeEntry(entry: Completion): Completion[] {
 function asMethod(path: string, at: number, entry: Completion): Completion {
   const program = serviceFor(path).getProgram()!;
   let node: ts.Node = program.getSourceFile(nameOf(path))!;
-  for (let next: ts.Node | undefined = node; next !== undefined;) { node = next; next = ts.forEachChild(node, (child) => (child.pos < at && at <= child.end ? child : undefined)); }
+  const place = at + headOf(nameOf(path));
+  for (let next: ts.Node | undefined = node; next !== undefined;) { node = next; next = ts.forEachChild(node, (child) => (child.pos < place && place <= child.end ? child : undefined)); }
   while (!ts.isClassLike(node) && !ts.isSourceFile(node)) node = node.parent;
   if (!ts.isClassLike(node)) return entry;
   const method = program.getTypeChecker().getTypeAtLocation(node).getProperty(entry.name)?.valueDeclaration;
@@ -258,18 +288,18 @@ function asMethod(path: string, at: number, entry: Completion): Completion {
 function details(path: string, at: number, name: string, source?: string, data?: unknown): { signature: string; docs: string; edits: readonly TextEdit[] } | null {
   showScripts();
   const coffee = coffees.get(path);
-  const ask = (cursor: number): ts.CompletionEntryDetails | undefined => serviceFor(path).getCompletionEntryDetails(nameOf(path), cursor, name, {}, source, preferences, data as ts.CompletionEntryData | undefined);
+  const ask = (cursor: number): ts.CompletionEntryDetails | undefined => serviceFor(path).getCompletionEntryDetails(nameOf(path), cursor + headOf(nameOf(path)), name, {}, source, preferences, data as ts.CompletionEntryData | undefined);
   const answer = (found: ts.CompletionEntryDetails, cursor: Cursor | null): { signature: string; docs: string; edits: readonly TextEdit[] } => {
     const changes = (found.codeActions ?? []).flatMap((each) => each.changes).filter(({ fileName }) => fileName === nameOf(path)).flatMap(({ textChanges }) => textChanges);
-    const edits = cursor === null ? changes.map(plainEdit) : coffeeEdits(coffee!.source, cursor.js, changes, cursor.toSource) ?? [];
-    const signature = textOf(found.displayParts);
+    const edits = cursor === null ? plainEdits(path, changes) : coffeeEdits(path, coffee!.source, cursor.js, changes, cursor.toSource) ?? [];
+    const signature = signatureOf(found.displayParts);
     return { signature: cursor === null ? signature : asCoffee(signature), docs: docsOf(found.documentation, found.tags), edits };
   };
   if (coffee === undefined) {
     const found = ask(at);
     return found === undefined ? null : answer(found, null);
   }
-  const { key, value } = cursorsAt(coffee.source, at, isScript);
+  const { key, value } = cursorsAt(coffee.source, at, isJavaScript);
   for (const cursor of [key, value]) {
     if (cursor === null) continue;
     showCursor(path, cursor);
@@ -279,22 +309,42 @@ function details(path: string, at: number, name: string, source?: string, data?:
   return COFFEE_WORDS.includes(name) ? { signature: name, docs: '', edits: [] } : null;
 }
 
-const plainEdit = ({ span, newText }: ts.TextChange): TextEdit => ({ from: span.start, to: span.start + span.length, text: newText });
+/** What something is. That the names of Incline are imported is nothing that a script has to do with. */
+function signatureOf(parts: readonly ts.SymbolDisplayPart[] | undefined): string {
+  const text = textOf(parts);
+  const name = /\nimport ([$\w]+)$/.exec(text)?.[1];
+  return name !== undefined && incline.has(name) ? text.replace(/\nimport [$\w]+$/, '').replaceAll(/^\(alias\) /gm, '') : text;
+}
+
+const isImport = (code: string): boolean => /^\s*import\s/.test(code);
+
+function plainEdits(path: string, changes: readonly ts.TextChange[]): TextEdit[] {
+  const head = headOf(nameOf(path));
+  return changes.flatMap(({ span, newText }): TextEdit[] => {
+    const from = span.start - head;
+    if (from >= 0 && !(from === 0 && isImport(newText))) return [{ from, to: from + span.length, text: newText }];
+    // The first import of a script comes behind the head for TypeScript.
+    if (!isImport(newText)) return [];
+    const text = files.get(nameOf(path))!.text.slice(head);
+    return [{ from: 0, to: 0, text: `${newText.trim()}\n${/^(?:\s*(?:\n|$)|import\s)/.test(text) ? '' : '\n'}` }];
+  });
+}
 
 /** Changes of the JavaScript as changes of the CoffeeScript, or null if they can't be. */
-function coffeeEdits(source: string, js: string, changes: readonly ts.TextChange[], toSource: Cursor['toSource']): TextEdit[] | null {
-  const edits = changes.map(({ span, newText }): TextEdit | null => {
-    if (/^\s*import\s/.test(newText)) {
+function coffeeEdits(path: string, source: string, js: string, changes: readonly ts.TextChange[], toSource: Cursor['toSource']): TextEdit[] | null {
+  const edits = changes.map(({ span: { start: place, length }, newText }): TextEdit | null => {
+    const start = place - headOf(nameOf(path));
+    if (isImport(newText)) {
       const line = newText.trim().replace(/;$/, '');
       // Behind the last import, or else at the start, below comments.
-      const [last] = [...js.slice(0, span.start).matchAll(/^import [^;]*;/gm)].slice(-1);
+      const [last] = [...js.slice(0, Math.max(start, 0)).matchAll(/^import [^;]*;/gm)].slice(-1);
       const after = last && toSource(last.index, last[0].length);
       if (after) return { from: after.to, to: after.to, text: `\n${line}` };
       const top = /^(?:#(?!##).*\n)*/.exec(source)![0].length;
       return { from: top, to: top, text: `${line}\n${/^\s*(?:\n|$)/.test(source.slice(top)) ? '' : '\n'}` };
     }
     const text = newText.replace(/^this\./, '@');
-    const range = toSource(span.start, span.length);
+    const range = start < 0 ? null : toSource(start, length);
     return range === null || !/^(?:@?[$\w]+|await |[$\w\s,{}]*,[$\w\s,{}]*)$/.test(text) ? null : { ...range, text };
   });
   return edits.some((each) => each === null) ? null : (edits as TextEdit[]);
@@ -307,26 +357,30 @@ const asCoffee = (signature: string): string => signature.replace(/^(?:\(local v
 function locate(path: string, at: number): { name: string; at: number; back: (start: number, length: number) => { from: number; to: number } } | null {
   showScripts();
   const coffee = coffees.get(path);
-  if (coffee === undefined) return { name: nameOf(path), at, back: (start, length) => ({ from: start, to: start + length }) };
+  const head = headOf(nameOf(path));
+  if (coffee === undefined) return { name: nameOf(path), at: at + head, back: (start, length) => ({ from: start - head, to: start - head + length }) };
   const inJs = toJs(coffee.shadow, at);
-  return inJs === null ? null : { name: nameOf(path), at: inJs, back: (start, length) => toCoffee(coffee.shadow, start, length) ?? { from: at, to: at + 1 } };
+  return inJs === null ? null : { name: nameOf(path), at: inJs + head, back: (start, length) => toCoffee(coffee.shadow, start - head, length) ?? { from: at, to: at + 1 } };
 }
 
 function hover(path: string, at: number): Hover | null {
   const place = locate(path, at);
   const info = place && serviceFor(path).getQuickInfoAtPosition(place.name, place.at);
   if (!info) return null;
-  return { ...place!.back(info.textSpan.start, info.textSpan.length), signature: isCoffee(path) ? asCoffee(textOf(info.displayParts)) : textOf(info.displayParts), docs: docsOf(info.documentation, info.tags) };
+  return { ...place!.back(info.textSpan.start, info.textSpan.length), signature: isCoffee(path) ? asCoffee(signatureOf(info.displayParts)) : signatureOf(info.displayParts), docs: docsOf(info.documentation, info.tags) };
 }
 
-function toFound(fileName: string, { start, length }: ts.TextSpan): Found | null {
+function toFound(fileName: string, { start: place, length }: ts.TextSpan): Found | null {
+  const head = headOf(fileName);
+  const start = place - head;
+  if (start < 0) return null;
   if (fileName.startsWith('/incline/')) return { path: fileName.slice(1), from: start, to: start + length, line: placeAt(files.get(fileName)!.text, start).line + 1, text: '' };
   if (!fileName.startsWith(ROOT)) return null;
   const path = pathOf(fileName);
   const coffee = coffees.get(path);
   const range = coffee === undefined ? { from: start, to: start + length } : toCoffee(coffee.shadow, start, length);
   if (range === null) return null;
-  const text = coffee?.source ?? files.get(fileName)!.text;
+  const text = coffee?.source ?? files.get(fileName)!.text.slice(head);
   const { line } = placeAt(text, range.from);
   return { path, ...range, line: line + 1, text: text.split('\n')[line]!.trim() };
 }
@@ -348,9 +402,9 @@ function references(path: string, at: number): Found[] {
 function signature(path: string, at: number): Signature | null {
   showScripts();
   const coffee = coffees.get(path);
-  const cursor = coffee && cursorsAt(coffee.source, at, isScript).value;
+  const cursor = coffee && cursorsAt(coffee.source, at, isJavaScript).value;
   if (cursor) showCursor(path, cursor);
-  const help = cursor === null ? undefined : serviceFor(path).getSignatureHelpItems(nameOf(path), cursor?.at ?? at, {});
+  const help = cursor === null ? undefined : serviceFor(path).getSignatureHelpItems(nameOf(path), (cursor?.at ?? at) + headOf(nameOf(path)), {});
   const item = help?.items[help.selectedItemIndex];
   if (!help || item === undefined) return null;
   const active = Math.min(help.argumentIndex, item.parameters.length - 1);
@@ -363,7 +417,8 @@ function signature(path: string, at: number): Signature | null {
 function outline(path: string): OutlineEntry[] {
   showScripts();
   const name = nameOf(path);
-  const text = files.get(name)?.text;
+  const head = headOf(name);
+  const text = files.get(name)?.text.slice(head);
   if (text === undefined) return [];
   const coffee = coffees.get(path);
   const entries: OutlineEntry[] = [];
@@ -371,8 +426,8 @@ function outline(path: string): OutlineEntry[] {
     for (const each of node.childItems ?? []) {
       const span = each.nameSpan ?? each.spans[0];
       if (span === undefined || each.kind === 'alias') continue;
-      const from = coffee === undefined ? span.start : toCoffee(coffee.shadow, span.start, span.length)?.from;
-      if (from !== undefined && !entries.some((other) => other.from === from)) entries.push({ name: each.text, kind: each.kind, depth, line: placeAt(coffee?.source ?? text, from).line + 1, from });
+      const from = coffee === undefined ? span.start - head : toCoffee(coffee.shadow, span.start - head, span.length)?.from;
+      if (from !== undefined && from >= 0 && !entries.some((other) => other.from === from)) entries.push({ name: each.text, kind: each.kind, depth, line: placeAt(coffee?.source ?? text, from).line + 1, from });
       if (depth < 1 && ['class', 'interface', 'enum'].includes(each.kind)) visit(each, depth + 1);
     }
   };
@@ -384,7 +439,7 @@ const style: ts.FormatCodeSettings = { ...ts.getDefaultFormatCodeSettings('\n'),
 
 function format(path: string): TextEdit[] | null {
   if (isCoffee(path)) return formatCoffee(coffees.get(path)?.source ?? '');
-  return serviceFor(path).getFormattingEditsForDocument(nameOf(path), style).map(({ span, newText }) => ({ from: span.start, to: span.start + span.length, text: newText }));
+  return plainEdits(path, serviceFor(path).getFormattingEditsForDocument(nameOf(path), style));
 }
 
 function fixes(path: string, from: number, to: number, code: number): Fix[] {
@@ -393,12 +448,12 @@ function fixes(path: string, from: number, to: number, code: number): Fix[] {
   const coffee = coffees.get(path);
   const range = coffee === undefined ? { from, to } : rangeInJs(coffee.shadow, { from, to });
   if (range === null) return [];
-  return serviceFor(path).getCodeFixesAtPosition(name, range.from, range.to, [code], style, preferences)
+  return serviceFor(path).getCodeFixesAtPosition(name, range.from + headOf(name), range.to + headOf(name), [code], style, preferences)
     .filter(({ changes }) => changes.every(({ fileName }) => fileName === name))
     .flatMap(({ description, changes }): Fix[] => {
       const all = changes.flatMap(({ textChanges }) => textChanges);
-      if (coffee === undefined) return [{ title: description, edits: all.map(plainEdit) }];
-      const edits = coffeeEdits(coffee.source, coffee.shadow.js, all, (start, length) => toCoffee(coffee.shadow, start, length));
+      if (coffee === undefined) return [{ title: description, edits: plainEdits(path, all) }];
+      const edits = coffeeEdits(path, coffee.source, coffee.shadow.js, all, (start, length) => toCoffee(coffee.shadow, start, length));
       return edits === null ? [] : [{ title: description.replaceAll('this.', '@'), edits }];
     }).slice(0, 6);
 }
@@ -410,19 +465,23 @@ function update(changed: Readonly<Record<string, string | null>>): void {
       coffees.delete(path);
       version += 1;
     } else if (isCoffee(path)) setCoffee(path, text);
+    else if (isScript(path)) putScript(nameOf(path), text);
     else put(nameOf(path), text);
   }
 }
 
 export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input']) => Asked[K]['output'] } = {
   start: (types) => {
-    for (const [name, text] of Object.entries(types)) put(`/${name}`, text);
+    for (const [name, text] of Object.entries(types)) {
+      put(`/${name}`, text);
+      if (/^incline\/.*\.d\.ts$/.test(name)) for (const [each, about] of namesIn(text)) incline.set(each, about);
+    }
     put(HELPERS_FILE, HELPERS);
     return null;
   },
   update: (changed) => { update(changed); return null; },
   /** Another project. */
   clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); version += 1; return null; },
-  check, complete, details, api, hover, definition, references, signature, outline, format, fixes,
+  check, complete, details, api, fieldDocs, hover, definition, references, signature, outline, format, fixes,
   typeFile: (name) => files.get(`/${name}`)?.text ?? null,
 };

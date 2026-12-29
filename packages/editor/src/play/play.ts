@@ -46,12 +46,24 @@ let startedAt = 0;
 /** Goes up with each start and stop, so that a slow start notices that it isn't wanted any more. */
 let run = 0;
 
+/** The scripts that the console has told about an import that does nothing. */
+const told = new Set<string>();
+
 // The console
 
 export function log(level: LogLine['level'], text: string, place: Place | null = null): void {
   const last = logs.peek().at(-1);
-  if (last?.text === text && last.level === level) logs.value = [...logs.peek().slice(0, -1), { ...last, count: last.count + 1 }];
+  if (last?.text === text && last.level === level && last.place?.path === place?.path && last.place?.line === place?.line) logs.value = [...logs.peek().slice(0, -1), { ...last, count: last.count + 1 }];
   else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: startedAt === 0 ? 0 : (performance.now() - startedAt) / 1000, level, text, place, count: 1 }];
+}
+
+/** Imports of Incline are fine, but do nothing. Each start of the game tells it once for each script. */
+function logIgnored({ ignored }: Built): void {
+  for (const { path, line, column, message } of ignored) {
+    if (told.has(path)) continue;
+    told.add(path);
+    log('log', message, { path, line, column });
+  }
 }
 
 /** Shows a value as the browser's console would, but only some levels deep. */
@@ -108,6 +120,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
   const open = project.peek();
   if (open === null || state.peek() === 'starting') return;
   stop();
+  told.clear();
   backTo = physics ? 'Physics' : null;
   const own = (run += 1);
   batch(() => {
@@ -128,6 +141,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     if (own !== run) return;
     ({ places } = built);
     for (const { path, line, column, message } of built.warnings) log('warn', message, path === '' ? null : { path, line, column });
+    logIgnored(built);
     const host = await holderReady();
     // A canvas keeps the graphics API that it was used with first, so each start gets a new one.
     canvas = document.createElement('canvas');
@@ -266,6 +280,7 @@ export async function reload(): Promise<Built | null> {
   try {
     await running.reloadScripts(built.loadScript);
     log('log', 'Reloaded the scripts');
+    logIgnored(built);
   } catch (error) {
     reportError(error);
   }

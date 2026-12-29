@@ -1,4 +1,3 @@
-import { expose } from 'incline';
 import { Turning } from './turning.ts';
 
 export default class Wheel extends Turning {

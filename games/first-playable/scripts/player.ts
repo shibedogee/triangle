@@ -1,5 +1,3 @@
-import { Audio, expose, Input, Node2D, Physics } from 'incline';
-
 const IDLE = { x: 0, y: 0, width: 32, height: 56 };
 const RUN = [
   { x: 32, y: 0, width: 32, height: 56 },

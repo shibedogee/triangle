@@ -44,6 +44,8 @@ export interface ExportedGame {
   /** What to put on a web server, by path. */
   readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
   readonly warnings: readonly string[];
+  /** What is good to know, but nothing to change. */
+  readonly notes: readonly string[];
   /** Files of the project that nothing names. */
   readonly unused: readonly string[];
 }
@@ -92,7 +94,11 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
     ...(renderer === undefined ? [] : [`renderer: ${quote(renderer)}`]),
     ...(debug ? ['debug: true'] : []),
   ].map((setting) => `, ${setting}`).join('');
-  const done = { warnings: game.problems.map(({ message }) => message), unused: game.unused };
+  const done = {
+    warnings: game.problems.map(({ message }) => message),
+    notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
+    unused: game.unused,
+  };
 
   if (shape === 'html') {
     const { code, iconUrl } = await bundlePage({

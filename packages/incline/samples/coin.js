@@ -1,5 +1,3 @@
-import { Audio, Events, expose, Game, Node2D } from 'incline';
-
 export default class Coin extends Node2D {
   @expose({ min: 1, max: 10 }) worth = 1;
 
