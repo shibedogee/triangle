@@ -241,8 +241,16 @@ A script extends the class of its node, and has its properties as its own. `onCl
 
 What is different: only TypeScript can be told with `<Label>` what `find` returns, and it wants a `!` for
 "it is there". In the editor `<Label>` can be left out, because the editor knows the elements of the
-project's scenes by name, and completes `text` and `clicked` in all three languages. JavaScript and
-CoffeeScript have no way to say it, so for an element that a script has made they complete what a `Node2D` has.
+project's scenes by name, and completes `text` and `clicked` in all three languages. For an element that a
+script has made, JavaScript and CoffeeScript can say it in a comment:
+
+    // JavaScript
+    /** @type {Label} */
+    const score = this.scene.find('Score');
+
+    # CoffeeScript
+    ###* @type {Label} ###
+    score = @scene.find 'Score'
 
 - `new Button()` makes one, and `add` puts it in the scene: `this.add(new Label('Score')).text = '0'`.
 - Settings can be fields of the class, in all three languages: `text = 'Start'`, or `text: 'Start'` in CoffeeScript.
@@ -321,10 +329,11 @@ What is different:
 | Fields for the inspector | `@expose speed = 5`, or `static exposed` | the same | `@exposed: ['speed']` and `speed: 5`. It has no decorators. |
 | Settings of such a field | `@expose({ min: 0, max: 9 }) speed = 5` | the same | `@exposed: { speed: { min: 0, max: 9 } }` |
 | Changing what every node has, such as `visible` or `z`, in the class body | `visible = false` | the same | `visible: false` |
-| Saying what `find` returns | `find<Label>('Coins')` | It can't be said, and works without | It can't be said, and works without |
+| Saying what `find` returns | `find<Label>('Coins')` | With `/** @type {Label} */` before the variable, if you like | With `###* @type {Label} ###` before the variable, if you like |
 | Private fields, `#hits` | yes | yes | No: `#` starts a comment. |
 | `get` and `set` in a class | yes | yes | No. It can use those of the engine and of other scripts. |
-| Types | Written in the script. Building only takes them out. | From comments (`/** @type … */`), if you like | None |
+| Types | Written in the script. Building only takes them out. | From comments (`/** @type … */`), if you like | From comments (`###* @type … ###`), if you like |
+| What may be null, such as the result of `find` | The script editor wants a check or a `!` | It doesn't ask | It doesn't ask |
 | `await this.wait(1)` | in a method marked `async` | the same | In any method: `await @wait 1` |
 
 The same in all three, though it may look otherwise:
@@ -337,7 +346,9 @@ The same in all three, though it may look otherwise:
 - The inspector goes by the first value of a field and by `type` in its settings, not by a type that
   is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
   `@expose({ type: 'node' })`.
-- Building a game doesn't stop at type errors. `tsc` finds them, and the script editor will.
+- Building a game doesn't stop at type errors. The script editor finds them, in all three languages, and so
+  does `tsc` in TypeScript and JavaScript.
+- The parameters of hooks need no types: the script editor knows that the `dt` of `onUpdate` is a number.
 
 Good to know for CoffeeScript:
 
@@ -345,9 +356,17 @@ Good to know for CoffeeScript:
   the node in them.
 - In a class body, `speed: 5` makes a field. `speed = 5` only makes a variable, which `@speed`
   doesn't find.
-- When the type checker reads the compiled code, it reports fields from a class body as unknown
-  ("Property 'interval' does not exist", TS2339), though they work. The script editor has to
-  leave that message out for CoffeeScript.
+- Types go into block comments with a star. TypeScript reads them, so the script editor does too:
+
+      ###* @type {Enemy | null} ###
+      target: null
+
+      ###* @param {number} amount ###
+      hurt: (amount) -> @health -= amount
+
+- The script editor does the same for all three languages: colors, completion with imports, help, errors, fixes,
+  renaming, finding uses and formatting. A script in CoffeeScript can only be formatted when it has no mistake in its
+  grammar, because spaces mean something there. `tsc` can't read CoffeeScript, so outside the editor nothing checks it.
 
 The same three lines in each language:
 
@@ -431,5 +450,5 @@ New:
 - Left out on purpose: networking (scripts can use the browser's `fetch` and `WebSocket`),
   translation of texts, and pictures that bend with bones.
 - `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.
-- The CoffeeScript sample isn't checked by `tsc`. `packages/scripts/test` runs scripts in all three
-  languages.
+- The CoffeeScript samples aren't checked by `tsc`, but by `packages/editor/test/coffee-answers.test.ts`, with what
+  the script editor uses. `packages/scripts/test` runs scripts in all three languages.

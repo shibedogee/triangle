@@ -220,6 +220,41 @@ test('mistakes in scripts are found while typing', async ({ page }) => {
   await expect(page.locator('.console .line.error')).toContainText('"jump_x"');
 });
 
+test('CoffeeScript is colored, completed, explained, checked and formatted like the other languages', async ({ page }) => {
+  await create(page, 'Empty');
+  await tab(page, 'Script');
+  await page.getByRole('button', { name: 'CoffeeScript', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('scripts/coin.coffee');
+  await page.keyboard.press('Enter');
+  const code = page.locator('.cm-content');
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await code.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type("import { Node2D } from 'incline'\n\nexport default class Coin extends Node2D\nworth: 5\n\nonReady: ->\nreturn unless @posi");
+  // Lines after a class and a function are indented by themselves.
+  await expect(code).toContainText('    return unless @posi');
+  await page.locator('.cm-tooltip-autocomplete').getByText('position', { exact: true }).click();
+  // The name is imported, too.
+  await page.keyboard.type('.x > 1\nspeed = Rando');
+  await page.locator('.cm-tooltip-autocomplete').getByText('Random', { exact: true }).click();
+  await expect(code).toContainText("import { Node2D, Random } from 'incline'");
+  await page.keyboard.type('.range ');
+  await expect(page.locator('.cm-tooltip b')).toContainText('min');
+  await page.keyboard.type("1,2\nspeed.trim()");
+  await expect(page.locator('.console .line.error')).toContainText("'trim' does not exist on type 'number'");
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type('speed   +=1');
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Format' }).click();
+  await expect(code).toContainText('speed = Random.range 1, 2');
+  await expect(code).toContainText('speed += 1');
+  // Words of the language that were plain text before.
+  const colorOf = (word: string) => code.getByText(word, { exact: true }).first().evaluate((each) => getComputedStyle(each).color);
+  expect(await colorOf('unless')).toBe(await colorOf('class'));
+  expect(await colorOf('unless')).not.toBe(await code.evaluate((each) => getComputedStyle(each).color));
+  if (process.env.PICTURE !== undefined) await page.screenshot({ path: process.env.PICTURE });
+});
+
 test('tiles that are painted are solid in the game', async ({ page }) => {
   await create(page, 'Top-down');
   await page.keyboard.press('Control+Shift+A');

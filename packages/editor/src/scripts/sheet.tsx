@@ -87,7 +87,7 @@ export function ScriptSheet() {
             </span>
           ))}
           <span class="grow" />
-          <Button small disabled={path === null || path.endsWith('.coffee') || isTypes(path)} title="Shift+Alt+F" onClick={() => void formatNow()}>Format</Button>
+          <Button small disabled={path === null || isTypes(path)} title="Shift+Alt+F" onClick={() => void formatNow()}>Format</Button>
           <Button small disabled={isBuilding.value} title="Ctrl+B" onClick={() => void buildNow()}>{isBuilding.value ? 'Building…' : 'Build'}</Button>
         </div>
         <div style="flex: 1; min-height: 0; background: var(--well)">{path === null || (!isTypes(path) && !open.paths.value.includes(path)) ? <Empty title="No script is open"><Button onClick={() => void newScript()}>New script</Button></Empty> : <Code key={path} path={path} />}</div>
@@ -236,13 +236,15 @@ async function quickFix(path: string, problem?: Problem, at?: Element): Promise<
   openMenu(at ?? { x: box?.left ?? 400, y: (box?.bottom ?? 300) + 4 }, fixes.map(({ title, edits }): MenuEntry => ({ label: title, run: () => applyEdits(edits) })));
 }
 
-async function formatNow(): Promise<void> {
+async function formatNow(isSaving = false): Promise<void> {
   const { path } = current ?? {};
-  if (path === undefined || isTypes(path) || path.endsWith('.coffee')) return;
-  applyEdits(await askNow('format', path));
+  if (path === undefined || isTypes(path)) return;
+  const edits = await askNow('format', path);
+  if (edits !== null) applyEdits(edits);
+  else if (!isSaving) toast('info', 'The script can be formatted once its mistakes are fixed');
 }
 
-beforeSave.push(async () => { if (formatOnSave.peek() && current !== null && workspace.peek() === 'Script') await formatNow(); });
+beforeSave.push(async () => { if (formatOnSave.peek() && current !== null && workspace.peek() === 'Script') await formatNow(true); });
 
 async function buildNow(): Promise<void> {
   const built = await build().catch(() => null);
@@ -252,7 +254,7 @@ async function buildNow(): Promise<void> {
 
 addCommands(
   { id: 'script.build', title: 'Script: Build', key: 'Ctrl+B', always: true, enabled: () => project.value !== null, run: buildNow },
-  { id: 'script.format', title: 'Script: Format', key: 'Alt+Shift+F', always: true, enabled: inScripts, run: formatNow },
+  { id: 'script.format', title: 'Script: Format', key: 'Alt+Shift+F', always: true, enabled: inScripts, run: () => formatNow() },
   { id: 'script.find', title: 'Script: Find in files', key: 'Ctrl+Shift+F', always: true, enabled: () => project.value !== null, run: () => { workspace.value = 'Script'; tab.value = 'Find'; if (view.bottom.value === 0) view.bottom.value = 220; requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#find-in-files')?.focus()); } },
   { id: 'script.definition', title: 'Script: Go to definition (F12)', enabled: inScripts, run: () => goToDefinition(openScript.peek()!) },
   { id: 'script.uses', title: 'Script: Find all uses (Shift+F12)', enabled: inScripts, run: () => findUses(openScript.peek()!) },
@@ -362,7 +364,7 @@ function About({ path }: { path: string | null }) {
         {fields.length === 0 && <div class="row mut">None in this file.</div>}
         <div class="section">This file</div>
         <Row label="Language"><span>{language}</span></Row>
-        <Row label="On Ctrl+S"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }} title="Not for CoffeeScript">Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
+        <Row label="On Ctrl+S"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }}>Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
         <div class="section">New script</div>
         <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript']] as const).map(([ending, title]) => <Button key={ending} small onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
         <div class="row mut">A script can import one in another language.</div>

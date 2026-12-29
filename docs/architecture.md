@@ -111,6 +111,22 @@ is written in, and `game.reloadScripts` puts new code into a game that is runnin
   (`Author`). That gives errors their place, and ends what old code has left behind.
 - A script that throws is reported with its file, node and hook. The game goes on.
 
+### CoffeeScript gets TypeScript's answers
+
+The script editor asks TypeScript's language service in a worker (`packages/editor/src/scripts/answers.ts`), which
+reads TypeScript and JavaScript. For CoffeeScript, `coffee-shadow.ts` writes the syntax tree of its compiler as
+JavaScript that is made for TypeScript to understand, with the place of each word, and nothing ever runs it. The
+compiler's own output, which the game runs, won't do: its fields come after the class, its loops count,
+and its comments with types move.
+
+- The compiler stops at the first mistake. `coffee.ts` leaves out that line and reads the script again, so all
+  mistakes are found, and the rest of the script still has its help.
+- `coffeescript.ts` colors, indents and folds without reading the whole script. Its test compares its colors
+  with the compiler's own words, over a file with all of the syntax.
+- `coffee-format.ts` moves spaces only where the compiled JavaScript stays the same.
+- The editor bundles CoffeeScript's files for Node. In those that npm has for browsers, the classes have lost their
+  names, which the syntax tree is made of.
+
 ### What a node has are parts
 
 `runtime/parts.ts` lists the parts of a node (`sprite`, `body`, `light` …), each with a check for files

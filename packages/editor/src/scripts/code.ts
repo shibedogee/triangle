@@ -120,7 +120,9 @@ const signatures = (path: string): Extension => [
     const typed = transactions.some((each) => each.isUserEvent('input'));
     const { head } = view.state.selection.main;
     const last = view.state.sliceDoc(head - 1, head);
-    if (!isShown && !(typed && (last === '(' || last === ',' || last === ')'))) return;
+    // CoffeeScript calls without parentheses: `Random.range 1, 2`.
+    const isCall = path.endsWith('.coffee') && /[\w$)\]?] $/.test(view.state.sliceDoc(head - 2, head));
+    if (!isShown && !(typed && (isCall || last === '(' || last === ',' || last === ')'))) return;
     void askNow('signature', path, head).then((value) => {
       if (view.state.selection.main.head !== head) return;
       if (value === null && !isShown) return;

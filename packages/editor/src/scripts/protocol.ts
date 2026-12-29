@@ -30,7 +30,8 @@ export interface Asked {
   references: { input: [path: string, at: number]; output: readonly Found[] };
   signature: { input: [path: string, at: number]; output: Signature | null };
   outline: { input: [path: string]; output: readonly OutlineEntry[] };
-  format: { input: [path: string]; output: readonly TextEdit[] };
+  /** Null if a mistake keeps the script from being read. */
+  format: { input: [path: string]; output: readonly TextEdit[] | null };
   fixes: { input: [path: string, from: number, to: number, code: number]; output: readonly Fix[] };
   /** The text of one of Incline's own type files. */
   typeFile: { input: [name: string]; output: string | null };

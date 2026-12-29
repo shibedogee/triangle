@@ -5,6 +5,7 @@ declare module 'coffeescript' {
     readonly sourceMap?: boolean;
     readonly sourceFiles?: readonly string[];
     readonly generatedFile?: string;
+    readonly ast?: boolean;
   }
   /** Lines and columns count from 0. */
   export interface Location {
@@ -12,9 +13,22 @@ declare module 'coffeescript' {
     readonly first_column: number;
     readonly last_line: number;
     readonly last_column: number;
+    readonly range?: readonly [number, number];
+  }
+  /** Of the syntax tree. `range` counts letters from the start. */
+  interface TreeNode {
+    readonly type: string;
+    readonly range: readonly [number, number];
+    // The compiler has no types for its nodes.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    readonly [key: string]: any;
   }
   const CoffeeScript: {
     compile(source: string, options: CompileOptions & { readonly sourceMap: true }): { js: string; v3SourceMap: string };
+    compile(source: string, options: CompileOptions & { readonly ast: true }): TreeNode;
+    compile(source: string, options: CompileOptions): string;
+    /** `generated` ones, such as the brackets of a call without any, aren't in the source. */
+    tokens(source: string): (readonly [kind: string, value: string, place: Location & { readonly range: readonly [number, number] }, ...rest: unknown[]] & { readonly generated?: boolean })[];
   };
   export default CoffeeScript;
 }

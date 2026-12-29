@@ -11,7 +11,8 @@ double = (amount) -> amount * 2
 halve = (amount = 1, { by: part = 2, rest... }, others...) => amount / part
 
 # Values
-values = [1, 0x1F, 0b101, 0o17, 1_000, 1.5e-3, .5, 10n, Infinity, NaN, null, undefined]
+values = [1, 0x1F, 0b101, 0o17, 1_000, 1.5e-3, .5, Infinity, NaN, null, undefined]
+large = 10n
 answers = [true, false, yes, no, on, off]
 texts = ['it\'s', "a #{values[0] + { a: "deep #{1}" }.a} b", '''one
   two''', """three #{double 4}
@@ -27,7 +28,7 @@ settings =
   "made #{limit}": 2
   [limit]: 3
   if: 4
-  nested: { a: 1, double, @this... }
+  nested: { a: 1, double, values... }
   act: (x) -> x
 
 # Operators
@@ -43,7 +44,8 @@ c = ~a & b | a ^ 1 << 2 >> 1 >>> 1
 c = 0 < a < 10
 c = a in values or a not in values
 c = 'name' of settings or 'name' not of settings
-c = settings instanceof Object or settings not instanceof Array
+c = settings instanceof Object
+c = settings not instanceof Array
 c = typeof a
 c = a ? b
 c = a?
@@ -52,7 +54,6 @@ part = values[1..2].concat values[...2], values[1..], values[..]
 values[0..1] = [3, 4]
 settings.nested?.a?.toFixed?(2)
 settings?['name']?.length
-String::shout = -> @toUpperCase() + '!'
 
 # Taking apart
 [first, second..., last] = values
@@ -101,7 +102,7 @@ do (a) => a
 
 # Mistakes
 try
-  double()
+  double 2
 catch error
   throw new Error "no: #{error.message}"
 finally
@@ -125,6 +126,7 @@ values
   .filter (each) => each > 1
 
 class Plain
+Plain::shout = -> 'a' + '!'
 class Point
   constructor: (@x = 0, @y = 0) ->
   length: -> Math.sqrt @x ** 2 + @y ** 2
@@ -146,11 +148,11 @@ export default class Everything extends Node2D
     super()
     { x, y } = @position
     @every 2, => @step x, y
-    @body.onContact ({ other }) => @destroy() if other.name is 'Door'
+    @body.onContact (other) => @destroy() if other.name is 'Door'
     return
 
   onUpdate: (dt) ->
-    @x += @speed * dt * secret
+    @position.x += @speed * dt * secret
     this.rotation = @constructor.made
 
   step: (x, y) -> [x, y] = [y, x]
