@@ -85,7 +85,8 @@ The developer used it in Firefox on WebGPU, with a real graphics card, and expor
 
 In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
 in Chrome, particles on the graphics card look the same as the others (`tests/render/particles.ts`), and the
-"Lights" and "Fireworks" templates draw and play.
+"Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged with the Pose tool, and
+he was picked up, swung, thrown against a wall, and got up.
 
 Never tried: Safari, a screen to touch, and a large project.
 
