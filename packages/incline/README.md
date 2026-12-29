@@ -183,8 +183,9 @@ In TypeScript, `find` can return null, so the second line needs a `!` after `fin
 A character is a node with a node for each part. An arm is below the body, a hand is below the arm, and
 each turns around its own place, which is its joint. `drawsAsOne` on the character keeps its parts together
 when they are drawn: it is sorted among the others as one, by its `z` or its height, and the `z` of its
-parts only counts among them. The editor shows its bones, and has a tool to pose it. A script turns a part
-like any node. TypeScript wants to be told with `!` that the part is there:
+parts only counts among them. In the editor, the Bones tool makes one: it attaches pictures to each other,
+moves their joints and poses them. A script turns a part like any node. TypeScript wants to be told with
+`!` that the part is there:
 
     // TypeScript
     this.find('Body/Arm')!.rotation = 0.5;

@@ -64,8 +64,8 @@ export interface Poser {
   readonly show: (nodes: readonly EditNode[]) => readonly EditNode[];
   readonly edit: (nodes: readonly EditNode[], change: (nodes: readonly EditNode[]) => readonly EditNode[]) => readonly EditNode[];
 }
-/** scene/timeline.ts sets this when it is loaded. */
-export const poser: { now: ReadonlySignal<Poser | null> } = { now: signal(null) };
+/** scene/timeline.ts sets `now` when it is loaded. While `resting`, everything is shown and changed as the file says. */
+export const poser: { now: ReadonlySignal<Poser | null>; readonly resting: Signal<boolean> } = { now: signal(null), resting: signal(false) };
 
 /** The open scene as its file says. */
 export const written = computed((): SceneModel | null => sceneDoc.value?.value.value ?? null);
@@ -198,19 +198,22 @@ export function moveNodes(ids: readonly string[], parent: string | null, index: 
   const stray = moved.find((node) => placing.holder(model.nodes, parent, node) !== parent);
   if (stray !== undefined) return toast('warn', `${stray.def.name} can’t go there`, 'Elements of the user interface are on the screen. Below them, only other elements can be seen, and nothing that is in the world.');
   for (const node of moved) for (const { node: below } of walk([node])) if (below.id === parent) return;
-  const siblings = parent === null ? model.nodes : findNode(model.nodes, parent)!.children;
+  editNodes('Move in tree', (nodes) => relocated(nodes, moved, parent, index));
+}
+
+/** The nodes with some of them below another one, still where they are in the world. */
+export function relocated(nodes: Nodes, moved: Nodes, parent: string | null, index: number): Nodes {
+  const siblings = parent === null ? nodes : findNode(nodes, parent)!.children;
   const before = siblings.slice(0, index).filter(({ id }) => moved.some((node) => node.id === id)).length;
-  editNodes('Move in tree', (nodes) => {
-    const rest = removeNodes(nodes, new Set(moved.map(({ id }) => id)));
-    const taken = childNames(rest, parent);
-    const placed = moved.map((node) => {
-      const name = freeName(node.def.name, taken);
-      taken.push(name);
-      const def = keepPlace(node, parent);
-      return name === node.def.name && def === node.def ? node : { ...node, def: { ...def, name } };
-    });
-    return keepNames(nodes, insertNodes(rest, parent, index - before, placed));
+  const rest = removeNodes(nodes, new Set(moved.map(({ id }) => id)));
+  const taken = childNames(rest, parent);
+  const placed = moved.map((node) => {
+    const name = freeName(node.def.name, taken);
+    taken.push(name);
+    const def = keepPlace(node, parent);
+    return name === node.def.name && def === node.def ? node : { ...node, def: { ...def, name } };
   });
+  return keepNames(nodes, insertNodes(rest, parent, index - before, placed));
 }
 
 /** The viewport knows where nodes are and what is shown below what, and sets this. */

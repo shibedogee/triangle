@@ -24,6 +24,8 @@ export interface LoadedFont {
 export interface AssetSources {
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
+  /** Told about each image that was loaded from a file. */
+  readonly onImage?: (texture: Texture, image: TextureSource) => void;
   readonly loadScript: LoadScript;
   readonly loadFont: (family: string, bytes: ArrayBuffer) => Promise<LoadedFont>;
   readonly loadSound: (path: string) => Promise<void>;
@@ -230,6 +232,7 @@ export class Assets {
     try {
       if (this.#destroyed) throw new Error(`${path} was still loading when the game ended`);
       const texture = this.#renderer.createTexture(image, { filter: this.#options.filter });
+      this.#sources.onImage?.(texture, image);
       // The names of its parts and its animations are in a file beside it.
       const sheet = path.replace(/\.[^.]+$/, '.sheet');
       this.#paths.set(texture, path);

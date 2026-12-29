@@ -1,21 +1,39 @@
 /** What the mouse does in the picture of the scene. */
-import { signal, type Signal } from '@preact/signals';
+import { batch, effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, invert } from 'triangle/editor';
 import type { NodeDef } from 'triangle/files';
 import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts';
-import { active, dockTab, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
+import { active, dockTab, duplicateSelected, editNodes, poser, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
 import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { addPoint, pathHandles } from './path-tool.ts';
-import { poseHandles, settled, startPosing } from './pose-tool.ts';
+import { boneHandles, settled, startLinking, startPosing } from './bone-tool.ts';
+import { charactersIn } from './bones.ts';
 import { startPainting } from './tiles.ts';
 
-export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path' | 'pose';
+export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path' | 'bones';
+export type BoneMode = 'attach' | 'joint' | 'pose';
 export type Shape = NonNullable<NodeDef['body']>['shapes'][number];
 
 export const tool: Signal<Tool> = signal('select');
 tool.subscribe((name) => { if (name === 'paint') dockTab.value = 'Tile palette'; });
+/** What the Bones tool does. Null until it is chosen for the first time. */
+export const boneMode: Signal<BoneMode | null> = signal(null);
+/** Without a character, the first step is to make one. */
+export function chooseBones(mode: BoneMode | null = null): void {
+  batch(() => {
+    boneMode.value = mode ?? boneMode.peek() ?? (charactersIn(scene.peek()?.nodes ?? []).length > 0 ? 'pose' : 'attach');
+    tool.value = 'bones';
+  });
+}
+/** The key of the tool goes on to its next mode. */
+export function nextBones(): void {
+  const modes: readonly BoneMode[] = ['attach', 'joint', 'pose'];
+  chooseBones(tool.peek() === 'bones' ? modes[(modes.indexOf(boneMode.peek()!) + 1) % 3]! : null);
+}
+// Parts are attached to each other as the scene has them, and not as an animation shows them.
+effect(() => { poser.resting.value = tool.value === 'bones' && boneMode.value !== 'pose'; });
 export const hovered: Signal<string | null> = signal(null);
 /** The outline of the tile under the mouse. */
 export const hoveredCell: Signal<readonly Point[] | null> = signal(null);
@@ -286,7 +304,7 @@ const distance = (one: Point, other: Point): number => Math.hypot(one.x - other.
 export function handleAt(screen: Point): Handle | null {
   let ring: Handle | null = null;
   // Small ones lie over large ones.
-  for (const handle of [...pathHandles(), ...shapeHandles(), ...poseHandles(), ...handlesOf()].reverse()) {
+  for (const handle of [...pathHandles(), ...shapeHandles(), ...boneHandles(), ...handlesOf()].reverse()) {
     const from = stage.toScreen(handle.at);
     if (handle.to === undefined || handle.kind === 'bend' ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
     if (handle.kind === 'turn' && Math.abs(distance(from, screen) - 46) < 6) ring = handle;
@@ -306,13 +324,15 @@ export function press(screen: Point, event: PointerEvent): Gesture {
   const drawn = addPoint(world, screen, event);
   if (drawn !== null) return drawn;
   const add = event.shiftKey || event.ctrlKey || event.metaKey;
+  if (tool.peek() === 'bones' && boneMode.peek() === 'attach') return startLinking(screen) ?? startBand(screen, add);
   const under = stage.pick(screen);
   // A selected node keeps the mouse, though another one lies over it. A click without a move then goes deeper.
   const own = under.find((id) => selection.peek().includes(id));
   if (under.length === 0) return startBand(screen, add);
   if (own === undefined) select([under[0]!], add);
   else if (add) return { move: () => {}, end: (moved) => { if (!moved) select([own], true); } };
-  const posing = tool.peek() === 'pose' ? startPosing(own ?? under[0]!, world, true) : null;
+  const isBones = tool.peek() === 'bones';
+  const posing = isBones ? (boneMode.peek() === 'pose' ? startPosing(own ?? under[0]!, world, true) : () => {}) : null;
   if (event.altKey && posing === null) duplicateSelected();
   const drag = posing ?? startMoving(world);
   let isMoving = false;

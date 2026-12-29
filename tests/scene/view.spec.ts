@@ -61,3 +61,65 @@ test("the editor's view looks the same on both graphics APIs, also after a file 
   expect(r![0]).toBeGreaterThan(r![1]! * 2);
   expect(g![1]).toBeGreaterThan(g![0]! * 1.5);
 });
+
+test('the view knows which of two nodes is in front', async ({ page }) => {
+  const problems: unknown[] = collectProblems(page);
+  await page.goto('/tests/blank.html');
+  const answers = await page.evaluate(async (project) => {
+    const path: string = '/packages/engine/src/editor.ts';
+    const { createSceneView } = (await import(path)) as typeof import('../../packages/engine/src/editor.ts');
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const view = await createSceneView({ canvas, project, renderer: 'webgl2', fetch: async () => new Response(null, { status: 404 }) });
+    view.resize(320, 180);
+    const node = (id: string, z = 0, children: ViewNode[] = [], more: object = {}): ViewNode => ({ id, def: { name: id, z, ...more }, children });
+    const [body, arm] = [node('body'), node('arm')];
+    const seen: boolean[] = [];
+    const ask = async (nodes: ViewNode[], id: string, other: string): Promise<void> => {
+      await view.show(nodes, '#000000');
+      seen.push(view.isInFront(id, other), view.isInFront(other, id));
+    };
+    await ask([body, arm], 'arm', 'body');
+    // The order in the tree counts as it is now, and not as it was at first.
+    await ask([arm, body], 'arm', 'body');
+    await ask([node('arm', 1), body], 'arm', 'body');
+    await ask([node('body', 0, [node('arm', -1)], { drawsAsOne: true })], 'arm', 'body');
+    // What is inside of a character is as far in front as the character.
+    await ask([node('hero', 0, [node('sword', 9)], { drawsAsOne: true }), node('tree', 1)], 'sword', 'tree');
+    view.destroy();
+    return seen;
+  }, project);
+  expect(answers).toEqual([true, false, false, true, true, false, false, true, false, true]);
+  expect(problems).toEqual([]);
+});
+
+test('the view knows where a picture is see-through', async ({ page }) => {
+  const problems: unknown[] = collectProblems(page);
+  await page.goto('/tests/blank.html');
+  // Only the left half of the second part has a color.
+  const png = image('....\n....\nc...\nc...', { c: [220, 60, 40, 255] });
+  const answers = await page.evaluate(async ({ project, png }) => {
+    const path: string = '/packages/engine/src/editor.ts';
+    const { createSceneView } = (await import(path)) as typeof import('../../packages/engine/src/editor.ts');
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const view = await createSceneView({ canvas, project, renderer: 'webgl2', fetch: async (path) => (path === 'half.png' ? new Response(new Uint8Array(png)) : new Response(null, { status: 404 })) });
+    view.resize(320, 180);
+    const sprite = { texture: 'half.png', frame: { x: 0, y: 2, width: 2, height: 2 }, size: [2, 2] as const };
+    await view.show([
+      { id: 'plain', def: { name: 'plain', sprite }, children: [] },
+      { id: 'turned', def: { name: 'turned', position: [10, 0], rotation: Math.PI / 2, sprite: { ...sprite, flipX: true } }, children: [] },
+      { id: 'none', def: { name: 'none' }, children: [] },
+    ], '#000000');
+    const ask = (id: string, x: number, y: number, margin = 0): boolean => view.isClear(id, x, y, margin);
+    const seen = [
+      ask('plain', -0.5, 0.5), ask('plain', 0.5, 0.5), ask('plain', 0.5, 0.5, 0.6),
+      // Mirrored, the color is on the right, which is below after a quarter turn.
+      ask('turned', 10, 0.5), ask('turned', 10, -0.5), ask('none', 0, 0),
+    ];
+    view.destroy();
+    return seen;
+  }, { project: { ...project, files: ['half.png'] }, png: [...png] });
+  expect(answers).toEqual([false, true, false, false, true, false]);
+  expect(problems).toEqual([]);
+});
