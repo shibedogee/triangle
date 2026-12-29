@@ -1,5 +1,3 @@
-import { Audio, expose, Node2D } from 'incline';
-
 /** m/s. Softer hits than this make no sound, so that things can come to rest quietly. */
 const SOFTEST = 1.5;
 const HARDEST = 9;

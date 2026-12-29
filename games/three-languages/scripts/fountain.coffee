@@ -1,4 +1,3 @@
-import { Random } from 'incline'
 import { Turning } from './turning.ts'
 
 export default class Fountain extends Turning

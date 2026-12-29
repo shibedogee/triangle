@@ -30,7 +30,7 @@ describe('errors', () => {
     answers.update({ 'scripts/helpers.js': 'export const help = 1;', 'scripts/other.js': 'export default 1;' });
     expect(problems(read('./every-syntax.coffee'))).toEqual([]);
     for (const path of ['../../incline/samples/spawner.coffee', '../../../games/three-languages/scripts/drop.coffee']) expect(problems(read(path))).toEqual([]);
-    answers.update({ 'triangle-names.d.ts': read('../../incline/samples/names.d.ts').replace('Mute: ', "Coins: import('incline').Label;\n    Mute: ") });
+    answers.update({ 'triangle-names.d.ts': read('../../incline/samples/names.d.ts') });
     expect(problems(read('../../incline/samples/start.coffee'))).toEqual([]);
     answers.update({ 'scripts/turning.ts': read('../../../games/three-languages/scripts/turning.ts') });
     expect(problems(read('../../../games/three-languages/scripts/fountain.coffee'))).toEqual([]);
@@ -250,20 +250,19 @@ describe('completions', () => {
 
   test('import what they need, and explain it', () => {
     answers.update({ 'scripts/door.ts': 'export class Door {}\n' });
-    for (const [name, result] of [['Rect', "import { Node2D, Random, Rect } from 'incline'\n"], ['Door', "import { Node2D, Random } from 'incline'\nimport { Door } from './door'\n"]] as const) {
-      const code = ready(`x = ${name.slice(0, 2)}|`);
-      const place = at(code);
-      const found = answers.complete(A, place).list.find((each) => each.name === name && each.source !== undefined)!;
-      const { edits, signature } = answers.details(A, place, name, found.source, found.data)!;
-      expect(signature).toContain(name);
-      expect(apply(code.replace('|', ''), edits).split('\nexport')[0]).toBe(result.trimEnd() + '\n');
-    }
+    const code = ready('x = Do|');
+    const place = at(code);
+    const found = answers.complete(A, place).list.find(({ name, source }) => name === 'Door' && source !== undefined)!;
+    const { edits, signature } = answers.details(A, place, 'Door', found.source, found.data)!;
+    expect(signature).toContain('Door');
+    expect(apply(code.replace('|', ''), edits).split('\nexport')[0]).toBe("import { Node2D, Random } from 'incline'\nimport { Door } from './door'\n");
   });
 
-  test('of Incline are offered in TypeScript too, where something of it is imported already', () => {
+  test('of Incline are offered without an import, also where something of it is imported already', () => {
     const code = "import { Node2D } from 'incline';\nexport class Coin extends Node2D {}\nRec|\n";
     const place = at(code, 'scripts/b.ts');
-    expect(answers.complete('scripts/b.ts', place).list.filter(({ name }) => name === 'Rect')).toEqual([expect.objectContaining({ source: 'incline' })]);
+    const [found, ...others] = answers.complete('scripts/b.ts', place).list.filter(({ name }) => name === 'Rect');
+    expect([found, others]).toEqual([expect.not.objectContaining({ source: expect.anything() }), []]);
   });
 
   test('leave the script as it was for the next question', () => {
@@ -303,7 +302,10 @@ describe('fixes', () => {
     return answers.check(A).flatMap(({ from, to, code: number }) => answers.fixes(A, from, to, number)).map(({ edits }) => apply(code, edits));
   };
   test('correct the spelling', () => expect(fixed(ready('@worht'))).toContain(ready('@worth')));
-  test('import what is missing', () => expect(fixed(ready('x = Rect.of 1, 2, 3, 4'))).toContain(ready('x = Rect.of 1, 2, 3, 4').replace('Random }', 'Random, Rect }')));
+  test('import what is missing', () => {
+    answers.update({ 'scripts/door.ts': 'export class Door {}\n' });
+    expect(fixed(ready('x = new Door()'))).toContain(ready('x = new Door()').replace("'incline'\n", "'incline'\nimport { Door } from './door'\n"));
+  });
   test('add the @ that is missing', () => expect(fixed(ready('Random.range worth, 1'))).toContain(ready('Random.range @worth, 1')));
 });
 

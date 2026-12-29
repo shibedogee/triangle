@@ -1,5 +1,3 @@
-import { Calc, Easing, expose, Input, Node2D, Physics, Random, type Shape } from 'incline';
-
 /** The parts that dangle, with how far each can turn from hanging straight down, in radians. Arms go all the way round. */
 const LIMBS = { ArmL: null, 'ArmL/HandL': 2.4, ArmR: null, 'ArmR/HandR': 2.4, LegL: 1.6, 'LegL/FootL': 2, LegR: 1.6, 'LegR/FootR': 2 };
 /** What he stands on, and bounces off. His own parts go through each other. */

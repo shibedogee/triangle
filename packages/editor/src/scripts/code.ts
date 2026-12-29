@@ -64,7 +64,7 @@ const completeFor = (path: string) => async (context: CompletionContext): Promis
   const inText = quoted !== null && list.every(({ kind }) => kind === 'string' || kind === 'directory' || kind === 'script');
   const from = inText ? quoted.from + 1 : word.from;
   const options = list.map(({ name, kind, sort, insert, source, data }): Choice => ({
-    label: name, type: KINDS[kind] ?? 'variable', boost: isMember || inText ? 0 : sort <= '11' ? 2 : sort <= '15' ? 0 : -10, ...(source !== undefined && { detail: source.startsWith('/') ? 'incline' : source }),
+    label: name, type: KINDS[kind] ?? 'variable', boost: isMember || inText ? 0 : sort <= '11' ? 2 : sort <= '15' ? 0 : -10, ...(source !== undefined && { detail: source }),
     info: async () => { const found = await askNow('details', path, context.pos, name, source, data); return found === null ? null : hint(found.signature, found.docs); },
     apply: (view, _choice, start, end) => {
       const indent = /^\s*/.exec(view.state.doc.lineAt(start).text)![0];
@@ -76,7 +76,7 @@ const completeFor = (path: string) => async (context: CompletionContext): Promis
       // The import that the name needs, at the top.
       void askNow('details', path, start, name, source, data).then((found) => {
         if (!found || found.edits.length === 0 || view.state.doc.length !== length) return;
-        view.dispatch({ changes: found.edits.map(({ from: at, to, text: line }) => ({ from: at, to, insert: line.replace(/(['"])(\.\.?\/)*(\/?)incline(\/index)?\1/, "'incline'") })) });
+        view.dispatch({ changes: found.edits.map(({ from: at, to, text: line }) => ({ from: at, to, insert: line })) });
       }).catch(console.warn);
     },
   }));

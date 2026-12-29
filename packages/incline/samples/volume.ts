@@ -1,5 +1,3 @@
-import { Audio, Button, type Label, Slider } from 'incline';
-
 /** A slider for how loud the game is, with a label and a button beside it. */
 export default class Volume extends Slider {
   override onReady() {

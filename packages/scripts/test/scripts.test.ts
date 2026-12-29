@@ -1,9 +1,9 @@
 import * as esbuild from 'esbuild';
 import * as incline from 'incline';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { exposedOptions } from '../../engine/src/runtime/expose.ts';
 import { startTestGame } from '../../engine/test/runtime/fakes.ts';
-import { buildScripts, type BuildOptions, ScriptBuildError } from '../src/index.ts';
+import { buildScripts, type BuildOptions, INCLINE_NAMES, ScriptBuildError } from '../src/index.ts';
 
 type Module = { default: new () => incline.Node2D & Record<string, unknown> };
 
@@ -243,4 +243,85 @@ test.each(Object.keys(volumes))('%s extends an element of the user interface', a
   expect(a.value).toBeGreaterThan(8);
   expect(game.scene.find<incline.Label>('Count')!.text).toBe(`${a.value} of 10`);
   game.destroy();
+});
+
+describe('the names of Incline are there without an import', () => {
+  test('in all three languages', async () => {
+    const { loadScript } = await load({
+      'scripts/door.ts': 'export default class Door extends Node2D { @expose({ min: 1 }) speed: number = Calc.clamp(7, 0, 2); other: Label | null = null; }',
+      'scripts/lamp.js': "import Door from './door'; export default class Lamp extends Door { static exposed = ['glow']; glow = Calc.lerp(0, 4, 0.5); }",
+      'scripts/bell.coffee': "import Lamp from './lamp'\nexport default class Bell extends Lamp\n  size: Calc.clamp 9, 0, 3\n  isNode: -> this instanceof Node2D",
+    });
+    const Bell = (await loadScript('scripts/bell.coffee')).default;
+    expect([...exposedOptions(Bell).keys()]).toEqual(['speed', 'glow']);
+    const bell = new Bell() as unknown as incline.Node2D & { speed: number; glow: number; size: number; isNode(): boolean };
+    expect([bell.speed, bell.glow, bell.size, bell.isNode()]).toEqual([2, 2, 3, true]);
+  });
+
+  test('and those of the script win, as do those that it imports', async () => {
+    const { loadScript } = await load({
+      'scripts/own.js': "import { Calc, Random as Chance } from 'incline'; import { Audio } from './audio.js'; class Label {} export default { Label, Audio, calc: Calc.lerp(0, 4, 0.5), chance: typeof Chance.range, inside: ((Input) => Input)(5), nowhere: typeof Navigation };",
+      'scripts/audio.js': "export const Audio = 'mine';",
+      'scripts/own.coffee': "Audio = 'mine'\nread = -> Time = 3\nexport default { Audio, time: read(), calc: Calc.lerp 0, 4, 0.5 }",
+    });
+    const js = (await loadScript('scripts/own.js')).default as unknown as Record<string, unknown>;
+    expect(js).toMatchObject({ Audio: 'mine', calc: 2, chance: 'function', inside: 5, nowhere: 'object' });
+    expect(js.Label).not.toBe(incline.Label);
+    expect((await loadScript('scripts/own.coffee')).default).toEqual({ Audio: 'mine', time: 3, calc: 2 });
+  });
+
+  test('and leave the names of the browser where they are asked for by "window" or "globalThis"', async () => {
+    Object.assign(globalThis, { Audio: 'the browser’s' });
+    const { loadScript } = await load({ 'scripts/a.js': 'export default (own) => [globalThis.Audio, Audio === own];' });
+    const script = (await loadScript('scripts/a.js')).default as unknown as (own: unknown) => unknown;
+    expect(script(incline.Audio)).toEqual(['the browser’s', true]);
+  });
+
+  test('when the engine is given as code, too', async () => {
+    Object.assign(globalThis, { incline });
+    const code = Object.keys(incline).map((name) => `export const ${name} = globalThis.incline.${name};`).join('\n');
+    const { loadScript } = await load({ 'scripts/a.js': 'export default Vec2;' }, { incline: { code } });
+    expect((await loadScript('scripts/a.js')).default).toBe(incline.Vec2);
+  });
+
+  test('and all of them are known', () => expect([...INCLINE_NAMES].sort()).toEqual(Object.keys(incline).sort()));
+
+  test('and are no files of the project', async () => {
+    const { files } = await build({ 'scripts/a.js': 'export default Random;' });
+    expect(files).toEqual(['scripts/a.js']);
+  });
+});
+
+describe('importing Incline anyway', () => {
+  const MESSAGE = 'Engine classes are already imported, so this is ignored.';
+
+  test('is told once for each script, and is neither an error nor a warning', async () => {
+    const { ignored, warnings } = await build({
+      'scripts/a.ts': "// A door\nimport { Node2D } from 'incline';\nimport type { Label } from 'incline';\nexport default class A extends Node2D { label: Label; }",
+      'scripts/b.coffee': "x = 1\n\nimport { Node2D } from 'incline'\nexport default class B extends Node2D",
+      'scripts/c.js': 'export default class C extends Node2D {}',
+    });
+    expect(ignored).toEqual([
+      { path: 'scripts/a.ts', line: 2, column: 1, message: MESSAGE, text: "import { Node2D } from 'incline';" },
+      { path: 'scripts/b.coffee', line: 3, column: 1, message: MESSAGE, text: "import { Node2D } from 'incline'" },
+    ]);
+    expect(warnings).toEqual([]);
+  });
+
+  test.each([
+    ['a.js', "import {\n  Node2D, // is what it extends\n  Random,\n} from \"incline\"; export default Random;", ['scripts/a.js:1:1']],
+    ['a.js', "import 'incline'; export default 1;", ['scripts/a.js:1:1']],
+    ['a.ts', "import { type Label } from 'incline'; export default 1;", ['scripts/a.ts:1:1']],
+    ['a.js', "import { Audio as Sound } from 'incline'; export default Sound;", []],
+    ['a.js', "import { Node2D, Audio as Sound } from 'incline'; export default [Node2D, Sound];", []],
+    ['a.js', "import * as incline from 'incline'; export default incline;", []],
+    ['a.js', "export { Audio } from 'incline';", []],
+    ['a.js', "import { a } from './incline'; export default a;", []],
+    ['a.js', "/*\nimport { Audio } from 'incline';\n*/\n// import 'incline'\nexport default `\nimport { Audio } from 'incline';\n`;", []],
+    ['a.coffee', "import { Audio as Sound } from 'incline'\nexport default Sound", []],
+    ['a.coffee', "# import { Audio } from 'incline'\nexport default \"import 'incline'\"", []],
+  ])('in %s, as %j', async (name, source, places) => {
+    const { ignored } = await build({ [`scripts/${name}`]: source, 'scripts/incline.js': 'export const a = 1;' });
+    expect(ignored.map(({ path, line, column }) => `${path}:${line}:${column}`)).toEqual(places);
+  });
 });

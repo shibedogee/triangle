@@ -30,6 +30,8 @@ export interface Asked {
   details: { input: [path: string, at: number, name: string, source?: string, data?: unknown]; output: { readonly signature: string; readonly docs: string; readonly edits: readonly TextEdit[] } | null };
   /** The names of Incline in a script. Nothing is known about what is `unread` because of a mistake. */
   api: { input: [path: string]; output: { readonly names: readonly ApiName[]; readonly unread: readonly Range[] } };
+  /** What comments say about fields that a script's default class has, or gets from the one that it extends. */
+  fieldDocs: { input: [path: string, names: readonly string[]]; output: Readonly<Record<string, string>> };
   hover: { input: [path: string, at: number]; output: Hover | null };
   definition: { input: [path: string, at: number]; output: readonly Definition[] };
   references: { input: [path: string, at: number]; output: readonly Found[] };

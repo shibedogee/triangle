@@ -1,4 +1,5 @@
 /** What a new project starts with. */
+import { INCLINE_NAMES } from '@triangle/scripts';
 import type { NodeType, ProjectFile, SceneFile } from 'triangle/files';
 import { formatJson } from './format.ts';
 import buddyScript from './little-buddy/buddy.ts?raw';
@@ -39,26 +40,22 @@ const STARTS: Partial<Readonly<Record<NodeType, readonly [hook: string, line: st
 /** A new script: the smallest one that does something. `type` is what its nodes are. */
 export function starterScript(language: Language, name: string, type: NodeType = 'Node2D'): string {
   let Name = name.replace(/(^|[^a-z0-9]+)([a-z0-9])/gi, (_, __, letter: string) => letter.toUpperCase()).replace(/^\d/, '_$&') || 'Script';
-  // A class can't extend one with its own name.
-  if (Name === type || Name === 'expose') Name = `${Name}Script`;
+  // A class can't extend one with its own name, and would hide what Incline has under that name.
+  if ((INCLINE_NAMES as readonly string[]).includes(Name)) Name = `${Name}Script`;
   const isElement = type !== 'Node2D';
   const [hook, line, [argument, argumentType] = []] = isElement ? (STARTS[type] ?? ['onReady', '']) : ['onUpdate', 'this.rotation += this.speed * dt;', ['dt', 'number'] as const];
-  // In the order of the alphabet, with `expose` before `Node2D`.
-  const names = [type, ...(line.startsWith('Debug') ? ['Debug'] : []), ...(isElement || language === 'coffee' ? [] : ['expose'])].toSorted((a, b) => a.localeCompare(b)).join(', ');
   if (language === 'coffee') {
     const field = isElement ? '' : "  @exposed: ['speed']\n  speed: 1\n\n  onReady: ->\n\n";
     const body = line.replaceAll('this.', '@').replace(';', '').replace(/^Debug\.log\((.*)\)$/, 'Debug.log $1');
-    return `import { ${names} } from 'incline'\n\nexport default class ${Name} extends ${type}\n${field}  ${hook}: ${argument ? `(${argument}) ` : ''}->\n${body && `    ${body}\n`}`;
+    return `export default class ${Name} extends ${type}\n${field}  ${hook}: ${argument ? `(${argument}) ` : ''}->\n${body && `    ${body}\n`}`;
   }
   const over = language === 'ts' ? 'override ' : '';
   const field = isElement ? '' : `  @expose speed = 1;\n\n  ${over}onReady() {}\n\n`;
   const typed = argument === undefined ? '' : language === 'ts' ? `${argument}: ${argumentType}` : argument;
-  return `import { ${names} } from 'incline';\n\nexport default class ${Name} extends ${type} {\n${field}  ${over}${hook}(${typed}) {${line && `\n    ${line}\n  `}}\n}\n`;
+  return `export default class ${Name} extends ${type} {\n${field}  ${over}${hook}(${typed}) {${line && `\n    ${line}\n  `}}\n}\n`;
 }
 
-const GO_TO = `import { Button, expose, Scenes } from 'incline';
-
-/** A button that goes to another scene. */
+const GO_TO = `/** A button that goes to another scene. */
 export default class GoTo extends Button {
   @expose({ type: 'scene' }) target = 'scenes/game.scene';
 
@@ -68,9 +65,7 @@ export default class GoTo extends Button {
 }
 `;
 
-const VOLUME = `import { Audio, Label, Slider } from 'incline';
-
-/** A slider for how loud the game is. */
+const VOLUME = `/** A slider for how loud the game is. */
 export default class Volume extends Slider {
   override onReady() {
     this.value = Audio.master.volume;
@@ -88,9 +83,7 @@ export default class Volume extends Slider {
 }
 `;
 
-const SPIN = `import { expose, Node2D } from 'incline';
-
-export default class Spin extends Node2D {
+const SPIN = `export default class Spin extends Node2D {
   /** Radians per second. */
   @expose speed = 1;
 
@@ -100,9 +93,7 @@ export default class Spin extends Node2D {
 }
 `;
 
-const TOPDOWN = `import { expose, Input, Node2D } from 'incline';
-
-export default class Player extends Node2D {
+const TOPDOWN = `export default class Player extends Node2D {
   /** m/s. */
   @expose({ min: 0, max: 20, unit: 'm/s' }) speed = 6;
 
@@ -117,9 +108,7 @@ export default class Player extends Node2D {
 }
 `;
 
-const TOY = `import { expose, Input, Node2D, Random } from 'incline';
-
-/** Drops a crate or a ball wherever you click. */
+const TOY = `/** Drops a crate or a ball wherever you click. */
 export default class Dropper extends Node2D {
   @expose({ type: 'prefab' }) crate = 'prefabs/crate.prefab';
   @expose({ type: 'prefab' }) ball = 'prefabs/ball.prefab';
@@ -132,9 +121,7 @@ export default class Dropper extends Node2D {
 }
 `;
 
-const FIREWORK = `import { expose, Input, Node2D } from 'incline';
-
-/** Bursts at the pointer with each click, and writes how many particles there are. */
+const FIREWORK = `/** Bursts at the pointer with each click, and writes how many particles there are. */
 export default class Firework extends Node2D {
   /** How many a click sends out. */
   @expose({ min: 0, max: 50000, step: 1000 }) amount = 5000;
@@ -152,9 +139,7 @@ export default class Firework extends Node2D {
 }
 `;
 
-const LAMP = `import { Calc, expose, Input, Node2D, type Vec2 } from 'incline';
-
-/** Carries its light to the pointer. The wheel moves it closer to the wall or further away. */
+const LAMP = `/** Carries its light to the pointer. The wheel moves it closer to the wall or further away. */
 export default class Lamp extends Node2D {
   /** How fast it follows, from 0 to 1. */
   @expose({ min: 0, max: 1 }) speed = 0.2;

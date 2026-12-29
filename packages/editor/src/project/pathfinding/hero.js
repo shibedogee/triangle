@@ -1,5 +1,3 @@
-import { Input, Node2D } from 'incline';
-
 /** Walks to where you click, around the walls. */
 export default class Hero extends Node2D {
   onUpdate() {

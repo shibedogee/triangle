@@ -1,5 +1,3 @@
-import { Game, Host, Input, Node2D } from 'incline';
-
 /** Tells the program that runs the game of each hit, and does what it says. */
 export default class Ball extends Node2D {
   override onReady() {

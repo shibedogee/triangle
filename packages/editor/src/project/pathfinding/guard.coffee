@@ -1,5 +1,3 @@
-import { Navigation, Node2D } from 'incline'
-
 # Wanders about, and runs after the hero when nothing is between them.
 export default class Guard extends Node2D
   @exposed: ['sight']
