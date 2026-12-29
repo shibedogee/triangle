@@ -5,7 +5,8 @@ import { PARTS } from '../parts.ts';
 import { type EditNode, walk } from '../project/nodes.ts';
 import { start } from '../play/play.ts';
 import { categories, FieldRow } from '../scene/fields.tsx';
-import { Inspector, Section, shapeFor, Shapes } from '../scene/inspector.tsx';
+import { shapesFor } from '../scene/fit.ts';
+import { Inspector, Section, Shapes } from '../scene/inspector.tsx';
 import { elementOf, expandedDef } from '../scene/prefabs.ts';
 import { stage } from '../scene/stage.ts';
 import { type Shape, shapeIndex, tool } from '../scene/tools.ts';
@@ -109,9 +110,8 @@ export function PhysicsBar() {
   const node = active.value;
   const add = (kind: string): void => {
     if (node === null) return;
-    const shape = shapeFor(kind, node.id);
     const shapes = node.def.body?.shapes ?? [];
-    editDef(node.id, `Add ${kind}`, ({ scale, ...def }) => ({ ...(shapes.length > 0 || scale === undefined ? { ...def, ...(scale && { scale }) } : def), body: { ...def.body, shapes: [...shapes, shape] } }));
+    editDef(node.id, `Add ${kind}`, ({ scale, ...def }) => ({ ...(shapes.length > 0 || scale === undefined ? { ...def, ...(scale && { scale }) } : def), body: { ...def.body, shapes: [...shapes, ...shapesFor(kind, node.id)] } }));
     shapeIndex.value = shapes.length;
     tool.value = 'select';
   };

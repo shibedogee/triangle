@@ -18,7 +18,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/box2d` | Upstream Box2D as WebAssembly, with a small C layer on top. | nothing |
 | `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, with naga. Used while building, and by the editor. | nothing |
 | `packages/engine/src/render` | Draws lists of pictures, meshes, groups and effects on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
-| `packages/engine/src/physics` | Bodies, shapes, contacts, joints and queries, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
+| `packages/engine/src/physics` | Bodies, shapes, contacts, joints and queries, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `outline.ts`, `packages/box2d` |
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
 | `packages/engine/src/runtime` | Scene tree, scripts, input, user interface, the game loop, and everything that nodes can have. | the `types.ts` of the other three, and their `create…` functions |
 | `packages/engine/src/runtime/files` | The checks for every kind of game file, and which other files each uses. The export uses it too. | `math.ts` and the like |
@@ -74,6 +74,21 @@ a game needs no special server headers. Browsers offer no AVX2 to WebAssembly. F
 
 The npm package `box2d3-wasm` was the alternative. Its SIMD build also has threads, which need
 cross-origin isolation headers, and it carries a fork's patches.
+
+### Polygons can have any outline
+
+Box2D's polygons are convex, with up to 8 corners. Ours have any outline that doesn't cross itself, since that
+is what one draws and what a picture has. `outline.ts` cuts it into triangles with earcut, which is there for
+drawing anyway, and joins them again as long as the pieces stay convex.
+
+- All pieces go to Box2D with the number of the one shape, so contacts, triggers and hits come once. Chains
+  work the same way.
+- All cuts go from corner to corner. So a flat side is never made of two pieces, at whose seam a body
+  that slides along could get stuck.
+- "Fit" in the editor finds the outline (`runtime/silhouette.ts`). It draws the sprite or the tiles of a node into a
+  mask, from what the scene view keeps of the images, and follows the edges between pixels. So the corners of
+  tiles are exact, which `d3-contour` would cut off. Then it leaves out what matters less than a hundredth of the picture.
+- Each area gets a polygon of its own. One with a hole becomes two or more without, since a polygon has just one line.
 
 ### zvuk plays, our effects plug into it
 

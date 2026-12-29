@@ -33,21 +33,20 @@ describePhysics('a mistake in a shape', (createWorld) => {
     );
   });
 
-  it('is a polygon that is not convex, or has the wrong points', () => {
-    const notConvex = /shapes\[1\] \(polygon\) must be convex/;
-    expect(errorOf(polygon([0, 0], [4, 0], [4, 4], [3, 1]))).toMatch(notConvex);
-    expect(errorOf(polygon([3, 1], [4, 4], [4, 0], [0, 0]))).toMatch(notConvex);
+  it('is a polygon that crosses itself, or has the wrong points', () => {
     // In the wrong order.
-    expect(errorOf(polygon([0, 0], [1, 1], [1, 0], [0, 1]))).toMatch(notConvex);
+    expect(errorOf(polygon([0, 0], [1, 1], [1, 0], [0, 1]))).toMatch(
+      /shapes\[1\] \(polygon\) must not cross itself, as the lines after points\[0\] and points\[2\] do/,
+    );
     const star = [0, 2, 4, 1, 3].map((i): [number, number] => [
       Math.sin((i * 2 * Math.PI) / 5),
       Math.cos((i * 2 * Math.PI) / 5),
     ]);
-    expect(errorOf(polygon(...star))).toMatch(notConvex);
-    expect(errorOf(polygon([0, 0], [1, 0]))).toMatch(/needs 3 to 8 points, but has 2/);
-    const many = Array.from({ length: 9 }, (_, i): [number, number] => [Math.cos(i), Math.sin(i)]);
-    expect(errorOf(polygon(...many))).toMatch(/needs 3 to 8 points, but has 9/);
-    expect(errorOf({ kind: 'polygon' })).toMatch(/needs 3 to 8 points, but has none/);
+    expect(errorOf(polygon(...star))).toMatch(/must not cross itself/);
+    // Right at one of its points.
+    expect(errorOf(polygon([0, 0], [1, 1], [2, 2], [2, 0], [1, 1], [0, 2]))).toMatch(/must not cross itself\. /);
+    expect(errorOf(polygon([0, 0], [1, 0]))).toMatch(/needs at least 3 points, but has 2/);
+    expect(errorOf({ kind: 'polygon' })).toMatch(/needs at least 3 points, but has none/);
     expect(errorOf(polygon([0, 0], [1, NaN], [1, 1]))).toMatch(/points\[1\]\[1\] .* but is NaN/);
   });
 

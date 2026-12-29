@@ -7,6 +7,7 @@ import type { ProjectFile } from './runtime/files/project-file.ts';
 import type { NodeDef } from './runtime/files/scene-file.ts';
 import { SceneView } from './runtime/scene-view.ts';
 
+export { crossingOf, cutHoles, type Outline } from './outline.ts';
 export { createAudio } from './audio/index.ts';
 export { EFFECT_SETTINGS } from './audio/effects.ts';
 export type { AudioSystem, BusDef, ClipDef, EffectDef, MixerDef, Voice } from './audio/types.ts';
@@ -36,6 +37,7 @@ export { effectModule } from './render/effects/module.ts';
 export { type BindingDef, nameOf as nameOfBinding } from './runtime/input/bindings.ts';
 export { apply } from './runtime/affine.ts';
 export { cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
+export type { Area } from './runtime/silhouette.ts';
 export { typeOfScript } from './runtime/ui/elements.ts';
 export * as incline from './incline.ts';
 

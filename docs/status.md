@@ -7,7 +7,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 |---|---|
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
-| `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
+| `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
@@ -41,7 +41,7 @@ Triangle is under MIT-0 (`LICENSE`).
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
+  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
@@ -92,6 +92,8 @@ in Chrome, particles on the graphics card look the same as the others (`tests/re
 he was picked up, swung, thrown against a wall, and got up. With the Bones tool, his hand was taken off,
 attached again, given another joint and posed.
 
+There too, polygons were fitted to the ball and the metal tiles of "Lights", and the ball fell onto the tiles and lay still.
+
 In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
 "Super ultrawide" and "Tablet". Only the editor's own shapes were tried, no real ultrawide screen and no phone.
 
@@ -117,7 +119,7 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
-directional light. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+directional light, and its metal tiles are solid, so whatever gets a body can lie on them. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws
@@ -149,6 +151,15 @@ Known gaps of the import from Aseprite and LDtk:
 - Clearing a cell of an IntGrid layer, by script or in the editor, takes away what is solid there, but not
   the picture, which is in the node `Tiles`. LDtk's automatic rules don't run here.
 - The eraser doesn't take away the tiles that lie on top of each other.
+
+Known gaps of shapes that fit:
+
+- "Fit" looks at the picture as it is then. After the image or the tiles have changed, it has to be clicked again.
+- Polygons and chains take the place of others of their kind with the same settings, also of those drawn by hand. Undo
+  brings them back.
+- Only sprites and tile maps have an outline. For texts, drawings and prefabs, shapes are as large as their box.
+- What an image shows less than a tenth of its opacity counts as empty, and specks and holes under a tenth of its
+  size are left out.
 
 Known gaps of timelines and paths:
 

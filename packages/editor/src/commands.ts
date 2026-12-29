@@ -8,7 +8,8 @@ import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
 import { elementOf, holderFor } from './scene/prefabs.ts';
 import { openTimeline, removeChosen } from './scene/timeline.ts';
-import { pickPart, shapeFor } from './scene/inspector.tsx';
+import { shapesFor } from './scene/fit.ts';
+import { pickPart } from './scene/inspector.tsx';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
 import { type BoneMode, chooseBones, nextBones, nudge, type Tool, tool } from './scene/tools.ts';
@@ -40,7 +41,7 @@ export function pickNode(): void {
     const at = parent === null ? look : { x: 0, y: 0 };
     const id = addNode({ ...def, ...(!isElement && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent);
     if (def.path !== undefined) batch(() => { tool.value = 'path'; pointIndex.value = 1; });
-    if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: [shapeFor('box', id)] } })), 100));
+    if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: shapesFor('box', id) } })), 100));
   };
   const withFile = (label: string, kinds: readonly string[], make: (file: string) => NodeDef) => (): void => chooseFile(label, kinds, (file) => add(make(file)));
   const part = (name: PartName, def: Partial<NodeDef> = { [name]: PARTS[name].create() }): Choice => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add({ name: PARTS[name].label.replaceAll(' ', ''), ...def }) });

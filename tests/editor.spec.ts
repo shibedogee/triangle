@@ -857,6 +857,67 @@ test('a normal map and the height of a light are set in the inspector, and the l
   expect(await run(page, 'scene.find("Stone").sprite.normalMap.width')).toBe('128');
 });
 
+const addPart = async (page: Page, words: string): Promise<void> => {
+  await page.getByRole('button', { name: '+ Add component' }).click();
+  await pick(page, words);
+};
+/** Plays the "Lights" template until its ball lies on the floor of the tiles, which is at 7 m. The ball is 4 m wide. */
+async function expectBallOnTiles(page: Page): Promise<void> {
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  const still = '[scene.find("Stone").position.y, scene.find("Stone").body.velocity.y].map((each) => Math.abs(each).toFixed(1)).join(" ")';
+  await expect(async () => expect(await run(page, still)).toMatch(/5\.[01] 0\.0/)).toPass({ timeout: 15_000 });
+  expect(await run(page, 'scene.find("Plates").body.shapes.length')).toBe('1');
+}
+
+test('the tiles of a map are solid without a shape, and their edges are seen', async ({ page }) => {
+  await create(page, 'Lights');
+  await item(page, 'Stone').click();
+  await addPart(page, 'Physics body');
+  const shape = page.getByLabel('Shape', { exact: true });
+  await shape.selectOption('circle');
+  // Its image has an empty pixel on each side.
+  await expect(page.getByLabel('Radius', { exact: true })).toHaveValue('1.969 m');
+  await item(page, 'Plates').click();
+  await addPart(page, 'Physics body');
+  await expect(page.getByLabel('Type', { exact: true })).toHaveValue('static');
+  await expect(page.getByText('Its solid tiles belong to the body too')).toBeVisible();
+  await expect(shape).toBeHidden();
+  await page.screenshot({ path: 'test-results/pictures/editor-solid-tiles.png' });
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Its solid tiles belong to the body too')).toBeHidden();
+  await expectBallOnTiles(page);
+});
+
+test('a polygon fits the outline of tiles and of a picture', async ({ page }) => {
+  await create(page, 'Lights');
+  await item(page, 'Stone').click();
+  await addPart(page, 'Physics body');
+  const shape = page.getByLabel('Shape', { exact: true });
+  await shape.selectOption('polygon');
+  await item(page, 'Plates').click();
+  // Then only the polygon can hold the ball.
+  await page.locator('.row', { hasText: 'Solid tiles' }).getByRole('checkbox').uncheck();
+  await addPart(page, 'Physics body');
+  await expect(page.getByLabel('Type', { exact: true })).toHaveValue('static');
+  await expect(shape).toHaveValue('polygon');
+  await shape.selectOption('box');
+  await expect(page.getByLabel('Height', { exact: true })).toHaveValue('6 m');
+  await page.getByRole('button', { name: '+ Shape' }).click();
+  await page.getByRole('menuitem', { name: 'Polygon' }).click();
+  await page.locator('.chip', { hasText: 'Box' }).click();
+  await shape.selectOption('polygon');
+  const chips = page.locator('.chip').filter({ hasText: /^(Box|Polygon)$/ });
+  // It takes the place of the other one.
+  await expect(chips).toHaveText(['Polygon']);
+  await page.locator('.row', { has: shape }).getByRole('button', { name: 'Fit' }).click();
+  await expect(chips).toHaveText(['Polygon']);
+  await page.screenshot({ path: 'test-results/pictures/editor-fit.png' });
+  await expectBallOnTiles(page);
+  expect(await run(page, 'scene.find("Plates").body.shapes[0].outline.length')).toBe('9');
+  expect(Number(await run(page, 'scene.find("Stone").body.shapes[0].outline.length'))).toBeGreaterThan(10);
+});
+
 test('directional light shines on the scene from the side that its node is turned to', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Moon').click();

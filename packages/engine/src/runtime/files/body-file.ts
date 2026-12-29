@@ -57,7 +57,7 @@ const shapes: Record<ShapeKind, Check> = {
   },
   polygon: object<ShapeOfKind<'polygon'>>({
     kind: text,
-    points: arrayOf(pair(number), 3, 8),
+    points: arrayOf(pair(number), 3),
     ...commonShape,
   }),
   chain: object<ShapeOfKind<'chain'>>({

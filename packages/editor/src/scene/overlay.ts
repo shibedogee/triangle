@@ -88,6 +88,21 @@ function label(context: Context, text: string, x: number, y: number, color: stri
   context.fillText(text, x, y);
 }
 
+/** They look like the shape of a body that doesn't move. */
+function drawSolidTiles(context: Context, id: string): void {
+  context.beginPath();
+  for (const { x1, y1, x2, y2 } of stage.view.peek()?.solidEdgesOf(id) ?? []) {
+    const [from, to] = [stage.toScreen({ x: x1, y: y1 }), stage.toScreen({ x: x2, y: y2 })];
+    context.moveTo(from.x, from.y);
+    context.lineTo(to.x, to.y);
+  }
+  context.setLineDash([5, 4]);
+  context.lineWidth = 1.3;
+  context.strokeStyle = BODY;
+  context.stroke();
+  context.setLineDash([]);
+}
+
 function drawBodies(context: Context, nodes: readonly EditNode[]): void {
   const chosen = active.peek();
   const isEditing = tool.peek() === 'collider' || workspace.peek() === 'Physics';
@@ -95,6 +110,7 @@ function drawBodies(context: Context, nodes: readonly EditNode[]): void {
     const isActive = node === chosen;
     const { body, mover } = node.def.prefab === undefined ? node.def : expandedDef(node);
     if (!settings.colliders.peek() && !(isActive && isEditing)) continue;
+    drawSolidTiles(context, node.id);
     const at = bodyMatrix(stage.matrixOf(node.id));
     const shapes: Shape[] = [...(body?.shapes ?? [])];
     if (mover !== undefined) shapes.push({ kind: 'capsule', radius: mover.radius ?? 0.4, height: mover.height ?? 1.6 });

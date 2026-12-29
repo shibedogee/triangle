@@ -4,7 +4,7 @@
  */
 import { Rect, Vec2 } from '../math.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, Texture, TextureSource, View } from '../render/types.ts';
-import { type Affine, apply } from './affine.ts';
+import { type Affine, apply, IDENTITY } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
@@ -18,11 +18,13 @@ import { type ProjectFile, readProject } from './files/project-file.ts';
 import type { NodeDef } from './files/scene-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
-import { collectLight, LightingState } from './lighting.ts';
+import { collectLight, type Edge, LightingState } from './lighting.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
+import { type Area, findAreas, type Mask } from './silhouette.ts';
+import type { Tilemap } from './tilemap.ts';
 import { worldMatrix } from './transform.ts';
 import { applySettings, type ElementState } from './ui/element.ts';
 import { classOf } from './ui/elements.ts';
@@ -80,13 +82,6 @@ const NO_PAGE: Page = {
   onChange: null, disconnect() {},
 };
 
-/** How solid the pixels of an image are, which may be made smaller for this. */
-interface Mask {
-  readonly width: number;
-  readonly height: number;
-  /** For each pixel, whether there is something to see. */
-  readonly isSolid: Uint8Array;
-}
 const LARGEST_MASK = 1024;
 /** From 0 to 255. Less than this can hardly be seen. */
 const SOLID = 25;
@@ -550,6 +545,38 @@ export class SceneView {
     const [top, bottom] = span(point.y, bounds.y, bounds.height, Math.hypot(at.c, at.d), sprite.flipY, part.y, part.height, mask.height / texture.height);
     for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) if (mask.isSolid[row * mask.width + column] === 1) return false;
     return true;
+  }
+
+  /**
+   * The areas where the sprite or the tiles of a node have something to see, in meters around the node.
+   * Null for a node with neither.
+   */
+  areasOf(id: string): Area[] | null {
+    const { sprite, tilemap } = this.#shown.get(id)?.state ?? {};
+    if (!sprite && !tilemap) return null;
+    const list = new DrawList().begin({ x: 0, y: 0, width: 1e9, height: 1e9, sharpness: 1, layers: null });
+    sprite?.draw(list, IDENTITY, 0);
+    tilemap?.draw(list, IDENTITY, 0);
+    return findAreas(list.items, (texture) => this.#masks.get(texture) ?? null);
+  }
+
+  /** Whether bodies collide with some of the tiles of a node. */
+  hasSolidTiles(id: string): boolean {
+    let isSolid = false;
+    this.#solidTilesOf(id)?.forEach(({ solid }) => { isSolid ||= solid; });
+    return isSolid;
+  }
+
+  /** The lines around the solid tiles of a node, in the world. Not around those that are only one-way. */
+  solidEdgesOf(id: string): readonly Edge[] {
+    const edges: Edge[] = [];
+    this.#solidTilesOf(id)?.collectEdges(edges, this.matrixOf(id)!);
+    return edges;
+  }
+
+  #solidTilesOf(id: string): Tilemap | null {
+    const shown = this.#shown.get(id);
+    return shown === undefined || shown.source.def.tilemap?.collides === false ? null : shown.state.tilemap;
   }
 
   /** The image can't be read any more once it is on the graphics card. */
