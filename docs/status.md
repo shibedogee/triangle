@@ -41,7 +41,7 @@ Triangle is under MIT-0 (`LICENSE`).
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
+  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
@@ -123,7 +123,8 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
-directional light, and its metal tiles are solid, so whatever gets a body can lie on them. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
+shadows, and the tiles cast them. The ball has no occluder on purpose: with one, the whole wall gets dark while the lamp is over it. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws
@@ -212,6 +213,9 @@ Known gaps in the engine:
   one window at a time that `packages/host` opens itself.
 - Sprites and tilesets have normal maps; text, shapes and particles don't. A shader of the project that
   moves a picture doesn't move its normals.
+- Texts, drawings and particles have no outline, so an occluder on them needs its own points or a body. A picture that a
+  script makes counts as solid all over. If a script adds an occluder to a picture that nothing else had one for, its
+  shadow comes a few frames later, because the picture has to be read first.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
 - The hosted game is the first version. It wasn't published again after the engine grew.

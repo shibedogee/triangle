@@ -186,7 +186,7 @@ Only types, for TypeScript and for comments:
 - `LightDef`: What a light is made from.
 - `Light`: Lights up the world around the node, or all of it if the light is directional.
 - `OccluderDef`: What an occluder is made from.
-- `Occluder`: Casts a shadow in lights that have shadows turned on.
+- `Occluder`: Casts a shadow in lights that have shadows turned on, in the shape of the node's body or solid tiles.
 
 ## Camera (`camera.d.ts`)
 

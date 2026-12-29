@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import type { Vec2 } from '../../src/math.ts';
 import type { ShapeDef } from '../../src/physics/types.ts';
 import type { World } from '../../src/physics/world.ts';
 import { addGround, ball, box, describePhysics, record, run } from './helpers.ts';
@@ -35,6 +36,25 @@ describePhysics('shapes', (createWorld) => {
     expect(restingY({ kind: 'circle', radius: 0.7 })).toBeCloseTo(-0.7, 1);
     expect(restingY({ kind: 'capsule', radius: 0.3, height: 1.8 })).toBeCloseTo(-0.9, 1);
     expect(restingY(triangle)).toBeCloseTo(-0.5, 1);
+  });
+
+  it('have a closed outline without anything in it, and circles a line from their middle in the debug view', () => {
+    const offset = [2, -1] as const;
+    const defs: ShapeDef[] = [
+      { kind: 'box', width: 1, height: 1, offset }, { kind: 'circle', radius: 1, offset }, { kind: 'capsule', radius: 1, height: 3, offset },
+      { ...triangle, offset }, { kind: 'chain', loop: true, points: triangle.points, offset },
+    ];
+    for (const def of defs) {
+      const world = createWorld();
+      const [shape] = world.createBody({ type: 'static', shapes: [def] }, 'body').shapes;
+      const { outline } = shape!;
+      expect(outline.at(-1)).toEqual(outline[0]);
+      for (const { x, y } of outline) expect(Math.hypot(x - 2, y + 1)).toBeGreaterThan(0.4);
+      const drawn: (readonly Readonly<Vec2>[])[] = [];
+      world.draw({ line: (points) => drawn.push(points) }, 0.1);
+      expect(drawn).toEqual([def.kind === 'circle' ? [{ x: 2, y: -1 }, ...outline] : outline]);
+      world.destroy();
+    }
   });
 
   it('have the mass of their area', () => {

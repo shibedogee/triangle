@@ -18,6 +18,7 @@ import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.t
 import { elementOf, inheritedDef } from './prefabs.ts';
 import { bakeMeshes, newMesh, setMesh } from './mesh-tool.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
+import { NoShade, ShadeOf } from './shadows.tsx';
 import { round, stage } from './stage.ts';
 import { createMap, openMap } from './tiles.ts';
 import { rename } from './tree.tsx';
@@ -250,7 +251,8 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       {name === 'navmesh' && <MeshTools node={node} />}
       {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
       {name === 'timeline' && <TimelineTools id={id} timeline={whole as NonNullable<NodeDef['timeline']>} isOwn={def.timeline !== undefined} prefab={def.prefab} />}
-      {name === 'occluder' && <div class="row mut">Lights with shadows see its shape.</div>}
+      {name === 'light' && whole.shadows === true && <NoShade id={id} />}
+      {name === 'occluder' && <ShadeOf id={id} />}
     </Section>
   );
 }

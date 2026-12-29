@@ -1,6 +1,6 @@
 import type { Renderer, ShaderSource, Texture, TextureFilter, TextureSource } from '../render/types.ts';
 import { parseJson, type Place } from './files/check.ts';
-import { type FileKind, FileNames, kindOf, readFile, type Uses, usesOf } from './files/files.ts';
+import { type FileKind, FileNames, kindOf, outlinedImages, readFile, type Uses, usesOf } from './files/files.ts';
 import type { BitmapFont } from './files/font-file.ts';
 import { resolvePrefab } from './files/prefab-file.ts';
 import type { NodeDef, SceneFile } from './files/scene-file.ts';
@@ -8,6 +8,7 @@ import type { SheetFile } from './files/sheet-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
 import { SceneNode } from './node.ts';
+import { Silhouettes } from './silhouettes.ts';
 import type { TextCanvas } from './text-block.ts';
 
 /** The class that a script file exports. */
@@ -24,8 +25,6 @@ export interface LoadedFont {
 export interface AssetSources {
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
-  /** Told about each image that was loaded from a file. */
-  readonly onImage?: (texture: Texture, image: TextureSource) => void;
   readonly loadScript: LoadScript;
   readonly loadFont: (family: string, bytes: ArrayBuffer) => Promise<LoadedFont>;
   readonly loadSound: (path: string) => Promise<void>;
@@ -69,6 +68,8 @@ interface Loaded {
   readonly free?: () => void;
   /** The files without which it can't be used. */
   readonly needs?: Uses;
+  /** The nodes in it. */
+  readonly nodes?: readonly NodeDef[];
 }
 
 export interface AssetOptions {
@@ -76,6 +77,8 @@ export interface AssetOptions {
   readonly filter: TextureFilter;
   /** All files of the project, if it lists them. Then a file's name alone finds it. */
   readonly files: readonly string[];
+  /** Whether what can be seen of an image matters for all of them. By default only where it casts a shadow. */
+  readonly looksAtImages?: boolean;
 }
 
 /** Loads the files of a game, each one once, and owns the textures. */
@@ -90,6 +93,9 @@ export class Assets {
   readonly #names: FileNames;
   /** The files that textures come from. */
   readonly #paths = new Map<Texture, string>();
+  /** Images of which `silhouettes` has to know what can be seen, by their names and paths. */
+  readonly #outlined = new Set<string>();
+  readonly silhouettes: Silhouettes;
   /** Textures that scripts made. */
   readonly #made = new Set<Texture>();
   #canvas: TextCanvas | null = null;
@@ -102,6 +108,13 @@ export class Assets {
     this.#renderer = renderer;
     this.#options = options;
     this.#names = new FileNames(options.files);
+    this.silhouettes = new Silhouettes(
+      (texture) => {
+        const path = this.#paths.get(texture);
+        return path === undefined ? null : this.#fetchImage(path);
+      },
+      sources.createCanvas,
+    );
   }
 
   /** The path that the game knows a file by. `res://` and a file's name alone are allowed. */
@@ -118,7 +131,7 @@ export class Assets {
     place: string,
     onProgress?: (progress: number) => void,
   ): Promise<void> {
-    await this.#loadAll(usesOf(nodes, place), onProgress);
+    await this.#loadAll(usesOf(nodes, place), onProgress, undefined, nodes);
   }
 
   /** Loads files of any kind, with everything that they use. */
@@ -135,18 +148,27 @@ export class Assets {
    * Loads files and what they use, side by side. A file can use another that uses it in turn, so
    * no file waits for another: this goes on until there is none left that it hasn't seen.
    */
-  async #loadAll(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind): Promise<void> {
+  async #loadAll(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind, nodes: readonly NodeDef[] = []): Promise<void> {
     const seen = new Set<string>();
     const errors: Error[] = [];
     let done = 0;
     let progress = 0;
+    const visitAll = (needs: Uses, within: readonly NodeDef[], as?: FileKind): Promise<void>[] => {
+      const outlined = outlinedImages(within);
+      return [...needs].map(async ([name, places]) => {
+        if (outlined.has(name)) this.#outlined.add(name);
+        await visit(name, places, as);
+        if (outlined.has(name)) await this.#findOutline(name);
+      });
+    };
     const visit = async (name: string, places: readonly string[], as?: FileKind): Promise<void> => {
       try {
         const path = this.resolve(name);
+        if (this.#outlined.has(name)) this.#outlined.add(path);
         if (seen.has(path)) return;
         seen.add(path);
-        const { needs = [] } = await this.#need(path, as);
-        const waiting = [...needs].map(([each, at]) => visit(each, at));
+        const { needs = new Map(), nodes = [] } = await this.#need(path, as);
+        const waiting = visitAll(needs, nodes);
         done += 1;
         progress = Math.max(progress, done / seen.size);
         onProgress?.(progress);
@@ -159,12 +181,20 @@ export class Assets {
     };
     onProgress?.(files.size === 0 ? 1 : 0);
     // All are waited for, also after one failed, so that nothing arrives after the cleanup.
-    await Promise.all([...files].map(([name, places]) => visit(name, places, kind)));
+    await Promise.all(visitAll(files, nodes, kind));
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
       const list = errors.map((error) => `- ${error.message}`).join('\n');
       throw new AggregateError(errors, `${errors.length} files could not be loaded:\n${list}`);
     }
+  }
+
+  /** Other nodes can have loaded the image before, without a need for its outline. */
+  async #findOutline(name: string): Promise<void> {
+    try {
+      const texture = (await this.#loading.get(this.resolve(name)))?.value;
+      if (texture !== undefined) await this.silhouettes.find(texture as Texture);
+    } catch { /* It couldn't be loaded, which is an error already. */ }
   }
 
   #need(path: string, kind = kindOf(path)): Promise<Loaded> {
@@ -209,9 +239,15 @@ export class Assets {
       }
       case 'shader':
         return { value: await this.#convertShader(path, await response.text()) };
+      case 'prefab': {
+        const file = readFile(path, kind, await response.text());
+        return { ...file, nodes: [file.value as NodeDef] };
+      }
+      case 'scene': {
+        const file = readFile(path, kind, await response.text());
+        return { ...file, nodes: (file.value as SceneFile).nodes };
+      }
       case 'bitmapFont':
-      case 'prefab':
-      case 'scene':
       case 'sheet':
       case 'json':
         return readFile(path, kind, await response.text());
@@ -222,17 +258,25 @@ export class Assets {
     }
   }
 
-  async #convertImage(path: string, response: Response): Promise<Loaded> {
-    let image: TextureSource;
+  /** Loads an image again, whose file the browser most likely still has. */
+  async #fetchImage(path: string): Promise<TextureSource> {
+    return this.#decode(path, await fetchFile(this.#sources.fetch, urlOf(path, this.#options.baseUrl), path));
+  }
+
+  async #decode(path: string, response: Response): Promise<TextureSource> {
     try {
-      image = await this.#sources.decodeImage(await response.blob());
+      return await this.#sources.decodeImage(await response.blob());
     } catch (error) {
       throw new Error(`${path} is not an image that the browser can read`, { cause: error });
     }
+  }
+
+  async #convertImage(path: string, response: Response): Promise<Loaded> {
+    const image = await this.#decode(path, response);
     try {
       if (this.#destroyed) throw new Error(`${path} was still loading when the game ended`);
       const texture = this.#renderer.createTexture(image, { filter: this.#options.filter });
-      this.#sources.onImage?.(texture, image);
+      if (this.#options.looksAtImages === true || this.#outlined.has(path)) this.silhouettes.read(texture, image);
       // The names of its parts and its animations are in a file beside it.
       const sheet = path.replace(/\.[^.]+$/, '.sheet');
       this.#paths.set(texture, path);

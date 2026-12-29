@@ -1,25 +1,15 @@
 import type { Rect, Vec2 } from '../math.ts';
-import { shapeOutline } from '../physics/shapes.ts';
-import type { ShapeDef } from '../physics/types.ts';
 import { type Affine, angleToWorld, apply } from './affine.ts';
 import type { Walls } from './bake-mesh.ts';
 import type { NodeState } from './node-state.ts';
+import { shapesOf, type Solid } from './solid-shapes.ts';
 import { parentMatrix, worldMatrix } from './transform.ts';
 
-/** What the shapes of a running body and those in a file have in common. */
-interface Solid extends Pick<ShapeDef, 'kind' | 'trigger' | 'oneWay' | 'category'> {
-  readonly outline: readonly Readonly<Vec2>[];
-}
-
 /** The shapes of a static body, or null if the node has none that stands still. */
-function solidsOf({ body, bodyDef, tilemap }: NodeState): readonly Solid[] | null {
-  // While a scene is edited there are only the descriptions of bodies.
-  if (body !== null) {
-    if (!body.alive || !body.enabled || body.type !== 'static') return null;
-    return tilemap === null ? body.shapes : body.shapes.filter((shape) => !tilemap.owns(shape));
-  }
-  if (bodyDef === null || bodyDef.type !== 'static') return null;
-  return bodyDef.shapes.map((def) => ({ ...def, outline: shapeOutline(def) }));
+function solidsOf(state: NodeState): readonly Solid[] | null {
+  const { body, bodyDef } = state;
+  if (body !== null ? !body.alive || !body.enabled || body.type !== 'static' : bodyDef?.type !== 'static') return null;
+  return shapesOf(state);
 }
 
 /** The upright rectangle around some points. */
@@ -64,8 +54,7 @@ export function collectWalls(root: NodeState, into: Readonly<Affine>, within: Re
           const points = (loop ? outline.slice(0, -1) : outline).map(place);
           if (isNear(points)) lines.push({ points, loop });
         } else {
-          // The outline of a circle begins in its middle.
-          const points = (kind === 'circle' ? outline.slice(1) : outline).map(place);
+          const points = outline.map(place);
           if (isNear(points)) areas.push([points]);
         }
       }

@@ -191,7 +191,7 @@ export class World<T> implements PhysicsWorld<T> {
       const sin = Math.sin(rotation);
       const color = outlineColors[type === 'dynamic' && !awake ? 'sleeping' : type];
       for (const shape of shapes) {
-        const points = shape.outline.map((point) => ({
+        const points = shape.debugLine.map((point) => ({
           x: x + point.x * cos - point.y * sin,
           y: y + point.x * sin + point.y * cos,
         }));

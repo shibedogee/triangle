@@ -1220,6 +1220,35 @@ async function expectBallOnTiles(page: Page): Promise<void> {
   expect(await run(page, 'scene.find("Plates").body.shapes.length')).toBe('1');
 }
 
+test('a light with shadows says that nothing blocks it, and gives an occluder to what could', async ({ page }) => {
+  await create(page, 'Lights');
+  const note = page.getByText('Nothing casts a shadow in this light yet.');
+  await item(page, 'Lamp').click();
+  await expect(page.locator('.row', { hasText: 'Shadows' }).getByRole('checkbox')).toBeChecked();
+  await expect(note).toBeHidden();
+  await item(page, 'Plates').click();
+  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeVisible();
+  await page.getByTitle('More about Occluder').click();
+  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeHidden();
+  await item(page, 'Lamp').click();
+  await expect(note).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-no-shade.png' });
+  await page.getByText('Add one to Plates').click();
+  await expect(note).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect(note).toBeVisible();
+  // A picture without a body can do it too.
+  await page.getByText('choose a node').click();
+  await pick(page, 'Stone');
+  await expect(note).toBeHidden();
+  await item(page, 'Stone').click();
+  await expect(page.getByText('Casts a shadow of its picture')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, '["Stone", "Plates"].map((name) => scene.find(name).has("occluder")).join()')).toBe('"true,false"');
+});
+
 test('the tiles of a map are solid without a shape, and their edges are seen', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Stone').click();

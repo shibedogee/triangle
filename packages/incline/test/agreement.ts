@@ -160,7 +160,7 @@ export interface Types {
   SpawnOptions: Check<Same<Engine.SpawnOptions, Defined.SpawnOptions>>;
   Spread: Check<Same<Engine.Spread, Defined.Spread>>;
   Spring: Check<Same<Engine.Spring, Defined.Spring>>;
-  Sprite: Check<Has<Engine.Sprite, Defined.Sprite, 'bounds' | 'sheet'>>;
+  Sprite: Check<Has<Engine.Sprite, Defined.Sprite, 'bounds' | 'outlines' | 'sheet'>>;
   SpriteDef: Check<Same<Engine.SpriteDef, Defined.SpriteDef>>;
   SpriteFit: Check<Same<Engine.SpriteFit, Defined.SpriteFit>>;
   StateDef: Check<Same<Engine.StateDef, Defined.StateDef>>;

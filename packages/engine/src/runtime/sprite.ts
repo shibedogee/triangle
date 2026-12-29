@@ -1,4 +1,5 @@
 import type { Rect, Vec2 } from '../math.ts';
+import type { Outline } from '../outline.ts';
 import type { BlendMode, Frame, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import type { Assets } from './assets.ts';
@@ -8,6 +9,8 @@ import { checkEdges, checkFrame, type Edges, findPicture, type SheetFile } from 
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, Visual } from './parts.ts';
 import { MeshBuilder } from './quads.ts';
+import { type Area, findAreas } from './silhouette.ts';
+import { MOST_PIXELS } from './silhouettes.ts';
 
 export type { Edges };
 
@@ -62,6 +65,8 @@ export const checkSprite = object<SpriteDef>({
   normalMap: optional(text),
 });
 
+const linesOf = ({ outline, holes }: Area): readonly Outline[] => [outline, ...holes];
+
 /** So many pictures of a repeated image fit on one sprite. */
 const MAX_TILES = 10_000;
 
@@ -93,6 +98,8 @@ export class Sprite implements Visual {
   #mesh: MeshBuilder | null = null;
   /** What the mesh was made for. */
   #meshKey = '';
+  #outlines: readonly Outline[] = [];
+  #outlinedKey = '';
 
   constructor(texture: Texture, pixelsPerMeter: number, assets: Assets) {
     this.#texture = texture;
@@ -108,6 +115,7 @@ export class Sprite implements Visual {
   set texture(texture: Texture) {
     this.#texture = texture;
     this.#sheet = this.#assets.sheetOfTexture(texture);
+    this.#outlinedKey = '';
   }
 
   get sheet(): SheetFile | null {
@@ -153,6 +161,32 @@ export class Sprite implements Visual {
   get bounds(): Rect {
     const { width, height, anchor } = this;
     return { x: -anchor.x * width, y: -anchor.y * height, width, height };
+  }
+
+  /**
+   * The lines around what can be seen of it, in meters from the node. Those around it go clockwise and
+   * those around holes the other way. There are none yet while its image is still being looked at.
+   */
+  get outlines(): readonly Outline[] {
+    const { silhouettes } = this.#assets;
+    const { x, y, width, height } = this.bounds;
+    const mask = silhouettes.maskOf(this.#texture);
+    // An image without a gap fills all of it, also when it is repeated.
+    if (mask === null) return [[[x, y], [x + width, y], [x + width, y + height], [x, y + height]]];
+    if (this.fit !== 'stretch') {
+      const mesh = this.#build();
+      if (mask !== undefined && this.#outlinedKey !== this.#meshKey) {
+        this.#outlinedKey = this.#meshKey;
+        this.#outlines = findAreas([{ mesh }], () => mask, MOST_PIXELS).flatMap(linesOf);
+      }
+      return mask === undefined ? [] : this.#outlines;
+    }
+    const { flipX, flipY } = this;
+    const place = (outline: Outline): Outline => {
+      const placed = outline.map(([u, v]) => [x + (flipX ? 1 - u : u) * width, y + (flipY ? 1 - v : v) * height] as const);
+      return flipX === flipY ? placed : placed.reverse();
+    };
+    return silhouettes.areasOf(this.#texture, this.#frame).flatMap(linesOf).map(place);
   }
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
