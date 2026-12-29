@@ -329,7 +329,9 @@ Good to know for CoffeeScript:
       ###* @param {number} amount ###
       hurt: (amount) -> @health -= amount
 
-- The script editor does the same for all three languages: colors, completion with imports, help, errors, fixes,
+- Write a space after `<`. CoffeeScript reads `a <b` as the start of an HTML tag (JSX), which scripts can't have in
+  any of the three languages. The script editor and the build say so.
+- The script editor does the same for all three languages: colors, also for the names of Incline, completion with imports, help, errors, fixes,
   renaming, finding uses and formatting. A script in CoffeeScript can only be formatted when it has no mistake in its
   grammar, because spaces mean something there. `tsc` can't read CoffeeScript, so outside the editor nothing checks it.
 

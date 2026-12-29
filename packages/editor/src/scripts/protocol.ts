@@ -17,6 +17,9 @@ export interface Signature { readonly before: string; readonly parameters: reado
 export interface OutlineEntry { readonly name: string; readonly kind: string; readonly depth: number; readonly line: number; readonly from: number }
 export interface Fix { readonly title: string; readonly edits: readonly TextEdit[] }
 
+/** A name in a script that belongs to Incline. */
+export interface ApiName extends Range { readonly kind: 'class' | 'function' | 'property' }
+
 export interface Asked {
   start: { input: [types: Readonly<Record<string, string>>]; output: null };
   /** The text of scripts by path. Null for one that is gone. */
@@ -25,6 +28,8 @@ export interface Asked {
   check: { input: [path: string]; output: readonly Problem[] };
   complete: { input: [path: string, at: number]; output: { readonly list: readonly Completion[]; readonly isMember: boolean } };
   details: { input: [path: string, at: number, name: string, source?: string, data?: unknown]; output: { readonly signature: string; readonly docs: string; readonly edits: readonly TextEdit[] } | null };
+  /** The names of Incline in a script. Nothing is known about what is `unread` because of a mistake. */
+  api: { input: [path: string]; output: { readonly names: readonly ApiName[]; readonly unread: readonly Range[] } };
   hover: { input: [path: string, at: number]; output: Hover | null };
   definition: { input: [path: string, at: number]; output: readonly Definition[] };
   references: { input: [path: string, at: number]; output: readonly Found[] };

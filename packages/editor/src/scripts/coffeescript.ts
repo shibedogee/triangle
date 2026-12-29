@@ -120,6 +120,7 @@ function code(stream: StringStream, state: State, inside: Inside): string | null
   if (tick !== null) { enter(state, 'script', tick[0]); return skip(stream, state, state.inside.at(-1)!); }
   if (stream.match('///')) { enter(state, 'regex', '///', true); return skip(stream, state, state.inside.at(-1)!); }
   if ((before === null || (before === 'name' && isSpaced && !stream.match(/^\/=?\s/, false))) && stream.match(REGEX)) { state.before = 'value'; return 'regexp'; }
+  if (stream.match(/^@exposed(?=\s*:(?!:))/)) { state.before = 'name'; return 'meta'; }
   if (stream.match('@')) { state.before = 'name'; if (stream.match(NAME, false)) state.after = '.'; return 'self'; }
   if (stream.match(/^[-=]>/)) { state.before = null; return 'definitionKeyword'; }
   const operator = stream.match(OPERATOR) as RegExpMatchArray | null;

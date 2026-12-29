@@ -50,6 +50,9 @@ describe('colors', () => {
     ['jump = (height = 2) -> height', { function: ['jump'], keyword: ['->'], value: ['2'] }],
     ['onUpdate: (dt) => @move dt', { function: ['onUpdate', 'move'], keyword: ['=>', '@'] }],
     ['speed: 5', { value: ['5'] }],
+    // Like the decorator in the other languages.
+    ["@exposed: ['speed']", { function: ['@exposed'], string: ["'speed'"] }],
+    ['@exposed.length', { keyword: ['@'] }],
     ['a = move(1) + b.go?(2)', { function: ['move', 'go'], value: ['1', '2'] }],
     ["print 'x'; print x; print -1; print [x]; print @x; print -> x", { function: ['print', 'print', 'print', 'print', 'print', 'print'], string: ["'x'"], value: ['1'], keyword: ['@', '->'] }],
     ['a - b; a if b; a or b; a [b]; a in b; a * b; a not in b', { function: ['a'], keyword: ['if', 'or', 'in', 'not', 'in'] }],
@@ -86,7 +89,7 @@ describe('colors', () => {
     const tokens = (CoffeeScript as unknown as { tokens(code: string): [kind: string, value: string, place: { range: [number, number] }][] }).tokens(code);
     const wrong = tokens.flatMap(([kind, , { range: [from, to] }]) => {
       const text = code.slice(from, to);
-      const expected = kind === 'PROPERTY' ? /function|undefined/ : kind === 'IDENTIFIER' ? /function|type|undefined/ : words.test(text) ? /keyword/
+      const expected = kind === 'PROPERTY' ? /function|undefined/ : kind === 'IDENTIFIER' ? /function|type|undefined/ : code.startsWith('@exposed:', from) ? /function/ : words.test(text) ? /keyword/
         : /^(?:NUMBER|BOOL|NULL|UNDEFINED|INFINITY|NAN)$/.test(kind) ? /value/ : /^REGEX$/.test(kind) || (kind === 'STRING' && /^['"]/.test(text)) ? /string/ : null;
       return expected === null || letters.slice(from, to).every((each, at) => /\s/.test(text[at]!) || expected.test(String(each))) ? [] : [`${kind} ${text} is ${letters[from]}`];
     });

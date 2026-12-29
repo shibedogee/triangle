@@ -123,6 +123,10 @@ and its comments with types move.
   mistakes are found, and the rest of the script still has its help.
 - `coffeescript.ts` colors, indents and folds without reading the whole script. Its test compares its colors
   with the compiler's own words, over a file with all of the syntax.
+- The compiler passes some things on that no browser can start with, such as HTML tags or a `break` outside of
+  loops. `packages/scripts/src/coffee-faults.ts` finds them, for the script editor and for a build that failed. A test
+  builds a file with all of the syntax, so that the two agree.
+- Which names belong to Incline is asked of TypeScript, in all three languages (`api` in `answers.ts`).
 - `coffee-format.ts` moves spaces only where the compiled JavaScript stays the same.
 - The editor bundles CoffeeScript's files for Node. In those that npm has for browsers, the classes have lost their
   names, which the syntax tree is made of.

@@ -5,12 +5,12 @@ import { javascript } from '@codemirror/lang-javascript';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { type Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
-import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip } from '@codemirror/view';
+import { Compartment, EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip } from '@codemirror/view';
 import { coffeeScript } from './coffeescript.ts';
-import { colors } from './colors.ts';
+import { API_COLORS, colors } from './colors.ts';
 import { askNow } from './language.ts';
-import type { Problem, Signature } from './protocol.ts';
+import type { Asked, Problem, Signature } from './protocol.ts';
 import { wgsl } from './wgsl.ts';
 
 const theme = EditorView.theme({
@@ -25,6 +25,7 @@ const theme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--line)' },
   '.cm-textfield': { backgroundColor: 'var(--well)', border: '1px solid var(--border)', borderRadius: '4px', color: 'var(--text)' },
   '.cm-button': { backgroundImage: 'none', backgroundColor: 'var(--raised)', border: '1px solid var(--border)', color: 'var(--text)', borderRadius: '4px' },
+  ...Object.fromEntries(Object.entries(API_COLORS).map(([kind, color]) => [`.cm-api-${kind}`, { color }])),
   '.cm-foldPlaceholder': { backgroundColor: 'var(--raised)', border: '1px solid var(--border)', color: 'var(--muted)' },
   '.cm-searchMatch': { backgroundColor: 'rgb(255 178 36 / .25)' }, '.cm-searchMatch-selected': { backgroundColor: 'rgb(255 178 36 / .5)' },
   '.cm-matchingBracket': { backgroundColor: 'rgb(76 201 240 / .25) !important' },
@@ -132,6 +133,31 @@ const signatures = (path: string): Extension => [
   keymap.of([{ key: 'Escape', run: (view) => { if (view.state.field(signatureField) === null) return false; view.dispatch({ effects: setSignature.of(null) }); return true; } }]),
 ];
 
+type Names = Asked['api']['output'];
+const setNames = StateEffect.define<Names>();
+const NAME_MARKS = { class: Decoration.mark({ class: 'cm-api-class' }), function: Decoration.mark({ class: 'cm-api-function' }), property: Decoration.mark({ class: 'cm-api-property' }) };
+/** Colors the names of Incline. They stay with their words until the types are looked at again. */
+export const nameField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, { changes, effects }) {
+    const kept = marks.map(changes);
+    const found = effects.find((each) => each.is(setNames))?.value as Names | undefined;
+    if (found === undefined) return kept;
+    // A line that is still being written keeps the colors that it had.
+    return kept.update({
+      filter: (from, to) => found.unread.some((each) => from >= each.from && to <= each.to),
+      add: found.names.map(({ from, to, kind }) => NAME_MARKS[kind].range(from, to)), sort: true,
+    });
+  },
+  // Inside of the marks for the grammar, so that these colors win.
+  provide: (field) => Prec.highest(EditorView.decorations.from(field)),
+});
+
+/** `doc` is what was asked about. If the text has changed since then, the places are wrong, and the next answer is near. */
+export function showNames(view: EditorView, doc: EditorState['doc'], names: Names): void {
+  if (view.state.doc.eq(doc)) view.dispatch({ effects: setNames.of(names) });
+}
+
 const base: Extension = [
   lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentOnInput(), bracketMatching(), closeBrackets(), rectangularSelection(), highlightActiveLine(), highlightSelectionMatches(),
   lintGutter(), indentUnit.of('  '), EditorState.tabSize.of(2), syntaxHighlighting(colors), theme,
@@ -158,7 +184,7 @@ export function codeState({ path, text, onChange, onCursor, extensions = [], rea
       isScript ? [
         autocompletion({ override: [completeFor(path)], activateOnTyping: true, maxRenderedOptions: 80 }),
         hoverTooltip(async (_view, at) => { const found = await askNow('hover', path, at); return found === null ? null : { pos: found.from, end: found.to, above: true, create: () => ({ dom: hint(found.signature, found.docs) }) }; }, { hoverTime: 350 }),
-        signatures(path),
+        signatures(path), nameField,
       ] : path.endsWith('.wgsl') ? autocompletion() : [],
       EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
         if (docChanged) onChange?.(state.doc.toString());

@@ -4,7 +4,7 @@ import ts from 'typescript-js';
 import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs } from './coffee.ts';
 import { formatCoffee } from './coffee-format.ts';
 import { HELPERS } from './coffee-shadow.ts';
-import type { Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
+import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
 
 const ROOT = '/project/';
 const COFFEE = '.coffee';
@@ -147,6 +147,46 @@ function inCoffee(js: string, start: number, message: string): string {
   if (js.endsWith('/*in*/ ', start)) return '“in” looks for a value in a list, and this is none. “of” looks for a name in an object';
   if (js.endsWith('/*each*/ ', start)) return '“for … in” goes through a list, and this is none. “from” is for a Set, a Map and the like, and “of” for the names in an object';
   return message.replaceAll(/\bthis\.(?=[$\w])/g, '@');
+}
+
+/** Whether something is Incline's, also where a script gives it another value or body. */
+function isIncline(checker: ts.TypeChecker, symbol: ts.Symbol): boolean {
+  return (symbol.declarations ?? []).some((each) => {
+    if (each.getSourceFile().fileName.startsWith('/incline/')) return true;
+    const { parent } = each;
+    if (!ts.isClassElement(each) || !ts.isClassLike(parent)) return false;
+    const base = parent.heritageClauses?.find(({ token }) => token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+    if (base === undefined) return false;
+    const type = ts.getCombinedModifierFlags(each) & ts.ModifierFlags.Static ? checker.getTypeAtLocation(base.expression) : checker.getTypeAtLocation(base);
+    const same = checker.getPropertyOfType(type, symbol.name);
+    return same !== undefined && isIncline(checker, same);
+  });
+}
+
+function api(path: string): Asked['api']['output'] {
+  showScripts();
+  const program = serviceFor(path).getProgram()!;
+  const checker = program.getTypeChecker();
+  const file = program.getSourceFile(nameOf(path));
+  if (file === undefined) return { names: [], unread: [] };
+  const coffee = coffees.get(path);
+  const names = new Map<number, ApiName>();
+  const visit = (node: ts.Node): void => {
+    ts.forEachChild(node, visit);
+    if (!ts.isIdentifier(node)) return;
+    const found = checker.getSymbolAtLocation(node);
+    const symbol = found !== undefined && found.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(found) : found;
+    if (symbol === undefined || !isIncline(checker, symbol)) return;
+    const range = coffee === undefined ? { from: node.getStart(file), to: node.end } : toCoffee(coffee.shadow, node.getStart(file), node.text.length);
+    // Some names are only in the JavaScript.
+    if (range === null || (coffee !== undefined && coffee.source.slice(range.from, range.to) !== node.text)) return;
+    const isValue = (symbol.flags & (ts.SymbolFlags.Property | ts.SymbolFlags.Accessor | ts.SymbolFlags.Method | ts.SymbolFlags.Function)) !== 0;
+    const isCalled = (): boolean => checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(symbol, node)).getCallSignatures().length > 0;
+    // `Random` and the like are objects, but look and are used like classes. `exposed` is for the editor, like `expose`.
+    names.set(range.from, { ...range, kind: !isValue && /^[A-Z]/.test(symbol.name) ? 'class' : symbol.name === 'exposed' || isCalled() ? 'function' : 'property' });
+  };
+  visit(file);
+  return { names: [...names.values()].sort((a, b) => a.from - b.from), unread: coffee?.leftOut ?? [] };
 }
 
 const preferences: ts.UserPreferences = { includeCompletionsForModuleExports: true, includeCompletionsWithInsertText: true, includeCompletionsWithClassMemberSnippets: true, includeCompletionsWithSnippetText: false, importModuleSpecifierPreference: 'shortest', importModuleSpecifierEnding: 'minimal', quotePreference: 'single', allowIncompleteCompletions: true };
@@ -383,6 +423,6 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
   update: (changed) => { update(changed); return null; },
   /** Another project. */
   clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); version += 1; return null; },
-  check, complete, details, hover, definition, references, signature, outline, format, fixes,
+  check, complete, details, api, hover, definition, references, signature, outline, format, fixes,
   typeFile: (name) => files.get(`/${name}`)?.text ?? null,
 };

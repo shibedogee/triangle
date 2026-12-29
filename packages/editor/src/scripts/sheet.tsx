@@ -14,7 +14,7 @@ import { beforeClose, addCommands, askName, attempt, kept, openScene, openScript
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
-import { codeState, EditorView, showProblems } from './code.ts';
+import { codeState, EditorView, showNames, showProblems } from './code.ts';
 import { wanted } from './goto.ts';
 import { askNow, follow, isReady, problemsOf, unfollow } from './language.ts';
 import type { Fix, Found, Hover, OutlineEntry, Problem, TextEdit } from './protocol.ts';
@@ -133,7 +133,10 @@ function Code({ path }: { path: string }) {
       current = { path, view: editor };
       cursor.value = state.selection.main.head;
       if (doc !== null) {
-        ends.push(effect(() => showProblems(editor!, problemsOf.value.get(path) ?? [])));
+        ends.push(effect(() => {
+          showProblems(editor!, problemsOf.value.get(path) ?? []);
+          if (isReady.value) void untracked(() => colorNames(editor!, path));
+        }));
         // Something else has changed the file, such as a new name of a symbol.
         ends.push(effect(() => { const next = doc.value.value; untracked(() => { if (editor!.state.doc.toString() !== next) editor!.dispatch({ changes: { from: 0, to: editor!.state.doc.length, insert: next } }); }); }));
       }
@@ -220,6 +223,12 @@ function renameProp(file: string, old: string, name: string): void {
     const nodes = model.nodes.map(change);
     if (nodes.some((node, index) => node !== model.nodes[index])) open.history.change(doc, `Rename ${old}`, { ...model, nodes });
   }
+}
+
+async function colorNames(editor: EditorView, path: string): Promise<void> {
+  const { doc } = editor.state;
+  const names = await askNow('api', path).catch(() => null);
+  if (names !== null && current?.view === editor) showNames(editor, doc, names);
 }
 
 function applyEdits(edits: readonly TextEdit[]): void {

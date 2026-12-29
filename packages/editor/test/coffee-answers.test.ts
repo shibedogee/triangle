@@ -307,6 +307,36 @@ describe('fixes', () => {
   test('add the @ that is missing', () => expect(fixed(ready('Random.range worth, 1'))).toContain(ready('Random.range @worth, 1')));
 });
 
+describe("Incline's names", () => {
+  const named = (path: string, code: string): string[] => { answers.update({ [path]: code }); return answers.api(path).names.map(({ from, to, kind }) => `${code.slice(from, to)}: ${kind}`); };
+  const expected = ['Node2D: class', 'Random: class', 'Node2D: class', 'exposed: function', 'visible: property', 'onReady: function', 'position: property', 'x: property', 'Random: class', 'range: function', 'scene: property', 'find: function', 'visible: property'];
+
+  test('are known in CoffeeScript, and own names are not among them', () => {
+    expect(named(A, "import { Node2D, Random } from 'incline'\n\nexport default class Coin extends Node2D\n  @exposed: { worth: { min: 1 } }\n  worth: 1\n  visible: no\n\n  onReady: ->\n    @position.x = Random.range 1, @worth\n    @scene.find 'x'\n    own = => @visible\n    own()\n")).toEqual(expected);
+  });
+
+  test('are the same in JavaScript and TypeScript', () => {
+    const code = "import { Node2D, Random } from 'incline';\n\nexport default class Coin extends Node2D {\n  static exposed = { worth: { min: 1 } };\n  worth = 1;\n  visible = false;\n\n  onReady() {\n    this.position.x = Random.range(1, this.worth);\n    this.scene.find('x');\n    const own = () => this.visible;\n    own();\n  }\n}\n";
+    expect(named('scripts/b.js', code)).toEqual(expected);
+    expect(named('scripts/c.ts', code)).toEqual(expected);
+  });
+
+  test('are known through a script in between, for elements and for signals', () => {
+    answers.update({ 'scripts/base.coffee': "import { Slider } from 'incline'\nexport default class Base extends Slider\n  max: 5\n  mine: 1\n" });
+    expect(named(A, "import Base from './base'\n\nexport default class Volume extends Base\n  max: 10\n  mine: 2\n  onChange: -> @changed.on => @mine\n")).toEqual(['max: property', 'onChange: function', 'changed: property', 'on: function']);
+  });
+});
+
+describe("Incline's names in a script with a mistake", () => {
+  test('are found in the rest, and the line with it is said to be unread', () => {
+    const code = ready('@position. = 1', '@scale.x = 2');
+    answers.update({ [A]: code });
+    const { names, unread } = answers.api(A);
+    expect(names.map(({ from, to }) => code.slice(from, to))).toContain('scale');
+    expect(unread.map(({ from, to }) => code.slice(from, to))).toEqual(['    @position. = 1']);
+  });
+});
+
 describe('formatting', () => {
   const formatted = (code: string): string => { answers.update({ [A]: code }); return apply(code, answers.format(A)!); };
 

@@ -252,7 +252,43 @@ test('CoffeeScript is colored, completed, explained, checked and formatted like 
   const colorOf = (word: string) => code.getByText(word, { exact: true }).first().evaluate((each) => getComputedStyle(each).color);
   expect(await colorOf('unless')).toBe(await colorOf('class'));
   expect(await colorOf('unless')).not.toBe(await code.evaluate((each) => getComputedStyle(each).color));
-  if (process.env.PICTURE !== undefined) await page.screenshot({ path: process.env.PICTURE });
+});
+
+test('the names of Incline have their colors in all three languages, and tags in CoffeeScript are an error', async ({ page }) => {
+  await create(page, 'Empty');
+  await tab(page, 'Script');
+  const code = page.locator('.cm-content');
+  const scripts = [
+    ['TypeScript', 'ts', "import { expose, Node2D, Random } from 'incline';\n\nexport default class Coin extends Node2D {\n  @expose worth = 1;\n  visible = false;\n\n  override onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
+    ['JavaScript', 'js', "import { Node2D, Random } from 'incline';\n\nexport default class Coin extends Node2D {\n  static exposed = ['worth'];\n  worth = 1;\n  visible = false;\n\n  onReady() {\n    this.position.x = Random.range(1, this.worth);\n  }\n}\n"],
+    ['CoffeeScript', 'coffee', "import { Node2D, Random } from 'incline'\n\nexport default class Coin extends Node2D\n  @exposed: ['worth']\n  worth: 1\n  visible: no\n\n  onReady: ->\n    @position.x = Random.range 1, @worth\n"],
+  ] as const;
+  for (const [language, ending, text] of scripts) {
+    await page.getByRole('button', { name: language, exact: true }).click();
+    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/coin_${ending}.${ending}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.chip[aria-selected=true]')).toContainText(`coin_${ending}`);
+    await code.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText(text);
+    await expect(code.locator('.cm-api-property')).toHaveText(['visible', 'position', 'x'], { timeout: 10_000 });
+    await expect(code.locator('.cm-api-class')).toHaveText(['Node2D', 'Random', 'Node2D', 'Random']);
+    await expect(code.locator('.cm-api-function')).toContainText([/^expose/, 'onReady', 'range']);
+    // The color of the grammar is outside of it.
+    const colorOf = (word: string) => code.getByText(word, { exact: true }).last().evaluate((each) => getComputedStyle(each).color);
+    expect(await colorOf('position')).toBe('rgb(154, 213, 236)');
+    expect(await colorOf(ending === 'ts' ? 'expose' : 'exposed')).toBe('rgb(255, 213, 128)');
+    if (process.env.PICTURE !== undefined) await page.screenshot({ path: `${process.env.PICTURE}-${ending}.png` });
+  }
+  await expect(page.getByText('No problems found.')).toBeVisible();
+  await page.keyboard.press('Control+End');
+  // A line that isn't finished keeps its colors, and so does the rest.
+  await page.keyboard.type('    @scale.x = <-/>');
+  await expect(page.locator('.console .line.error')).toHaveText(/This is read as an HTML tag.*coin_coffee\.coffee:10:16/);
+  await expect(code.locator('.cm-api-property')).toHaveText(['visible', 'position', 'x', 'scale', 'x']);
+  await page.keyboard.press('Control+b');
+  await expect(page.locator('.console .line.error').filter({ hasText: 'HTML tag' })).toHaveCount(2);
+  await expect(page.getByText('JSX syntax extension')).toHaveCount(0);
 });
 
 test('tiles that are painted are solid in the game', async ({ page }) => {
