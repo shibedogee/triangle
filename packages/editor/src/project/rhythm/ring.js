@@ -8,8 +8,7 @@ export default class Ring extends Node2D {
   }
 
   onUpdate() {
-    const held = [Input.down('left'), Input.down('down'), Input.down('up'), Input.down('right')];
-    const size = held[this.lane] ? 0.86 : 1;
+    const size = Input.down(['left', 'down', 'up', 'right'][this.lane]) ? 0.86 : 1;
     this.scale.set(size, size);
   }
 
