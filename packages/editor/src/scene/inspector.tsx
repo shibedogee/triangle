@@ -87,6 +87,7 @@ function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inhe
   const [x, y] = def.position ?? inherited.position ?? [0, 0];
   const [sx, sy] = def.scale ?? inherited.scale ?? [1, 1];
   const angle = def.rotation ?? inherited.rotation ?? 0;
+  const skew = def.skew ?? inherited.skew ?? 0;
   const move = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'position', index === 0 ? [value ?? 0, y] : [x, value ?? 0], dragging ? 'position' : null);
   const scale = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'scale', index === 0 ? [value ?? 1, sy] : [sx, value ?? 1], dragging ? 'scale' : null);
   return (
@@ -96,6 +97,9 @@ function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inhe
       {hasBody
         ? def.scale !== undefined && <div class="note bad">Nodes with a body can’t have a scale. <a onClick={() => setKey(id, 'scale', undefined)}>Take it out</a></div>
         : <Row label="Scale" changed={def.scale !== undefined} onReset={() => setKey(id, 'scale', undefined)}><NumberField label="Scale X" value={sx} step={0.05} onChange={scale(0)} /><NumberField label="Scale Y" value={sy} step={0.05} onChange={scale(1)} /></Row>}
+      {hasBody
+        ? def.skew !== undefined && <div class="note bad">Nodes with a body can’t have a skew. <a onClick={() => setKey(id, 'skew', undefined)}>Take it out</a></div>
+        : <Row label="Skew" title="Leans it over. In the scene, Alt+drag a side with the Scale tool" changed={def.skew !== undefined} onReset={() => setKey(id, 'skew', undefined)}><NumberField label="Skew" unit="°" step={1} min={-89} max={89} value={toShown(skew, '°')} onChange={(value, dragging) => setKey(id, 'skew', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'skew' : null)} /></Row>}
     </>
   );
 }
@@ -213,10 +217,10 @@ export function pickPart(node: EditNode): void {
       editDef(id, `Add ${label}`, (def) => {
         const next = { ...def, [name]: name === 'body' ? { shapes: [shapeFor('box', id)] } : create(file) } as NodeDef;
         // Bodies can't be scaled, so the picture gets the size that it has now.
-        if (name !== 'body' || def.scale === undefined) return next;
+        if (name !== 'body') return next;
         const box = stage.boxOf(id);
-        const { scale: _scale, ...rest } = next;
-        return def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
+        const { scale: _scale, skew: _skew, ...rest } = next;
+        return def.scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
       });
       if (name === 'body') { shapeIndex.value = 0; if (view.colliders.peek()) stage.draw(); }
     };

@@ -169,7 +169,7 @@ export class Layout {
     // An element that fills an area was never asked for its size, but its text has to know.
     this.#sizeOf(element, width);
     // The scale and the rotation of the node turn it around its middle.
-    compose(box.at, parent, rect.x + width / 2, rect.y + height / 2, owner.rotation, owner.scaleX, owner.scaleY);
+    compose(box.at, parent, rect.x + width / 2, rect.y + height / 2, owner.rotation, owner.scaleX, owner.scaleY, owner.skew);
     const { a, b, c, d } = box.at;
     box.at.tx -= (a * width + c * height) / 2;
     box.at.ty -= (b * width + d * height) / 2;

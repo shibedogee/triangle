@@ -39,6 +39,7 @@ export function placeNode(state: NodeState, def: NodeDef, at: Place, context: No
   if (def.position) node.position.set(...def.position);
   if (def.scale) node.scale.set(...def.scale);
   node.rotation = def.rotation ?? node.rotation;
+  node.skew = def.skew ?? node.skew;
   node.z = def.z ?? node.z;
   node.visible = def.visible ?? node.visible;
   node.opacity = def.opacity ?? node.opacity;

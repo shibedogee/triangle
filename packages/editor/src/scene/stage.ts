@@ -328,6 +328,9 @@ export function unite(one: Box | null, other: Box | null): Box | null {
 
 export const round = (value: number, digits = 4): number => Number(value.toFixed(digits)) + 0;
 
+/** The way from one angle to another, at most half a turn. */
+export const turnBetween = (from: number, to: number): number => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
 export const stage = new Stage();
 
 /** Keeps a node where it is in the world when it gets another parent. */
@@ -335,15 +338,17 @@ placing.keep = ({ id, def }, parent): NodeDef => {
   const inverse = invert(stage.matrixOf(parent));
   if (inverse === null || def.ui !== undefined) return def;
   const { a, b, c, d, tx, ty } = multiply(inverse, stage.matrixOf(id));
-  const scaleX = Math.hypot(a, b);
-  const scale = [round(scaleX), round((a * d - b * c) / (scaleX || 1))] as const;
-  const next = { position: [round(tx), round(ty)] as const, rotation: round(Math.atan2(b, a), 6), scale };
-  const { position, rotation, scale: _scale, ...rest } = def;
+  const flip = a * d - b * c < 0 ? -1 : 1;
+  const scale = [round(Math.hypot(a, b)), round(Math.hypot(c, d) * flip)] as const;
+  const next = { position: [round(tx), round(ty)] as const, rotation: round(Math.atan2(b, a), 6) };
+  const skew = round(turnBetween(Math.atan2(b, a), Math.atan2(-c * flip, d * flip)), 6);
+  const { position, rotation, scale: _scale, skew: _skew, ...rest } = def;
   return {
     ...rest,
     position: isEqual(position, next.position) ? position! : next.position,
     ...(next.rotation !== 0 && { rotation: rotation === next.rotation ? rotation : next.rotation }),
     ...(def.body === undefined && (scale[0] !== 1 || scale[1] !== 1) && { scale }),
+    ...(def.body === undefined && Math.abs(skew) > 1e-4 && { skew }),
   };
 };
 

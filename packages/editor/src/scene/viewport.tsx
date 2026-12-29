@@ -22,7 +22,7 @@ export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
   return (
     <div class="tool" role="toolbar" aria-label="Scene tools">
       <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
-      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
+      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${name === 'scale' ? '. Alt+drag a side to skew' : ''}`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
       <span class="grow" />
       <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
       <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>

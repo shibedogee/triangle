@@ -46,12 +46,13 @@ export class NodeState implements Placement, PartFields {
   /** The pool that gets the node back, if it came from one. */
   pool: NodePool | null = null;
 
-  /** Position, rotation and scale inside the parent. See transform.ts for how bodies change it. */
+  /** Position, rotation, scale and skew inside the parent. See transform.ts for how bodies change it. */
   x = 0;
   y = 0;
   rotation = 0;
   scaleX = 1;
   scaleY = 1;
+  skew = 0;
   /** Up to date only right after `worldMatrix(state)`. */
   readonly world = createAffine();
   /** Where the node was last drawn, with moving bodies between two steps. */

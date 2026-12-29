@@ -40,7 +40,10 @@ export function sameAffine(one: Readonly<Affine>, other: Readonly<Affine>): bool
   );
 }
 
-/** Sets `out` to `parent`, then a move, a rotation and a scale inside it. */
+/**
+ * Sets `out` to `parent`, then a move, a rotation and a scale inside it. `skew` turns the y axis
+ * further than the x axis, which makes a rectangle lean over.
+ */
 export function compose(
   out: Affine,
   parent: Readonly<Affine>,
@@ -49,14 +52,17 @@ export function compose(
   rotation: number,
   scaleX: number,
   scaleY: number,
+  skew = 0,
 ): void {
   const { a, b, c, d, tx, ty } = parent;
   const cos = rotation === 0 ? 1 : Math.cos(rotation);
   const sin = rotation === 0 ? 0 : Math.sin(rotation);
   out.a = (a * cos + c * sin) * scaleX;
   out.b = (b * cos + d * sin) * scaleX;
-  out.c = (c * cos - a * sin) * scaleY;
-  out.d = (d * cos - b * sin) * scaleY;
+  const cosY = skew === 0 ? cos : Math.cos(rotation + skew);
+  const sinY = skew === 0 ? sin : Math.sin(rotation + skew);
+  out.c = (c * cosY - a * sinY) * scaleY;
+  out.d = (d * cosY - b * sinY) * scaleY;
   out.tx = a * x + c * y + tx;
   out.ty = b * x + d * y + ty;
 }

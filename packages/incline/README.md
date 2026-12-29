@@ -151,7 +151,8 @@ Renamed or different:
 
 New:
 
-- Nodes in files: `enabled`, `runsWhenPaused`.
+- Nodes in files: `enabled`, `runsWhenPaused`, `skew`.
+- `node.skew` leans a node over, in radians. It is the same in all three languages.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
 - Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.
 - Particles: `burst` in files, and `spin`, `acceleration`, `shape` and `blend` for scripts.

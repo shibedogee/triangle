@@ -32,6 +32,8 @@ export interface NodeDef extends Partial<Readonly<PartDefs>> {
   readonly rotation?: number;
   /** Must be left out on a node with a body, because shapes are not scaled. */
   readonly scale?: readonly [x: number, y: number];
+  /** Radians that it leans over. Must be left out on a node with a body too. */
+  readonly skew?: number;
   /** A layer of the project. The node's z starts at that of the layer, not of the parent. */
   readonly layer?: string;
   readonly z?: number;
@@ -68,6 +70,7 @@ const ownChecks: Checks<OwnKeys> = {
   position: optional(pair(number)),
   rotation: optional(number),
   scale: optional(pair(number)),
+  skew: optional(number),
   layer: optional(text),
   z: optional(number),
   visible: optional(boolean),
@@ -115,12 +118,15 @@ export function checkNode(value: unknown, at: Place): void {
     return;
   }
   checkKeys(value, at);
-  const { body, scale } = value as NodeDef;
+  const { body, scale, skew } = value as NodeDef;
   if (body !== undefined && scale !== undefined && (scale[0] !== 1 || scale[1] !== 1)) {
     at.key('scale').fail(
       'must be [1, 1] or left out on a node with a body, because shapes are not scaled. ' +
         'Scale a node below it, or set the size of the sprite and the shapes',
     );
+  }
+  if (body !== undefined && skew !== undefined && skew !== 0) {
+    at.key('skew').fail('must be 0 or left out on a node with a body, because shapes are not skewed. Skew a node below it');
   }
 }
 

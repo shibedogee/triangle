@@ -69,6 +69,18 @@ describe('matrices', () => {
     }
   });
 
+  test('skew turns the y axis further than the x axis', () => {
+    const leaning = createAffine();
+    compose(leaning, matrix([0, 0, 0.3, 2, 1]), 1, 0, 0.2, 3, 4, 0.5);
+    const straight = createAffine();
+    compose(straight, matrix([0, 0, 0.3, 2, 1]), 1, 0, 0.2, 3, 4);
+    const turned = createAffine();
+    compose(turned, matrix([0, 0, 0.3, 2, 1]), 1, 0, 0.7, 3, 4);
+    expect([leaning.a, leaning.b]).toEqual([straight.a, straight.b]);
+    expect(leaning.c).toBeCloseTo(turned.c);
+    expect(leaning.d).toBeCloseTo(turned.d);
+  });
+
   test('a mirrored parent turns angles around but not upside down', () => {
     const mirrored = matrix([0, 0, 0, -1, 1]);
     expect(angleToWorld(mirrored, 0)).toBeCloseTo(0);
@@ -104,11 +116,42 @@ describe('nodes without bodies', () => {
     expect(b.position).toMatchObject({ x: 1, y: 0 });
   });
 
+  test('a node that leans takes those below along', async () => {
+    const { game } = await start([
+      { name: 'A', skew: QUARTER / 2, children: [{ name: 'B', position: [0, -1], sprite }] },
+    ]);
+    const b = game.scene.find('B')!;
+    // The top goes to the right.
+    expect(b.worldPosition.x).toBeCloseTo(Math.SQRT1_2);
+    expect(b.worldPosition.y).toBeCloseTo(-Math.SQRT1_2);
+    expect(b.worldRotation).toBe(0);
+    b.parent!.skew = 0;
+    expect(b.worldPosition).toEqual({ x: 0, y: -1 });
+  });
+
+  test('skewing a node takes the bodies below along, and leaves its own alone', async () => {
+    const { game } = await start([
+      { name: 'A', body: still, children: [{ name: 'B', position: [0, -1], body: circle }] },
+    ]);
+    const a = game.scene.find('A')!;
+    const b = a.find('B')!;
+    a.skew = -QUARTER / 2;
+    expect(b.body.position.x).toBeCloseTo(-Math.SQRT1_2);
+    expect(b.body.position.y).toBeCloseTo(-Math.SQRT1_2);
+    expect(a.body.rotation).toBe(0);
+    expect(a.position).toMatchObject({ x: 0, y: 0 });
+  });
+
+  test('a file can not skew a node with a body', async () => {
+    await expect(start([{ name: 'A', skew: 0.1, body: circle }])).rejects.toThrow('nodes[0].skew must be 0');
+  });
+
   test('places must be numbers', () => {
     const node = new Node2D('N');
     expect(() => (node.position.x = Number.NaN)).toThrow('The position of "N"');
     expect(() => node.scale.set(1, Infinity)).toThrow('The scale of "N"');
     expect(() => (node.rotation = Number.NaN)).toThrow('The rotation of "N"');
+    expect(() => (node.skew = Infinity)).toThrow('The skew of "N"');
     expect(node.position.x).toBe(0);
   });
 });

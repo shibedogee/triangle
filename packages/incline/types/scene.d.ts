@@ -24,6 +24,8 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
   readonly rotation?: number;
   /** Must be left out on a node with a body, because shapes are not scaled. */
   readonly scale?: readonly [x: number, y: number];
+  /** Radians that it leans over. Must be left out on a node with a body too. Default 0. */
+  readonly skew?: number;
   /** A layer of the project. The node's z starts at that of the layer, not of the parent. */
   readonly layer?: LayerName;
   /** Default 0. */

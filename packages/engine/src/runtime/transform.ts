@@ -8,8 +8,8 @@
  * When a script moves a node, its body and every body below it are teleported along. When physics
  * moves a node, static bodies below it are carried along, and other ones go their own way.
  *
- * Shapes are never scaled: scaling a node or a parent moves the bodies below it, but their shapes
- * keep their size.
+ * Shapes are never scaled or skewed: doing that to a node or a parent moves the bodies below it, but
+ * their shapes stay as they are.
  */
 import type { Body, Pose } from '../physics/types.ts';
 import {
@@ -41,6 +41,7 @@ function composeWorld(state: NodeState, parent: Readonly<Affine>): Affine {
     state.rotation,
     state.scaleX,
     state.scaleY,
+    state.skew,
   );
   return state.world;
 }
@@ -111,7 +112,7 @@ function teleportBelow(state: NodeState): void {
 }
 
 /**
- * Call before changing the place of a node: its position, rotation, scale or parent. Bodies below
+ * Call before changing the place of a node: its position, rotation, scale, skew or parent. Bodies below
  * it have to be read while the node is still where they were simulated.
  */
 export function beforeMove(state: NodeState): void {
@@ -148,13 +149,16 @@ export function place(state: NodeState, x: number, y: number, rotation: number):
   afterMove(state);
 }
 
-export function rescale(state: NodeState, scaleX: number, scaleY: number): void {
+/** Scales and skews a node. */
+export function reshape(state: NodeState, scaleX: number, scaleY: number, skew: number): void {
   assertFinite(state, 'scale', scaleX);
   assertFinite(state, 'scale', scaleY);
-  if (scaleX === state.scaleX && scaleY === state.scaleY) return;
+  assertFinite(state, 'skew', skew);
+  if (scaleX === state.scaleX && scaleY === state.scaleY && skew === state.skew) return;
   beforeMove(state);
   state.scaleX = scaleX;
   state.scaleY = scaleY;
+  state.skew = skew;
   // Unlike afterMove, this leaves the node's own body alone, because it hasn't moved.
   worldMatrix(state);
   teleportBelow(state);
@@ -194,7 +198,7 @@ export function placeDrawn(state: NodeState, parent: Readonly<Affine>, alpha: nu
     body.interpolate(alpha, pose);
     if (poseToLocal(local, parent, pose)) at = local;
   }
-  compose(state.drawn, parent, at.x, at.y, at.rotation, state.scaleX, state.scaleY);
+  compose(state.drawn, parent, at.x, at.y, at.rotation, state.scaleX, state.scaleY, state.skew);
   return state.drawn;
 }
 

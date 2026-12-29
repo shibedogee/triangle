@@ -5,7 +5,7 @@ import type { NodeDef } from 'triangle/files';
 import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts';
 import { active, dockTab, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
-import { type Box, displayOf, type Point, round, stage, unite } from './stage.ts';
+import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { startPainting } from './tiles.ts';
 
 export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider';
@@ -93,8 +93,27 @@ function startTurning(from: Point): Drag {
   };
 }
 
-/** Bodies can't be scaled, so nodes with one get a larger picture instead. */
-function startScaling(node: EditNode, corner: Point, box: Box, at: Affine): Drag {
+/** Turns one axis of a node and leaves the other one where it is, so that it leans over. */
+function startLeaning({ id, def }: EditNode, axis: 'x' | 'y', from: Point): Drag {
+  const inverse = invert(stage.parentMatrixOf(id));
+  const { rotation = 0, skew = 0 } = def;
+  const [x, y] = def.position ?? [0, 0];
+  const angleOf = (world: Point): number => { const place = apply(inverse!, world.x, world.y); return Math.atan2(place.y - y, place.x - x); };
+  if (inverse === null) return () => {};
+  const start = angleOf(from);
+  return (to, event) => {
+    const by = turnBetween(start, angleOf(to));
+    let lean = Math.min(Math.max(axis === 'y' ? skew + by : skew - by, -MOST_SKEW), MOST_SKEW);
+    if (isSnapping(event)) lean = Math.round(lean / (Math.PI / 36)) * (Math.PI / 36);
+    const angle = round(axis === 'y' ? rotation : rotation + skew - lean, 5);
+    lean = round(lean, 5);
+    editNodes('Skew', (all) => setDef(all, id, (each) => withKey(withKey(each, 'rotation', angle === 0 ? undefined : angle), 'skew', lean === 0 ? undefined : lean)), 'scale');
+  };
+}
+const MOST_SKEW = (80 * Math.PI) / 180;
+
+/** Bodies can't be scaled, so nodes with one get a larger picture instead. Alt on a side skews the node. */
+function startScaling(node: EditNode, corner: Point, box: Box, at: Affine, from: Point): Drag {
   const { id, def } = node;
   const [sx, sy] = def.scale ?? [1, 1];
   const inverse = invert(at);
@@ -102,7 +121,9 @@ function startScaling(node: EditNode, corner: Point, box: Box, at: Affine): Drag
   if (inverse === null) return () => {};
   const horizontal = Math.abs(corner.x) > 1e-6;
   const vertical = Math.abs(corner.y) > 1e-6;
-  return (to, event) => {
+  const lean = horizontal !== vertical && def.ui === undefined && def.body === undefined ? startLeaning(node, vertical ? 'y' : 'x', from) : null;
+  return (to, event, screen) => {
+    if (event.altKey && lean !== null) return lean(to, event, screen);
     const { x, y } = apply(inverse, to.x, to.y);
     let fx = horizontal ? x / corner.x : 1;
     let fy = vertical ? y / corner.y : 1;
@@ -156,7 +177,7 @@ export function handlesOf(): Handle[] {
       return places.filter(([, x, y]) => !isUi || ((x === right || x === middleX) && (y === bottom || y === middleY)))
         .map(([kind, x, y]) => ({
           kind, at: apply(at, x, y), cursor: kind === 'corner' ? 'nwse-resize' : x === middleX ? 'ns-resize' : 'ew-resize',
-          start: () => startScaling(node, { x: kind === 'edge' && x === middleX ? 0 : x, y: kind === 'edge' && y === middleY ? 0 : y }, rect, at),
+          start: (from) => startScaling(node, { x: kind === 'edge' && x === middleX ? 0 : x, y: kind === 'edge' && y === middleY ? 0 : y }, rect, at, from),
         }));
     }
     default: return [];

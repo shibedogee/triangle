@@ -1,6 +1,6 @@
 import type { Vec2 } from '../math.ts';
 import type { NodeState } from './node-state.ts';
-import { place, refresh, rescale } from './transform.ts';
+import { place, refresh, reshape } from './transform.ts';
 
 /** A point that acts on its node when it is changed. */
 export interface LivePoint extends Vec2 {
@@ -52,7 +52,7 @@ export class Scale implements LivePoint {
   }
 
   set x(x: number) {
-    rescale(this.#state, x, this.#state.scaleY);
+    reshape(this.#state, x, this.#state.scaleY, this.#state.skew);
   }
 
   get y(): number {
@@ -60,10 +60,10 @@ export class Scale implements LivePoint {
   }
 
   set y(y: number) {
-    rescale(this.#state, this.#state.scaleX, y);
+    reshape(this.#state, this.#state.scaleX, y, this.#state.skew);
   }
 
   set(x: number, y: number): void {
-    rescale(this.#state, x, y);
+    reshape(this.#state, x, y, this.#state.skew);
   }
 }

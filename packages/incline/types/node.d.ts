@@ -167,6 +167,11 @@ export declare class Node2D {
   rotation: number;
   /** Scales the picture and the nodes below. The shapes of bodies keep their size. */
   readonly scale: LivePoint;
+  /**
+   * Leans the picture and the nodes below over: radians by which the y axis is turned further than
+   * the x axis. A positive one moves the top to the right. The shapes of bodies stay as they are.
+   */
+  skew: number;
   /** Where the node is in the world, as a new point that doesn't follow the node. */
   readonly worldPosition: Vec2;
   /** The rotation in the world, in radians. */
@@ -236,7 +241,7 @@ export declare class Node2D {
   readonly children: readonly Node2D[];
   /**
    * Puts a node below this one, taking it from its present parent if it has one. Its position,
-   * rotation and scale stay the same numbers, now relative to this node. If this node is in a
+   * rotation, scale and skew stay the same numbers, now relative to this node. If this node is in a
    * scene and the other wasn't, its `onReady` runs before `add` returns.
    */
   add<T extends Node2D>(child: T): T;
