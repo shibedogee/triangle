@@ -88,6 +88,14 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
   };
   dart = new DartAnswers(open, askWorker, () => sendNow());
   isSendable();
+  /** Whether Dart has answered. */
+  let hasDart = false;
+  let startingDart: Promise<void> | null = null;
+  const failed = (error: unknown): void => {
+    if (signalEnd.aborted) return;
+    console.error(error);
+    toast('bad', 'The scripts could not be checked', messageOf(error).split('\n')[0], { label: 'Check again', run: soon });
+  };
   const lookThrough = async (): Promise<void> => {
     if (isBusy) { again = true; return; }
     isBusy = true;
@@ -103,9 +111,16 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
           if (problems.length > 0) found.set(path, problems);
         }
         const others = scripts.filter(isDart);
-        // Dart takes a while to start. What is known by now doesn't wait for it.
-        if (others.length > 0 && !again && !signalEnd.aborted && dartState.peek() !== 'ready') problemsOf.value = new Map([...problemsOf.peek()].filter(([path]) => isDart(path)).concat([...found]));
         isReady.value = true;
+        // Dart takes a while to start, and even longer if it has to be downloaded. The marks in the other languages go on meanwhile.
+        if (others.length > 0 && !(hasDart && dartState.peek() === 'ready') && typeof dartState.peek() !== 'object') {
+          if (!again && !signalEnd.aborted) problemsOf.value = new Map([...problemsOf.peek()].filter(([path]) => isDart(path)).concat([...found]));
+          startingDart ??= askDart('check', others[0]!).then(() => {
+            hasDart = dartState.peek() === 'ready';
+            if (hasDart && !signalEnd.aborted) soon();
+          }).catch(failed).finally(() => { startingDart = null; });
+          continue;
+        }
         for (const path of others) {
           if (signalEnd.aborted || again) break;
           const problems = await askDart('check', path);
@@ -114,8 +129,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
         if (!again && !signalEnd.aborted) problemsOf.value = found;
       } while (again && !signalEnd.aborted);
     } catch (error) {
-      console.error(error);
-      toast('bad', 'The scripts could not be checked', messageOf(error).split('\n')[0], { label: 'Check again', run: soon });
+      failed(error);
     } finally {
       isBusy = false;
     }

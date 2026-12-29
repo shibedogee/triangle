@@ -258,8 +258,11 @@ async function quickFix(path: string, problem?: Problem, at?: Element): Promise<
 async function formatNow(isSaving = false): Promise<void> {
   const { path } = current ?? {};
   if (path === undefined || isTypes(path)) return;
+  const text = project.peek()!.text(path);
   const edits = await askNow('format', path);
-  if (edits !== null) applyEdits(edits);
+  // Until the answer is there, another script may have been opened, or this one changed.
+  if (project.peek()?.text(path) !== text) return;
+  if (edits !== null) editFile(path, edits);
   else if (!isSaving) toast('info', 'The script can be formatted once its mistakes are fixed', undefined, ...toProblem(path, ({ severity }) => severity === 'error', 'Go to the mistake'));
 }
 

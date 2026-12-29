@@ -148,6 +148,8 @@ export class LanguageServer {
     const uri = this.uriOf('format.dart');
     this.#tell('textDocument/didOpen', { textDocument: { uri, languageId: 'dart', version: 1, text } });
     try {
+      // Unlike other questions, this one doesn't wait until the server has started. It gets nothing then, as if there were a mistake.
+      await this.about('documentSymbol', 'format.dart').catch(() => {});
       return await this.ask<readonly Edit[] | null>('textDocument/formatting', { textDocument: { uri }, options: { tabSize: 2, insertSpaces: true } });
     } finally {
       this.#tell('textDocument/didClose', { textDocument: { uri } });
