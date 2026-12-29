@@ -91,6 +91,9 @@ in Chrome, particles on the graphics card look the same as the others (`tests/re
 "Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged with the Pose tool, and
 he was picked up, swung, thrown against a wall, and got up.
 
+In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
+"Super ultrawide" and "Tablet". Only the editor's own shapes were tried, no real ultrawide screen and no phone.
+
 Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platformer_example" of LDtk's samples, were
 dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
 The "Menu" template was played there too: its slider, its button into the game, and the one back.
