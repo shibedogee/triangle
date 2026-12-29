@@ -7,7 +7,7 @@ import { download, fileName, openFile } from '../files.ts';
 import { startNaga } from '../play/play.ts';
 import type { Bytes } from '../project/store.ts';
 import { canOpenFolders, pickFolder } from '../project/store.ts';
-import { kept, messageOf, project, toast } from '../state.ts';
+import { beforeClose, kept, messageOf, project, toast } from '../state.ts';
 import { esbuild } from '../scripts/build.ts';
 import { goTo } from '../scripts/goto.ts';
 import { Button, Check, Select, TextField } from '../ui/controls.tsx';
@@ -25,6 +25,7 @@ const steps = signal<readonly Step[]>([]);
 const result = signal<{ readonly game: ExportedGame; readonly size: number; readonly zipped: number | null } | null>(null);
 const failure = signal<unknown>(null);
 const isBusy = signal(false);
+beforeClose.push(() => { title.value = ''; icon.value = undefined; renderer.value = 'project'; steps.value = []; result.value = null; failure.value = null; });
 
 /** The built engine lies beside the editor. */
 const engine: FileSource = {

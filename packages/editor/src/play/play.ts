@@ -344,5 +344,5 @@ export function followProject(open: OpenProject): () => void {
   return () => ends.forEach((end) => end());
 }
 
-beforeClose.push(stop);
+beforeClose.push(() => { stop(); logs.value = []; });
 

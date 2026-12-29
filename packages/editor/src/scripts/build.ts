@@ -5,7 +5,7 @@ import * as wasm from 'esbuild-wasm';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
 import { type ExposeOptions, exposedOptions, incline, typeOfScript } from 'triangle/editor';
 import type { OpenProject } from '../project/project.ts';
-import { messageOf, project } from '../state.ts';
+import { beforeClose, messageOf, project } from '../state.ts';
 
 export type LoadScript = (path: string) => Promise<object>;
 
@@ -55,6 +55,8 @@ export const buildCount = signal(0);
 
 let latest: { readonly open: OpenProject; readonly version: number; readonly built: Promise<Built> } | null = null;
 let version = 0;
+
+beforeClose.push(() => { problems.value = []; });
 
 /** Tells the builder that scripts have changed. */
 export const scriptsChanged = (): void => void (version += 1);

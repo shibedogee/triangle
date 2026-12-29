@@ -364,6 +364,17 @@ shown. They differ by the `poser`, which `scene/timeline.ts` provides.
 - `scene/animatable.ts` lists what can be animated about each part. `test/timeline.test.ts` starts the engine
   with each entry of it, so the list can't promise something that doesn't work.
 
+### Changes that reach other files
+
+- Files name each other in several ways: by the whole path, from their own folder on, with `res://`, by a bare name if only one
+  file has it, and in the imports of scripts. `project/references.ts` in the editor knows all of them. Moving a file
+  changes the names in all files that have it, and the names in the file itself, which it gives from its folder on. This is saved
+  at once and isn't a step of undo.
+- Layers, exposed fields and animations are named by scenes and prefabs that aren't open too. `editEverywhere` in `state.ts` changes all of
+  them, and `History.together` makes one step of undo of it. Undoing such a step doesn't jump to a file.
+- Scripts in the editor get a `console` of their own from the build, which writes to the browser's console and to the editor's. In an exported game it is
+  the browser's.
+
 ### Files of other programs are converted when they are imported
 
 Games read only Triangle's own files. So the engine stays small, the import can take its time, and what

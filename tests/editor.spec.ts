@@ -1050,6 +1050,10 @@ test('frames are chosen, moved, copied, given a length and deleted, also the onl
   await expect(page.getByLabel('Starts with')).toHaveValue('');
   await page.keyboard.press('Delete');
   await expect(item(page, 'Hero')).toBeVisible();
+  // Both come back in one step.
+  await page.keyboard.press('Control+z');
+  await expect(frames).toHaveCount(1);
+  await expect(page.getByLabel('Starts with')).toHaveValue('walk');
 });
 
 test('the preview plays, steps, and shows the frame before faintly', async ({ page }) => {
@@ -1437,6 +1441,30 @@ test('the console shows what scripts write and what fails later, with the lines'
   await expect(line('there')).toContainText('scripts/player.ts:2');
   await expect(line('Error: too late')).toContainText('scripts/player.ts:3');
   expect(problems.splice(0)).toEqual(['too late']);
+});
+
+test('mistakes and settings of one project are gone in the next', async ({ page }) => {
+  await create(page, 'Top-down');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.insertText('let 1 = 2;\n');
+  await page.keyboard.press('F5');
+  await expect(page.locator('.status')).toContainText('1 problem in scripts');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByLabel('Page title').fill('The first game');
+  await page.getByTitle('All projects').click();
+  expect(problems.splice(0).length).toBeGreaterThan(0);
+  // Without loading the page anew.
+  await page.getByRole('radio', { name: 'Physics toy' }).click();
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await expect(page.locator('.status')).not.toContainText('problem');
+  await page.getByRole('tab', { name: 'Console' }).click();
+  await expect(page.locator('.console .line.error')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('');
 });
 
 test('the page of shortcuts opens with its key and closes with Escape, and small windows have all buttons while a game runs', async ({ page }) => {
