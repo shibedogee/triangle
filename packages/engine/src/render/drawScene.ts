@@ -1,8 +1,8 @@
 import { Container, Matrix } from 'pixi.js';
 import { DepthSorter } from './depthSorter.ts';
-import { SpriteNode } from './spriteNode.ts';
+import { DrawNode } from './drawNode.ts';
 import type { SpriteTexture } from './spriteTexture.ts';
-import type { CameraView, SpriteDraw } from './types.ts';
+import type { CameraView, MeshDraw, SpriteDraw } from './types.ts';
 
 /**
  * How far a sprite with the `nearest` filter is moved up and left, in pixels.
@@ -22,7 +22,7 @@ const NEAREST_NUDGE = 1 / 16;
  */
 const ORIGIN_STEP = 1024;
 
-/** Numbers per sprite in `#matrices`. */
+/** Numbers per item in `#matrices`. */
 const MATRIX_SIZE = 6;
 
 export interface PixelSize {
@@ -30,33 +30,45 @@ export interface PixelSize {
   readonly height: number;
 }
 
+/** A rectangle of whole pixels. */
+export interface PixelArea extends PixelSize {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A sprite or a mesh. Groups have become sprites when they get here. */
+export type FlatDraw = SpriteDraw | MeshDraw;
+
 /**
- * Keeps a PixiJS scene equal to a list of sprites.
+ * Keeps a PixiJS scene equal to a list of sprites and meshes.
  *
- * It has one node per visible sprite, in drawing order: the first node always shows the sprite that
- * is drawn first. So nodes never change places, and a node that shows the same as in the last frame
- * costs PixiJS nothing.
+ * It has one node per visible item, in drawing order: the first node always shows what is drawn
+ * first. So nodes never change places, and a node that shows the same as in the last frame costs
+ * PixiJS nothing.
  */
-export class SpriteScene {
-  readonly container = new Container<SpriteNode>({ isRenderGroup: true });
+export class DrawScene {
+  readonly container = new Container<DrawNode>({ isRenderGroup: true });
   /** World, relative to the origin of the scene, to pixels. */
   readonly view = new Matrix();
   readonly #textures: ReadonlySet<unknown>;
+  /** What a mesh without a texture gets. */
+  readonly #white: SpriteTexture;
   /** The nodes in the container, and after them spare ones. */
-  readonly #nodes: SpriteNode[] = [];
+  readonly #nodes: DrawNode[] = [];
   readonly #sorter = new DepthSorter();
-  /** The matrix of each visible sprite, in the order given. */
+  /** The matrix of each visible item, in the order given. */
   #matrices = new Float64Array(0);
   /** Its index in the list. */
   #sources = new Uint32Array(0);
 
-  /** `textures` are the ones that sprites may use. */
-  constructor(textures: ReadonlySet<unknown>) {
+  /** `textures` are the ones that sprites and meshes may use. */
+  constructor(textures: ReadonlySet<unknown>, white: SpriteTexture) {
     this.#textures = textures;
+    this.#white = white;
   }
 
-  /** Sprites that are in the scene now. */
-  get spriteCount(): number {
+  /** Sprites and meshes that are in the scene now. */
+  get count(): number {
     return this.container.children.length;
   }
 
@@ -70,23 +82,34 @@ export class SpriteScene {
     return count;
   }
 
-  /** `canvas` is the size of the picture in pixels. */
-  update(sprites: readonly SpriteDraw[], camera: CameraView, canvas: PixelSize): void {
-    this.#reserve(sprites.length);
+  /**
+   * `canvas` is the size of what the camera sees, in pixels, and `area` the part of it to draw. The
+   * area can also be next to it.
+   */
+  update(
+    items: readonly FlatDraw[],
+    camera: CameraView,
+    canvas: PixelSize,
+    area: PixelArea = { x: 0, y: 0, width: canvas.width, height: canvas.height },
+  ): void {
+    this.#reserve(items.length);
     const originX = Math.round(camera.x / ORIGIN_STEP) * ORIGIN_STEP;
     const originY = Math.round(camera.y / ORIGIN_STEP) * ORIGIN_STEP;
     this.#updateView(camera, canvas, originX, originY);
+    this.view.translate(-area.x, -area.y);
 
-    const count = this.#findVisible(sprites, camera, canvas, originX, originY);
+    const count = this.#findVisible(items, camera, canvas, area, originX, originY);
     this.#setNodeCount(count);
     const order = this.#sorter.sort(count);
     const matrices = this.#matrices;
     for (let i = 0; i < count; i++) {
       const slot = order[i]!;
-      const sprite = sprites[this.#sources[slot]!]!;
+      const item = items[this.#sources[slot]!]!;
       const node = this.#nodes[i]!;
       const at = slot * MATRIX_SIZE;
-      node.show(sprite.texture as SpriteTexture, sprite.frame);
+      const blend = item.blend ?? 'normal';
+      if ('mesh' in item) node.showMesh(item.mesh, (item.mesh.texture ?? this.#white) as SpriteTexture, blend);
+      else node.showSprite(item.texture as SpriteTexture, item.frame, blend);
       node.place(
         matrices[at]!,
         matrices[at + 1]!,
@@ -94,7 +117,7 @@ export class SpriteScene {
         matrices[at + 3]!,
         matrices[at + 4]!,
         matrices[at + 5]!,
-        packColor(sprite.tint, sprite.alpha),
+        packColor(item.tint, item.alpha),
       );
     }
   }
@@ -125,66 +148,86 @@ export class SpriteScene {
   }
 
   /**
-   * Writes matrix, depth and source of every sprite that can be seen, and returns how many.
+   * Writes matrix, depth and source of every item that can be seen, and returns how many.
    *
-   * Compares the box around a sprite with the box around the view, so with a turned camera some
-   * sprites just outside of the view stay in.
+   * Compares the box around an item with the box around the area, so with a turned camera some items
+   * just outside of it stay in.
    */
   #findVisible(
-    sprites: readonly SpriteDraw[],
+    items: readonly FlatDraw[],
     camera: CameraView,
     canvas: PixelSize,
+    area: PixelArea,
     originX: number,
     originY: number,
   ): number {
     const cos = Math.cos(camera.rotation);
     const sin = Math.sin(camera.rotation);
-    const nudgeRight = (-NEAREST_NUDGE * camera.width) / canvas.width;
-    const nudgeDown = (-NEAREST_NUDGE * camera.height) / canvas.height;
-    const nudgeX = cos * nudgeRight - sin * nudgeDown;
-    const nudgeY = sin * nudgeRight + cos * nudgeDown;
-    const halfWidth = (Math.abs(cos) * camera.width + Math.abs(sin) * camera.height) / 2;
-    const halfHeight = (Math.abs(sin) * camera.width + Math.abs(cos) * camera.height) / 2;
-    const viewLeft = camera.x - originX - halfWidth;
-    const viewRight = camera.x - originX + halfWidth;
-    const viewTop = camera.y - originY - halfHeight;
-    const viewBottom = camera.y - originY + halfHeight;
+    const meterX = camera.width / canvas.width;
+    const meterY = camera.height / canvas.height;
+    const nudgeX = -NEAREST_NUDGE * (cos * meterX - sin * meterY);
+    const nudgeY = -NEAREST_NUDGE * (sin * meterX + cos * meterY);
+    // The middle of the area as seen from the camera, in meters, and half its size.
+    const right = (area.x + area.width / 2 - canvas.width / 2) * meterX;
+    const down = (area.y + area.height / 2 - canvas.height / 2) * meterY;
+    const across = (area.width * meterX) / 2;
+    const along = (area.height * meterY) / 2;
+    const middleX = camera.x - originX + cos * right - sin * down;
+    const middleY = camera.y - originY + sin * right + cos * down;
+    const halfWidth = Math.abs(cos) * across + Math.abs(sin) * along;
+    const halfHeight = Math.abs(sin) * across + Math.abs(cos) * along;
+    const viewLeft = middleX - halfWidth;
+    const viewRight = middleX + halfWidth;
+    const viewTop = middleY - halfHeight;
+    const viewBottom = middleY + halfHeight;
 
     const matrices = this.#matrices;
     const sources = this.#sources;
     const depths = this.#sorter.depths;
     let count = 0;
-    for (let i = 0; i < sprites.length; i++) {
-      const sprite = sprites[i]!;
-      const texture = sprite.texture as SpriteTexture;
-      if (!(sprite.alpha > 0) || texture.destroyed) continue;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      if (!(item.alpha > 0)) continue;
+      const isMesh = 'mesh' in item;
+      const texture = (isMesh ? (item.mesh.texture ?? this.#white) : item.texture) as SpriteTexture;
+      if (texture.destroyed) continue;
       if (!this.#textures.has(texture)) {
         throw new Error('A sprite uses a texture that was made by another renderer.');
       }
 
-      // From the unit square to the rectangle of the sprite, and from there to the world.
-      const { width, height, anchorX, anchorY, flipX, flipY } = sprite;
-      const scaleX = flipX ? -width : width;
-      const scaleY = flipY ? -height : height;
-      const x = (flipX ? 1 - anchorX : -anchorX) * width;
-      const y = (flipY ? 1 - anchorY : -anchorY) * height;
-      const a = sprite.a * scaleX;
-      const b = sprite.b * scaleX;
-      const c = sprite.c * scaleY;
-      const d = sprite.d * scaleY;
-      let tx = sprite.a * x + sprite.c * y + (sprite.tx - originX);
-      let ty = sprite.b * x + sprite.d * y + (sprite.ty - originY);
+      let { a, b, c, d } = item;
+      let tx = item.tx - originX;
+      let ty = item.ty - originY;
+      // The box around it before the matrix, which for a sprite is the unit square.
+      let minX = 0;
+      let minY = 0;
+      let maxX = 1;
+      let maxY = 1;
+      if (isMesh) {
+        ({ minX, minY, maxX, maxY } = item.mesh);
+      } else {
+        // From the unit square to the rectangle of the sprite, and from there to the world.
+        const { width, height, anchorX, anchorY, flipX, flipY } = item;
+        const x = (flipX ? 1 - anchorX : -anchorX) * width;
+        const y = (flipY ? 1 - anchorY : -anchorY) * height;
+        tx = a * x + c * y + tx;
+        ty = b * x + d * y + ty;
+        a *= flipX ? -width : width;
+        b *= flipX ? -width : width;
+        c *= flipY ? -height : height;
+        d *= flipY ? -height : height;
+      }
       if (texture.filter === 'nearest') {
         tx += nudgeX;
         ty += nudgeY;
       }
 
-      // Written so that a sprite with NaN in it is dropped.
+      // Written so that an item with NaN in it is dropped.
       const visible =
-        tx + Math.max(a, 0) + Math.max(c, 0) > viewLeft &&
-        tx + Math.min(a, 0) + Math.min(c, 0) < viewRight &&
-        ty + Math.max(b, 0) + Math.max(d, 0) > viewTop &&
-        ty + Math.min(b, 0) + Math.min(d, 0) < viewBottom;
+        tx + Math.max(a * minX, a * maxX) + Math.max(c * minY, c * maxY) > viewLeft &&
+        tx + Math.min(a * minX, a * maxX) + Math.min(c * minY, c * maxY) < viewRight &&
+        ty + Math.max(b * minX, b * maxX) + Math.max(d * minY, d * maxY) > viewTop &&
+        ty + Math.min(b * minX, b * maxX) + Math.min(d * minY, d * maxY) < viewBottom;
       if (!visible) continue;
 
       const at = count * MATRIX_SIZE;
@@ -195,7 +238,7 @@ export class SpriteScene {
       matrices[at + 4] = tx;
       matrices[at + 5] = ty;
       sources[count] = i;
-      depths[count] = sprite.z;
+      depths[count] = item.z;
       count++;
     }
     return count;
@@ -206,7 +249,7 @@ export class SpriteScene {
     const nodes = this.#nodes;
     const current = container.children.length;
     for (let i = current; i < count; i++) {
-      container.addChild((nodes[i] ??= new SpriteNode()));
+      container.addChild((nodes[i] ??= new DrawNode()));
     }
     if (current > count) container.removeChildren(count);
     // Spare nodes save time when the number goes up and down, but not without a limit.

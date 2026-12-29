@@ -1,15 +1,17 @@
 import { RenderTexture } from 'pixi.js';
 import { clampSize } from './canvasSize.ts';
+import type { PixelSize } from './drawScene.ts';
 import type { PixiBackend } from './pixiBackend.ts';
-import { isPixelSource, type CapturedPixels } from './pixels.ts';
-import { SpriteScene } from './spriteScene.ts';
+import { Painter } from './painter.ts';
+import { isPixelSource, unpremultiply } from './pixels.ts';
 import { SpriteTexture } from './spriteTexture.ts';
 import type {
-  CameraView,
+  CapturedPicture,
+  GraphicsFeature,
+  Picture,
   Renderer,
   RendererBackend,
   RenderStats,
-  SpriteDraw,
   Texture,
   TextureOptions,
   TextureSource,
@@ -18,15 +20,16 @@ import type {
 /** How often PixiJS throws away what it no longer uses, such as old combinations of textures. */
 const FRAMES_PER_CLEANUP = 1800;
 
-/** Draws lists of sprites with PixiJS. Nothing outside this folder knows about PixiJS. */
+/** Draws pictures with PixiJS. Nothing outside this folder knows about PixiJS. */
 export class PixiRenderer implements Renderer {
   readonly backend: RendererBackend;
   readonly canvas: HTMLCanvasElement;
-  readonly stats: RenderStats = { drawCalls: 0, sprites: 0 };
+  readonly stats: RenderStats;
   onLost: ((reason: string) => void) | null = null;
   readonly #backend: PixiBackend;
+  /** Those that the game made, and the ones that the painter uses. */
   readonly #textures = new Set<Texture>();
-  readonly #scene = new SpriteScene(this.#textures);
+  readonly #painter: Painter;
   #state: 'ready' | 'lost' | 'destroyed' = 'ready';
   #frame = 0;
 
@@ -34,6 +37,8 @@ export class PixiRenderer implements Renderer {
     this.canvas = canvas;
     this.backend = backend.name;
     this.#backend = backend;
+    this.#painter = new Painter(backend, this.#textures);
+    this.stats = this.#painter.stats;
     backend.onLost = (reason) => {
       if (this.#state !== 'ready') return;
       this.#state = 'lost';
@@ -47,7 +52,7 @@ export class PixiRenderer implements Renderer {
     const { filter = 'nearest' } = options;
     const texture = new SpriteTexture(source, filter, this.#backend, (released) => {
       this.#textures.delete(released);
-      if (this.#state !== 'destroyed') this.#scene.dropBatches();
+      if (this.#state !== 'destroyed') this.#painter.dropBatches();
     });
     this.#textures.add(texture);
     return texture;
@@ -59,29 +64,33 @@ export class PixiRenderer implements Renderer {
     this.#backend.renderer.resize(clampSize(width, max), clampSize(height, max));
   }
 
-  render(sprites: readonly SpriteDraw[], camera: CameraView, background: number): void {
+  supports(feature: GraphicsFeature): boolean {
+    return this.#backend.supports(feature);
+  }
+
+  render(picture: Picture): void {
     if (this.#state !== 'ready' || this.#backend.isLost()) return;
-    this.#draw(sprites, camera, background);
+    this.#draw(picture, this.canvas, null, false);
   }
 
   async capture(
-    sprites: readonly SpriteDraw[],
-    camera: CameraView,
-    background: number,
-  ): Promise<CapturedPixels> {
+    picture: Picture,
+    options: { readonly width?: number; readonly height?: number; readonly transparent?: boolean } = {},
+  ): Promise<CapturedPicture> {
     this.#checkNotDestroyed();
     if (this.#state === 'lost' || this.#backend.isLost()) {
       throw new Error("Can't capture a frame: the browser took the GPU away.");
     }
-    const { width, height } = this.canvas;
-    const target = RenderTexture.create({
-      width,
-      height,
-      format: 'rgba8unorm',
-    });
+    const { transparent = false } = options;
+    const max = this.#backend.maxTextureSize;
+    const width = clampSize(options.width ?? this.canvas.width, max);
+    const height = clampSize(options.height ?? this.canvas.height, max);
+    const target = RenderTexture.create({ width, height, format: 'rgba8unorm' });
     try {
-      this.#draw(sprites, camera, background, target);
-      return { width, height, data: await this.#backend.readPixels(target) };
+      this.#draw(picture, { width, height }, target, transparent);
+      const data = await this.#backend.readPixels(target);
+      if (transparent) unpremultiply(data);
+      return { width, height, data };
     } finally {
       target.destroy(true);
     }
@@ -91,34 +100,13 @@ export class PixiRenderer implements Renderer {
     if (this.#state === 'destroyed') return;
     this.#state = 'destroyed';
     for (const texture of this.#textures) texture.destroy();
-    this.#scene.destroy();
+    this.#painter.destroy();
     this.#backend.destroy();
   }
 
-  #draw(
-    sprites: readonly SpriteDraw[],
-    camera: CameraView,
-    background: number,
-    target?: RenderTexture,
-  ): void {
-    const { renderer } = this.#backend;
-    const scene = this.#scene;
-    scene.update(sprites, camera, this.canvas);
-    renderer.render({
-      container: scene.container,
-      transform: scene.view,
-      clear: true,
-      clearColor: [
-        ((background >> 16) & 0xff) / 255,
-        ((background >> 8) & 0xff) / 255,
-        (background & 0xff) / 255,
-        1,
-      ],
-      ...(target && { target }),
-    });
-    this.stats.drawCalls = scene.drawCalls;
-    this.stats.sprites = scene.spriteCount;
-    if (++this.#frame % FRAMES_PER_CLEANUP === 0) renderer.gc.run();
+  #draw(picture: Picture, size: PixelSize, target: RenderTexture | null, transparent: boolean): void {
+    this.#painter.paint(picture, size, target, transparent);
+    if (++this.#frame % FRAMES_PER_CLEANUP === 0) this.#backend.renderer.gc.run();
   }
 
   #checkNotDestroyed(): void {

@@ -93,6 +93,8 @@ export interface Mesh {
   /** 0xAABBGGRR for each corner, not premultiplied. Null is white. */
   readonly colors: Uint32Array | null;
   readonly indices: Uint32Array;
+  /** Whether it is only rectangles, each with 4 corners and the indices 0, 1, 2, 0, 2, 3. They are cheaper to change. */
+  readonly isQuads: boolean;
   /** Around all corners. */
   readonly minX: number;
   readonly minY: number;
@@ -126,17 +128,25 @@ export interface ShaderSetting {
   readonly count: number;
 }
 
+/** A texture that a shader has a name for. Both are in group 1. */
+export interface ShaderTexture {
+  readonly name: string;
+  readonly binding: number;
+  /** Where its sampler is. */
+  readonly sampler: number;
+}
+
 /** A shader file: `fn apply(color: vec4f, uv: vec2f) -> vec4f` and its settings. */
 export interface ShaderSource {
   /** For messages. */
   readonly name: string;
   readonly wgsl: string;
-  /** For WebGL2, made from the WGSL by `tools/shaders`. */
+  /** For WebGL2, made from the WGSL by `@triangle/shaders`. */
   readonly glsl: string | null;
   readonly settings: readonly ShaderSetting[];
   /** Of all settings together, in steps of 4 bytes. */
   readonly size: number;
-  readonly textures: readonly string[];
+  readonly textures: readonly ShaderTexture[];
 }
 
 /** What a script gives to a shader. */

@@ -147,8 +147,8 @@ for (const backend of BACKENDS) {
         });
         const sprites = [t.makeSprite(texture, { tx: 1, ty: 1 })];
         const camera = t.pixelCamera(5, 3);
-        const { data } = await renderer.capture(sprites, camera, 0x20c040);
-        renderer.render(sprites, camera, 0x20c040);
+        const { data } = await renderer.capture(t.pictureOf(sprites, camera, 0x20c040));
+        renderer.render(t.pictureOf(sprites, camera, 0x20c040));
         return {
           canvasPixels: await t.readCanvas(canvas),
           captured: Array.from(data),
@@ -174,7 +174,7 @@ for (const backend of BACKENDS) {
           const sprites = Array.from({ length: count }, (_, i) =>
             t.makeSprite(texture, { tx: i % size, ty: Math.floor(i / size), tint: i + 1 }),
           );
-          const { data } = await renderer.capture(sprites, t.pixelCamera(size, size), 0);
+          const { data } = await renderer.capture(t.pictureOf(sprites, t.pixelCamera(size, size), 0));
           for (let i = 0; i < size * size; i++) {
             const color = data[i * 4]! * 65536 + data[i * 4 + 1]! * 256 + data[i * 4 + 2]!;
             if (color !== (i < count ? i + 1 : 0)) wrong.push(i);
@@ -202,8 +202,8 @@ for (const backend of BACKENDS) {
           renderer.resize(width, height);
           sizes.push([canvas.width, canvas.height]);
         }
-        const { width, height, data } = await renderer.capture([], t.pixelCamera(6, 4), 0xffffff);
-        renderer.render([], t.pixelCamera(6, 4), 0x00ff00);
+        const { width, height, data } = await renderer.capture(t.pictureOf([], t.pixelCamera(6, 4), 0xffffff));
+        renderer.render(t.pictureOf([], t.pixelCamera(6, 4), 0x00ff00));
         const pixels = await t.readCanvas(canvas);
         const isGreen = pixels.every((value, i) => value === [0, 255, 0, 255][i % 4]);
         return { sizes, captured: [width, height, data.length], isGreen };
@@ -226,7 +226,7 @@ for (const backend of BACKENDS) {
         const t = window.renderTest;
         const canvas = t.makeCanvas(1, 1);
         const renderer = await t.createRenderer(canvas, backend);
-        renderer.render([], t.pixelCamera(1, 1), 0xff0000);
+        renderer.render(t.pictureOf([], t.pixelCamera(1, 1), 0xff0000));
         renderer.resize(1, 1);
         return t.readCanvas(canvas);
       }, backend);
@@ -255,7 +255,7 @@ for (const backend of BACKENDS) {
           messageOf(image(0, 2, 0)),
           messageOf(image(1e6, 1, 4e6)),
           messageOf(() => {
-            renderer.render([t.makeSprite(foreign)], t.pixelCamera(4, 4), 0);
+            renderer.render(t.pictureOf([t.makeSprite(foreign)], t.pixelCamera(4, 4), 0));
           }),
         ];
       }, backend);
@@ -278,7 +278,7 @@ for (const backend of BACKENDS) {
         gone.destroy();
         gone.destroy();
         const sprites = [t.makeSprite(gone), t.makeSprite(kept, { tx: 1 })];
-        const { data } = await renderer.capture(sprites, t.pixelCamera(2, 1), 0);
+        const { data } = await renderer.capture(t.pictureOf(sprites, t.pixelCamera(2, 1), 0));
         return { pixels: Array.from(data), stats: renderer.stats };
       }, backend);
       expect(pixels).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
@@ -299,9 +299,9 @@ for (const backend of BACKENDS) {
         first.destroy();
         first.destroy();
         texture.destroy();
-        first.render([], camera, 0xff0000);
+        first.render(t.pictureOf([], camera, 0xff0000));
         const captureError = await first
-          .capture([], camera, 0)
+          .capture(t.pictureOf([], camera, 0))
           .catch((error: Error) => error.message);
         let createError = '';
         try {
@@ -311,7 +311,7 @@ for (const backend of BACKENDS) {
         }
 
         const second = await t.createRenderer(canvas, backend);
-        second.render([], camera, 0x00ff00);
+        second.render(t.pictureOf([], camera, 0x00ff00));
         const pixels = await t.readCanvas(canvas);
         await new Promise((resolve) => setTimeout(resolve, 50));
         return { captureError, createError, pixels, lost };
@@ -345,9 +345,9 @@ for (const backend of BACKENDS) {
 
         const image = { width: 1, height: 1, data: new Uint8Array(4) };
         const texture = renderer.createTexture(image);
-        renderer.render([t.makeSprite(texture)], camera, 0xff0000);
+        renderer.render(t.pictureOf([t.makeSprite(texture)], camera, 0xff0000));
         const captureError = await renderer
-          .capture([], camera, 0)
+          .capture(t.pictureOf([], camera, 0))
           .catch((error: Error) => error.message);
         texture.destroy();
         renderer.destroy();

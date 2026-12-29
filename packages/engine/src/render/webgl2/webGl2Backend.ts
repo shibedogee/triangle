@@ -1,6 +1,7 @@
 import { WebGLRenderer, type RenderTexture } from 'pixi.js';
+import { LIBRARY_GLSL } from '../effects/library.glsl.ts';
 import { commonOptions, type PixiBackend } from '../pixiBackend.ts';
-import { RendererUnavailableError } from '../types.ts';
+import { type GraphicsFeature, RendererUnavailableError } from '../types.ts';
 
 export async function createWebGl2Backend(canvas: HTMLCanvasElement): Promise<PixiBackend> {
   // PixiJS would fall back to WebGL1, so it gets a context instead of making one.
@@ -27,6 +28,7 @@ class WebGl2Backend implements PixiBackend {
   readonly name = 'webgl2';
   readonly renderer: WebGLRenderer;
   readonly maxTextureSize: number;
+  readonly libraryGlsl = LIBRARY_GLSL;
   onLost: ((reason: string) => void) | null = null;
   readonly #context: WebGL2RenderingContext;
 
@@ -44,6 +46,13 @@ class WebGl2Backend implements PixiBackend {
 
   isLost(): boolean {
     return this.#context.isContextLost();
+  }
+
+  supports(feature: GraphicsFeature): boolean {
+    const context = this.#context;
+    if (feature === 'floatTextures') return context.getExtension('EXT_color_buffer_float') !== null;
+    if (feature === 'msaa') return (context.getParameter(context.MAX_SAMPLES) as number) >= 4;
+    return false;
   }
 
   /**

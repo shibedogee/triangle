@@ -30,6 +30,7 @@ class WebGpuBackend implements PixiBackend {
   readonly name = 'webgpu';
   readonly renderer: WebGPURenderer;
   readonly maxTextureSize: number;
+  readonly libraryGlsl = null;
   onLost: ((reason: string) => void) | null = null;
   readonly #device: GPUDevice;
   #lost = false;
@@ -46,6 +47,11 @@ class WebGpuBackend implements PixiBackend {
 
   isLost(): boolean {
     return this.#lost;
+  }
+
+  /** WebGPU has them all. */
+  supports(): boolean {
+    return true;
   }
 
   /** The browser knows whether a bitmap is premultiplied, and converts it if not. */

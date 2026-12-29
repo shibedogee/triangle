@@ -113,7 +113,7 @@ export class ShaderEffect implements Effect, EffectDraw {
   set(name: string, value: ShaderValue): this {
     const { settings, textures } = this.source;
     const count = settings.find((setting) => setting.name === name)?.count;
-    if (count === undefined && !textures.includes(name)) this.#unknown(name);
+    if (count === undefined && !textures.some((texture) => texture.name === name)) this.#unknown(name);
     if (count === undefined) {
       if (!isTexture(value)) throw new TypeError(`"${name}" of ${this.source.name} must be a texture`);
     } else if (typeof value !== 'number' && (isTexture(value) || value.length !== count)) {
@@ -141,7 +141,7 @@ export class ShaderEffect implements Effect, EffectDraw {
 
   #unknown(name: string): never {
     const { name: file, settings, textures } = this.source;
-    const known = [...settings.map((setting) => setting.name), ...textures].join(', ') || 'none';
+    const known = [...settings.map((setting) => setting.name), ...textures.map((texture) => texture.name)].join(', ') || 'none';
     throw new Error(`${file} has no setting "${name}". Its settings are: ${known}`);
   }
 }

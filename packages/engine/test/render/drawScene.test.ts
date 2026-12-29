@@ -1,6 +1,6 @@
 import { Texture as PixiTexture } from 'pixi.js';
 import { beforeEach, describe, expect, test } from 'vitest';
-import { SpriteScene } from '../../src/render/spriteScene.ts';
+import { DrawScene } from '../../src/render/drawScene.ts';
 import type { CameraView, SpriteDraw, TextureFilter } from '../../src/render/types.ts';
 
 const CANVAS = { width: 100, height: 80 };
@@ -19,13 +19,13 @@ function makeTexture(filter: TextureFilter = 'linear') {
 }
 
 let textures: Set<unknown>;
-let scene: SpriteScene;
+let scene: DrawScene;
 let texture: ReturnType<typeof makeTexture>;
 
 beforeEach(() => {
   texture = makeTexture();
   textures = new Set([texture]);
-  scene = new SpriteScene(textures);
+  scene = new DrawScene(textures, texture as never);
 });
 
 /** One square meter in the middle of the view. */
@@ -153,9 +153,9 @@ describe('choosing and ordering', () => {
     ];
     const kept = [{ tx: 4.9 }, { tx: -5.9 }, { ty: 3.9 }, { ty: -4.9 }, { tx: 5.5, a: -1 }];
     scene.update(dropped.map(makeSprite), CAMERA, CANVAS);
-    expect(scene.spriteCount).toBe(0);
+    expect(scene.count).toBe(0);
     scene.update([...dropped, ...kept].map(makeSprite), CAMERA, CANVAS);
-    expect(scene.spriteCount).toBe(kept.length);
+    expect(scene.count).toBe(kept.length);
   });
 
   test('draws lower z first, and equal z in the order given', () => {

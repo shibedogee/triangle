@@ -1,0 +1,16 @@
+{
+  "name": "@triangle/shaders",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Makes the GLSL for WebGL2 from effects that are written in WGSL.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "library": "node src/build-library.ts"
+  },
+  "dependencies": {
+    "naga-wasm": "31.1.0"
+  }
+}

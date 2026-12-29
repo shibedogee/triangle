@@ -17,9 +17,10 @@ export class MeshBuilder implements Mesh {
   indexCount = 0;
   positions = new Float32Array(8);
   uvs = new Float32Array(8);
-  clamps: Float32Array | null = null;
-  colors: Uint32Array | null = null;
+  clamps: Float32Array<ArrayBuffer> | null = null;
+  colors: Uint32Array<ArrayBuffer> | null = null;
   indices = new Uint32Array(6);
+  isQuads = true;
   minX = 0;
   minY = 0;
   maxX = 0;
@@ -36,6 +37,7 @@ export class MeshBuilder implements Mesh {
     this.texture = texture;
     this.vertexCount = 0;
     this.indexCount = 0;
+    this.isQuads = true;
     this.minX = Infinity;
     this.minY = Infinity;
     this.maxX = -Infinity;
@@ -94,6 +96,11 @@ export class MeshBuilder implements Mesh {
   }
 
   triangle(a: number, b: number, c: number): void {
+    this.isQuads = false;
+    this.#index(a, b, c);
+  }
+
+  #index(a: number, b: number, c: number): void {
     this.indices[this.indexCount++] = a;
     this.indices[this.indexCount++] = b;
     this.indices[this.indexCount++] = c;
@@ -124,8 +131,8 @@ export class MeshBuilder implements Mesh {
     this.vertex(x + a, y + b, right, top, color);
     this.vertex(x + a + c, y + b + d, right, bottom, color);
     this.vertex(x + c, y + d, left, bottom, color);
-    this.triangle(first, first + 1, first + 2);
-    this.triangle(first, first + 2, first + 3);
+    this.#index(first, first + 1, first + 2);
+    this.#index(first, first + 2, first + 3);
     if (this.clamps === null) return;
     // The centers of the outermost pixels. Filtering between them stays inside the part.
     const insetX = Math.min(0.5, clampTo.width / 2);

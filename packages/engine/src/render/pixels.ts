@@ -1,12 +1,5 @@
 import type { PixelSource, TextureSource } from './types.ts';
 
-/** RGBA pixels, 8 bits per channel, top row first. */
-export interface CapturedPixels {
-  width: number;
-  height: number;
-  data: Uint8Array<ArrayBuffer>;
-}
-
 export function isPixelSource(source: TextureSource): source is PixelSource {
   return 'data' in source;
 }
@@ -25,4 +18,15 @@ export function premultiply(pixels: PixelSource['data']): Uint8Array<ArrayBuffer
     result[i + 3] = alpha;
   }
   return result;
+}
+
+/** The opposite, in place. */
+export function unpremultiply(pixels: Uint8Array): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const alpha = pixels[i + 3]!;
+    if (alpha === 0 || alpha === 255) continue;
+    for (let channel = i; channel < i + 3; channel++) {
+      pixels[channel] = Math.min(Math.round((pixels[channel]! * 255) / alpha), 255);
+    }
+  }
 }

@@ -7,18 +7,27 @@ import {
   Geometry,
   Texture as PixiTexture,
   type Batch,
-  type DefaultBatchableQuadElement,
+  type BatchableElement,
+  type IndexBufferArray,
   type InstructionSet,
+  type Matrix,
   type Shader,
 } from 'pixi.js';
 import type { FrameUvs } from './frameUvs.ts';
 import { createSpriteShader } from './spriteShader.ts';
+import type { Mesh } from './types.ts';
 
 export const SPRITE_BATCHER = 'triangleSprite';
 
-/** A sprite as the batcher takes it: the unit square, put in place by `transform`. */
-export interface SpriteElement extends DefaultBatchableQuadElement {
+/** Something to draw as the batcher takes it, put in place by `transform`. */
+export interface DrawElement extends BatchableElement {
+  transform: Matrix;
+  /** 0xAABBGGRR, not premultiplied. */
+  color: number;
+  /** For a sprite, which is the unit square before the transform. */
   uvs: FrameUvs;
+  /** For a mesh. Then `packAsQuad` is false. */
+  mesh: Mesh | null;
 }
 
 /** 32-bit words per vertex: position 2, UV 2, frame 4, color 1, texture 1. */
@@ -36,7 +45,7 @@ function getShader(maxTextures: number): Shader {
   return shader;
 }
 
-/** Writes the vertices of sprites for `spriteShader.ts`. PixiJS's `Batcher` does the rest. */
+/** Writes the vertices of sprites and meshes for `spriteShader.ts`. PixiJS's `Batcher` does the rest. */
 export class SpriteBatcher extends Batcher {
   static readonly extension = {
     type: [ExtensionType.Batcher],
@@ -70,17 +79,57 @@ export class SpriteBatcher extends Batcher {
     }
   }
 
-  packAttributes(): never {
-    throw new Error('Only sprites go into this batcher.');
-  }
-
-  packQuadAttributes(
-    { transform, uvs, color }: SpriteElement,
+  /**
+   * Writes a mesh. It can have fewer corners than the element has room for. The rest are put on one
+   * point, which draws nothing.
+   */
+  packAttributes(
+    element: BatchableElement,
     floats: Float32Array,
     words: Uint32Array,
     at: number,
     textureId: number,
   ): void {
+    const { transform, color, mesh, attributeSize } = element as DrawElement;
+    const { a, b, c, d, tx, ty } = transform;
+    const { positions, uvs, clamps, colors, vertexCount } = mesh!;
+    let word = at;
+    for (let i = 0; i < vertexCount; i++) {
+      const x = positions[2 * i]!;
+      const y = positions[2 * i + 1]!;
+      floats[word] = a * x + c * y + tx;
+      floats[word + 1] = b * x + d * y + ty;
+      floats[word + 2] = uvs[2 * i]!;
+      floats[word + 3] = uvs[2 * i + 1]!;
+      floats[word + 4] = clamps === null ? 0 : clamps[4 * i]!;
+      floats[word + 5] = clamps === null ? 0 : clamps[4 * i + 1]!;
+      floats[word + 6] = clamps === null ? 1 : clamps[4 * i + 2]!;
+      floats[word + 7] = clamps === null ? 1 : clamps[4 * i + 3]!;
+      words[word + 8] = colors === null ? color : multiplyColors(colors[i]!, color);
+      words[word + 9] = textureId;
+      word += VERTEX_WORDS;
+    }
+    floats.fill(0, word, at + attributeSize * VERTEX_WORDS);
+  }
+
+  override packIndex(element: BatchableElement, indices: IndexBufferArray, at: number, first: number): void {
+    const { mesh, indexSize } = element as DrawElement;
+    if (mesh!.isQuads) {
+      for (let quad = 0; quad < indexSize / 6; quad++) this.packQuadIndex(indices, at + 6 * quad, first + 4 * quad);
+      return;
+    }
+    const own = mesh!.indices;
+    for (let i = 0; i < indexSize; i++) indices[at + i] = first + own[i]!;
+  }
+
+  packQuadAttributes(
+    element: BatchableElement,
+    floats: Float32Array,
+    words: Uint32Array,
+    at: number,
+    textureId: number,
+  ): void {
+    const { transform, uvs, color } = element as DrawElement;
     const { a, b, c, d, tx, ty } = transform;
     const { left, top, right, bottom } = uvs;
     floats[at] = tx;
@@ -116,6 +165,17 @@ export class SpriteBatcher extends Batcher {
       bindGroup.setResource(source.style, 2 * slot + 1);
     }
   }
+}
+
+/** Both as 0xAABBGGRR. */
+function multiplyColors(one: number, other: number): number {
+  if (other === 0xffffffff) return one;
+  let result = 0;
+  for (let shift = 0; shift < 32; shift += 8) {
+    const product = ((one >>> shift) & 0xff) * ((other >>> shift) & 0xff);
+    result |= Math.round(product / 255) << shift;
+  }
+  return result >>> 0;
 }
 
 function createGeometry(): Geometry {

@@ -29,7 +29,7 @@ for (const backend of BACKENDS) {
           const data = new Uint8Array([i + 1, 0, 0, 255]);
           return t.makeSprite(renderer.createTexture({ width: 1, height: 1, data }), { tx: i });
         });
-        const { data } = await renderer.capture(sprites, t.pixelCamera(size, 1), 0);
+        const { data } = await renderer.capture(t.pictureOf(sprites, t.pixelCamera(size, 1), 0));
         const reds = Array.from({ length: size }, (_, i) => data[i * 4]! - i - 1);
         return {
           real,
@@ -82,8 +82,8 @@ for (const backend of BACKENDS) {
             ...sprite,
             alpha: 1,
           }));
-          const a = await kept.renderer.capture(sprites, camera, 0x112233);
-          const b = await fresh.renderer.capture(listFor(fresh), camera, 0x112233);
+          const a = await kept.renderer.capture(t.pictureOf(sprites, camera, 0x112233));
+          const b = await fresh.renderer.capture(t.pictureOf(listFor(fresh), camera, 0x112233));
           if (a.data.some((value, i) => value !== b.data[i])) wrong.push(step);
           fresh.renderer.destroy();
         }
@@ -108,12 +108,12 @@ for (const backend of BACKENDS) {
           });
         const early = [t.makeSprite(make(10))];
         const busy = [t.makeSprite(make(20))];
-        renderer.render(early, camera, 0);
+        renderer.render(t.pictureOf(early, camera, 0));
         const now = performance.now.bind(performance);
         performance.now = () => now() + 10 * 60_000;
         // More frames than PixiJS needs to throw away what is not in use.
-        for (let i = 0; i < 2000; i++) renderer.render(busy, camera, 0);
-        const { data } = await renderer.capture(early, camera, 0);
+        for (let i = 0; i < 2000; i++) renderer.render(t.pictureOf(busy, camera, 0));
+        const { data } = await renderer.capture(t.pictureOf(early, camera, 0));
         return Array.from(data);
       }, backend);
       expect(pixel).toEqual([10, 0, 0, 255]);
@@ -166,7 +166,7 @@ for (const backend of BACKENDS) {
           return original(callback);
         };
         const renderer = await t.createRenderer(t.makeCanvas(1, 1), backend);
-        renderer.render([], t.pixelCamera(1, 1), 0);
+        renderer.render(t.pictureOf([], t.pixelCamera(1, 1), 0));
         await new Promise((resolve) => setTimeout(resolve, 100));
         return requests;
       }, backend);
@@ -185,7 +185,7 @@ test('several renderers share a page, also after one of them is gone', async ({ 
       const renderer = await t.createRenderer(t.makeCanvas(1, 1), backend);
       const data = new Uint8Array([red, 0, 0, 255]);
       const sprites = [t.makeSprite(renderer.createTexture({ width: 1, height: 1, data }))];
-      const draw = async () => (await renderer.capture(sprites, camera, 0)).data[0]!;
+      const draw = async () => (await renderer.capture(t.pictureOf(sprites, camera, 0))).data[0]!;
       return { renderer, draw };
     };
     const views = [

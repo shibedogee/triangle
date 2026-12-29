@@ -87,7 +87,7 @@ function createGlProgram(maxTextures: number): GlProgram {
       in vec2 aTextureId;
       out vec2 vUV;
       flat out vec4 vFrame;
-      flat out vec4 vColor;
+      out vec4 vColor;
       flat out uint vTextureId;
       uniform mat3 uProjectionMatrix;
       uniform mat3 uWorldTransformMatrix;
@@ -105,7 +105,7 @@ function createGlProgram(maxTextures: number): GlProgram {
     fragment: `#version 300 es
       in vec2 vUV;
       flat in vec4 vFrame;
-      flat in vec4 vColor;
+      in vec4 vColor;
       flat in uint vTextureId;
       out vec4 finalColor;
       uniform sampler2D uTextures[${maxTextures}];

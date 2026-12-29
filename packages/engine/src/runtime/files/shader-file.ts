@@ -1,4 +1,4 @@
-import type { ShaderSetting, ShaderSource } from '../../render/types.ts';
+import type { ShaderSetting, ShaderSource, ShaderTexture } from '../../render/types.ts';
 import { Place } from './check.ts';
 
 /** How many numbers each type has, and at which multiple of 4 bytes it has to start in a struct. */
@@ -15,12 +15,14 @@ const TYPES: Readonly<Record<string, readonly [count: number, align: number]>> =
 const withoutComments = (wgsl: string): string =>
   wgsl.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
+const VARIABLE = /@group\(\s*(\d+)\s*\)\s*@binding\(\s*(\d+)\s*\)\s*var\s*(?:<\s*uniform\s*>)?\s*(\w+)\s*:\s*([\w<>]+)/g;
+
 /**
  * Finds the settings of a shader file: the fields of `struct Settings`, and its textures. They are
  * numbers of 32 bits, alone or up to four together.
  */
 export function readShader(path: string, wgsl: string, glsl: string | null): ShaderSource {
-  const at = new Place(path);
+  const at: Place = new Place(path);
   const code = withoutComments(wgsl);
   if (!/\bfn\s+apply\s*\(/.test(code)) {
     at.fail('must have a function "fn apply(color: vec4f, uv: vec2f) -> vec4f"');
@@ -36,6 +38,22 @@ export function readShader(path: string, wgsl: string, glsl: string | null): Sha
     settings.push({ name, offset, count });
     offset += count;
   }
-  const textures = [...code.matchAll(/\bvar\s+(\w+)\s*:\s*texture_2d<f32>/g)].map((match) => match[1]!);
+  const variables = [...code.matchAll(VARIABLE)].map(([, group, binding, name, type]) => ({
+    group: Number(group),
+    binding: Number(binding),
+    name: name!,
+    type: type!,
+  }));
+  const textures: ShaderTexture[] = [];
+  for (const { group, binding, name, type } of variables) {
+    if (group !== 1) at.fail(`has "${name}" in group ${group}, but only group 1 is free for shaders`);
+    if (type === 'Settings' && binding !== 0) at.fail(`has its settings at binding ${binding}, but they must be at binding 0`);
+    if (type !== 'texture_2d<f32>') continue;
+    const sampler = variables.find((other) => other.type === 'sampler' && other.binding === binding + 1);
+    if (sampler === undefined) {
+      at.fail(`needs a sampler right after the texture "${name}": "@group(1) @binding(${binding + 1}) var ${name}Sampler: sampler;"`);
+    }
+    textures.push({ name, binding, sampler: sampler.binding });
+  }
   return { name: path, wgsl, glsl, settings, size: Math.max(Math.ceil(offset / 4) * 4, 4), textures };
 }

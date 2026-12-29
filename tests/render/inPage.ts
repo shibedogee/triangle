@@ -2,7 +2,9 @@
 import {
   createRenderer,
   type CameraView,
+  type DrawItem,
   type Frame,
+  type Picture,
   type Renderer,
   type RendererBackend,
   type RenderStats,
@@ -12,6 +14,7 @@ import {
 } from '../../packages/engine/src/render/index.ts';
 
 export { createRenderer };
+export { drawPictures } from './pictures.ts';
 
 /** RGBA, or RGB for an opaque color. */
 export type Color = readonly [red: number, green: number, blue: number, alpha?: number];
@@ -88,6 +91,11 @@ export function makeSprite(texture: Texture, changes: Partial<SpriteDraw> = {}):
   };
 }
 
+/** What a camera sees of a list, on the whole canvas. */
+export function pictureOf(items: readonly DrawItem[], camera: CameraView, background: number): Picture {
+  return { views: [{ camera, items }], background };
+}
+
 export async function makeTexture(
   renderer: Renderer,
   { width, height, pixels, filter, as = 'pixels' }: TextureDescription,
@@ -115,7 +123,7 @@ export async function drawScene(backend: RendererBackend, scene: Scene): Promise
     makeSprite(textures[texture]!, changes),
   );
   const camera = { ...pixelCamera(width, height), ...scene.camera };
-  const picture = await renderer.capture(sprites, camera, background);
+  const picture = await renderer.capture(pictureOf(sprites, camera, background));
   const stats = { ...renderer.stats };
   renderer.destroy();
   return {

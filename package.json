@@ -15,6 +15,7 @@
     "dev": "npm run dev -w first-playable",
     "build": "npm run build -w first-playable",
     "preview": "npm run preview -w first-playable",
+    "shaders": "npm run library -w @triangle/shaders",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:browser": "playwright test",
