@@ -226,7 +226,7 @@ function reused(before: Nodes, after: Nodes): Nodes {
 }
 
 poser.now = computed((): Poser | null => {
-  if (!isShown.value) return null;
+  if (!isShown.value || poser.resting.value) return null;
   const [id, name, shown, seconds, record] = [owner.value!.id, animationName.value!, animation.value!, time.value, isRecording.value];
   return {
     show: (nodes) => posed(nodes, id, shown, seconds),

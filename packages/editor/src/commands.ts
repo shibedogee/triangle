@@ -11,7 +11,7 @@ import { openTimeline, removeChosen } from './scene/timeline.ts';
 import { pickPart, shapeFor } from './scene/inspector.tsx';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
-import { nudge, type Tool, tool } from './scene/tools.ts';
+import { type BoneMode, chooseBones, nextBones, nudge, type Tool, tool } from './scene/tools.ts';
 import { renaming, setVisible, toggled } from './scene/tree.tsx';
 import {
   active, addCommands, addNode, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, TABS, view, type Workspace, workspace,
@@ -24,7 +24,9 @@ const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Ph
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
 
-const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P'], ['pose', 'Pose a character', 'T']];
+const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P'], ['bones', 'Bones of a character', 'T']];
+
+const BONES: readonly (readonly [BoneMode, string])[] = [['attach', 'Attach parts to each other'], ['joint', 'Move joints'], ['pose', 'Pose a character']];
 
 /** Kinds of nodes that are often needed, beside those of each part. */
 export function pickNode(): void {
@@ -95,7 +97,8 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'view.colliders', title: 'View: Colliders', key: 'Alt+C', enabled: inScene, run: () => { view.colliders.value = !view.colliders.value; } },
     { id: 'view.bones', title: 'View: Bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
     { id: 'view.snap', title: 'View: Snap to grid', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
-    ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, key, enabled: inScene, run: () => { tool.value = name; } })),
+    ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, key, enabled: inScene, run: () => { if (name === 'bones') nextBones(); else tool.value = name; } })),
+    ...BONES.map(([mode, label]) => ({ id: `bones.${mode}`, title: `Bones: ${label}`, enabled: inScene, run: () => chooseBones(mode) })),
     { id: 'node.add', title: 'Scene: Add node…', key: 'Ctrl+Shift+A', enabled: inScene, run: pickNode },
     { id: 'node.component', title: 'Scene: Add component…', enabled: hasNode, run: () => pickPart(active.peek()!) },
     { id: 'node.attach', title: 'Scene: New script for the node…', enabled: hasNode, run: () => newScript(true) },

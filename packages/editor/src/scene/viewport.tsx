@@ -4,24 +4,25 @@ import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
 import { addFiles, filesOfDrop, openFile } from '../files.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { active, addNode, attempt, editDef, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
+import { active, addNode, attempt, editDef, poser, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
 import { pointIndex } from './path-tool.ts';
-import { shownCharacters } from './pose-tool.ts';
+import { link } from './bone-tool.ts';
+import { charactersIn } from './bones.ts';
 import { elementOf } from './prefabs.ts';
 import { type Point, round, stage } from './stage.ts';
 import { animationName, isRecording, isShown, time } from './timeline.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
-import { changeCorner, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
+import { type BoneMode, boneMode, changeCorner, chooseBones, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
 
 const TOOLS: readonly (readonly [Tool, string, string])[] = [
-  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'], ['pose', 'Pose', 'T'],
+  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'], ['bones', 'Bones', 'T'],
 ];
 const TIPS: Partial<Readonly<Record<Tool, string>>> = {
   scale: 'Alt+drag a side to skew',
-  pose: 'Drag a hand or foot and the limb follows. Shift keeps its direction, and Alt bends the limb the other way',
+  bones: 'Makes a character of pictures: attach its parts to each other, move their joints, and pose it',
 };
 /** What is dragged from the file browser or the tree. */
 export const DRAG_FILE = 'application/x-triangle-file';
@@ -29,20 +30,22 @@ export const DRAG_FILE = 'application/x-triangle-file';
 export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
   const open = scenePath.value;
   return (
-    <div class="tool" role="toolbar" aria-label="Scene tools">
-      <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
-      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
-      <span class="grow" />
-      <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
-      <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
-      <ScreenPicker title="Shows the frame of the camera and the user interface as on this screen" />
-      <Check value={settings.snap.value} onChange={(value) => { settings.snap.value = value; }} title="Places on a grid. Ctrl does the opposite while dragging">Snap</Check>
-      <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
-      <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>
-      <Check value={settings.colliders.value} onChange={(value) => { settings.colliders.value = value; }} title="Alt+C">Colliders</Check>
-      <Check value={settings.bones.value} onChange={(value) => { settings.bones.value = value; }} title="The bones of the selected character (Alt+B)">Bones</Check>
-      <Check value={settings.lights.value} onChange={(value) => { settings.lights.value = value; }} title="Shows the scene with its lights">Lights</Check>
-    </div>
+    <>
+      <div class="tool" role="toolbar" aria-label="Scene tools">
+        <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
+        {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }}>{label}</Button>)}
+        <span class="grow" />
+        <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
+        <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
+        <ScreenPicker title="Shows the frame of the camera and the user interface as on this screen" />
+        <Check value={settings.snap.value} onChange={(value) => { settings.snap.value = value; }} title="Places on a grid. Ctrl does the opposite while dragging">Snap</Check>
+        <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
+        <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>
+        <Check value={settings.colliders.value} onChange={(value) => { settings.colliders.value = value; }} title="Alt+C">Colliders</Check>
+        <Check value={settings.lights.value} onChange={(value) => { settings.lights.value = value; }} title="Shows the scene with its lights">Lights</Check>
+      </div>
+      {tool.value === 'bones' && scene.value !== null && <BoneSteps />}
+    </>
   );
 }
 
@@ -62,7 +65,10 @@ export function Viewport({ open }: { open: OpenProject }) {
     let end: (() => void) | undefined;
     let isOver = false;
     void stage.mount(host.current!, open).then((done) => { if (isOver) done(); else end = done; });
-    const key = (event: KeyboardEvent): void => { if (event.code === 'Space') space.current = event.type === 'keydown' && !(event.target as HTMLElement).closest('input, textarea, select, button, .cm-editor'); };
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && link.peek() !== null) { link.value = null; gesture.current = null; }
+      if (event.code === 'Space') space.current = event.type === 'keydown' && !(event.target as HTMLElement).closest('input, textarea, select, button, .cm-editor');
+    };
     addEventListener('keydown', key);
     addEventListener('keyup', key);
     return () => {
@@ -72,7 +78,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       removeEventListener('keyup', key);
     };
   }, [open]);
-  useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value]; stage.draw(); }), []);
+  useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value, boneMode.value, link.value]; stage.draw(); }), []);
 
   const hover = (at: Point, element: HTMLElement): void => {
     const world = stage.toWorld(at);
@@ -158,11 +164,30 @@ export function Viewport({ open }: { open: OpenProject }) {
     >
       <div ref={host} style="position: absolute; inset: 0" />
       <Problems />
-      {isShown.value && <span class="badge" style={`left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{isRecording.value ? '● ' : ''}{animationName.value} at {time.value.toFixed(2)} s</span>}
+      {isShown.value && <span class="badge" style={`left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value && !poser.resting.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{poser.resting.value ? 'At rest, without the animation' : `${isRecording.value ? '● ' : ''}${animationName.value} at ${time.value.toFixed(2)} s`}</span>}
       <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
-      {tool.value === 'pose' && scene.value !== null && shownCharacters().length === 0 && <span class="badge" style="left: 10px; top: 10px">There is no character here. Turn on “Draw as one” for the node that holds its parts.</span>}
+    </div>
+  );
+}
+
+const STEPS: Readonly<Record<BoneMode, readonly [name: string, title: string, help: string]>> = {
+  attach: ['1 Attach', 'Say which part hangs on which', 'Drag a part, such as a hand, onto the arm that it hangs on. Drag it to an empty place to take it off.'],
+  joint: ['2 Joint', 'Say where each part turns', 'Drag a dot to where the part turns. Its picture stays where it is.'],
+  pose: ['3 Pose', 'Move the character', 'Drag a hand or foot, and the limb follows. Shift keeps its direction, and Alt bends the limb the other way.'],
+};
+
+/** How to make a character out of pictures, one step after the other. */
+function BoneSteps() {
+  const mode = boneMode.value ?? 'attach';
+  const isEmpty = mode !== 'attach' && charactersIn(scene.value!.nodes).length === 0;
+  return (
+    <div class="steps">
+      <div role="group" aria-label="Steps of the Bones tool">
+        {(Object.keys(STEPS) as BoneMode[]).map((each) => <Button key={each} small on={mode === each} title={`${STEPS[each][1]} (T goes to the next step)`} onClick={() => chooseBones(each)}>{STEPS[each][0]}</Button>)}
+      </div>
+      <span>{isEmpty ? 'There is no character here yet. Attach two pictures to each other first.' : STEPS[mode][2]}</span>
     </div>
   );
 }

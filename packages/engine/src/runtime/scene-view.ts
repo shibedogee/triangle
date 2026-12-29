@@ -3,7 +3,7 @@
  * What can't be shown is left out and listed as a problem, because a scene is often half done.
  */
 import { Rect, Vec2 } from '../math.ts';
-import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
+import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, Texture, TextureSource, View } from '../render/types.ts';
 import { type Affine, apply } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
 import { Assets, type AssetSources } from './assets.ts';
@@ -52,7 +52,7 @@ export interface NodeBox {
   readonly at: Readonly<Affine>;
 }
 
-export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loadSound' | 'fetch'> {
+export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loadSound' | 'fetch' | 'onImage'> {
   /** Loads files of the project by their path. */
   readonly fetch: (path: string) => Promise<Response>;
 }
@@ -80,6 +80,17 @@ const NO_PAGE: Page = {
   onChange: null, disconnect() {},
 };
 
+/** How solid the pixels of an image are, which may be made smaller for this. */
+interface Mask {
+  readonly width: number;
+  readonly height: number;
+  /** For each pixel, whether there is something to see. */
+  readonly isSolid: Uint8Array;
+}
+const LARGEST_MASK = 1024;
+/** From 0 to 255. Less than this can hardly be seen. */
+const SOLID = 25;
+
 export class SceneView {
   readonly look: Outlook = { x: 0, y: 0, scale: 32 };
   /** Whether the lights of the scene are shown. */
@@ -96,6 +107,8 @@ export class SceneView {
   readonly #lighting = new LightingState();
   readonly #list = new DrawList();
   #nodes: readonly ViewNode[] = [];
+  /** Null for images without a place to see through. */
+  readonly #masks = new WeakMap<Texture, Mask | null>();
   /** Files that could not be loaded, with the reason. They are tried again once they change. */
   readonly #failed = new Map<string, string>();
   #loading = 0;
@@ -125,6 +138,7 @@ export class SceneView {
         fetch: (url) => fetch(decodeURIComponent(new URL(url).pathname.slice(1))),
         loadScript: async () => ({ default: class extends Node2D {} }),
         loadSound: async () => {},
+        onImage: (texture, image) => { this.#masks.set(texture, this.#maskOf(image)); },
       },
       this.#renderer,
       { baseUrl: BASE, filter: project.rendering.textureFilter, files: project.files },
@@ -505,6 +519,67 @@ export class SceneView {
       sorted.splice(sorted.findLastIndex(isOver) + 1, 0, each);
     }
     return sorted.reverse().map(({ id }) => id);
+  }
+
+  /**
+   * Whether the picture of a node has nothing to see at a place in the world, such as beside a round
+   * body. `margin` is how far around the place to look, in meters. Only plain images are looked at.
+   */
+  isClear(id: string, x: number, y: number, margin: number): boolean {
+    const state = this.#shown.get(id)?.state;
+    const sprite = state?.sprite;
+    if (state === undefined || !sprite || sprite.fit !== 'stretch') return false;
+    const mask = this.#masks.get(sprite.texture) ?? null;
+    const at = worldMatrix(state);
+    const inverse = invert(at);
+    if (mask === null || inverse === null) return false;
+    const { bounds, texture } = sprite;
+    const part = sprite.frame ?? { x: 0, y: 0, width: texture.width, height: texture.height };
+    const point = apply(inverse, x, y);
+    /** From and to which pixel of the mask to look, along one side. */
+    const span = (place: number, start: number, length: number, scale: number, isFlipped: boolean, first: number, pixels: number, share: number): readonly [number, number] => {
+      const along = (place - start) / length;
+      const middle = (isFlipped ? 1 - along : along) * pixels;
+      const around = (margin / scale / length) * pixels;
+      const inside = (value: number): number => Math.min(Math.max(value, 0), pixels - 1e-6);
+      return [Math.floor((first + inside(middle - around)) * share), Math.floor((first + inside(middle + around)) * share)];
+    };
+    const [left, right] = span(point.x, bounds.x, bounds.width, Math.hypot(at.a, at.b), sprite.flipX, part.x, part.width, mask.width / texture.width);
+    const [top, bottom] = span(point.y, bounds.y, bounds.height, Math.hypot(at.c, at.d), sprite.flipY, part.y, part.height, mask.height / texture.height);
+    for (let row = top; row <= bottom; row++) for (let column = left; column <= right; column++) if (mask.isSolid[row * mask.width + column] === 1) return false;
+    return true;
+  }
+
+  /** The image can't be read any more once it is on the graphics card. */
+  #maskOf(image: TextureSource): Mask | null {
+    if ('data' in image) return null;
+    const share = Math.min(1, LARGEST_MASK / Math.max(image.width, image.height));
+    const [width, height] = [image.width, image.height].map((size) => Math.max(Math.round(size * share), 1)) as [number, number];
+    const canvas = this.#sources.createCanvas();
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    if (context === null) return null;
+    context.drawImage(image, 0, 0, width, height);
+    const { data } = context.getImageData(0, 0, width, height);
+    const isSolid = Uint8Array.from({ length: width * height }, (_, index) => (data[index * 4 + 3]! >= SOLID ? 1 : 0));
+    return isSolid.includes(0) ? { width, height, isSolid } : null;
+  }
+
+  /** Whether one node is drawn over another one. */
+  isInFront(id: string, other: string): boolean {
+    const found: { readonly id: string; readonly place: DrawPlace }[] = [];
+    const visit = (nodes: readonly ViewNode[]): void => {
+      for (const node of nodes) {
+        const state = node.id === id || node.id === other ? this.#shown.get(node.id)?.state : undefined;
+        if (state !== undefined) found.push({ id: node.id, place: drawPlaceOf(state) });
+        visit(node.children);
+      }
+    };
+    visit(this.#nodes);
+    const [first, second] = found;
+    if (first === undefined || second === undefined) return false;
+    return isInFront(second.place, first.place) === (second.id === id);
   }
 
   /** The size of an image that is loaded, in pixels. */

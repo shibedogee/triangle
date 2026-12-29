@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { Random } from 'incline';
+import { expect, test, vi } from 'vitest';
 import type { NodeDef } from 'triangle/files';
 import { STEP, startTestGame } from '../../engine/test/runtime/fakes.ts';
 import { createPhysicsWorld } from '../../engine/test/runtime/real-physics.ts';
@@ -47,6 +48,18 @@ test('he stands on his feet, and walks about by himself', async () => {
   expect(places.size).toBeGreaterThan(2);
   expect(isStanding()).toBe(true);
   expect(errors).toEqual([]);
+});
+
+test('he turns around before he squeezes the ball against the wall, which would throw him up', async () => {
+  // This way he always walks to the left, where the ball is.
+  const chance = vi.spyOn(Random, 'chance').mockReturnValue(false);
+  const { find, buddy, run } = await start();
+  let highest = Infinity;
+  run(40, () => { highest = Math.min(highest, buddy.position.y); });
+  chance.mockRestore();
+  expect(find('Beach ball').position.x).toBeLessThan(-14);
+  expect(buddy.position.x).toBeLessThan(-8);
+  expect(highest).toBeGreaterThan(FLOOR - STANDING - 0.1);
 });
 
 test('held in the air, his arms and legs hang down, and they lag behind when he is swung', async () => {

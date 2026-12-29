@@ -42,8 +42,8 @@ Triangle is under MIT-0 (`LICENSE`).
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
-  that is recorded in the scene, changed on the timeline and played by the game; the hand of a character
-  that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
+  that is recorded in the scene, changed on the timeline and played by the game; loose pictures
+  that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
@@ -88,7 +88,7 @@ The developer used it in Firefox on WebGPU, with a real graphics card, and expor
 
 In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
 in Chrome, particles on the graphics card look the same as the others (`tests/render/particles.ts`), and the
-"Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged with the Pose tool, and
+"Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged to pose him, and
 he was picked up, swung, thrown against a wall, and got up.
 
 In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
@@ -163,8 +163,10 @@ Known gaps of timelines and paths:
 Known gaps of characters:
 
 - Each part is a picture of its own that doesn't bend. Bending one picture was put off until after v1.0.
-- The Pose tool turns two bones at a time, and there are no limits for how far a joint turns.
-- What makes a character limp is a script. Joints can't be made in the editor.
+- Posing turns two bones at a time, and there are no limits for how far a joint turns.
+- What makes a character limp is a script. Joints of physics can't be made in the editor.
+- The Bones tool attaches parts within one layer. Texts, drawings, lights and prefabs can be attached too, but
+  only plain pictures can have their joint moved without moving with it.
 
 Known gaps in the engine:
 

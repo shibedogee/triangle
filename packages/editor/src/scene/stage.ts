@@ -7,7 +7,7 @@ import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
-import { bonesAt } from './pose-tool.ts';
+import { bonesAt } from './bone-tool.ts';
 import { curveOf } from './path-tool.ts';
 import { elementOf, holderFor } from './prefabs.ts';
 
@@ -293,8 +293,11 @@ class Stage {
     return result ?? { x: tx - 1, y: ty - 1, width: 2, height: 2 };
   }
 
-  /** The nodes at a point of the screen, the one in front first. Locked ones are left out. */
-  pick(screen: Point): string[] {
+  /**
+   * The nodes at a point of the screen, the one in front first. Those whose picture is see-through there
+   * come last, or not at all with `isSolid`. Locked ones are left out.
+   */
+  pick(screen: Point, isSolid = false): string[] {
     const model = scene.peek();
     const view = this.view.peek();
     if (model === null || view === null) return [];
@@ -315,7 +318,10 @@ class Stage {
       const spot = this.toScreen(apply(at, near.x, near.y));
       return Math.hypot(spot.x - screen.x, spot.y - screen.y) < 6;
     }).map(({ node }) => node.id);
-    return [...new Set([...bonesAt(screen), ...marks, ...lines, ...view.pick(x, y, this.frame)])].filter((id) => !this.isLocked(id));
+    const pictures = view.pick(x, y, this.frame);
+    const clear = new Set(pictures.filter((id) => view.isClear(id, x, y, 3 / view.look.scale)));
+    const seen = pictures.filter((id) => !clear.has(id));
+    return [...new Set([...bonesAt(screen), ...marks, ...lines, ...seen, ...(isSolid ? [] : clear)])].filter((id) => !this.isLocked(id));
   }
 
   isLocked(id: string): boolean {

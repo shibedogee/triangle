@@ -112,7 +112,8 @@ export default class Buddy extends Node2D {
 
   private wander() {
     this.body.velocity.x = this.direction * this.speed;
-    const ahead = this.direction * 2.2;
+    // Leaves room for the ball between him and the wall.
+    const ahead = this.direction * 3.8;
     const { x, y } = this.position;
     if (this.direction !== 0 && Physics.raycast(x, y, x + ahead, y, { collidesWith: WORLD }) !== null) this.direction *= -1;
     if (this.time < this.until) return;

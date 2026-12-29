@@ -6,6 +6,7 @@ import { expect, type Locator, test, type Page } from '@playwright/test';
 import { AsepriteFile, createPixels } from 'aseprite-io';
 import { zip } from '../packages/export/src/zip.ts';
 import { sample, samplePicture } from '../packages/importers/test/ldtk-sample.ts';
+import { image } from './scene/scene.ts';
 
 /** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
 const dist = join(import.meta.dirname, '../packages/editor/dist');
@@ -523,10 +524,10 @@ test('the hand of a character is dragged in the scene, and its arm follows', asy
   await item(page, 'Buddy').click();
   await expect(page.getByLabel('Draw as one')).toBeChecked();
   await expect(page.getByLabel('Fade', { exact: true })).toHaveValue('0.25 s');
-  await expect(page.getByLabel('Bones')).toBeChecked();
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('t');
-  await expect(page.getByRole('button', { name: 'Pose', exact: true })).toHaveClass(/on/);
+  // There is a character already, so it can be posed at once.
+  await expect(page.getByRole('button', { name: '3 Pose', exact: true })).toHaveClass(/on/);
   // The middle of the room is in the middle of the view.
   const scale = 32 * (Number.parseInt(await page.getByRole('button', { name: /^\d+ %$/ }).innerText()) / 100);
   await drag(page, [-1.15 * scale, 8.55 * scale], [-2.4 * scale, 6.6 * scale]);
@@ -547,6 +548,129 @@ test('the hand of a character is dragged in the scene, and its arm follows', asy
   expect(other).toBe(0);
   await page.keyboard.press('Control+z');
   expect(await angles()).toEqual([0, 0, 0]);
+});
+
+test('parts are attached as they are at rest, also while an animation is open', async ({ page }) => {
+  await create(page, 'Little Buddy');
+  await item(page, 'Buddy').click();
+  await page.getByRole('button', { name: 'wave', exact: true }).click();
+  await page.getByRole('button', { name: 'Open the timeline' }).click();
+  const [x, y, rotation, holder] = ['Position X', 'Position Y (down)', 'Rotation', 'Attached to'].map((name) => page.getByLabel(name, { exact: true })) as [Locator, Locator, Locator, Locator];
+  await item(page, 'HandR').click();
+  const rest = [await x.inputValue(), await y.inputValue()];
+  const { x: left, y: top } = (await page.locator('.lanes').boundingBox())!;
+  await page.mouse.click(left + 190 + 120, top + 8);
+  await expect(rotation).not.toHaveValue('0°');
+  await holder.click();
+  await pick(page, 'Orb');
+  await expect(holder).toHaveText('Orb');
+  await holder.click();
+  await pick(page, 'ArmR');
+  await expect(holder).toHaveText('ArmR');
+  // Its animation still finds it, and the pose isn't in the file.
+  await expect(rotation).not.toHaveValue('0°');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('t');
+  await page.getByRole('button', { name: '1 Attach', exact: true }).click();
+  await expect(page.getByText('At rest, without the animation')).toBeVisible();
+  await expect(rotation).toHaveValue('0°');
+  expect([await x.inputValue(), await y.inputValue()]).toEqual(rest);
+});
+
+test('loose pictures become a character by dragging one onto the other, and come apart again', async ({ page }) => {
+  const text = (value: object): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify(value));
+  const picture = (color: readonly number[]): Uint8Array<ArrayBuffer> => new Uint8Array(image('aa\naa', { a: color }));
+  const part = (name: string, position: readonly number[], size: readonly number[], more: object = {}): object => ({ name, position, sprite: { texture: `${name.replace(/[LR]$/, '').toLowerCase()}.png`, size }, ...more });
+  const parts = await zip(new Map<string, Uint8Array<ArrayBuffer>>([
+    ['project.triangle', text({ format: 1, name: 'Parts', version: '1.0', startScene: 'main.scene', display: { width: 1280, height: 720 }, rendering: { renderer: 'webgl2' } })],
+    ['main.scene', text({ format: 1, name: 'Main', nodes: [
+      { name: 'MainCamera', camera: {} },
+      // The hand comes first, so it is behind the arm.
+      part('Hand', [-1.8, 1.4], [0.8, 0.8]), part('Body', [0, 0], [3, 4]), part('Arm', [-1.6, 0], [0.6, 2.4]), part('Box', [5, 0], [1, 1]),
+    ] })],
+    ['hand.png', picture([90, 200, 255, 255])], ['body.png', picture([60, 120, 220, 255])], ['arm.png', picture([240, 170, 60, 255])], ['box.png', picture([150, 150, 150, 255])],
+  ]));
+  await page.goto(address);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open zip…' }).click();
+  await (await chooser).setFiles({ name: 'parts.zip', mimeType: 'application/zip', buffer: Buffer.from(parts) });
+  await item(page, 'Body').click();
+  await page.getByLabel('Scene view').focus();
+  const zoom = page.getByRole('button', { name: /^\d+ %$/ });
+  await expect(zoom).not.toHaveText('100 %');
+  const before = await zoom.innerText();
+  await page.keyboard.press('f');
+  await expect(zoom).not.toHaveText(before);
+  const scale = 32 * (Number.parseInt(await zoom.innerText()) / 100);
+  const move = (from: readonly [number, number], to: readonly [number, number]): Promise<void> => drag(page, [from[0] * scale, from[1] * scale], [to[0] * scale, to[1] * scale]);
+  const step = (name: string) => page.getByRole('button', { name, exact: true });
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const place = async (): Promise<number[]> => { const list = []; for (const name of ['Position X', 'Position Y (down)']) list.push(Number.parseFloat(await field(name).inputValue())); return list; };
+
+  // Attach. Without a character, the tool starts with that.
+  await page.keyboard.press('t');
+  await expect(step('1 Attach')).toHaveClass(/on/);
+  await expect(page.getByText('Drag a part, such as a hand, onto the arm that it hangs on.')).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-bones-loose.png' });
+  await move([-2, 1.6], [-1.7, 0.5]);
+  await expect(field('Name')).toHaveValue('Hand');
+  await expect(field('Attached to')).toHaveText('Arm');
+  // It stays behind the arm.
+  await expect(field('Z')).toHaveValue('-1');
+  await move([-1.7, 0], [0.5, 0.5]);
+  await expect(field('Name')).toHaveValue('Arm');
+  await expect(field('Attached to')).toHaveText('Body');
+  await page.screenshot({ path: 'test-results/pictures/editor-bones-attached.png' });
+  // The arm turns at the shoulder now, and its picture is where it was.
+  const [x, y] = await place();
+  expect(x).toBeCloseTo(-1.6, 0);
+  expect(y).toBeLessThan(-0.7);
+  await item(page, 'Body').click();
+  await expect(page.getByLabel('Draw as one')).toBeChecked();
+  await expect(field('Attached to')).toHaveText('nothing');
+
+  // Joint. The picture stays.
+  await step('2 Joint').click();
+  await move([x!, y!], [-1.45, -1]);
+  await expect(field('Name')).toHaveValue('Arm');
+  expect(await place()).toEqual([-1.45, -1]);
+  const anchor = async (): Promise<number[]> => { const list = []; for (const name of ['Anchor X', 'Anchor Y']) list.push(Number.parseFloat(await field(name).inputValue())); return list; };
+  const [across, down] = await anchor();
+  expect(across).toBeCloseTo((-1.45 + 1.9) / 0.6, 1);
+  expect(down).toBeCloseTo((-1 + 1.2) / 2.4, 1);
+
+  // Pose. The arm turns as the hand is dragged.
+  await step('3 Pose').click();
+  await move([-2, 1.6], [-3.4, -0.6]);
+  await page.screenshot({ path: 'test-results/pictures/editor-bones-posed.png' });
+  await item(page, 'Arm').click();
+  await expect(field('Name')).toHaveValue('Arm');
+  expect(Number.parseFloat(await field('Rotation').inputValue())).toBeGreaterThan(20);
+  await page.keyboard.press('Control+z');
+  await expect(field('Rotation')).toHaveValue('0°');
+
+  // It comes off again where nothing is, and goes back with the list in the inspector.
+  await step('1 Attach').click();
+  const { x: left, y: top, width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+  await page.mouse.move(left + width / 2 - 1.7 * scale, top + height / 2 + 0.2 * scale);
+  await page.mouse.down();
+  await page.mouse.move(left + width / 2 - 4 * scale, top + height / 2 + 1.5 * scale, { steps: 3 });
+  await page.screenshot({ path: 'test-results/pictures/editor-bones-off.png' });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(field('Attached to')).toHaveText('Body');
+  await move([-1.7, 0.2], [-4, 1.5]);
+  await expect(field('Attached to')).toHaveText('nothing');
+  await expect(item(page, 'Hand')).toBeVisible();
+  await field('Attached to').click();
+  await pick(page, 'Body');
+  await expect(field('Attached to')).toHaveText('Body');
+  expect(await place()).toEqual([-1.45, -1]);
+
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  // The hand turns where its picture and that of the arm overlap.
+  expect(JSON.parse(await run(page, '(({ x, y }) => JSON.stringify([x, y].map((each) => Math.round(each * 100) / 100)))(scene.find("Body/Arm/Hand").worldPosition)'))).toBe('[-1.65,1.1]');
 });
 
 test('Little Buddy is picked up and thrown in the game, and gets up again', async ({ page }) => {

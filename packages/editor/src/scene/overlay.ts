@@ -5,7 +5,7 @@ import { rulesOf } from '../project/aspect.ts';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
-import { boneLines, poseHandles, shownCharacters } from './pose-tool.ts';
+import { boneHandles, boneLines, link, linkLines, linkText, shownCharacters } from './bone-tool.ts';
 import { elementOf, expandedDef } from './prefabs.ts';
 import { marked, type Point, stage } from './stage.ts';
 import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
@@ -249,6 +249,45 @@ function drawBones(context: Context, character: EditNode): void {
   }
 }
 
+/** In the Bones tool: what each part hangs on, and the line to where one is being dragged. */
+function drawLinks(context: Context): void {
+  context.strokeStyle = BONE;
+  context.lineWidth = 1;
+  context.setLineDash([3, 4]);
+  for (const line of linkLines()) {
+    path(context, line, false);
+    context.stroke();
+  }
+  context.setLineDash([]);
+  const now = link.peek();
+  if (now === null) return;
+  const { id, to, holder } = now;
+  const box = stage.boxOf(id);
+  const from = stage.toScreen(box === null ? stage.pivotOf(findNode(scene.peek()!.nodes, id)!) : apply(box.at, box.rect.x + box.rect.width / 2, box.rect.y + box.rect.height / 2));
+  if (holder !== null) drawBox(context, holder, PIVOT, 2.5);
+  context.strokeStyle = context.fillStyle = holder === null ? BONE : PIVOT;
+  context.lineWidth = 2.5;
+  path(context, [from, to], false);
+  context.stroke();
+  for (const [{ x, y }, size] of [[from, 4], [to, 6]] as const) {
+    context.beginPath();
+    context.arc(x, y, size, 0, 2 * Math.PI);
+    context.fill();
+  }
+  // On a background of its own, since it is read over all kinds of pictures.
+  const text = linkText(now);
+  context.font = '12px Inter, sans-serif';
+  const width = context.measureText(text).width + 16;
+  const left = Math.min(to.x + 14, context.canvas.clientWidth - width - 4);
+  const top = Math.max(to.y - 34, 4);
+  context.fillStyle = 'rgb(18 20 26 / .92)';
+  context.beginPath();
+  context.roundRect(left, top, width, 24, 4);
+  context.fill();
+  context.fillStyle = '#f1f3f8';
+  context.fillText(text, left + 8, top + 16);
+}
+
 function drawBox(context: Context, id: string, color: string, width: number): void {
   const box = stage.boxOf(id);
   if (box === null) return;
@@ -259,7 +298,7 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
 }
 
 function drawHandles(context: Context): void {
-  for (const { kind, at, to, on } of [...handlesOf(), ...poseHandles(), ...shapeHandles(), ...pathHandles()]) {
+  for (const { kind, at, to, on } of [...handlesOf(), ...boneHandles(), ...shapeHandles(), ...pathHandles()]) {
     const { x, y } = stage.toScreen(at);
     context.lineWidth = 1.5;
     if (kind === 'x' || kind === 'y') {
@@ -326,6 +365,7 @@ export function drawOverlay(context: Context, width: number, height: number): vo
     context.stroke();
   }
   drawHandles(context);
+  drawLinks(context);
   const cell = hoveredCell.peek();
   if (cell !== null) {
     path(context, cell.map((each) => stage.toScreen(each)), true);

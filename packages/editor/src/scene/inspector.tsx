@@ -5,13 +5,14 @@ import { knotOf } from 'triangle/editor';
 import { hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
-import { type EditNode, isEqual, withKey } from '../project/nodes.ts';
+import { type EditNode, isEqual, pathOf, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { active, addNode, askName, attempt, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
+import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
 import { round, stage } from './stage.ts';
@@ -44,6 +45,7 @@ export function Inspector() {
         )}
         {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
         {element === null && <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />}
+        {element === null && <Holder node={node} />}
         <Row label="Z, opacity" changed={def.z !== undefined || def.opacity !== undefined} mark={<><KeyMark id={id} property="z" /><KeyMark id={id} property="opacity" /></>}>
           <NumberField label="Z" step={1} value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === 0 ? undefined : value, dragging ? 'z' : null)} />
           <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
@@ -64,6 +66,22 @@ export function Inspector() {
         <div style="padding: 14px 12px"><Button style="width: 100%" onClick={() => pickPart(node)}>{element === null ? '+ Add component' : '+ Add script or timeline'}</Button></div>
       </div>
     </>
+  );
+}
+
+/** Which part of the character this one hangs on. */
+function Holder({ node: { id, def } }: { node: EditNode }) {
+  const holder = holderOf(id);
+  if (holder === null && (tool.value !== 'bones' || (def.sprite === undefined && def.prefab === undefined))) return null;
+  const choose = (): void => {
+    const choices = holdersFor(id).filter((each) => each.id !== holder?.id).map((each) => ({ label: each.def.name, about: pathOf(scene.peek()!.nodes, each.id), color: typeOf(each.def).color, run: () => attach(id, each.id) }));
+    pick(`Attach ${def.name} to`, choices, choices.length === 0 ? 'There is no other picture on its layer.' : undefined);
+  };
+  return (
+    <Row label="Attached to" title="The part that this one hangs on. The Bones tool (T) shows it in the scene, and you can drag from part to part there">
+      <button type="button" class="field cut" style="text-align: left; cursor: pointer" aria-label="Attached to" onClick={choose}>{holder === null ? <span class="mut">nothing</span> : holder.def.name}</button>
+      {canTakeOff(id) && <Button small flat title="Take it off the character" onClick={() => takeOff(id)}>✕</Button>}
+    </Row>
   );
 }
 

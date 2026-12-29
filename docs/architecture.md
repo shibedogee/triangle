@@ -241,9 +241,25 @@ timelines, prefabs and physics needed nothing new. `drawsAsOne` marks the charac
 - `draw-list.ts` sorts it among the others by its own `z` or height, and its parts only among each other.
   Without it, every node is sorted by itself, and a player would mix with their own sword. Clicks find what is in front by
   the same rule (`draw-order.ts`).
-- The editor shows its bones (`scene/bones.ts`, `scene/pose-tool.ts`). The Pose tool turns the last two
-  bones so that a hand gets to where it is dragged, and writes only rotations. The game knows nothing of
-  it, and the poser makes keys of the rotations as of everything else.
+- The editor shows its bones, and the Bones tool (`scene/bone-tool.ts`) works on them.
+
+The Bones tool has three steps, and what they write are the ordinary settings of nodes. So the game knows
+nothing of the tool:
+
+- **Attach** (`scene/attach.ts`): dragging a hand to an arm puts its node below that of the arm, where it
+  is now. The outermost node gets `drawsAsOne`, or the one that physics moves. The `z` of the part is counted
+  anew, so that it stays in front of the arm or behind it. Its joint goes to where the two pictures overlap,
+  unless the part has an anchor of its own already.
+- **Joint**: the joint is the node's own place. Moving it changes the anchor of the picture, the offsets of
+  the shapes, the places of the parts below and the keys of `position` the other way, so nothing seems to move.
+- **Pose** (`scene/bones.ts`) turns the last two bones so that a hand gets to where it is dragged, and writes
+  only rotations. The poser makes keys of them as of everything else.
+
+The first two are about how the character is built. So they show it at rest while an animation is open
+(`poser.resting`), and a pose never gets into the file by accident.
+
+Pictures of characters overlap, and most of them have empty corners. So a click goes to the picture that has
+something to see there: `SceneView.isClear` looks it up in a small copy of the image's alpha.
 
 A body below another node goes where physics takes it. While it is out of the world (`enabled` is false), it
 is carried along like a node without a body. So a character can have bodies in its arms and legs that sleep
