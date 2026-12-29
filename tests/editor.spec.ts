@@ -1226,11 +1226,13 @@ test('a light with shadows says that nothing blocks it, and gives an occluder to
   await item(page, 'Lamp').click();
   await expect(page.locator('.row', { hasText: 'Shadows' }).getByRole('checkbox')).toBeChecked();
   await expect(note).toBeHidden();
-  await item(page, 'Plates').click();
-  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeVisible();
-  await page.getByTitle('More about Occluder').click();
-  await page.getByRole('menuitem', { name: 'Remove' }).click();
-  await expect(page.getByText('Casts a shadow of its solid tiles')).toBeHidden();
+  for (const [name, shade] of [['Plates', 'its solid tiles'], ['Stone', 'its picture']] as const) {
+    await item(page, name).click();
+    await expect(page.getByText(`Casts a shadow of ${shade}`)).toBeVisible();
+    await page.getByTitle('More about Occluder').click();
+    await page.getByRole('menuitem', { name: 'Remove' }).click();
+    await expect(page.getByText(`Casts a shadow of ${shade}`)).toBeHidden();
+  }
   await item(page, 'Lamp').click();
   await expect(note).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-no-shade.png' });

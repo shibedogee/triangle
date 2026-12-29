@@ -405,7 +405,7 @@ export const TEMPLATES: readonly Template[] = [
           nodes: [
             { name: 'MainCamera', camera: {} },
             { name: 'Wall', layer: 'Background', sprite: { texture: 'sprites/bricks.png', normalMap: 'sprites/bricks_n.png', size: [60, 40], fit: 'tile' } },
-            { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' } },
+            { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' }, occluder: {} },
             { name: 'Plates', position: [-12, 3], layer: 'World', tilemap: { map: 'tiles/plates.tilemap' }, occluder: {} },
             { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2, shadows: true }, script: { file: 'scripts/lamp.ts' } },
             { name: 'Moon', position: [12, -8], rotation: 2.2, light: { kind: 'directional', color: '#8FB4FF', intensity: 0.4, height: 0.6, shadows: true } },
