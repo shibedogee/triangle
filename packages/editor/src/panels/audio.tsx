@@ -1,16 +1,18 @@
 /** The Audio sheet: the sounds of the project, and the mixer that they play through. It is heard as the game will sound. */
 import { effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type AudioSystem, type BusDef, type ClipDef, createAudio, EFFECT_SETTINGS, type EffectDef, type MasterDef, type MixerDef, type Tempo, type TempoChange, TempoMap, tempoOf, type Voice } from 'triangle/editor';
+import { type BusDef, type ClipDef, EFFECT_SETTINGS, type EffectDef, type MasterDef, type TempoChange } from 'triangle/editor';
 import { addFiles, chooseFiles, listClip } from '../files.ts';
-import { game, state } from '../play/play.ts';
+import { beat, busesOf, closeSound, forgetLine, heard, holdLine, isOn, isOutdated, mixerOf, moveLine, placeOf, playClip, playing, tempoMapOf, toggleClip, whileOpen, withBeats } from '../play/clips.ts';
+import { game } from '../play/play.ts';
 import { withKey } from '../project/nodes.ts';
-import { nameOf, type OpenProject } from '../project/project.ts';
+import { nameOf } from '../project/project.ts';
 import { toWav } from '../project/wav.ts';
 import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
-import { Button, Check, NumberField, Row, Select, Split } from '../ui/controls.tsx';
+import { Button, Check, NumberField, Row, Select, Split, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
+import { rulerTimes } from '../ui/ruler.ts';
 import { press } from '../ui/ways.tsx';
 import { replaceFile } from '../remedies.ts';
 import { fileMenu } from './files.tsx';
@@ -21,117 +23,7 @@ const UNITS: Readonly<Record<string, string>> = { cutoff: 'Hz', time: 's', thres
 const COLORS = ['#FFB224', '#B79CFF', '#4CC9F0', '#7BC96F', '#E97B5A', '#C9CEDA'];
 
 const chosenBus = signal('SFX');
-/** `beats` is the tempo that beats along, if one does. */
-const playing = signal<{ readonly path: string; readonly voice: Pick<Voice, 'playing' | 'time' | 'stop'>; readonly beats: string | null } | null>(null);
-/** Whether clips that have a tempo are played with a sound on each beat. */
-const withBeats = signal(false);
-/** Counts pictures while something plays, for the meters. */
-const beat = signal(0);
 const soloed = signal<string | null>(null);
-
-// The engine's own sound, with the mixer of the project
-
-let system: { readonly made: Promise<AudioSystem>; readonly key: string } | null = null;
-
-/** As the project file has them, with the master among them if it was changed. */
-function busesOf(open: OpenProject): Record<string, BusDef & MasterDef> {
-  return { Music: {}, SFX: {}, ...open.settings.value.value.audio?.buses };
-}
-
-function mixerOf(open: OpenProject): MixerDef {
-  const { Master: master = {}, ...buses } = busesOf(open);
-  return { clips: {}, buses, master };
-}
-
-/** A new one is made after the mixer has changed, so that effects are heard as they are set. */
-function sound(): Promise<AudioSystem> {
-  const open = project.peek()!;
-  const mixer = mixerOf(open);
-  const key = JSON.stringify(mixer);
-  if (system?.key === key) return system.made;
-  void system?.made.then((old) => old.destroy());
-  const made = createAudio({ mixer, loadFile: async (path) => (path.startsWith(BEATS) ? beatsAsSound(path) : (open.bytes(path) ?? new Uint8Array()).slice().buffer) });
-  system = { made, key };
-  return made;
-}
-
-function closeSound(): void {
-  playing.value = null;
-  void system?.made.then((old) => old.destroy());
-  system = null;
-}
-
-/** The name of a clip that is made here begins with this. What to make follows. */
-const BEATS = 'beats:';
-const BEATS_RATE = 24_000;
-
-/** Null if the clip has no tempo, or one that can't be. */
-function tempoMapOf(def: ClipDef): TempoMap | null {
-  try {
-    const tempo = tempoOf(def);
-    return tempo && new TempoMap(tempo);
-  } catch {
-    return null;
-  }
-}
-
-/** The tempo to beat along with, or null if the clip has none or nobody wants to hear it. */
-const tempoToHear = (path: string): string | null => {
-  const def = project.peek()!.settings.value.peek().audio?.clips?.[path] ?? {};
-  return withBeats.peek() && tempoMapOf(def) !== null ? JSON.stringify(tempoOf(def)) : null;
-};
-
-/** A short sound on each beat, and a higher one where a bar begins. */
-function beatsAsSound(name: string): ArrayBuffer {
-  const { seconds, ...rest } = JSON.parse(name.slice(BEATS.length)) as Tempo & { readonly seconds: number };
-  const tempo = new TempoMap(rest);
-  // Not longer than the clip, which could repeat.
-  const samples = new Float32Array(Math.floor(seconds * BEATS_RATE));
-  const bars = new Set(tempo.barsBetween(0, seconds).map((bar) => Math.round(tempo.timeOfBar(bar) * BEATS_RATE)));
-  for (const beat of tempo.beatsBetween(0, seconds, 1)) {
-    const start = Math.round(tempo.timeOf(beat) * BEATS_RATE);
-    const pitch = bars.has(start) ? 1760 : 1175;
-    for (let index = 0; index < BEATS_RATE * 0.05; index++) {
-      const time = index / BEATS_RATE;
-      if (start + index < samples.length) samples[start + index] = 0.5 * Math.sin(2 * Math.PI * pitch * time) * Math.min(time * 1000, 1) * Math.exp(-time * 90);
-    }
-  }
-  return toWav([samples], BEATS_RATE).buffer;
-}
-
-export async function playClip(path: string, loop = false, from = 0): Promise<void> {
-  const open = project.peek()!;
-  const audio = await sound();
-  playing.peek()?.voice.stop();
-  const bus = open.settings.value.peek().audio?.clips?.[path]?.bus ?? 'SFX';
-  await audio.load(path);
-  const beats = tempoToHear(path);
-  let voice: NonNullable<typeof playing.value>['voice'];
-  if (beats === null) voice = audio.play(path, { bus, loop, from });
-  else {
-    const alone = audio.playSynced([path], { paused: true });
-    const clip = BEATS + JSON.stringify({ ...JSON.parse(beats), seconds: alone.duration });
-    alone.stop();
-    await audio.load(clip);
-    voice = audio.playSynced([{ clip: path, bus }, { clip, bus: 'SFX' }], { from, loop });
-  }
-  playing.value = { path, voice, beats };
-  const step = (ms = performance.now()): void => {
-    if (playing.peek()?.voice !== voice) return;
-    audio.beginFrame(ms);
-    audio.update({ x: 0, y: 0 });
-    beat.value += 1;
-    if (voice.playing) requestAnimationFrame(step);
-    else playing.value = null;
-  };
-  requestAnimationFrame(step);
-}
-
-/** What the meters show: the clip that is played here, or else the game that runs. */
-async function heard(): Promise<Pick<AudioSystem, 'bus' | 'master'> | null> {
-  if (playing.peek() !== null && system !== null) return system.made;
-  return state.peek() === 'running' ? game.peek()!.audio : null;
-}
 
 const toDb = (volume: number): number => (volume <= 0 ? -60 : Math.max(20 * Math.log10(volume), -60));
 const fromDb = (db: number): number => (db <= -60 ? 0 : Math.min(Number((10 ** (db / 20)).toFixed(4)), 1));
@@ -144,11 +36,9 @@ export function AudioSheet() {
       void open.settings.value.value;
       void withBeats.value;
       const now = playing.peek();
-      if (now === null || system === null) return;
+      if (now === null) return;
       setTimeout(() => {
-        if (playing.peek()?.voice !== now.voice) return;
-        const isNewMixer = system?.key !== JSON.stringify(mixerOf(open));
-        if (isNewMixer || tempoToHear(now.path) !== now.beats) void playClip(now.path, true, isNewMixer ? 0 : Math.max(now.voice.time, 0));
+        if (playing.peek()?.voice === now.voice && isOutdated(now)) void playClip(now.path, true, placeOf(now.path));
       }, 250);
     });
     return () => { end(); closeSound(); };
@@ -180,7 +70,7 @@ export function AudioSheet() {
         <div class="scroll" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer) void addFiles([...event.dataTransfer.files]); }}>
           {clips.map((path) => (
             <div key={path} class={`item ${path === file ? 'selected' : ''} ${listed[path] === undefined ? 'off' : ''}`} role="button" tabIndex={0} title={listed[path] === undefined ? 'The project file doesn’t list this sound, so games can’t play it' : path} onClick={() => { chosenFile.value = path; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, path); }}>
-              <button type="button" class="caret" style="width: 16px" aria-label={`Play ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; if (playing.value?.path === path) { playing.value.voice.stop(); playing.value = null; } else void attempt('Could not play it', () => playClip(path)); }}><Icon name={playing.value?.path === path ? 'stop' : 'play'} /></button>
+              <button type="button" class="caret" style="width: 16px" aria-label={`Play ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; void attempt('Could not play it', () => toggleClip(path)); }}><Icon name={isOn(path) ? 'pause' : 'play'} /></button>
               <span class="grow cut">{nameOf(path)}</span>{listed[path] === undefined ? <Button small flat onClick={(event) => { event.stopPropagation(); listClip(path); }}>Add</Button> : <span class="mut">{listed[path]!.bus ?? 'SFX'}</span>}
             </div>
           ))}
@@ -221,7 +111,6 @@ function Strip({ name, def, color, chosen, onChange }: { name: string; def: BusD
   const [level, setLevel] = useState(0);
   useEffect(() => { let isOver = false; void heard().then((audio) => audio?.bus(name).level ?? 0).catch(() => 0 /* The bus is newer than the game that runs. */).then((next) => { if (!isOver) setLevel(next); }); return () => { isOver = true; }; }, [beat.value, playing.value, game.value]);
   const db = toDb(def.volume ?? 1);
-  const setLive = (run: (audio: AudioSystem) => void): void => void system?.made.then(run);
   return (
     <div class="card" style={`width: 118px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 8px; ${chosen ? 'border-color: var(--accent)' : ''}`} onClick={() => { chosenBus.value = name; }}>
       <b class="cut" style={`color: ${color}`}>{name}</b>
@@ -231,7 +120,7 @@ function Strip({ name, def, color, chosen, onChange }: { name: string; def: BusD
         <span style="width: 8px; background: var(--well); border-radius: 3px; position: relative; overflow: hidden"><span style={`position: absolute; left: 0; right: 0; bottom: 0; height: ${Math.min(level * 100, 100)}%; background: ${level > 0.95 ? 'var(--bad)' : 'var(--good)'}`} /></span>
       </div>
       <span class="mono" style="text-align: center">{db <= -60 ? '−∞' : db.toFixed(1)} dB</span>
-      {name !== 'Master' && <div style="display: flex; gap: 4px; justify-content: center"><Button small icon="solo" on={soloed.value === name} title="Hear only this one, here in the editor" onClick={(event) => { event.stopPropagation(); soloed.value = soloed.value === name ? null : name; setLive((audio) => { for (const other of Object.keys(mixerOf(project.peek()!).buses)) audio.bus(other).muted = soloed.value !== null && soloed.value !== other; }); }}>Solo</Button></div>}
+      {name !== 'Master' && <div style="display: flex; gap: 4px; justify-content: center"><Button small icon="solo" on={soloed.value === name} title="Hear only this one, here in the editor" onClick={(event) => { event.stopPropagation(); soloed.value = soloed.value === name ? null : name; whileOpen((audio) => { for (const other of Object.keys(mixerOf(project.peek()!).buses)) audio.bus(other).muted = soloed.value !== null && soloed.value !== other; }); }}>Solo</Button></div>}
     </div>
   );
 }
@@ -346,15 +235,50 @@ function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDe
   );
 }
 
+interface LineProps {
+  readonly path: string;
+  /** Seconds of the whole clip. */
+  readonly duration: number;
+}
+
+/** What follows the line while a clip plays is by itself, so that the sound wave isn't drawn each time. */
+const ClipLine = ({ path, duration }: LineProps) => <span class="playhead" style={`left: ${Math.min(placeOf(path) / duration, 1) * 100}%`} />;
+
+function ClipTime({ path, duration }: LineProps) {
+  const length = duration.toFixed(2);
+  return <span class="mono" style="flex: none; white-space: pre">{Math.min(placeOf(path), duration).toFixed(2).padStart(length.length)} / {length} s</span>;
+}
+
+/** The times above the sound wave. `width` is in pixels. */
+function ClipRuler({ path, duration, width }: LineProps & { readonly width: number }) {
+  const time = Number(Math.min(placeOf(path), duration).toFixed(2));
+  const scale = width / duration;
+  return (
+    <div class="ruler" role="slider" tabIndex={0} aria-label={`Place in ${nameOf(path)}`} aria-valuenow={time} aria-valuemin={0} aria-valuemax={Number(duration.toFixed(2))} aria-valuetext={`${time} of ${duration.toFixed(2)} seconds`} title="Drag to move along the sound (arrow keys), and press Space to play from there">
+      {/* None at the very end, where there is no room for it. */}
+      {width > 0 && rulerTimes(duration - 28 / scale, scale).map((at) => <span key={at} class="tick" style={`left: ${at * scale}px`}>{at}</span>)}
+    </div>
+  );
+}
+
+/** Pixels that the mouse can move in a click. */
+const CLICK = 3;
+/** Where keys move the line to, in parts of the clip. */
+const KEYS: Readonly<Record<string, number>> = { ArrowLeft: -0.01, ArrowRight: 0.01, PageDown: -0.1, PageUp: 0.1, Home: -1, End: 1 };
+
 function Clip({ path, def }: { path: string; def: ClipDef }) {
   const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
   const [failed, setFailed] = useState(false);
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const [isLooping, setLooping] = useState(false);
+  const [width, setWidth] = useState(0);
+  const area = useSize(setWidth);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const from = useRef<number | null>(null);
+  /** Of the line if there is a `letGo`, which is `by` seconds beside the mouse. Else of a part, once it is more than a click. */
+  const drag = useRef<{ readonly at: number; readonly x: number; readonly by: number; readonly letGo: ReturnType<typeof holdLine> | null; isPart: boolean } | null>(null);
   const open = project.value!;
   const bytes = open.bytes(path);
+  const duration = buffer?.duration ?? 0;
   useEffect(() => {
     if (bytes === null) return;
     let isOver = false;
@@ -362,8 +286,7 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
     new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.slice().buffer).then((next) => { if (!isOver) setBuffer(next); }, () => { if (!isOver) setFailed(true); });
     return () => { isOver = true; };
   }, [bytes]);
-  void beat.value;
-  const now = playing.value?.path === path ? playing.value.voice : null;
+  useEffect(() => () => drag.current?.letGo?.(false), []);
   useEffect(() => {
     const element = canvas.current;
     if (element === null || buffer === null) return;
@@ -390,9 +313,10 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
       if (width / bars.length > 4) lines(bars.map((each) => map.timeOfBar(each)), 'rgb(183 156 255 / .8)');
       lines((def.tempoChanges ?? []).map((each) => each.time ?? map.timeOf(each.beat)), '#4CC9F0', 2);
     }
-    if (now) { context.fillStyle = '#FFB224'; context.fillRect(((now.time % buffer.duration) / buffer.duration) * width, 0, 2, height); }
   });
-  const place = (event: PointerEvent): number => { const { left, width } = canvas.current!.getBoundingClientRect(); return Math.min(Math.max((event.clientX - left) / width, 0), 1) * (buffer?.duration ?? 0); };
+  const inside = (time: number): number => Math.min(Math.max(time, 0), duration);
+  const place = (event: PointerEvent): number => { const { left, width } = area.current!.getBoundingClientRect(); return inside(((event.clientX - left) / width) * duration); };
+  const toggle = (): void => void attempt('Could not play it', () => toggleClip(path, isLooping));
   const change = async (what: string, edit: (channels: Float32Array<ArrayBuffer>[]) => Float32Array<ArrayBuffer>[]): Promise<void> => {
     const wav = path.replace(/\.\w+$/, '.wav');
     if (!(await confirm(`${what} ${nameOf(path)}?`, wav === path ? 'This writes the file anew. It can’t be undone.' : `The result is written to ${wav}, which is larger. ${nameOf(path)} stays as it is.`, what))) return;
@@ -401,21 +325,57 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
     listClip(wav);
     chosenFile.value = wav;
     setRange(null);
+    forgetLine();
   };
   return (
     <div class="panel" style="flex: none">
       <div class="tool">
-        <b class="cut">{nameOf(path)}</b>{buffer && <span class="mono mut">{buffer.duration.toFixed(2)} s · {buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · {((bytes?.length ?? 0) / 1024).toFixed(0)} KB</span>}
+        <b class="cut">{nameOf(path)}</b>{buffer && <><ClipTime path={path} duration={duration} /><span class="mono mut cut" style="flex: 0 1 auto">· {buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · {((bytes?.length ?? 0) / 1024).toFixed(0)} KB</span></>}
         <span class="grow" />
-        {now ? <Button small icon="stop" onClick={() => { now.stop(); playing.value = null; }}>Stop</Button> : <Button small kind="primary" icon="play" onClick={() => void attempt('Could not play it', () => playClip(path, isLooping))}>Preview</Button>}
-        <Check value={isLooping} onChange={setLooping}>Loop</Check>
+        {isOn(path) ? <Button small icon="pause" title="The line stays where it is (Space)" onClick={toggle}>Pause</Button> : <Button small kind="primary" icon="play" title="Plays from the line on (Space)" onClick={toggle}>Preview</Button>}
+        <Check value={isLooping} onChange={(next) => { setLooping(next); if (playing.peek()?.path === path) playing.peek()!.voice.loop = next; }}>Loop</Check>
         {def.bpm !== undefined && <Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check>}
         <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
         <Button small icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
       </div>
-      {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound. <a onClick={() => void press(replaceFile(path))}>Choose another file…</a></div> : <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} style="height: 130px; width: 100%; background: var(--well); cursor: text; touch-action: none"
-        onPointerDown={(event) => { from.current = place(event); event.currentTarget.setPointerCapture(event.pointerId); setRange(null); }}
-        onPointerMove={(event) => { if (from.current === null) return; const at = place(event); if (Math.abs(at - from.current) > 0.005) setRange({ from: Math.min(from.current, at), to: Math.max(from.current, at) }); }} onPointerUp={() => { from.current = null; }} />}
+      {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound. <a onClick={() => void press(replaceFile(path))}>Choose another file…</a></div> : (
+        <div class="wave" tabIndex={-1}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || buffer === null) return;
+            const target = event.target as Element;
+            const at = place(event);
+            const by = target.matches('.playhead') ? placeOf(path) - at : 0;
+            const isOfLine = target.matches('.playhead, .ruler');
+            target.setPointerCapture(event.pointerId);
+            drag.current = { at, x: event.clientX, by, letGo: isOfLine ? holdLine(path) : null, isPart: false };
+            if (isOfLine) moveLine(path, inside(at + by));
+            else setRange(null);
+          }}
+          onPointerMove={(event) => {
+            const now = drag.current;
+            if (now === null) return;
+            const at = place(event);
+            if (now.letGo !== null) moveLine(path, inside(at + now.by));
+            else if ((now.isPart ||= Math.abs(event.clientX - now.x) > CLICK)) setRange(at === now.at ? null : { from: Math.min(now.at, at), to: Math.max(now.at, at) });
+          }}
+          onPointerUp={() => { const now = drag.current; if (now !== null && now.letGo === null && !now.isPart) moveLine(path, now.at); }}
+          onLostPointerCapture={() => { drag.current?.letGo?.(isLooping || placeOf(path) < duration); drag.current = null; }}
+          onKeyDown={(event) => {
+            const part = KEYS[event.key];
+            if (buffer === null || event.ctrlKey || event.metaKey || event.altKey || (event.key !== ' ' && part === undefined)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (part === undefined) toggle();
+            else moveLine(path, inside(placeOf(path) + part * (event.shiftKey ? 10 : 1) * duration));
+          }}
+        >
+          <div ref={area}>
+            {buffer ? <ClipRuler path={path} duration={duration} width={width} /> : <div class="ruler" />}
+            <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} />
+            {buffer && <ClipLine path={path} duration={duration} />}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1782,17 +1782,121 @@ test('the tempo of a song and its changes are set in the Audio sheet, and can be
   await expect(second).toBeHidden();
   await page.getByText('Hear beats').click();
   await page.getByRole('button', { name: 'Preview' }).click();
-  await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
   // The beats play on SFX, and the band on Music. Each is so short that every picture has to be looked at.
   await page.waitForFunction(() => {
     const strip = [...document.querySelectorAll('.card')].find((each) => each.textContent!.startsWith('SFX'))!;
     return [...strip.querySelectorAll<HTMLElement>('span span')].some(({ style }) => parseFloat(style.height) > 1);
   });
   await page.screenshot({ path: 'test-results/pictures/editor-tempo.png' });
-  await page.getByRole('button', { name: 'Stop' }).click();
+  await page.getByRole('button', { name: 'Pause' }).click();
   // Without a tempo there is nothing to change.
   await page.getByLabel('Beats per minute', { exact: true }).fill('');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Tempo changes')).toBeHidden();
   await expect(page.getByText('Hear beats')).toBeHidden();
+});
+
+test('the line of a clip is dragged and clicked along the sound, also while it is paused', async ({ page }) => {
+  await create(page, 'Rhythm');
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'band.wav' }).first().click();
+  const line = page.getByRole('slider', { name: 'Place in band.wav' });
+  const wave = page.getByRole('img', { name: 'The sound wave of band.wav' });
+  const pause = page.getByRole('button', { name: 'Pause' });
+  const now = async (): Promise<number> => Number(await line.getAttribute('aria-valuenow'));
+  const length = Number(await line.getAttribute('aria-valuemax'));
+  const { x, y, width, height } = (await wave.boundingBox())!;
+  /** The mouse at a part of the length: over the ruler, or in the sound wave. */
+  const to = (part: number, isOnRuler = false, steps = 1) => page.mouse.move(x + part * width, isOnRuler ? y - 12 : y + height / 2, { steps });
+  const loudness = () => page.locator('.card').filter({ hasText: 'Music' }).first().locator('span span').last().evaluate((each) => parseFloat((each as HTMLElement).style.height));
+  expect(await now()).toBe(0);
+
+  // A click anywhere moves the line there, and it stays.
+  await to(0.5);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(async () => expect(await now()).toBeCloseTo(length / 2, 0)).toPass();
+  await expect(pause).toBeHidden();
+
+  // The line itself is dragged, and so is the ruler from any place.
+  await to(0.5);
+  await page.mouse.down();
+  await to(0.25, false, 8);
+  await page.mouse.up();
+  await expect(async () => expect(await now()).toBeCloseTo(length / 4, 0)).toPass();
+  await expect(page.getByRole('button', { name: 'Trim to selection' })).toBeDisabled();
+  await to(0.7, true);
+  await page.mouse.down();
+  await to(0.6, true, 5);
+  await page.screenshot({ path: 'test-results/pictures/editor-scrub.png' });
+  await page.mouse.up();
+  await expect(async () => expect(await now()).toBeCloseTo(length * 0.6, 0)).toPass();
+  await expect(pause).toBeHidden();
+
+  // It plays from there on, goes on wherever the line is let go, and stays there when it is paused.
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(async () => expect(await now()).toBeGreaterThan(length * 0.6 + 0.2)).toPass();
+  expect(await now()).toBeLessThan(length * 0.6 + 5);
+  await expect(async () => expect(await loudness()).toBeGreaterThan(1)).toPass();
+  await to(0.1, true);
+  await page.mouse.down();
+  await expect(pause).toBeVisible();
+  await to(0.3, true, 5);
+  const held = await now();
+  await page.waitForTimeout(400);
+  expect(await now()).toBe(held);
+  await page.mouse.up();
+  await expect(async () => expect(await now()).toBeGreaterThan(held + 0.2)).toPass();
+  await to(0.8);
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(async () => expect(await now()).toBeGreaterThan(length * 0.8)).toPass();
+  await page.keyboard.press('Space');
+  await expect(pause).toBeHidden();
+  const stood = await now();
+  expect(stood).toBeGreaterThan(length * 0.8);
+  await page.waitForTimeout(200);
+  expect(await now()).toBe(stood);
+
+  // The keys, and what is dragged beside the line is still a part to trim.
+  await page.keyboard.press('Home');
+  await expect(line).toHaveAttribute('aria-valuenow', '0');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(async () => expect(await now()).toBeCloseTo(length / 10, 1)).toPass();
+  await to(0.4);
+  await page.mouse.down();
+  await to(0.5, false, 4);
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Trim to selection' })).toBeEnabled();
+  expect(await now()).toBeCloseTo(length / 10, 1);
+
+  // From the very end it begins anew.
+  await page.keyboard.press('End');
+  await expect(async () => expect(await now()).toBeCloseTo(length, 1)).toPass();
+  await page.keyboard.press('Space');
+  await expect(async () => expect(await now()).toBeLessThan(2)).toPass();
+  await expect(pause).toBeVisible();
+});
+
+test('a sound that was trimmed is heard as it is now', async ({ page }) => {
+  await create(page, 'Rhythm');
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'band.wav' }).first().click();
+  const line = page.getByRole('slider', { name: 'Place in band.wav' });
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  const { x, y, width } = (await page.getByRole('img', { name: 'The sound wave of band.wav' }).boundingBox())!;
+  await page.mouse.move(x + width * 0.5, y + 60);
+  await page.mouse.down();
+  await page.mouse.move(x + width * 0.52, y + 60, { steps: 3 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Trim to selection' }).click();
+  await page.locator('.dialog').getByRole('button', { name: 'Trim' }).click();
+  await expect(async () => expect(Number(await line.getAttribute('aria-valuemax'))).toBeLessThan(3)).toPass();
+  await expect(line).toHaveAttribute('aria-valuenow', '0');
+  await page.getByRole('button', { name: 'Preview' }).click();
+  // The old one would go on for a minute.
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeHidden({ timeout: 5000 });
+  await expect(line).toHaveAttribute('aria-valuenow', '0');
 });

@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
 import { deleteFile, download, openFile, renameFile } from '../files.ts';
+import { playClip } from '../play/clips.ts';
 import { decode, nameOf, PROJECT_FILE } from '../project/project.ts';
 import { repaired } from '../project/spots.ts';
 import { placeInJson, replaceFile } from '../remedies.ts';
 import { attempt, chosenFile, messageOf, project, revealedText, SolvableError, toast, view, workspace } from '../state.ts';
 import { Button, Empty, Row, Select, Split } from '../ui/controls.tsx';
 import { imageNow, SheetEditor, useImage } from './animation.tsx';
-import { playClip } from './audio.tsx';
 import { FileBrowser } from './files.tsx';
 
 const KINDS: Readonly<Record<string, string>> = { texture: 'Image', sheet: 'Parts and animations of an image', sound: 'Sound', font: 'Font', bitmapFont: 'Bitmap font', script: 'Script', scene: 'Scene', prefab: 'Prefab', shader: 'Shader', json: 'JSON', text: 'Text', bytes: 'File' };

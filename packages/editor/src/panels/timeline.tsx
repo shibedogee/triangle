@@ -16,6 +16,7 @@ import {
 import { Button, Empty, NumberField, Row, Select, TextField, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
+import { rulerTimes } from '../ui/ruler.ts';
 
 const NAMES = 190;
 /** 1 shows the whole animation. */
@@ -165,8 +166,6 @@ function fieldFor(track: TimelineTrack, known: Field | undefined): Field {
   return { ...shared, kind: /^#[0-9a-f]{6}$/i.test(value) ? 'color' : 'text' };
 }
 
-const STEPS = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60];
-
 function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
   const size = useSize((wide) => { width.value = wide; });
   const scroller = useRef<HTMLDivElement>(null);
@@ -176,8 +175,6 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
   const scale = (Math.max(width.value - NAMES - 28, 80) / last) * zoom.value;
   const x = (seconds: number): number => 10 + seconds * scale;
   const total = NAMES + x(last) + 18;
-  const step = STEPS.find((each) => each * scale >= 52) ?? 120;
-  const ticks = Array.from({ length: Math.floor(last / step + 1e-6) + 1 }, (_, index) => index * step);
   const secondsAt = (event: MouseEvent, lane: Element): number => Math.max((event.clientX - lane.getBoundingClientRect().left - 10) / scale, 0);
   const scrub = (event: PointerEvent, lane: Element): void => batch(() => {
     isPlaying.value = false;
@@ -226,7 +223,7 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
             <div class="keys" role="slider" aria-label="Playhead" aria-valuenow={time.value} aria-valuemin={0} aria-valuemax={length}
               onPointerDown={(event) => { if (event.button !== 0) return; event.currentTarget.setPointerCapture(event.pointerId); scrub(event, event.currentTarget); }}
               onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) scrub(event, event.currentTarget); }}>
-              {ticks.map((at) => <span key={at} class="tick" style={`left: ${x(at)}px`}>{Number(at.toFixed(2))}</span>)}
+              {rulerTimes(last, scale).map((at) => <span key={at} class="tick" style={`left: ${x(at)}px`}>{at}</span>)}
             </div>
           </div>
           <div class={`lane ${chosen.value.some(({ track }) => track === EVENTS) ? 'selected' : ''}`}>

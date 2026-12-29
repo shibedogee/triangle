@@ -85,7 +85,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14.
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
-- Audio: clips, playing through the mixer of the project, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
+- Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
