@@ -3,9 +3,11 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { incline } from 'triangle/editor';
 import { goTo } from '../scripts/goto.ts';
+import { screenBox } from '../project/aspect.ts';
 import { findNode, type EditNode } from '../project/nodes.ts';
 import { editDef, kept, project, scene, scenePath, toast, view } from '../state.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, useSize } from '../ui/controls.tsx';
+import { ScreenPicker } from '../ui/screens.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
 import { Section } from '../scene/inspector.tsx';
@@ -37,6 +39,7 @@ export function PlayScreen() {
           <Button small onClick={stop} title="Shift+F5">Stop</Button>
           <span class="grow" />
           <span style="width: 104px"><Select label="Size of the picture" value={size.value} options={[{ value: 'fit', label: 'Fit' }, { value: '1', label: '100 %' }, { value: '0.5', label: '50 %' }, { value: 'phone', label: 'Phone 390' }]} onChange={(value) => { size.value = value; }} /></span>
+          <ScreenPicker title="Plays the game as on this screen" />
           <span style="width: 110px"><Select label="Graphics API" value={renderer.value} options={[{ value: 'auto', label: 'As the project' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl2', label: 'WebGL2' }]} onChange={(value) => { renderer.value = value as 'auto'; void start(); }} /></span>
           <Check value={showColliders.value} onChange={setColliders}>Colliders</Check>
           <Check value={showStats.value} onChange={(value) => { showStats.value = value; }}>Stats</Check>
@@ -56,7 +59,7 @@ function Picture() {
   const outer = useSize((width, height) => { area.value = { width, height }; });
   useEffect(() => { holder.value = host.current; return () => { holder.value = null; }; }, []);
   const file = project.value?.settings.value.value;
-  const [w, h] = [file?.display?.width ?? 1280, file?.display?.height ?? 720];
+  const { width: w, height: h } = screenBox(file, view.screen.value);
   const scale = size.value === 'fit' ? Math.min((area.value.width - 16) / w, (area.value.height - 16) / h) : size.value === 'phone' ? 390 / w : Number(size.value);
   const failed = failure.value;
   return (

@@ -801,3 +801,64 @@ test('the page that the editor exports runs', async ({ page, context }) => {
   await expect(async () => expect(new Set(await game.screenshot()).size).toBeGreaterThan(200)).toPass();
   expect(failures).toEqual([]);
 });
+
+test('the shape of the picture is chosen in the settings, and tried on other screens in the scene and the game', async ({ page }) => {
+  await create(page, 'Menu');
+  await tab(page, 'Settings');
+  const shape = page.getByRole('radiogroup', { name: 'Shape' });
+  const [width, height] = [page.getByLabel('Width', { exact: true }), page.getByLabel('Height', { exact: true })];
+  await expect(page.getByRole('radio', { name: /^Forced/ })).toBeChecked();
+  await expect(shape.getByRole('radio', { name: '16:9' })).toBeChecked();
+  await expect(page.getByRole('img', { name: 'Super ultrawide 32:9: black at the sides' })).toBeVisible();
+  await expect(page.getByLabel('Crop limit', { exact: true })).toHaveCount(0);
+
+  await shape.getByRole('radio', { name: '4:3' }).click();
+  await expect(width).toHaveValue('960 px');
+  await expect(height).toHaveValue('720 px');
+  await shape.getByRole('radio', { name: 'Custom' }).click();
+  const across = page.getByLabel('Ratio, width');
+  await expect(across).toHaveValue('4');
+  await across.click();
+  await page.waitForTimeout(50);
+  await across.fill('5');
+  await across.press('Enter');
+  await expect(width).toHaveValue('1200 px');
+  await page.screenshot({ path: 'test-results/pictures/editor-aspect-forced.png' });
+  await shape.getByRole('radio', { name: '16:9' }).click();
+  await expect(width).toHaveValue('1280 px');
+  await width.click();
+  await page.waitForTimeout(50);
+  await width.fill('1920');
+  await width.press('Enter');
+  await expect(height).toHaveValue('1080 px');
+  await page.keyboard.press('Control+z');
+  await expect(width).toHaveValue('1280 px');
+
+  await page.getByRole('radio', { name: /^Adaptive/ }).click();
+  await expect(page.getByLabel('Crop limit', { exact: true })).toHaveValue('7 %');
+  await expect(page.getByRole('img', { name: /^Super ultrawide 32:9: 16 % wider, 7 % less above and below, black at the sides/ })).toBeVisible();
+  await page.getByRole('radio', { name: /^Extend/ }).click();
+  await expect(page.getByRole('img', { name: /^Super ultrawide 32:9: 72 % wider, 7 % less above and below$/ })).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-aspect-adaptive.png' });
+
+  await tab(page, 'Scene');
+  await page.getByLabel('Screen', { exact: true }).selectOption('Super ultrawide 32:9');
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'test-results/pictures/editor-aspect-scene.png' });
+
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  const ratio = async (): Promise<number> => {
+    const { width, height } = (await page.locator('.game canvas').boundingBox())!;
+    return width / height;
+  };
+  expect(await ratio()).toBeCloseTo(32 / 9, 1);
+  const size = async (): Promise<string> => run(page, '`${Math.round(Display.width)} x ${Math.round(Display.height)}`');
+  expect(await size()).toBe('"2202 x 619"');
+  // The running game follows, and what is held at an edge comes along.
+  await page.getByLabel('Screen', { exact: true }).selectOption('Phone upright');
+  await expect(async () => expect(await size()).toBe('"1101 x 2385"')).toPass();
+  expect(await ratio()).toBeCloseTo(9 / 19.5, 1);
+  await page.screenshot({ path: 'test-results/pictures/editor-aspect-phone.png' });
+});

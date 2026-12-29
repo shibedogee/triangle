@@ -1,5 +1,4 @@
 /** The project settings, which are all in project.triangle. */
-import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { nameOfBinding } from 'triangle/editor';
 import type { ProjectFile } from 'triangle/files';
@@ -7,15 +6,12 @@ import { withKey } from '../project/nodes.ts';
 import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
 import { askName, editNodes, project, scene } from '../state.ts';
-import { Button, Check, ColorField, NumberField, Select, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, Line, NumberField, Select, TextField } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
+import { AspectSettings } from './aspect.tsx';
 
 type Action = NonNullable<NonNullable<ProjectFile['input']>['actions']>[string];
 type Binding = NonNullable<Extract<Action, { kind: 'button' }>['bindings']>[number];
-
-const Line = ({ label, about, children }: { label: string; about?: string; children: ComponentChildren }) => (
-  <div style="display: grid; grid-template-columns: 190px minmax(0, 420px); gap: 4px 16px; align-items: center; min-height: 30px"><span class="mut">{label}</span><div style="display: flex; gap: 8px; align-items: center">{children}</div>{about && <><span /><span class="mut" style="margin-bottom: 4px">{about}</span></>}</div>
-);
 
 const SECTIONS = ['General', 'Display', 'Rendering', 'Physics', 'Input actions', 'Layers', 'Editor'];
 
@@ -46,7 +42,7 @@ export function SettingsSheet() {
         <Line label="Font of texts" about="A font file of the project, or a font that every browser knows."><TextField label="Font" list={[...open.filesOfKind('font', 'bitmapFont'), 'sans-serif', 'serif', 'monospace']} placeholder="sans-serif" value={file.text?.font ?? ''} onChange={(value) => set('text', 'font', value.trim() || undefined)} /></Line>
 
         <h2 id="settings-Display">Display</h2>
-        <Line label="Resolution of the game"><NumberField label="Width" unit="px" step={16} min={16} max={8192} value={width} onChange={(value) => set('display', 'width', Math.round(value ?? 1280), 'width')} /><NumberField label="Height" unit="px" step={16} min={16} max={8192} value={height} onChange={(value) => set('display', 'height', Math.round(value ?? 720), 'height')} /></Line>
+        <AspectSettings file={file} onChange={(display, key = null) => set('display', null, display, key)} />
         <Line label="Pixels to a meter" about={`The camera shows ${Number((width / perMeter).toFixed(2))} × ${Number((height / perMeter).toFixed(2))} m at zoom 1.`}><NumberField label="Pixels per meter" unit="px" step={1} min={1} value={perMeter} onChange={(value) => set('world', 'pixelsPerMeter', value ?? 32, 'perMeter')} /></Line>
         <Line label="Background"><ColorField label="Background" value={background} onChange={(value, dragging) => set('display', 'background', value, dragging ? 'background' : null)} /></Line>
 
