@@ -2,23 +2,24 @@ import type { Voice as ZvukVoice } from '@schmooky/zvuk';
 import { expect, test } from 'vitest';
 import { TempoMap } from '../../src/audio/tempo.ts';
 import { type Bus } from '../../src/audio/types.ts';
-import { PlayingVoice } from '../../src/audio/voice.ts';
+import { ClipSource } from '../../src/audio/source.ts';
+import { leastOf, PlayingVoice } from '../../src/audio/voice.ts';
 
 let now = 0;
 
 function createVoice(parts: { loop?: boolean; pitch?: number; startsAt?: number; from?: number }): PlayingVoice {
   now = 0;
-  const source = {
+  const zvuk = {
     isPaused: false,
     isDone: false,
-    pause: () => void (source.isPaused = true),
-    resume: () => void (source.isPaused = false),
+    pause: () => void (zvuk.isPaused = true),
+    resume: () => void (zvuk.isPaused = false),
     setPlaybackRate: () => {},
   };
+  const { loop = false, pitch = 1, startsAt = 0, from = 0 } = parts;
   return new PlayingVoice({
-    ...{ clip: 'a.wav', bus: {} as Bus, duration: 10, loop: false, volume: 1, pitch: 1, from: 0, startsAt: 0 },
-    ...parts,
-    source: source as unknown as ZvukVoice,
+    ...{ clip: 'a.wav', bus: {} as Bus, duration: 10, volume: 1, pitch, priority: 0 },
+    source: new ClipSource(zvuk as unknown as ZvukVoice, { ...{ loop, duration: 10, pitch, from }, at: startsAt, now: () => now }),
     reach: null,
     heard: { gain: 1, pan: 0 },
     fadedAt: 0,
@@ -57,4 +58,15 @@ test('it knows when the next beat and bar come', () => {
   now = 4.9;
   // The clip starts again before the next beat.
   expect(until('beat')).toBeCloseTo(0.15);
+});
+
+test('a sound that plays its whole clip says what it needs to go to a region', () => {
+  expect(() => createVoice({}).goTo('chorus')).toThrow('give the clip regions in the Audio sheet');
+});
+
+test('for one more sound the least important one goes, or else the oldest', () => {
+  const voices = [2, 1, 1, 3].map((priority) => ({ priority }) as PlayingVoice);
+  expect(leastOf(voices, 1)).toBe(voices[1]);
+  expect(leastOf(voices, 0)).toBeNull();
+  expect(leastOf([], 5)).toBeNull();
 });

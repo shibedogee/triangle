@@ -3,7 +3,7 @@ import type * as physics from './physics/types.ts';
 import type { Node2D } from './runtime/node.ts';
 
 export type {
-  AudioEffect, AudioEffectKind, Bus, MasterBus, MusicOptions, SyncedTrack, SyncedTrackDef, TempoChange, Voice,
+  AudioEffect, AudioEffectKind, Bus, GoToOptions, MasterBus, MusicOptions, RegionSpan, RegionStart, SyncedTrack, SyncedTrackDef, TempoChange, Voice,
 } from './audio/types.ts';
 export { Color } from './color.ts';
 export { type Ease, type EaseName, Easing } from './easing.ts';
@@ -52,7 +52,7 @@ export { GameControl as Game, type GameState } from './runtime/play-state.ts';
 export { Save, type SaveInfo, Settings } from './runtime/save.ts';
 export type { Scene, SpawnOptions } from './runtime/scene.ts';
 export { type LoadSceneOptions, Scenes } from './runtime/scenes.ts';
-export type { Song, SongOptions, SongSoundOptions } from './runtime/song.ts';
+export type { RegionEvent, Song, SongOptions, SongSoundOptions } from './runtime/song.ts';
 export type { Tempo } from './audio/tempo.ts';
 export { Signal, type Unsubscribe } from './runtime/signal.ts';
 export type { PointerArea, PointerAreaDef } from './runtime/pointer-area.ts';

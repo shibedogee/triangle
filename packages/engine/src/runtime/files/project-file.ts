@@ -1,5 +1,5 @@
 import { EFFECT_SETTINGS } from '../../audio/effects.ts';
-import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef } from '../../audio/types.ts';
+import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef, RegionDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
 import { tempoOf, TempoMap } from '../../audio/tempo.ts';
@@ -194,6 +194,7 @@ const checkClip = object<ClipDef>({
       }),
     ),
   ),
+  regions: optional(record(object<RegionDef>({ from: notNegative, to: positive, event: optional(text), color: optional(color) }))),
 });
 
 const checkProject = object<ProjectFile>({
@@ -272,6 +273,9 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
   for (const [path, clip] of Object.entries(clips)) {
     const place = at.key('clips').key(path);
     checkName(clip.bus, place.key('bus'));
+    for (const [name, { from, to }] of Object.entries(clip.regions ?? {})) {
+      if (to <= from) place.key('regions').key(name).key('to').fail(`is ${to}, but the region begins at ${from}`);
+    }
     if (clip.tempoChanges === undefined) continue;
     if (clip.bpm === undefined) place.key('tempoChanges').fail('needs the "bpm" that the clip begins with');
     try {

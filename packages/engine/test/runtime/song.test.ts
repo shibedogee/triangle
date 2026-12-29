@@ -105,6 +105,54 @@ test('a song that repeats counts its beats again, and one that ends tells the la
   game.destroy();
 });
 
+test('a song keeps to its region, and counts the beats that are heard', async () => {
+  const { play, audio, game } = await startSong();
+  audio.clips = { 'songs/band.ogg': { regions: { verse: { from: 0.5, to: 2.5 }, chorus: { from: 4.5, to: 6.5 } } } };
+  const song = begin({ region: 'verse', loop: true });
+  const seen: string[] = [];
+  song.onBeat((beat) => seen.push(`${song.region} ${beat}`));
+  play(2.2);
+  expect(seen.splice(0)).toEqual(['verse 0', 'verse 1', 'verse 2', 'verse 3', 'verse 0']);
+  expect(song.time).toBeCloseTo(0.7);
+  // At the end of this round, which is 1.8 s away.
+  song.goTo('chorus', { when: 'end' });
+  play(1);
+  expect(song.region).toBe('verse');
+  seen.length = 0;
+  play(1);
+  expect(song.region).toBe('chorus');
+  expect(seen.splice(0)).toEqual(['chorus 3', 'chorus 8']);
+  // It goes on repeating, unless it is told not to.
+  play(2);
+  expect([song.loop, song.time]).toEqual([true, expect.closeTo(4.7)]);
+  song.goTo('verse', { when: 'beat', loop: false });
+  play(0.31);
+  expect([song.loop, song.region, song.time]).toEqual([false, 'verse', expect.closeTo(0.51)]);
+  expect(() => song.goTo('intro')).toThrow('"songs/band.ogg" has no region "intro". Its regions are: verse, chorus');
+  game.destroy();
+});
+
+test('sounds that wait for a place of a song find it in the region that comes next', async () => {
+  const { play, audio, game } = await startSong();
+  audio.clips = { 'songs/band.ogg': { regions: { verse: { from: 0, to: 2 }, chorus: { from: 4, to: 6 } } } };
+  const song = begin({ region: 'verse', loop: true });
+  song.playAt(4.5, 'tick.wav');
+  play(0.5);
+  expect(audio.voices).toEqual([]);
+  song.goTo('chorus', { when: 'end' });
+  play(0.75);
+  // 2 seconds of the verse, and half a second into the chorus.
+  expect(audio.voices.map(({ options }) => options.when)).toEqual([2.5]);
+  game.destroy();
+});
+
+test('without a tempo a song can not wait for its next bar', async () => {
+  const { game } = await startSong();
+  const song = Audio.playSynced(['voice.ogg']);
+  expect(() => song.goTo({ from: 1, to: 2 }, { when: 'bar' })).toThrow('has no tempo');
+  game.destroy();
+});
+
 test('going to another place in a listener ends what was still to be told', async () => {
   const { play, game } = await startSong();
   const song = begin();

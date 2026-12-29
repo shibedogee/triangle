@@ -290,6 +290,10 @@ Only types, for TypeScript and for comments:
 
 Only types, for TypeScript and for comments:
 
+- `RegionSpan`: A part of a clip without a name, in seconds from the start of the clip.
+- `RegionStart`: When a sound goes to another region: at once, on its next beat or bar, or at the end of the region that plays now.
+- `GoToOptions`: How to go to another region.
+- `RegionEvent`: What the event of a region tells.
 - `PlayOptions`: How to play a sound.
 - `Voice`: A sound that is playing.
 - `AudioEffect`: An effect on a bus.
@@ -416,5 +420,6 @@ Only types, for TypeScript and for comments:
 - `LayerName`: A drawing layer from the project settings.
 - `CategoryName`: A collision category from the project settings.
 - `BusName`: A bus of the audio mixer.
+- `RegionName`: A region of a sound from the Audio sheet.
 - `TagName`: A tag.
 - `AssetPath`: A file of the project, starting at the project folder: `sprites/player.png`.

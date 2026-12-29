@@ -35,6 +35,8 @@ const RECORDER = `registerProcessor('recorder', class extends AudioWorkletProces
   }
 });`;
 
+const REGIONS = { whole: { from: 0, to: 3 }, verse: { from: 0.5, to: 0.9, event: 'part' }, chorus: { from: 1.5, to: 1.75, event: 'part' }, end: { from: 2.6, to: 3, event: 'part' } };
+
 /** Needs a click on the page first. */
 export async function listen() {
   const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode, ...rest: number[]) => AudioNode;
@@ -49,7 +51,7 @@ export async function listen() {
   // The computer's own rate would change the samples.
   Object.assign(window, { AudioContext: class extends Context { constructor(options: object) { super({ ...options, sampleRate: RATE }); } } });
   const audio = await createAudio({
-    mixer: { clips: { 'a.wav': {}, 'b.wav': {}, 'short.wav': {}, 'click.wav': {} }, buses: { Music: {}, SFX: {}, Voices: {} } },
+    mixer: { clips: { 'a.wav': {}, 'parts.wav': { regions: REGIONS, bpm: 240 }, 'b.wav': {}, 'short.wav': {}, 'click.wav': {} }, buses: { Music: {}, SFX: {}, Voices: {} } },
     loadFile: async (path) => (path === 'short.wav' ? ramp(2, SECONDS) : path === 'click.wav' ? ramp(0.05) : ramp(SECONDS)),
   });
   Object.assign(window, { AudioContext: Context });
@@ -187,4 +189,110 @@ export async function details() {
     alone: at(alone),
     again: apart(left.subarray(round), right.subarray(round)),
   };
+}
+
+/** The places of the song that are heard one after the other, in samples. A step to another place begins a new one. `gap` is what lies between it and the one before. */
+function stretches({ left }: { left: Float32Array }): { from: number; samples: number; gap: number }[] {
+  const found: { from: number; samples: number; gap: number }[] = [];
+  let last = NaN;
+  let end = 0;
+  left.forEach((sample, index) => {
+    const place = placeOf(sample) * RATE;
+    // Fades on the way from one to the next are steeper.
+    if (Math.abs(place - last - 1) < 0.3) {
+      if (index - 1 !== end) found.push({ from: Math.round(last), samples: 1, gap: index - 1 - end });
+      found.at(-1)!.samples += 1;
+      end = index;
+    }
+    last = place;
+  });
+  return found;
+}
+
+/** Regions once, again and again, and one after the other. */
+export async function regions() {
+  const { audio, sleep, take, end } = await listen();
+  await sleep(0.3);
+  const told: string[] = [];
+  const names = new Map<object, string>();
+  const tell = (): void => {
+    for (const { event, region, clip, entered, sound } of audio.passed()) told.push(`${names.get(sound)} ${entered ? 'in' : 'out of'} ${region} ${clip} ${event}`);
+    if (!isOver) requestAnimationFrame(tell);
+  };
+  let isOver = false;
+  requestAnimationFrame(tell);
+  take();
+
+  const once = audio.play('parts.wav', { region: 'verse', pan: -1 });
+  names.set(once, 'once');
+  const during = [once.region, once.playing, once.duration];
+  await once.finished;
+  const after = [once.region, once.playing];
+  await sleep(0.1);
+  const single = stretches(take());
+
+  const looped = audio.play('parts.wav', { region: 'chorus', loop: true, pan: -1 });
+  names.set(looped, 'looped');
+  await sleep(0.8);
+  // At its end, without a gap, and then to one that ends.
+  looped.goTo('verse', { when: 'end', loop: false });
+  await looped.finished;
+  await sleep(0.1);
+  const joined = stretches(take());
+
+  const moved = audio.playSynced(['parts.wav', { clip: 'b.wav', bus: 'Voices' }], { region: 'whole' });
+  moved.tracks[0]!.pan = -1;
+  moved.tracks[1]!.pan = 1;
+  names.set(moved, 'moved');
+  await sleep(0.2);
+  moved.goTo('end');
+  await sleep(0.2);
+  const now = moved.region;
+  await moved.finished;
+  await sleep(0.1);
+  const recorded = take();
+  const jumped = stretches(recorded);
+
+  // Beats are at each quarter of a second.
+  const waits = audio.play('parts.wav', { region: 'whole', pan: -1 });
+  names.set(waits, 'waits');
+  await sleep(0.1);
+  waits.goTo('end', { when: 'beat' });
+  await waits.finished;
+  await sleep(0.1);
+  const onBeat = stretches(take());
+
+  // A change of speed after some rounds, of one that began in the middle. It passes a part of the verse in each round.
+  const part = audio.play('parts.wav', { region: { from: 0.6, to: 1 }, from: 0.8, loop: true });
+  names.set(part, 'part');
+  await sleep(0.3);
+  part.pitch = 2;
+  await sleep(0.06);
+  take();
+  await sleep(0.1);
+  const loud = Math.max(...take().left);
+  const inside = part.time;
+  part.paused = true;
+  const [stood] = [part.time, await sleep(0.1)];
+  const isStill = part.time === stood;
+  part.paused = false;
+  // One that is stopped has left its region.
+  part.goTo('chorus', { loop: true });
+  await sleep(0.1);
+  const last = part.region;
+  part.stop();
+  await sleep(0.1);
+  isOver = true;
+
+  // A bus that is full makes room among all of its sounds, whoever plays them.
+  audio.bus('SFX').maxVoices = 2;
+  const crowd = [audio.play('a.wav', { loop: true }), audio.play('parts.wav', { loop: true, priority: 1 }), audio.play('parts.wav'), audio.play('a.wav'), audio.play('a.wav', { priority: -1 })];
+  const room = crowd.map(({ playing }) => playing);
+
+  const errors = [() => audio.play('parts.wav', { region: 'versee' }), () => crowd[3]!.goTo('verse')].map((run) => {
+    try { run(); } catch (error) { return (error as Error).message; }
+    return null;
+  });
+  end();
+  return { during, after, single, joined, now, jumped, apart: apart(recorded.left, recorded.right), onBeat, loud, inside, isStill, last, room, told, errors };
 }

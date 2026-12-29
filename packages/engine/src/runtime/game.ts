@@ -26,7 +26,7 @@ import type { Scene } from './scene.ts';
 import { listDown } from './scene-tree.ts';
 import { SceneStack } from './scenes.ts';
 import { ScriptErrors } from './script-errors.ts';
-import { SongList } from './song.ts';
+import { type RegionEvent, SongList } from './song.ts';
 import { GameTime } from './time.ts';
 import { TweenList } from './tween.ts';
 import { UiState } from './ui/interface.ts';
@@ -154,12 +154,13 @@ export class Game {
 
   #simulateAndDraw({ at, dt, real, steps, alpha }: Readonly<FrameTiming>): void {
     const { clock, pollInput } = this.#parts;
-    const { input, time, tweens, play, scenes, songs, audio, debug, ui } = this.#services;
+    const { input, time, tweens, play, scenes, songs, audio, events, debug, ui } = this.#services;
     const started = clock.now();
     this.#now += real;
     pollInput();
     input.beginFrame(real);
     audio.beginFrame(at);
+    for (const { event, sound, ...region } of audio.passed()) events.emit(event, { ...region, sound: songs.playerOf(sound) } satisfies RegionEvent);
     songs.update();
     ui.update(scenes.stages.map(({ tree }) => tree), real);
     this.#pointers.update(scenes.stages, input.pointers, play.paused, input.isCovered);
@@ -316,6 +317,8 @@ export class Game {
   #startOver(): void {
     const { audio, errors, input, play, songs, time, tweens, events, host, ui } = this.#services;
     audio.stopAll();
+    // Nobody is told that these have ended.
+    audio.passed();
     songs.clear();
     ui.reset();
     errors.forget();

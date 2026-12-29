@@ -77,7 +77,7 @@ const TYPES: Readonly<Record<string, Kind>> = {
 };
 
 /** Unions of kinds that take anything here. What fits is in the comment. */
-const LOOSE = new Set(['SpriteDef.frame', 'Sprite.frame', 'PointerAreaDef.area', 'PlayOptions.at', 'UiElement.background', 'UiSettings.background', 'NodeDef.text', 'AnimationDef.frames', 'Audio.playSynced(tracks)', 'LoadSceneOptions.transition', 'Scene.spawn(what)', 'NodePool.constructor(what)', 'Scene.preload(what)', 'Tile.properties']);
+const LOOSE = new Set(['SpriteDef.frame', 'Sprite.frame', 'PointerAreaDef.area', 'PlayOptions.at', 'PlayOptions.region', 'MusicOptions.region', 'SongOptions.region', 'Voice.goTo(region)', 'Song.goTo(region)', 'UiElement.background', 'UiSettings.background', 'NodeDef.text', 'AnimationDef.frames', 'Audio.playSynced(tracks)', 'LoadSceneOptions.transition', 'Scene.spawn(what)', 'NodePool.constructor(what)', 'Scene.preload(what)', 'Tile.properties']);
 /** One of something or a list of them. Dart takes the list. */
 const LISTS = new Set(['TrailDef.color', 'Trail.color', 'ParticlesDef.color', 'Particles.color', 'ParticlesDef.texture', 'Assets.load(paths)', 'Assets.release(paths)']);
 /** The last thing given to a call, whose settings become named arguments. */
@@ -86,7 +86,7 @@ const SETTINGS = new Set(['options', 'settings', 'style', 'filter', 'def', 'plac
 const HOOKS = new Set(['onReady', 'onUpdate', 'onFixedUpdate', 'onDestroy', 'onHotReload', 'onClick', 'onChange', 'onSubmit']);
 const RENAMED: Readonly<Record<string, string>> = { 'RandomSource.int': 'whole', 'Debug.assert': 'check' };
 /** Types that aren't there in Dart, or only written by hand. */
-const LEFT_OUT = new Set(['ProjectNames', 'ProjectNodes', 'Components', 'ComponentDefs', 'NodeFilter', 'GameEvents', 'GameState', 'JointBase', 'Drawn', 'NumberKey', 'ExposeOptions', 'AxisBindings']);
+const LEFT_OUT = new Set(['ProjectNames', 'ProjectNodes', 'Components', 'ComponentDefs', 'NodeFilter', 'GameEvents', 'GameState', 'JointBase', 'Drawn', 'NumberKey', 'ExposeOptions', 'AxisBindings', 'RegionEvent']);
 
 const dir = here('types/');
 const files = readdirSync(dir).map((name) => dir + name);
@@ -554,7 +554,7 @@ function translate(key: string): string {
   throw new Error(`${key} needs to be written by hand`);
 }
 const WORDS_BY_HAND = new Set(['EaseName', 'ComponentName']);
-const isOnlySettings = (name: string): boolean => /(Options|Style|Filter|Def|Settings)$/.test(name) || name === 'Transition';
+const isOnlySettings = (name: string): boolean => /(Options|Style|Filter|Def|Settings)$/.test(name) || name === 'Transition' || name === 'RegionSpan';
 
 const HEAD = `/// Incline, the script API of Triangle. Scripts in Dart have it without importing it.
 ///

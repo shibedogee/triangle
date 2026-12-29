@@ -39,7 +39,7 @@ type Check<Result extends 'agrees'> = Result;
  * These only have a name in the definitions, and are compared where they are used:
  *
  * - AssetPath, AxisName, BusName, ButtonName, CategoryName, LayerName, ProjectNodes, ProjectNames,
- *   TagName
+ *   RegionName, TagName
  * - AmountEffect, BloomEffect, BlurEffect, ColorEffect, DissolveEffect, DropShadowEffect,
  *   FlashEffect, GlowEffect, OutlineEffect in `Effects`, and NoiseOptions in `Noise`
  */
@@ -92,6 +92,7 @@ export interface Types {
   GameStats: Check<Has<Engine.GameStats, Defined.GameStats>>;
   Gamepad: Check<Has<Engine.Gamepad, Defined.Gamepad, 'beginFrame' | 'busy' | 'endStep' | 'forgetChanges' | 'read' | 'releaseAll'>>;
   GraphicsFeature: Check<Same<Engine.GraphicsFeature, Defined.GraphicsFeature>>;
+  GoToOptions: Check<Same<Engine.GoToOptions, Defined.GoToOptions>>;
   Hit: Check<Has<Engine.Hit, Defined.Hit>>;
   InputDevice: Check<Same<Engine.InputDevice, Defined.InputDevice>>;
   Joint: Check<Has<Engine.Joint, Defined.Joint>>;
@@ -149,6 +150,9 @@ export interface Types {
   RandomSource: Check<Same<Engine.RandomSource, Defined.RandomSource>>;
   RayHit: Check<Has<Engine.RayHit, Defined.RayHit>>;
   Rect: Check<Same<Engine.Rect, Defined.Rect>>;
+  RegionEvent: Check<Has<Engine.RegionEvent, Defined.RegionEvent>>;
+  RegionSpan: Check<Same<Engine.RegionSpan, Defined.RegionSpan>>;
+  RegionStart: Check<Same<Engine.RegionStart, Defined.RegionStart>>;
   SaveInfo: Check<Has<Engine.SaveInfo, Defined.SaveInfo>>;
   Scene: Check<Has<Engine.Scene, Defined.Scene>>;
   ScriptDef: Check<Same<Engine.ScriptDef, Defined.ScriptDef>>;
