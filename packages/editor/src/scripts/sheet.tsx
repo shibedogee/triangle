@@ -242,7 +242,7 @@ async function formatNow(): Promise<void> {
   applyEdits(await askNow('format', path));
 }
 
-beforeSave.push(async () => { if (formatOnSave.peek() && current !== null && project.peek()!.textDoc(current.path).dirty.peek()) await formatNow(); });
+beforeSave.push(async () => { if (formatOnSave.peek() && current !== null && workspace.peek() === 'Script') await formatNow(); });
 
 async function buildNow(): Promise<void> {
   const built = await build().catch(() => null);
@@ -362,7 +362,7 @@ function About({ path }: { path: string | null }) {
         {fields.length === 0 && <div class="row mut">None in this file.</div>}
         <div class="section">This file</div>
         <Row label="Language"><span>{language}</span></Row>
-        <Row label="On save"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }} title="Not for CoffeeScript">Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
+        <Row label="On Ctrl+S"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }} title="Not for CoffeeScript">Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
         <div class="section">New script</div>
         <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript']] as const).map(([ending, title]) => <Button key={ending} small onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
         <div class="row mut">A script can import one in another language.</div>

@@ -283,7 +283,7 @@ export function evaluate(code: string, selected: unknown): void {
   }
 }
 
-/** Follows the project: scripts that change are built anew, and the running game gets them when they are saved. */
+/** Follows the project: scripts that change are built anew, and the running game gets them when someone asks to save, not each time that they are saved by themselves. */
 export function followProject(open: OpenProject): () => void {
   let needsReload = false;
   const ends = [
@@ -293,7 +293,7 @@ export function followProject(open: OpenProject): () => void {
       needsReload = true;
     }),
     effect(() => {
-      if (open.savedAt.value === null || !needsReload) return;
+      if (open.asked.value === 0 || !needsReload) return;
       needsReload = false;
       if (game.peek() !== null && hotReload.peek()) void reload();
       else void build().catch(() => {});

@@ -2,6 +2,7 @@
 import { batch } from '@preact/signals';
 import { zip } from '@triangle/export';
 import { kindOf, type ProjectFile } from 'triangle/files';
+import { savesItself } from './autosave.ts';
 import { formatJson } from './project/format.ts';
 import { encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
@@ -51,9 +52,7 @@ export async function importProject(files: ReadonlyMap<string, Bytes>, fallback:
   const root = folderOf(file);
   const id = crypto.randomUUID();
   const store = (await openDatabase()).files(id);
-  for (const [path, data] of files) {
-    if (path.startsWith(root) && !isSkipped(path.slice(root.length))) await store.write(path.slice(root.length), data);
-  }
+  await store.writeAll(new Map([...files].filter(([path]) => path.startsWith(root) && !isSkipped(path.slice(root.length))).map(([path, data]) => [path.slice(root.length), data])));
   await show({ id, name: fallback, kind: 'browser', opened: Date.now(), renderer: 'auto' }, store);
 }
 
@@ -63,7 +62,7 @@ export async function createProject(template: Template, options: NewProject, fol
   const store = await folderStore(folder);
   if ((await store.readAll()).has(PROJECT_FILE)) throw new Error(`The folder ${folder.name} has a project already`);
   files.set('.gitignore', encode('build/\ndist/\n'));
-  for (const [path, data] of files) await store.write(path, data);
+  await store.writeAll(files);
   await show({ id: crypto.randomUUID(), name: options.name, kind: 'folder', folder, opened: Date.now(), renderer: options.renderer }, store);
 }
 
@@ -159,12 +158,15 @@ export async function save(): Promise<void> {
   if (open === null) return;
   for (const run of beforeSave) await run().catch(console.warn);
   const count = await open.save();
+  open.asked.value += 1;
   if (count > 0) toast('good', count === 1 ? 'Saved' : `Saved ${count} files`);
 }
 
 export async function closeProject(): Promise<boolean> {
   const open = project.peek();
   if (open === null) return true;
+  // If that fails, it asks what to do.
+  if (savesItself.peek()) await open.save().catch(console.warn);
   const { length } = open.dirty.peek();
   if (length > 0) {
     const answer = await ask({

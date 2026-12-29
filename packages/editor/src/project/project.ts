@@ -1,5 +1,5 @@
 /** An open project: its files, what was changed in them, and undo. */
-import { computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
 import { kindOf, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
@@ -33,8 +33,9 @@ export class Doc<T> {
     return this.#write(this.value.peek());
   }
 
-  markSaved(): void {
-    this.#saved.value = this.value.peek();
+  /** `value` is what was written. What has changed since then is still to be saved. */
+  markSaved(value: T): void {
+    this.#saved.value = value;
   }
 }
 
@@ -130,7 +131,10 @@ export class OpenProject {
   readonly #listeners = new Set<(path: string) => void>();
   readonly #urls = new Map<string, string>();
   readonly #unwatch = new Map<string, () => void>();
-  savedAt = signal<number | null>(null);
+  /** Goes up when someone asks to save, which is also when a running game takes over the scripts. */
+  readonly asked = signal(0);
+  /** What is being written. All of it is done one after the other, so that nothing old comes last. */
+  #writing: Promise<void> = Promise.resolve();
   readonly dirty: ReadonlySignal<readonly Doc<unknown>[]>;
 
   private constructor(info: ProjectInfo, store: FileStore, files: Map<string, Bytes>) {
@@ -250,7 +254,13 @@ export class OpenProject {
     this.#files.set(path, bytes);
     if (isNew) this.paths.value = [...this.#files.keys()].sort(comparePaths);
     this.#changed(path);
-    await this.#store.write(path, bytes);
+    await this.#queue(() => this.#store.writeAll(new Map([[path, bytes]])));
+  }
+
+  #queue(run: () => Promise<void>): Promise<void> {
+    const done = this.#writing.then(run);
+    this.#writing = done.catch(() => {});
+    return done;
   }
 
   #close(path: string): void {
@@ -268,7 +278,7 @@ export class OpenProject {
     this.#files.delete(path);
     this.paths.value = [...this.#files.keys()].sort(comparePaths);
     this.#changed(path);
-    await this.#store.remove(path);
+    await this.#queue(() => this.#store.remove(path));
   }
 
   /** Gives a file another path, and writes that into every file that names it. Returns those. */
@@ -308,15 +318,22 @@ export class OpenProject {
 
   /** Writes all changes to where the project is kept. */
   async save(): Promise<number> {
-    const docs = this.dirty.peek();
-    for (const doc of docs) {
-      const bytes = encode(doc.text());
-      this.#files.set(doc.path, bytes);
-      doc.markSaved();
-      await this.#store.write(doc.path, bytes);
-    }
-    this.savedAt.value = Date.now();
-    return docs.length;
+    let count = 0;
+    await this.#queue(async () => {
+      const saved = this.dirty.peek().map((doc) => ({ doc, value: doc.value.peek(), bytes: encode(doc.text()) }));
+      if (saved.length === 0) return;
+      count = saved.length;
+      await this.#store.writeAll(new Map(saved.map(({ doc, bytes }) => [doc.path, bytes])));
+      batch(() => {
+        for (const { doc, value, bytes } of saved) {
+          // It may have been deleted or replaced in the meantime.
+          if (this.#docs.get(doc.path) !== doc) continue;
+          this.#files.set(doc.path, bytes);
+          doc.markSaved(value);
+        }
+      });
+    });
+    return count;
   }
 
   /** Everything as it is now, such as for a zip. */

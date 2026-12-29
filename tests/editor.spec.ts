@@ -2,7 +2,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Locator, test, type Page } from '@playwright/test';
 
 /** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
 const dist = join(import.meta.dirname, '../packages/editor/dist');
@@ -83,6 +83,73 @@ test('a scene can be changed, undone, saved and opened again', async ({ page }) 
   await expect(x).toHaveValue('2 m');
 });
 
+/** Moves the player a meter to the right, twice. */
+async function movePlayer(page: Page): Promise<Locator> {
+  await item(page, 'Player').click();
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  const x = page.getByLabel('Position X').first();
+  await expect(x).toHaveValue('2 m');
+  return x;
+}
+const openAgain = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: /My game In this browser/ }).click();
+  await item(page, 'Player').click();
+};
+
+test('a reload right after a change loses nothing', async ({ page }) => {
+  await create(page, 'Top-down');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('// typed last');
+  await tab(page, 'Scene');
+  const x = await movePlayer(page);
+  // Two files have changed, and nobody has saved.
+  await page.reload();
+  await openAgain(page);
+  await expect(x).toHaveValue('2 m');
+  await tab(page, 'Script');
+  await expect(page.locator('.cm-content')).toContainText('// typed last');
+});
+
+test('changes are saved by themselves, unless that is turned off', async ({ page }) => {
+  await create(page, 'Top-down');
+  await movePlayer(page);
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Save changes by themselves').uncheck();
+  await tab(page, 'Scene');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.waitForTimeout(1500);
+  await expect(page.getByText('● 1 not saved')).toBeVisible();
+  // Closing the project asks then.
+  await page.getByTitle('All projects').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Don’t save' }).click();
+  await openAgain(page);
+  await expect(page.getByLabel('Position X').first()).toHaveValue('2 m');
+});
+
+test('a project that is open twice is only saved by itself in the first window', async ({ page, context }) => {
+  await create(page, 'Top-down');
+  const other = await context.newPage();
+  await other.goto(address);
+  await openAgain(other);
+  await expect(other.getByText('This project is open in another window')).toBeVisible();
+  await movePlayer(other);
+  await other.waitForTimeout(1500);
+  await expect(other.getByText('● 1 not saved')).toBeVisible();
+  await movePlayer(page);
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  // It has older files, so it doesn't take over later either.
+  await page.close();
+  await other.waitForTimeout(1500);
+  await expect(other.getByText('● 1 not saved')).toBeVisible();
+});
+
 test('the game plays in the page, and takes over a changed script', async ({ page }) => {
   await create(page, 'Top-down');
   await page.keyboard.press('F5');
@@ -98,6 +165,10 @@ test('the game plays in the page, and takes over a changed script', async ({ pag
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Backspace');
   await page.keyboard.type('9');
+  // A script is saved while it is typed, but the game only takes it over when it is asked to.
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  await tab(page, 'Scene');
+  expect(await run(page, 'new (scene.find("Player").constructor)().speed')).toBe('6');
   await page.keyboard.press('Control+s');
   await tab(page, 'Scene');
   await expect(async () => expect(await run(page, 'new (scene.find("Player").constructor)().speed')).toBe('9')).toPass();

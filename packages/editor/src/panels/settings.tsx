@@ -4,6 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { nameOfBinding } from 'triangle/editor';
 import type { ProjectFile } from 'triangle/files';
 import { withKey } from '../project/nodes.ts';
+import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
 import { askName, editNodes, project, scene } from '../state.ts';
 import { Button, Check, ColorField, NumberField, Select, TextField } from '../ui/controls.tsx';
@@ -67,7 +68,8 @@ export function SettingsSheet() {
         <LayerList />
 
         <h2 id="settings-Editor">Editor</h2>
-        <Line label="While playing"><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }}>Put saved scripts into the running game</Check></Line>
+        <Line label="Autosave" about="Ctrl+S still saves at once."><Check value={autosave.value} onChange={(value) => { autosave.value = value; }}>Save changes by themselves</Check></Line>
+        <Line label="While playing"><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }}>Put scripts into the running game on Ctrl+S</Check></Line>
       </div>
     </div>
   );

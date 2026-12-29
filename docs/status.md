@@ -33,7 +33,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 ## What was tested
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
-  drives the built editor: change, undo, save and open again; a new script in each language; play and take over a changed script; mistakes
+  drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; a shader graph on both renderers; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
@@ -68,6 +68,15 @@ shader graph, export, and the Physics, Audio and Assets sheets. That machine has
 The developer used it in Firefox on WebGPU, with a real graphics card, and exported a game with it.
 
 Never tried: Safari, a screen to touch, and a large project.
+
+Changes are saved by themselves (`src/autosave.ts`): after 0.7 seconds without a change, and at once when the
+page is hidden, closed or loaded again. A switch in Settings turns it off. Three things to know:
+
+- A running game takes over scripts on Ctrl+S only, not on each autosave, since they are half typed then.
+- If a project is open in two windows, the second one saves only on Ctrl+S, because its files get old.
+- For a folder on the disk, the browser can still ask when the page is closed right after a change: writing
+  there takes longer than a page that is closing has. What the browser keeps itself is safe at once. Tried in
+  Chrome and Firefox by loading, leaving and closing the page right after a change.
 
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
 needed, since every new script can be in any of the three. The templates start with TypeScript.

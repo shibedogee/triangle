@@ -18,7 +18,8 @@ export interface ProjectInfo {
 /** The files of one project. */
 export interface FileStore {
   readAll(): Promise<Map<string, Bytes>>;
-  write(path: string, data: Bytes): Promise<void>;
+  /** In the browser, either all of them are written or none. */
+  writeAll(files: ReadonlyMap<string, Bytes>): Promise<void>;
   remove(path: string): Promise<void>;
 }
 
@@ -78,7 +79,10 @@ class BrowserDatabase implements Database {
     const change = (run: (files: IDBObjectStore) => void): Promise<void> => {
       const transaction = db.transaction('files', 'readwrite');
       run(transaction.objectStore('files'));
-      return finished(transaction);
+      const end = finished(transaction);
+      // Otherwise the browser waits for more, and a page that is closing doesn't live that long.
+      transaction.commit();
+      return end;
     };
     return {
       async readAll() {
@@ -87,7 +91,7 @@ class BrowserDatabase implements Database {
         const [keys, values] = await Promise.all([promised(files.getAllKeys(range)), promised(files.getAll(range))]);
         return new Map(keys.map((key, index) => [(key as [string, string])[1], values[index] as Bytes]));
       },
-      write: (path, data) => change((files) => files.put(data, [id, path])),
+      writeAll: (all) => change((files) => { for (const [path, data] of all) files.put(data, [id, path]); }),
       remove: (path) => change((files) => files.delete([id, path])),
     };
   }
@@ -111,7 +115,7 @@ class MemoryDatabase implements Database {
     this.#files.set(id, files);
     return {
       readAll: async () => new Map(files),
-      write: async (path, data) => void files.set(path, data),
+      writeAll: async (all) => { for (const [path, data] of all) files.set(path, data); },
       remove: async (path) => void files.delete(path),
     };
   }
@@ -172,11 +176,13 @@ export async function folderStore(folder: FileSystemDirectoryHandle): Promise<Fi
       await visit(folder, '', found);
       return found;
     },
-    async write(path, data) {
-      const [at, name] = await folderOf(path, true);
-      const file = await (await at.getFileHandle(name, { create: true })).createWritable();
-      await file.write(data);
-      await file.close();
+    async writeAll(files) {
+      for (const [path, data] of files) {
+        const [at, name] = await folderOf(path, true);
+        const file = await (await at.getFileHandle(name, { create: true })).createWritable();
+        await file.write(data);
+        await file.close();
+      }
     },
     async remove(path) {
       const [at, name] = await folderOf(path, false);

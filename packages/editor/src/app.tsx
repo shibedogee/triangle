@@ -2,6 +2,7 @@
 import { effect, signal } from '@preact/signals';
 import type { FunctionComponent } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { followSaving, saveProblem, savesItself } from './autosave.ts';
 import { registerCommands } from './commands.ts';
 import { Launcher, Logo } from './launcher.tsx';
 import { Dock } from './panels/dock.tsx';
@@ -37,9 +38,7 @@ const check = (id: string, checked: boolean): MenuEntry => ({ ...forCommand(id)!
 export function App() {
   useEffect(() => {
     addEventListener('keydown', handleKey);
-    const leaving = (event: BeforeUnloadEvent): void => { if ((project.peek()?.dirty.peek().length ?? 0) > 0) event.preventDefault(); };
-    addEventListener('beforeunload', leaving);
-    return () => { removeEventListener('keydown', handleKey); removeEventListener('beforeunload', leaving); };
+    return () => removeEventListener('keydown', handleKey);
   }, []);
   useEffect(() => effect(() => { document.title = project.value === null ? 'Triangle' : `${project.value.dirty.value.length > 0 ? '● ' : ''}${project.value.settings.value.value.name} – Triangle`; }), []);
   return (
@@ -54,6 +53,7 @@ export function App() {
 function Editor() {
   const open = project.value!;
   useEffect(() => followProject(open), [open]);
+  useEffect(() => followSaving(open), [open]);
   const isPlaying = state.value !== 'stopped' || failure.value !== null;
   const Sheet: FunctionComponent | undefined = sheets[workspace.value];
   return (
@@ -123,9 +123,10 @@ function StatusBar() {
   const open = project.value!;
   const count = open.dirty.value.length;
   const [first] = problems.value;
+  const isSaving = savesItself.value && saveProblem.value === null;
   return (
     <div class="status">
-      <button type="button" title="Save (Ctrl+S)" onClick={() => runCommand('file.save')} style={count > 0 ? 'color: var(--accent)' : 'color: var(--good)'}>{count > 0 ? `● ${count} not saved` : '✓ saved'}</button>
+      <button type="button" title={saveProblem.value ?? 'Save (Ctrl+S)'} onClick={() => runCommand('file.save')} style={`color: var(${count === 0 ? '--good' : isSaving ? '--muted' : '--accent'})`}>{count === 0 ? '✓ saved' : isSaving ? '○ saving…' : `● ${count} not saved`}</button>
       <span>{scenePath.value === null ? 'no scene' : nameOf(scenePath.value)}</span>
       {selection.value.length > 0 && workspace.value === 'Scene' && <span>{selection.value.length} selected</span>}
       <span class="grow" />
