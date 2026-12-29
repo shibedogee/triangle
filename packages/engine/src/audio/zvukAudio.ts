@@ -1,11 +1,13 @@
 import { createEngine, type Engine, type Sound } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
 import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
-import { CEILING } from './effects.ts';
+import { CEILING, LIMITER_DELAY } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
 import type { EffectState } from './effects.worklet.ts';
+import { HeardClock } from './heard-clock.ts';
 import { insertOnMaster, openMaster } from './master.ts';
 import { SilentAudio } from './silent-audio.ts';
+import { PlayingTracks, type TrackParts } from './synced.ts';
 import type {
   AudioOptions,
   AudioSystem,
@@ -16,6 +18,9 @@ import type {
   MusicOptions,
   PlayOptions,
   SoundPlace,
+  SyncedOptions,
+  SyncedTrackDef,
+  SyncedTracks,
   Voice,
 } from './types.ts';
 import { hear, PlayingVoice } from './voice.ts';
@@ -33,6 +38,8 @@ const messageOf = (error: unknown): string =>
 /** `amount` is how far from `value` the result can be. */
 const varied = (value: number, amount = 0): number => value + (Math.random() * 2 - 1) * amount;
 
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '');
+
 /** How many voices a bus takes. Of equally important ones, the oldest has to go first. */
 const limitOf = (max: number) => ({ max, steal: 'lowest-priority' as const });
 
@@ -42,6 +49,7 @@ class Sounds {
   readonly #loadFile: AudioOptions['loadFile'];
   readonly #loading = new Map<string, Promise<void>>();
   readonly #ready = new Map<string, Sound>();
+  readonly #buffers = new Map<string, AudioBuffer>();
 
   constructor(engine: Engine, loadFile: AudioOptions['loadFile']) {
     this.#engine = engine;
@@ -50,6 +58,11 @@ class Sounds {
 
   get(path: string): Sound | undefined {
     return this.#ready.get(path);
+  }
+
+  /** What a clip sounds like, as soon as it is there. Null if it can't be loaded. */
+  buffer(path: string): AudioBuffer | null | Promise<AudioBuffer | null> {
+    return this.#buffers.get(path) ?? this.load(path).then(() => this.#buffers.get(path) ?? null);
   }
 
   /** Whether loading it was tried. */
@@ -74,6 +87,7 @@ class Sounds {
     } catch (error) {
       throw new Error(`${path} is not a sound that the browser can read`, { cause: error });
     }
+    this.#buffers.set(path, buffer);
     this.#ready.set(path, this.#engine.createSound(path, buffer));
   }
 }
@@ -136,6 +150,7 @@ interface Leaving {
 class ZvukAudio implements AudioSystem {
   readonly master: MasterBus;
   listener: SoundPlace | null = null;
+  offset = 0;
   readonly #engine: Engine;
   readonly #context: AudioContext;
   readonly #mixer: MixerDef;
@@ -143,7 +158,11 @@ class ZvukAudio implements AudioSystem {
   readonly #sounds: Sounds;
   readonly #voices = new Set<PlayingVoice>();
   /** Those that `pauseAll` has paused. */
-  readonly #held = new Set<PlayingVoice>();
+  readonly #held = new Set<PlayingVoice | PlayingTracks>();
+  readonly #songs = new Set<PlayingTracks>();
+  readonly #clock = new HeardClock();
+  /** The time of the frame that runs now, so that everything in it is at the same place of a song. */
+  #frame = 0;
   readonly #unlockListeners = new Set<() => void>();
   /** Clips that a warning was given for. */
   readonly #missed = new Set<string>();
@@ -225,6 +244,56 @@ class ZvukAudio implements AudioSystem {
     return this.#music;
   }
 
+  playSynced(tracks: readonly (string | SyncedTrackDef)[], options: SyncedOptions = {}): SyncedTracks {
+    if (tracks.length === 0) throw new Error('playSynced needs at least one clip');
+    const parts = tracks.map((each): TrackParts => {
+      const def = typeof each === 'string' ? { clip: each } : each;
+      const { clip, name = nameOf(clip), volume = 1, pan = 0, muted = false } = def;
+      const bus = this.#busOf(def.bus ?? options.bus ?? 'Music');
+      const { input } = this.#engine.bus(bus.name);
+      this.#checkClip(clip);
+      return { clip, name, bus, input, volume, pan, muted, load: () => (this.#sounds.has(clip) ? this.#sounds.buffer(clip) : null) };
+    });
+    const song = new PlayingTracks(this.#context, () => this.heardAt(this.#frame), parts, options);
+    this.#songs.add(song);
+    return song;
+  }
+
+  get time(): number {
+    return this.#context.currentTime;
+  }
+
+  get latency(): number {
+    const { baseLatency, outputLatency = 0, sampleRate } = this.#context;
+    return baseLatency + outputLatency + LIMITER_DELAY / sampleRate;
+  }
+
+  heardAt(ms: number): number {
+    return this.#clock.at(ms) - LIMITER_DELAY / this.#context.sampleRate - this.offset;
+  }
+
+  beginFrame(ms: number): void {
+    this.#frame = ms;
+    if (this.#context.state === 'running') this.#clock.read(this.#context, performance.now());
+    else this.#clock.stop(ms);
+    for (const song of this.#songs) {
+      song.update();
+      if (song.over) this.#songs.delete(song);
+    }
+  }
+
+  /** The bus with this name, on which a sound can play. */
+  #busOf(name: string): Bus {
+    const bus = this.bus(name);
+    if (bus === this.master) throw new Error('No sound can play on the Master itself. Choose one of the buses');
+    return bus;
+  }
+
+  #checkClip(clip: string): void {
+    // One that failed to load has been reported.
+    if (!this.#sounds.has(clip)) this.#warnOnce(clip, `There is no sound "${clip}" under audio.clips in the project`);
+  }
+
   #untilBeat(music: PlayingVoice, when: 'beat' | 'bar'): number {
     const { bpm, beatsPerBar = 4, firstBeat = 0 } = this.#mixer.clips[music.clip] ?? {};
     if (bpm === undefined) {
@@ -243,13 +312,9 @@ class ZvukAudio implements AudioSystem {
     const { minDistance = 2, maxDistance = 20 } = options;
     const name = options.bus ?? this.#mixer.clips[clip]?.bus ?? 'SFX';
     // Also when it can't be heard, so that a wrong name is found.
-    const bus = this.bus(name);
-    if (bus === this.master) throw new Error('No sound can play on the Master itself. Choose one of the buses');
+    const bus = this.#busOf(name);
     const sound = this.#sounds.get(clip);
-    // One that failed to load has been reported.
-    if (sound === undefined && !this.#sounds.has(clip)) {
-      this.#warnOnce(clip, `There is no sound "${clip}" under audio.clips in the project`);
-    }
+    this.#checkClip(clip);
 
     const duration = sound?.duration ?? 0;
     const from = Math.min(Math.max(options.from ?? 0, 0), duration);
@@ -259,7 +324,7 @@ class ZvukAudio implements AudioSystem {
     const heard = reach === null ? { gain: 1, pan } : hear(reach, this.#ear);
     const canStart = waits || this.#context.state === 'running';
     const now = (): number => this.#context.currentTime;
-    const startsAt = now() + Math.max(delay, 0);
+    const startsAt = Math.max(options.when ?? 0, now()) + Math.max(delay, 0);
     const source =
       sound === undefined || !canStart
         ? null
@@ -292,9 +357,14 @@ class ZvukAudio implements AudioSystem {
   }
 
   /** All that play, or those on one bus. */
-  #on(bus: string | undefined): PlayingVoice[] {
+  #on(bus: string | undefined): (PlayingVoice | PlayingTracks)[] {
     const only = bus === undefined ? null : this.bus(bus);
-    return [...this.#voices].filter((voice) => only === null || only === this.master || voice.bus === only);
+    const all = only === null || only === this.master;
+    return [
+      ...[...this.#voices].filter((voice) => all || voice.bus === only),
+      // The tracks of a song stay together, so one of them is enough.
+      ...[...this.#songs].filter((song) => all || song.tracks.some((track) => track.bus === only)),
+    ];
   }
 
   pauseAll(bus?: string): void {
@@ -326,6 +396,7 @@ class ZvukAudio implements AudioSystem {
 
   pause(): void {
     this.#paused = true;
+    this.#clock.stop(performance.now());
     this.#engine.suspend().catch(ignore);
   }
 

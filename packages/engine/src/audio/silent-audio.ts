@@ -1,6 +1,6 @@
 import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
 import { CEILING } from './effects.ts';
-import type { AudioSystem, Bus, BusDef, MasterBus, MixerDef, MusicOptions, PlayOptions, SoundPlace, Voice } from './types.ts';
+import type { AudioSystem, Bus, BusDef, MasterBus, MixerDef, MusicOptions, PlayOptions, SoundPlace, SyncedOptions, SyncedTrackDef, SyncedTracks, Voice } from './types.ts';
 import { PlayingVoice } from './voice.ts';
 
 /** For browsers without sound. Everything can be called and set, and nothing plays. */
@@ -9,6 +9,9 @@ export class SilentAudio implements AudioSystem {
   readonly playing: readonly Voice[] = [];
   readonly unlocked = false;
   listener: SoundPlace | null = null;
+  readonly time = 0;
+  readonly latency = 0;
+  offset = 0;
   readonly #mixer: MixerDef;
   readonly #buses: ReadonlyMap<string, Bus>;
 
@@ -48,6 +51,23 @@ export class SilentAudio implements AudioSystem {
     return clip === null ? null : this.play(clip, { bus: 'Music', volume });
   }
 
+  /** A song that is over at once, as every sound here is. */
+  playSynced(tracks: readonly (string | SyncedTrackDef)[], options: SyncedOptions = {}): SyncedTracks {
+    return silentTracks(
+      tracks.map((each) => {
+        const { clip, name = clip, volume = 1, pan = 0, muted = false, bus = options.bus ?? 'Music' } = typeof each === 'string' ? { clip: each } : each;
+        const track = { clip, name, bus: this.bus(bus), volume, pan, muted, fadeTo: (goal: number) => void (track.volume = goal) };
+        return track;
+      }),
+      options,
+    );
+  }
+
+  heardAt(): number {
+    return 0;
+  }
+
+  beginFrame(): void {}
   pauseAll(): void {}
   resumeAll(): void {}
   stopAll(): void {}
@@ -62,6 +82,19 @@ export class SilentAudio implements AudioSystem {
   pause(): void {}
   resume(): void {}
   destroy(): void {}
+}
+
+function silentTracks(tracks: SyncedTracks['tracks'], { paused = false, speed = 1, loop = false, volume = 1 }: SyncedOptions): SyncedTracks {
+  const song = {
+    ...{ tracks, paused, speed, loop, volume, playing: false, duration: 0, time: 0 },
+    loaded: Promise.resolve(),
+    finished: Promise.resolve(),
+    fadeTo: (goal: number) => void (song.volume = goal),
+    stop: () => {},
+    placeAt: () => song.time,
+    whenAt: () => null,
+  };
+  return song;
 }
 
 function silentChannel({ volume = 1, maxVoices = 16 }: BusDef): Channel {

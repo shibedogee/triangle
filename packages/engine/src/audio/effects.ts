@@ -225,6 +225,9 @@ class Filter implements Effect {
 /** The compressor and the limiter work out one volume for this many samples, and glide in between. */
 const PIECE = 32;
 
+/** By how many samples a limiter makes the sound late. */
+export const LIMITER_DELAY = PIECE;
+
 /** What to multiply a sound by. */
 export const gainOf = (decibels: number): number => 10 ** (decibels / 20);
 

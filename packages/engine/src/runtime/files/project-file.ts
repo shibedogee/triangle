@@ -2,6 +2,7 @@ import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
+import { tempoOf, TempoMap } from '../tempo.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
   arrayOf,
@@ -168,6 +169,14 @@ const checkClip = object<ClipDef>({
   bpm: optional(positive),
   beatsPerBar: optional(integer(1, Infinity)),
   firstBeat: optional(notNegative),
+  tempoChanges: optional(
+    arrayOf(
+      object<{ beat?: number; time?: number; bpm: number; beatsPerBar?: number }>({
+        ...{ beat: optional(notNegative), time: optional(notNegative) },
+        ...{ bpm: positive, beatsPerBar: optional(integer(1, Infinity)) },
+      }),
+    ),
+  ),
 });
 
 const checkProject = object<ProjectFile>({
@@ -240,8 +249,16 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
       place.fail(`is "${name}", but the buses are: ${Object.keys(buses).join(', ')}`);
     }
   };
-  for (const [path, { bus }] of Object.entries(clips)) {
-    checkName(bus, at.key('clips').key(path).key('bus'));
+  for (const [path, clip] of Object.entries(clips)) {
+    const place = at.key('clips').key(path);
+    checkName(clip.bus, place.key('bus'));
+    if (clip.tempoChanges === undefined) continue;
+    if (clip.bpm === undefined) place.key('tempoChanges').fail('needs the "bpm" that the clip begins with');
+    try {
+      new TempoMap(tempoOf(clip)!);
+    } catch (error) {
+      place.key('tempoChanges').fail(`has a mistake: ${(error as Error).message}`);
+    }
   }
   for (const key of ['maxVoices', 'duck'] as const) {
     if (master[key] !== undefined) at.key('buses').key('Master').key(key).fail('is only for the buses that lead to it');
