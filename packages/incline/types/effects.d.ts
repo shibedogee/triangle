@@ -158,6 +158,15 @@ export type ShaderValue = number | readonly number[] | Texture;
  *     // in a script
  *     const fade = this.effects.add(new ShaderEffect('shaders/fade.wgsl', { strength: 0.5 }));
  *     fade.set('strength', 1);
+ *
+ * A project for WebGL2 only can also have shaders in GLSL, whose files end in `.glsl`. Their settings
+ * are uniforms, with the same comments:
+ *
+ *     // shaders/fade.glsl
+ *     uniform float strength; // = 0.5 [0, 1]
+ *     vec4 apply(vec4 color, vec2 uv) {
+ *       return vec4(color.rgb * strength, color.a);
+ *     }
  */
 export declare class ShaderEffect implements Effect {
   /**

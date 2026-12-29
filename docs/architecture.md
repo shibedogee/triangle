@@ -16,7 +16,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | Folder | What it does | May import |
 |---|---|---|
 | `packages/box2d` | Upstream Box2D as WebAssembly, with a small C layer on top. | nothing |
-| `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, with naga. Used while building, and by the editor. | nothing |
+| `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, and WGSL out of GLSL that was written by hand, with naga. Used while building, and by the editor. | nothing |
 | `packages/engine/src/render` | Draws lists of pictures, meshes, groups and effects on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
 | `packages/engine/src/physics` | Bodies, shapes, contacts, joints and queries, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `outline.ts`, `packages/box2d` |
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
@@ -253,6 +253,22 @@ settings page, the scene view and the game use the same functions.
 The developer liked "writing WGSL and having it generate GLSL". naga does that while a game is built, for the
 engine's own effects and for shaders of a game. Both are tested to give the same picture. So a shader
 has to be a file and can't be put together while a game runs in WebGL2.
+
+GLSL by hand is the exception that the developer asked for, in projects for WebGL2 only. It is translated the other way,
+again by naga, if the project is for WebGPU too later on.
+
+- It is only `apply` and its uniforms (`runtime/files/glsl-file.ts`). The engine writes the rest of the program around it, with
+  the uniforms in one block as in WGSL, so both graphics APIs get the same settings at the same places. For WebGPU, `glslToWgsl`
+  writes another program around the same text, because naga reads the GLSL of Vulkan, where a texture and its sampler are apart.
+- A shader that is only GLSL is `a.glsl`. GLSL that takes the place of the one made from `a.wgsl` is `a.wgsl.glsl`, where that one
+  would be too. The engine takes it for written by hand if the project file lists it, so the editor and the export never list what
+  was made. WebGPU loads the translation, which is the same name with `.wgsl` after it.
+- WGSL stays the source of everything else. The editor doesn't turn GLSL back into a graph, and it doesn't put a translation into the
+  project, so nothing in it can be older than what someone wrote.
+- What can't be translated is moved to `a.glsl.archived`, never deleted, and a shader without effect takes the place of one that is
+  only GLSL. It has the same uniforms, since `ShaderEffect.set` throws for a setting that isn't there.
+- Only the browser knows if WebGL2 takes a shader. The editor compiles it there (`packages/editor/src/shader/gl-check.ts`) before a
+  game or an export gets it. The export of the command line can't, so such a mistake shows when the game runs.
 
 ### Lights read the normals from a second picture
 

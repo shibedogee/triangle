@@ -1,9 +1,11 @@
 /** The Export sheet: makes a web page out of the project, in the browser. */
 import { signal } from '@preact/signals';
 import { exportGame, ExportError, type ExportedGame, type FileSource, zip } from '@triangle/export';
-import { kindOf } from 'triangle/files';
+import { kindOf, LoadError } from 'triangle/files';
 import { download, fileName, openFile } from '../files.ts';
-import { startNaga } from '../play/play.ts';
+import { checkGlsl } from '../shader/gl-check.ts';
+import { startNaga } from '../shader/naga.ts';
+import { CHOICES, rendererOf } from '../project/graphics.ts';
 import type { Bytes } from '../project/store.ts';
 import { canOpenFolders, pickFolder } from '../project/store.ts';
 import { troublesOf } from '../remedies.ts';
@@ -59,7 +61,7 @@ async function run(deliver: boolean): Promise<void> {
     const [compiler] = await Promise.all([esbuild(), startNaga()]);
     step('Checking the project, building the scripts');
     const game = await exportGame({
-      esbuild: compiler, engine, shape: shape.peek() === 'html' ? 'html' : 'folder', debug: debug.peek(), onlyUsedFiles: onlyUsed.peek(),
+      esbuild: compiler, engine, shape: shape.peek() === 'html' ? 'html' : 'folder', debug: debug.peek(), onlyUsedFiles: onlyUsed.peek(), checkGlsl,
       source: { list: async () => open.paths.peek(), read: async (path) => open.bytes(path) },
       ...(title.peek().trim() !== '' && { title: title.peek().trim() }), ...(icon.peek() !== undefined && { icon: icon.peek()! }), ...(renderer.peek() !== 'project' && { renderer: renderer.peek() as 'auto' }),
     });
@@ -152,10 +154,14 @@ export function ExportSheet() {
 }
 
 function Failure({ error }: { error: unknown }) {
+  const troubles = troublesOf(error);
+  // The project itself may be fine, if only this export is for something else.
+  const own = rendererOf(project.value!.settings.value.value);
+  const isOther = renderer.value !== 'project' && renderer.value !== own && troubles.some(({ error: each }) => each instanceof LoadError && each.path.endsWith('.glsl'));
   return (
     <div class="note bad" style="margin: 0; max-width: 760px; display: grid; gap: 6px; white-space: pre-wrap">
-      {troublesOf(error).map((each, index) => <Problem key={index} {...each} />)}
-      <Ways ways={[{ label: 'Try again', run: () => run(delivers) }]} />
+      {troubles.map((each, index) => <Problem key={index} {...each} />)}
+      <Ways ways={[...(isOther ? [{ label: `Export for ${CHOICES[own]}`, run: () => { renderer.value = 'project'; return run(delivers); } }] : []), { label: 'Try again', run: () => run(delivers) }]} />
     </div>
   );
 }

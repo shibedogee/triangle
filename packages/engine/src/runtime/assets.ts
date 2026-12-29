@@ -6,6 +6,7 @@ import type { BitmapFont } from './files/font-file.ts';
 import { resolvePrefab } from './files/prefab-file.ts';
 import type { NodeDef, SceneFile } from './files/scene-file.ts';
 import type { SheetFile } from './files/sheet-file.ts';
+import { readGlsl } from './files/glsl-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
 import { allowCameras } from './camera.ts';
@@ -49,6 +50,8 @@ export async function fetchFile(
   try {
     response = await fetch(url);
   } catch (error) {
+    // What fetches it may know better what is wrong, as the editor does for shaders.
+    if (error instanceof LoadError) throw error;
     throw new LoadError(path, `${path} could not be loaded: ${messageOf(error)}`, { cause: error });
   }
   if (!response.ok) {
@@ -313,12 +316,16 @@ export class Assets {
     return { value: script, needs: exposedFiles(script, path) };
   }
 
-  async #convertShader(path: string, wgsl: string): Promise<ShaderSource> {
-    if (this.#renderer.backend === 'webgpu') return readShader(path, wgsl, null);
+  async #convertShader(path: string, text: string): Promise<ShaderSource> {
+    const isWebGpu = this.#renderer.backend === 'webgpu';
+    const read = async (each: string): Promise<string> => (await fetchFile(this.#sources.fetch, urlOf(each, this.#options.baseUrl), each)).text();
+    // Only one that was written by hand is listed. Its uniforms are the settings then, on WebGPU too.
+    const byHand = path.endsWith('.glsl') ? path : `${path}.glsl`;
+    if (byHand === path || this.#names.isListed(byHand)) {
+      return { ...readGlsl(byHand, byHand === path ? text : await read(byHand), isWebGpu ? await read(`${byHand}.wgsl`) : null), name: path };
+    }
     // The build made this one from the WGSL.
-    const url = urlOf(`${path}.glsl`, this.#options.baseUrl);
-    const response = await fetchFile(this.#sources.fetch, url, `${path}.glsl`);
-    return readShader(path, wgsl, await response.text());
+    return readShader(path, text, isWebGpu ? null : await read(byHand));
   }
 
   #get(name: string, ...kinds: readonly FileKind[]): unknown {

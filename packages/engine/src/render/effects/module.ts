@@ -73,6 +73,31 @@ const PROJECT_END = `  let result = apply(picture(uv), uv);
 }
 `;
 
+/** What is around the `apply` of a shader that was written in GLSL by hand: the same as in `HEAD` and `TAIL`. */
+export const GLSL_HELP = `vec4 triangle_read(vec2 uv) {
+  vec2 pixel = clamp(uv * triangle_pass.whole - triangle_pass.place, vec2(0.5), triangle_pass.area - vec2(0.5));
+  return textureLod(triangle_texture, pixel * triangle_pass.texel, 0.0);
+}
+vec4 picture(vec2 uv) {
+  vec4 color = triangle_read(uv);
+  return vec4(color.rgb / max(color.a, 0.00001), color.a);
+}
+vec2 pictureSize() {
+  return triangle_pass.whole / triangle_pass.meter;
+}
+`;
+export const GLSL_PASS = 'uniform TrianglePass { vec2 place; vec2 area; vec2 whole; vec2 texel; float meter; float time; } triangle_pass;';
+export const GLSL_MAIN = `void main() {
+  vec2 uv = (triangle_corner * triangle_pass.area + triangle_pass.place) / triangle_pass.whole;
+  vec4 result = apply(picture(uv), uv);
+  float alpha = clamp(result.a, 0.0, 1.0);
+  triangle_color = vec4(clamp(result.rgb, vec3(0.0), vec3(1.0)) * alpha, alpha);
+}
+`;
+
+/** The vertex half of a module whose rest is made from GLSL. */
+export const VERTEX_MODULE = TAIL.slice(0, TAIL.indexOf('@fragment'));
+
 export const VERTEX_ENTRY = 'triangle_vertex';
 export const FRAGMENT_ENTRY = 'triangle_fragment';
 

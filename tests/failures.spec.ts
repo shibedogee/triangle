@@ -334,3 +334,47 @@ for (const [ending, script] of [
     onlyAbout(/is not defined/);
   });
 }
+
+test('GLSL by hand that WebGPU can’t run is archived with one click, in the game and in an export', async ({ page }) => {
+  const glsl = 'uniform sampler2D ramp;\nvec4 twice(sampler2D from, vec2 uv) {\n  return texture(from, uv) * 2.0;\n}\nvec4 apply(vec4 color, vec2 uv) {\n  return twice(ramp, uv);\n}\n';
+  await open(page, {
+    'project.triangle': JSON.stringify({ ...PROJECT, rendering: {} }), 'art/hero.png': HERO, 'shaders/twice.glsl': glsl,
+    'scripts/glow.js': "export default class Glow extends Node2D {\n  static exposed = { look: { type: 'shader' } };\n  look = 'shaders/twice.glsl';\n  onReady() { this.effects.add(new ShaderEffect(this.look)); console.log('It glows'); }\n}\n",
+    'scenes/main.scene': scene({ name: 'Hero', sprite: { texture: 'art/hero.png' }, script: { file: 'scripts/glow.js' } }),
+  });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await way(page, 'Only check').click();
+  await expect(page.locator('.trouble')).toContainText('twice.glsl');
+  await expect(page.locator('.trouble').getByRole('button')).toHaveText(['Draw without the effect', 'Switch to WebGL2 only', 'Open twice.glsl:2']);
+  await shot(page, 'export-glsl');
+
+  await page.locator('.tabs').getByText('Scene', { exact: true }).click();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('The game didn’t start')).toBeVisible();
+  await expect(page.locator('.troubles')).toContainText('shaders/twice.glsl can’t run on WebGPU: A function can’t take a texture there.');
+  await shot(page, 'play-glsl');
+  await page.locator('.main').getByRole('button', { name: 'Draw without the effect' }).first().click();
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.locator('.console')).toContainText('It glows');
+  // The effect isn't forgotten.
+  const about = page.locator('.console .line.warn').filter({ hasText: 'twice.glsl draws the picture as it is' });
+  await about.getByText('twice.glsl.archived:2').click();
+  await expect(page.locator('.cm-activeLine')).toHaveText('vec4 twice(sampler2D from, vec2 uv) {');
+  onlyAbout(/twice\.glsl/);
+});
+
+test('an export for WebGPU of a project that is for WebGL2 only goes back to what the project is for', async ({ page }) => {
+  const glsl = 'uniform sampler2D ramp;\nvec4 twice(sampler2D from, vec2 uv) {\n  return texture(from, uv) * 2.0;\n}\nvec4 apply(vec4 color, vec2 uv) {\n  return twice(ramp, uv);\n}\n';
+  await open(page, { 'shaders/twice.glsl': glsl, 'scripts/glow.js': "export default class Glow extends Node2D { look = 'shaders/twice.glsl'; }\n", 'scenes/main.scene': scene({ name: 'Hero', script: { file: 'scripts/glow.js' } }) });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByLabel('Graphics API').selectOption('auto');
+  await way(page, 'Only check').click();
+  await expect(page.locator('.trouble').getByRole('button')).toHaveText(['Open twice.glsl:2']);
+  await way(page, 'Export for WebGL2 only').click();
+  await expect(page.locator('.trouble')).toHaveCount(0);
+  await expect(page.getByLabel('Graphics API')).toHaveValue('project');
+  await expect(page.getByText('KB').first()).toBeVisible();
+  onlyAbout(/twice\.glsl/);
+});

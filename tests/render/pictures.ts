@@ -13,6 +13,9 @@ import { readShader } from '../../packages/engine/src/runtime/files/shader-file.
 import { makeCanvas, makeSprite } from './inPage.ts';
 import shaderText from './half.wgsl?raw';
 import shaderGlsl from './half.wgsl.glsl?raw';
+import handGlsl from './hand.glsl?raw';
+import handWgsl from './hand.glsl.wgsl?raw';
+import { readGlsl } from '../../packages/engine/src/runtime/files/glsl-file.ts';
 
 const WIDTH = 96;
 const HEIGHT = 64;
@@ -120,6 +123,13 @@ export async function drawPictures(backend: RendererBackend): Promise<Record<str
           ],
         },
       ],
+      background: 0x0000ff,
+    },
+    'project shader in GLSL': {
+      views: [{
+        camera,
+        items: [group([box({ texture: ramp, tint: 0xffc080 })], { effects: [{ kind: 'shader', enabled: true, source: readGlsl('hand.glsl', handGlsl, handWgsl), values: new Map<string, number | readonly number[] | typeof ramp>([['strength', 0.75], ['tint', [0.2, 0.9, 0.4]], ['ramp', ramp]]) }] })],
+      }],
       background: 0x0000ff,
     },
     blur: withEffect('blur', { radius: 0.4 }),

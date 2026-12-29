@@ -24,6 +24,8 @@ export const dockTab: Signal<string> = signal('Assets');
 export const chosenFile: Signal<string | null> = signal(null);
 export const openScript: Signal<string | null> = signal(null);
 export const openShader: Signal<string | null> = signal(null);
+/** GLSL of that shader that was put away, while someone looks at it. */
+export const openArchive: Signal<string | null> = signal(null);
 
 /** Something that stays as it was when the editor is opened again. */
 export function kept<T>(name: string, first: T): Signal<T> {
@@ -294,6 +296,14 @@ export const helping = { remediesOf: (_error: unknown): readonly Remedy[] => [] 
 /** Where the user interface should go to, until it has: a part of a node, of the settings, and a line of a file that is shown as text. */
 export const revealed: Signal<{ readonly id: string; readonly part: string } | null> = signal(null);
 export const revealedSetting: Signal<string | null> = signal(null);
+
+/** Opens the settings at one of their headings. */
+export function showSetting(part: string): void {
+  batch(() => {
+    workspace.value = 'Settings';
+    revealedSetting.value = part;
+  });
+}
 export const revealedText: Signal<{ readonly path: string; readonly line: number; readonly column: number } | null> = signal(null);
 
 export interface Toast {
@@ -343,6 +353,8 @@ export interface DialogOptions {
   readonly choices?: readonly { readonly value: string; readonly label: string; readonly about?: string }[];
   /** Asks for one of some options for each of several things. */
   readonly picks?: { readonly title: string; readonly options: readonly (readonly [value: string, label: string])[]; readonly items: readonly { readonly label: string; readonly color: string; readonly value: string }[] };
+  /** Things that it is about, each kind under a title. One of them can lead away from the dialog. */
+  readonly lists?: readonly { readonly title: string; readonly icon: IconName; readonly items: readonly { readonly label: string; readonly about: string; readonly action?: Action }[] }[];
   readonly buttons: readonly { readonly label: string; readonly value: string; readonly kind?: 'primary' | 'danger' }[];
 }
 

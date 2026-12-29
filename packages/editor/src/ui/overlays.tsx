@@ -11,6 +11,7 @@ import { Button } from './controls.tsx';
 import { Icon, iconOfFile } from './icon.tsx';
 import type { IconName } from './icons.ts';
 import { Long } from './long.tsx';
+import { Ways } from './ways.tsx';
 
 export type MenuEntry =
   | { readonly label: string; readonly icon?: IconName | undefined; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
@@ -88,7 +89,7 @@ export function Dialog() {
 }
 
 function DialogBox({ open }: { open: OpenDialog }) {
-  const { title, text, input, choices, picks, buttons } = open;
+  const { title, text, input, choices, picks, lists, buttons } = open;
   const [picked, setPicked] = useState(picks?.items.map((each) => each.value) ?? []);
   const answer = (button: string | null, value: string): void => open.answer(button, value, picked);
   const [value, setValue] = useState(input?.value ?? choices?.[0]?.value ?? '');
@@ -98,6 +99,12 @@ function DialogBox({ open }: { open: OpenDialog }) {
     <Modal title={shortNames(title)} onClose={() => answer(null, value)} onSubmit={() => { if (main && problem === null) answer(main.value, value); }}
       buttons={buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{shortNames(each.label)}</Button>)}>
       {text && <span class="mut" style="white-space: pre-line"><Long text={text} /></span>}
+      {lists?.filter(({ items }) => items.length > 0).map((list) => (
+        <div key={list.title} role="group" aria-label={list.title} style="display: grid; gap: 6px"><b class="row" style="padding: 0; gap: 6px"><Icon name={list.icon} />{list.title}</b>
+          <ul style="margin: 0; padding: 0 0 0 22px; display: grid; gap: 8px; list-style: none; max-height: 30vh; overflow: auto">{list.items.map(({ label, about, action }) => (
+            <li key={label} style="display: grid; gap: 2px"><span class="mono">{label}</span><span class="mut"><Long text={about} /></span>{action && <Ways ways={[{ ...action, run: () => { answer(null, value); return action.run(); } }]} />}</li>
+          ))}</ul></div>
+      ))}
       {input && <label style="display: grid; gap: 5px"><span class="mut">{input.label}</span><input type="text" class={`field ${problem ? 'bad' : ''}`} value={value} onInput={(event) => setValue(event.currentTarget.value)} />{problem ? <span style="color: var(--bad-text)">{problem}</span> : input.about && <span class="mut">{input.about(value)}</span>}</label>}
       {choices?.map((each) => (
         <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>

@@ -1,8 +1,8 @@
 /**
- * Draws a shader on a picture, with WebGL2 and with WebGPU, to see both. It uses the same WGSL
- * around the shader, and the same GLSL made from it, as the engine does.
+ * Draws a shader on a picture, with WebGL2 or with WebGPU. Both programs are the same as those that
+ * the engine uses.
  */
-import { effectModule, readShader } from 'triangle/editor';
+import type { readShader } from 'triangle/editor';
 import { GL_VERTEX } from '../../../engine/src/render/effects/module.ts';
 
 export type Source = ReturnType<typeof readShader>;
@@ -28,7 +28,7 @@ function fill(source: Source, values: Values, time: number): Float32Array<ArrayB
 
 /** Its layout is that of `TrianglePass`. */
 const passOf = (width: number, height: number, meter: number, time: number): Float32Array<ArrayBuffer> => new Float32Array([0, 0, width, height, width, height, 1 / width, 1 / height, meter, time, 0, 0]);
-const hasSettings = ({ wgsl }: Source): boolean => /\bstruct\s+Settings\b/.test(wgsl);
+const hasSettings = ({ settings }: Source): boolean => settings.length > 0;
 
 function copy(from: HTMLCanvasElement | ImageBitmap, target: HTMLCanvasElement, isUpsideDown: boolean): void {
   const context = target.getContext('2d')!;
@@ -145,7 +145,7 @@ export async function createGpuPreview(): Promise<Preview | null> {
     async use(source) {
       device.pushErrorScope('validation');
       const visibility = GPUShaderStage.FRAGMENT;
-      const module = device.createShaderModule({ code: effectModule(source.wgsl) });
+      const module = device.createShaderModule({ code: source.wgsl! });
       const layout = device.createPipelineLayout({ bindGroupLayouts: [
         device.createBindGroupLayout({ entries: [{ binding: 0, visibility, buffer: {} }, { binding: 1, visibility, texture: {} }, { binding: 2, visibility, sampler: {} }] }),
         device.createBindGroupLayout({ entries: [...(hasSettings(source) ? [{ binding: 0, visibility, buffer: {} }] : []), ...source.textures.flatMap((each) => [{ binding: each.binding, visibility, texture: {} }, { binding: each.sampler, visibility, sampler: {} }])] }),

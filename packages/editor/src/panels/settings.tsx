@@ -8,7 +8,8 @@ import { AUTOMATIC } from '../project/graphics.ts';
 import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
-import { askName, editEverywhere, project, revealedSetting, toast } from '../state.ts';
+import { switchGraphics } from '../shader/switching.ts';
+import { askName, attempt, editEverywhere, project, revealedSetting, toast } from '../state.ts';
 import { Button, Check, ColorField, Line, NumberField, Select, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
@@ -59,7 +60,7 @@ export function SettingsSheet() {
 
         <h2 id="settings-Rendering">Rendering</h2>
         <div role="radiogroup" aria-label="Graphics API" class="cards" style="max-width: 760px">
-          {([['auto', 'Automatic', AUTOMATIC], ['webgpu', 'WebGPU only', 'Players without WebGPU see a message in place of the game.'], ['webgl2', 'WebGL2 only', 'Uses WebGL2 even where WebGPU is there.']] as const).map(([id, title, about]) => <button key={id} type="button" role="radio" aria-checked={renderer === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${renderer === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => set('rendering', 'renderer', id === 'auto' ? undefined : id)}><b>{title}</b><span class="mut">{about}</span></button>)}
+          {([['auto', 'Automatic', AUTOMATIC], ['webgpu', 'WebGPU only', 'Players without WebGPU see a message in place of the game.'], ['webgl2', 'WebGL2 only', 'Uses WebGL2 even where WebGPU is there.']] as const).map(([id, title, about]) => <button key={id} type="button" role="radio" aria-checked={renderer === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${renderer === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => void attempt('Could not switch the graphics', () => switchGraphics(open, id))}><b>{title}</b><span class="mut">{about}</span></button>)}
         </div>
         <PixelArt file={file} onChange={(label, next) => history.change(settings, label, next)} />
 

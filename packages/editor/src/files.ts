@@ -16,12 +16,13 @@ import { type Language, type NewProject, starterScript, type Template } from './
 import { unzip } from './project/unzip.ts';
 import { toDef } from './project/nodes.ts';
 import {
-  active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, openScene, openScript, openShader, project,
+  active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, openArchive, openScene, openScript, openShader, project,
   scenePath, selection, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
 import { goTo } from './scripts/goto.ts';
+import { isArchived, shaderOf } from './shader/by-hand.ts';
 import { SAMPLES, writeGraph } from './shader/graph.ts';
 
 /** Converts a project of an older version, and keeps a copy of how it was. Returns what someone has to look at. */
@@ -325,9 +326,11 @@ function unlistClip(path: string): void {
 
 /** Shows a file in the part of the editor that is made for it. */
 export function openFile(path: string): void {
+  // GLSL that someone wrote for a shader is shown with it, also if it was put away.
+  const shader = project.peek()?.has(shaderOf(path)) ? shaderOf(path) : path;
   batch(() => {
     chosenFile.value = path;
-    switch (kindOf(path)) {
+    switch (kindOf(shader)) {
       case 'scene':
       case 'prefab':
         openScene(path);
@@ -337,7 +340,8 @@ export function openFile(path: string): void {
         workspace.value = 'Script';
         break;
       case 'shader':
-        openShader.value = path;
+        openShader.value = shader;
+        openArchive.value = isArchived(path) ? path : null;
         workspace.value = 'Shaders';
         break;
       case 'sound':
@@ -353,7 +357,7 @@ export function openFile(path: string): void {
 /** `path` is a suggestion, whose ending has to stay. */
 async function createFile(title: string, path: string, text: string): Promise<string | null> {
   const ending = path.slice(path.lastIndexOf('.'));
-  const name = await askName(title, 'Path in the project', path, 'Create', (typed) => checkPath(typed) ?? (typed.trim().endsWith(ending) ? null : `It has to end in ${ending}`));
+  const name = await askName(title, 'Path in the project', path, 'Create', (typed) => checkPath(typed) ?? (typed.trim().endsWith(ending) && kindOf(typed.trim()) === kindOf(path) ? null : `It has to end in ${ending}`));
   if (name === null) return null;
   await project.peek()!.write(name, text);
   return name;
@@ -417,14 +421,18 @@ function editNodesScript(id: string, file: string): void {
 
 const PLAIN_SHADER = `struct Settings {\n  strength: f32, // = 1 [0, 1]\n}\n@group(1) @binding(0) var<uniform> settings: Settings;\n\nfn apply(color: vec4f, uv: vec2f) -> vec4f {\n  let gray = dot(color.rgb, vec3f(0.299, 0.587, 0.114));\n  return vec4f(mix(color.rgb, vec3f(gray), settings.strength), color.a);\n}\n`;
 
-export async function createShader(name = 'effect', wgsl = PLAIN_SHADER): Promise<string | null> {
-  const path = await createFile('New shader', freePath('shaders/', name, 'wgsl'), wgsl);
+const PLAIN_GLSL = `uniform float strength; // = 1 [0, 1]\n\nvec4 apply(vec4 color, vec2 uv) {\n  float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));\n  return vec4(mix(color.rgb, vec3(gray), strength), color.a);\n}\n`;
+
+export async function createShader(name = 'effect', text = PLAIN_SHADER, ending: 'wgsl' | 'glsl' = 'wgsl'): Promise<string | null> {
+  const path = await createFile('New shader', freePath('shaders/', name, ending), text);
   if (path !== null) openFile(path);
   return path;
 }
 
 /** A new shader begins as a graph, which can be turned into text. */
 export const newShader = (): Promise<string | null> => createShader('effect', writeGraph(SAMPLES['Plain']!.graph));
+
+export const newGlsl = (): Promise<string | null> => createShader('effect', PLAIN_GLSL, 'glsl');
 
 /** Puts the selected node into a file of its own, and the file in its place. */
 export async function saveAsPrefab(): Promise<void> {
@@ -445,7 +453,7 @@ export async function renameFile(path: string): Promise<void> {
   const ending = /\.[^./]+$/.exec(path)?.[0];
   const to = await askName(`Rename ${nameOf(path)}`, 'Path in the project', path, 'Rename', (text) => {
     if (text.trim() === path) return null;
-    return checkPath(text) ?? (kindOf(text.trim()) === kindOf(path) ? null : ending === undefined ? 'This ending is for another kind of file' : `It has to end in ${ending}, or it is no longer the same kind of file`);
+    return checkPath(text) ?? (kindOf(text.trim()) === kindOf(path) && (kindOf(path) !== 'shader' || text.trim().endsWith(ending!)) ? null : ending === undefined ? 'This ending is for another kind of file' : `It has to end in ${ending}, or it is no longer the same kind of file`);
   });
   if (to === null || to === path) return;
   await attempt('Could not rename the file', async () => {
@@ -466,7 +474,8 @@ export async function deleteFile(path: string): Promise<void> {
   const open = project.peek()!;
   if (path === PROJECT_FILE) return toast('info', 'A project can’t be without its project file', undefined, { label: 'Open the settings', run: () => { workspace.value = 'Settings'; } });
   const users = open.usersOf(path);
-  const text = users.length === 0 ? 'Nothing in the project names it.' : `It is used by ${users.map(nameOf).join(', ')}. What uses it will not work until you change that.`;
+  const beside = open.besideShader(path);
+  const text = `${users.length === 0 ? 'Nothing in the project names it.' : `It is used by ${users.map(nameOf).join(', ')}. What uses it will not work until you change that.`}${beside.length === 0 ? '' : `\nWhat you wrote for it in GLSL goes with it: ${beside.map(nameOf).join(', ')}.`}`;
   if (!(await confirm(`Delete ${nameOf(path)}?`, `${text}\nThis can’t be undone.`, 'Delete file', true))) return;
   batch(() => {
     for (const each of [chosenFile, openScript, openShader, scenePath]) if (each.peek() === path) each.value = null;
@@ -474,7 +483,7 @@ export async function deleteFile(path: string): Promise<void> {
   });
   await attempt('Could not delete the file', async () => {
     unlistClip(path);
-    await open.remove(path);
+    for (const each of [...beside, path]) await open.remove(each);
   });
 }
 

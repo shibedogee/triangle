@@ -2,12 +2,14 @@
 import { effect } from '@preact/signals';
 import { type Affine, Color, createSceneView, type SceneView } from 'triangle/editor';
 import { kindOf, type ProjectFile } from 'triangle/files';
-import { glslOf, state } from '../play/play.ts';
+import { state } from '../play/play.ts';
 import { displayOf } from '../project/aspect.ts';
 import { readModel } from '../project/nodes.ts';
-import { decode, type OpenProject, PROJECT_FILE } from '../project/project.ts';
+import { decode, isMade, type OpenProject, PROJECT_FILE } from '../project/project.ts';
 import { type Bytes, openDatabase } from '../project/store.ts';
 import { firstFrame, layersLeftOut } from '../scene/frame.ts';
+import { shaderFile } from '../shader/by-hand.ts';
+import { startNaga } from '../shader/naga.ts';
 import { Refresher } from './refresher.ts';
 
 type Files = ReadonlyMap<string, Bytes>;
@@ -26,10 +28,10 @@ let files: Files = new Map();
 let viewer: Promise<SceneView> | null = null;
 
 async function fetch(path: string): Promise<Response> {
+  if (/\.(wgsl|glsl)$/.test(path)) await startNaga();
+  const made = await shaderFile(path, (each) => { const data = files.get(each); return data === undefined ? null : decode(data); }, []);
   const data = files.get(path);
-  if (data !== undefined) return new Response(data);
-  const wgsl = path.endsWith('.wgsl.glsl') ? files.get(path.slice(0, -'.glsl'.length)) : undefined;
-  return glslOf(wgsl === undefined ? null : decode(wgsl));
+  return made ?? (data === undefined ? new Response(null, { status: 404 }) : new Response(data));
 }
 
 /** One view for all pictures, since browsers allow only some canvases with WebGL at a time. */
@@ -45,7 +47,7 @@ async function draw(source: Files): Promise<string | null> {
   const view = await (viewer ??= openViewer());
   files = source;
   try {
-    view.useProject({ ...project, files: [...source.keys()].filter((each) => each !== PROJECT_FILE) });
+    view.useProject({ ...project, files: [...source.keys()].filter((each) => each !== PROJECT_FILE && !isMade(each, (file) => decode(source.get(file)!))) });
     const { nodes, ambient } = readModel(JSON.parse(decode(source.get(path)!)), 'scene', path);
     const display = displayOf(project, 'project');
     const shrink = Math.min(LARGEST.width / display.width, LARGEST.height / display.height);

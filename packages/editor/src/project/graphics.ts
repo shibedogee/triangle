@@ -1,8 +1,6 @@
 /** What to do where the browser doesn't have the graphics API that is asked for. */
 import type { ProjectFile } from 'triangle/files';
 import { RendererUnavailableError } from 'triangle/player';
-import { withKey } from './nodes.ts';
-import type { OpenProject } from './project.ts';
 
 export type GraphicsApi = 'webgpu' | 'webgl2';
 
@@ -11,11 +9,16 @@ export const AUTOMATIC = 'WebGPU where the browser has it, or else WebGL2. Runs 
 /** The one that is missing, if the other may still work. */
 export const missingApi = (error: unknown): GraphicsApi | null => (error instanceof RendererUnavailableError ? error.api : null);
 
-export const rendererOf = (file: ProjectFile): 'auto' | GraphicsApi => file.rendering?.renderer ?? 'auto';
+/** What the settings of a project say. */
+export type GraphicsChoice = 'auto' | GraphicsApi;
+export const CHOICES: Readonly<Record<GraphicsChoice, string>> = { auto: 'Automatic', webgpu: 'WebGPU only', webgl2: 'WebGL2 only' };
 
-/** Lets the project take what each browser has, if it insists on the one that is missing here. */
-export function switchToAutomatic({ settings, history }: OpenProject, missing: GraphicsApi): void {
-  const file = settings.value.peek();
-  if (rendererOf(file) !== missing) return;
-  history.change(settings, 'Switch the graphics to Automatic', withKey(file, 'rendering', withKey(file.rendering ?? {}, 'renderer', undefined)));
+export const rendererOf = (file: ProjectFile): GraphicsChoice => file.rendering?.renderer ?? 'auto';
+
+export const API_NAMES: Readonly<Record<GraphicsApi, string>> = { webgpu: 'WebGPU', webgl2: 'WebGL2' };
+
+/** Those that the game may run with. Its shaders have to work with each of them. */
+export function apisOf(file: ProjectFile): readonly GraphicsApi[] {
+  const renderer = rendererOf(file);
+  return renderer === 'auto' ? ['webgpu', 'webgl2'] : [renderer];
 }

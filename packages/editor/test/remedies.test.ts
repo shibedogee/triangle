@@ -7,7 +7,8 @@ import { offsetIn, repaired, stepsOf } from '../src/project/spots.ts';
 import type { Bytes, FileStore } from '../src/project/store.ts';
 import { type About, remediesOf, troublesOf } from '../src/remedies.ts';
 import { untangled } from '../src/scene/fit.ts';
-import { project, revealed, revealedSetting, scenePath, selection, SolvableError, toasts, workspace } from '../src/state.ts';
+import { shaderFile } from '../src/shader/by-hand.ts';
+import { openArchive, openShader, project, revealed, revealedSetting, scenePath, selection, SolvableError, toasts, workspace } from '../src/state.ts';
 
 const PROJECT = { format: 1, name: 'Test', startScene: 'scenes/a.scene', layers: [{ name: 'Front', z: 10 }], input: { actions: { jump: { kind: 'button', bindings: [] } } } };
 const sceneWith = (...nodes: object[]): string => formatJson({ format: 1, name: 'A', nodes });
@@ -214,4 +215,44 @@ test('a line that crosses itself is untangled', () => {
   expect(untangled([[0, 0], [1, 1], [1, 0], [0, 1]])).toEqual([[0, 0], [1, 0], [1, 1], [0, 1]]);
   const square = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
   expect(untangled(square)).toBe(square);
+});
+
+describe('GLSL by hand that a graphics API doesn’t take', () => {
+  const WGSL = 'fn apply(color: vec4f, uv: vec2f) -> vec4f { return color; }\n';
+  const ONLY_GL = 'uniform sampler2D ramp;\nvec4 twice(sampler2D from, vec2 uv) {\n  return texture(from, uv) * 2.0;\n}\nvec4 apply(vec4 color, vec2 uv) {\n  return twice(ramp, uv);\n}\n';
+  const failure = async (path: string): Promise<Error> => {
+    const now = project.peek()!;
+    const error = await shaderFile(path, (each) => now.text(each), ['webgpu', 'webgl2']).then(() => null, (reason: Error) => reason);
+    // As the engine tells of it.
+    return new LoadError('scenes/a.scene', 'scenes/a.scene could not be loaded', { cause: error });
+  };
+
+  test('gives way to the GLSL that is made from its WGSL', async () => {
+    const now = await open({ 'b.wgsl': WGSL, 'b.wgsl.glsl': ONLY_GL });
+    const error = await failure('b.wgsl.glsl.wgsl');
+    expect(labels(error)).toEqual(['Use the generated GLSL', 'Switch to WebGL2 only', 'Open b.wgsl.glsl:2']);
+    await press(error, 'Use the generated GLSL');
+    expect(now.has('b.wgsl.glsl')).toBe(false);
+    expect(now.text('b.wgsl.glsl.archived')).toBe(ONLY_GL);
+    await toasts.peek()[0]!.actions[0]!.run();
+    expect(now.text('b.wgsl.glsl')).toBe(ONLY_GL);
+    expect(now.has('b.wgsl.glsl.archived')).toBe(false);
+  });
+
+  test('that has no WGSL is left out, or the project is switched, or its line is shown', async () => {
+    const now = await open({ 'a.glsl': ONLY_GL });
+    const error = await failure('a.glsl.wgsl');
+    expect(labels(error)).toEqual(['Draw without the effect', 'Switch to WebGL2 only', 'Open a.glsl:2']);
+    await press(error, 'Open a.glsl:2');
+    expect([openShader.value, openArchive.value, workspace.value]).toEqual(['a.glsl', null, 'Shaders']);
+    await press(error, 'Switch to WebGL2 only');
+    expect(now.settings.value.value.rendering?.renderer).toBe('webgl2');
+    expect(now.text('a.glsl')).toBe(ONLY_GL);
+  });
+
+  test('with a mistake in it is only shown, also in WGSL', async () => {
+    await open({ 'a.glsl': 'uniform int a;\nvec4 apply(vec4 color, vec2 uv) {\n  return color;\n}\n', 'c.wgsl': 'fn apply(color: vec4f, uv: vec2f) -> vec4f {\n  return colour;\n}\n' });
+    expect(labels(await failure('a.glsl.wgsl'))).toEqual(['Open a.glsl:1']);
+    expect(labels(await failure('c.wgsl.glsl'))).toEqual(['Open c.wgsl:2']);
+  });
 });

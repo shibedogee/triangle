@@ -3,6 +3,7 @@ import { areaFor, BLOOM_REACH, boxAround, Lens, reachOf } from './areas.ts';
 import { DrawScene, type FlatDraw, type PixelArea, type PixelSize } from './drawScene.ts';
 import { EffectProgram, type EffectSource, type PassPlace } from './effects/effectProgram.ts';
 import { LIBRARY, type LibraryName } from './effects/library.ts';
+import { effectModule } from './effects/module.ts';
 import { PassScene } from './effects/passNode.ts';
 import type { LightingName } from './lighting/module.ts';
 import { type LightingPrograms, makeLightingPrograms } from './lighting/programs.ts';
@@ -439,7 +440,7 @@ export class Painter {
     if (source === undefined) return texture;
     let program = this.#shaders.get(source);
     if (program === undefined) {
-      program = this.#makeProgram({ ...source, isOwn: false, hasOther: false });
+      program = this.#makeProgram({ ...source, hasSettings: source.settings.length > 0, hasOther: false });
       this.#shaders.set(source, program);
     }
     program.settings.fill(0);
@@ -477,11 +478,11 @@ export class Painter {
     if (program === undefined) {
       program = this.#makeProgram({
         name,
-        wgsl: LIBRARY[name],
+        wgsl: effectModule(LIBRARY[name], true),
         glsl: this.#backend.libraryGlsl?.[name] ?? null,
         size: 8,
         textures: name === 'curtain' ? [{ name: 'mask', binding: 1, sampler: 2 }] : [],
-        isOwn: true,
+        hasSettings: /\bstruct Settings\b/.test(LIBRARY[name]),
         hasOther: SECOND.has(name),
       });
       this.#library.set(name, program);

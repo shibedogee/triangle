@@ -3,7 +3,8 @@ import { batch, effect, signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
 import { addFiles, filesOfDrop, openFile } from '../files.ts';
-import { AUTOMATIC, rendererOf, switchToAutomatic } from '../project/graphics.ts';
+import { AUTOMATIC, rendererOf } from '../project/graphics.ts';
+import { switchToAutomatic } from '../shader/switching.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
 import { findNode } from '../project/nodes.ts';
 import { brief } from '../brief.ts';
@@ -209,7 +210,7 @@ function Problems() {
       <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span><Long text={message} /></span>
         {missing === null
           ? <><span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span><Button kind="primary" icon="restart" onClick={() => { attempts.value += 1; }}>Try again</Button></>
-          : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" icon="fix" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
+          : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" icon="fix" title={AUTOMATIC} onClick={() => void attempt('Could not switch the graphics', () => switchToAutomatic(project.peek()!, missing))}>Switch to Automatic</Button></>}
       </div>
     );
   }

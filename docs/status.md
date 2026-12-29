@@ -18,7 +18,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
 | `games/three-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
-| `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
+| `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, and WGSL out of GLSL that was written by hand, with naga. `npm run shaders` rebuilds the engine's own. |
 | `packages/incline` | The script API. `types` describes all of it, and `npm run typecheck` compares that with the engine. Its README has the differences between TypeScript, JavaScript and CoffeeScript. |
 
 Triangle is under MIT-0 (`LICENSE`).
@@ -76,7 +76,7 @@ doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
 folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-All sheets of the design are there, with the icons and the sign of its sheet 14. Tried in Chrome:
+All sheets of the design are there, with the icons and the sign of its sheet 14, and GLSL by hand as on sheet 16. Tried in Chrome:
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
@@ -86,7 +86,9 @@ All sheets of the design are there, with the icons and the sign of its sheet 14.
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
-- Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
+- Shaders: the graph with a picture for each node, WGSL and GLSL, and text. The preview has the graphics API of the project, or both
+  side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
+  project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
   toolbars of the scene and of Play tries one of them (`src/project/aspect.ts`).
@@ -127,6 +129,8 @@ Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platfor
 dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
 The "Menu" template was played there too: its slider, its button into the game, and the one back.
 So was "Pathfinding": its mesh was baked again, and the hero went to a click behind two walls, with the ways shown.
+There too, on both graphics APIs, two shaders were written in GLSL. The project was switched to "Automatic", which kept one with
+the same picture on WebGPU and archived the other, and then to "WebGPU only".
 
 A project from before v1.0, in which elements were a part of other nodes, is converted when it is opened
 (`src/project/convert.ts`): scenes, prefabs, timelines and scripts. Tried with projects made for the tests, not with a
@@ -276,6 +280,8 @@ Known gaps in the engine:
 - Texts, drawings and particles have no outline, so an occluder on them needs its own points or a body. A picture that a
   script makes counts as solid all over. If a script adds an occluder to a picture that nothing else had one for, its
   shadow comes a few frames later, because the picture has to be read first.
+- GLSL by hand that hands a `sampler2D` to a function, or uses `isnan`, `isinf` or `outerProduct`, can't be translated for WebGPU,
+  because naga doesn't read that.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
 - The hosted game is the first version. It wasn't published again after the engine grew.

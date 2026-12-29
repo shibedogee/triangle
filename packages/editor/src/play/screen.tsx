@@ -5,7 +5,7 @@ import { incline } from 'triangle/editor';
 import { ELEMENTS, KIND_ORDER, PARTS } from '../parts.ts';
 import { troublesOf } from '../remedies.ts';
 import { screenBox } from '../project/aspect.ts';
-import { AUTOMATIC } from '../project/graphics.ts';
+import { AUTOMATIC, rendererOf } from '../project/graphics.ts';
 import { findNode, type EditNode } from '../project/nodes.ts';
 import { editDef, kept, project, scene, scenePath, toast, view, workspace } from '../state.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, Toggle, useSize } from '../ui/controls.tsx';
@@ -107,6 +107,7 @@ function Failure({ error, place, missing }: NonNullable<typeof failure.value>) {
       <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
         {missing !== null && <Button kind="primary" icon="fix" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}
         <Ways ways={ways} large />
+        {renderer.value !== 'auto' && rendererOf(project.value!.settings.value.value) !== renderer.value && <Button icon="play" onClick={() => { renderer.value = 'auto'; void tryAgain(); }}>Play it as in the settings</Button>}
         <Button icon="restart" onClick={() => void tryAgain()}>Try again</Button><Button icon="back" onClick={stop}>Back to the scene</Button>
       </div>
     </>

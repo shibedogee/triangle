@@ -38,6 +38,11 @@ export interface ExportOptions {
    * `level_${number}.scene`, isn't found: list those files under `files` in the project. Default false.
    */
   readonly onlyUsedFiles?: boolean;
+  /**
+   * Throws a `ShaderError` where WebGL2 doesn't take a shader that was written in GLSL by hand. Only a browser can
+   * tell that. Without it, such a mistake shows when the game runs.
+   */
+  readonly checkGlsl?: (path: string, glsl: string) => void;
 }
 
 export interface ExportedGame {
@@ -74,6 +79,8 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
     sourceMap: sourceMap ? (shape === 'html' ? 'inline' : 'separate') : 'none',
     onlyUsed: options.onlyUsedFiles ?? false,
     needsGlsl: ({ rendering }) => (renderer ?? rendering.renderer) !== 'webgpu',
+    needsWgsl: ({ rendering }) => (renderer ?? rendering.renderer) !== 'webgl2',
+    checkGlsl: options.checkGlsl,
   });
   const errors = game.problems.filter(({ kind }) => kind === 'error');
   if (errors.length > 0) throw new ExportError(errors);
@@ -81,8 +88,8 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   const { project, scripts } = game;
   const title = options.title ?? project.name;
   const background = `#${project.display.background.toString(16).padStart(6, '0')}`;
-  // The game finds files by their name alone only if it knows all of them.
-  const changed = { ...game.json, files: [...game.files.keys()].filter((path) => !path.endsWith('.wgsl.glsl')) };
+  // The game finds files by their name alone only if it knows all of them. GLSL beside WGSL is by hand if it is listed.
+  const changed = { ...game.json, files: [...game.files.keys()].filter((path) => !game.made.has(path)) };
   const gameFiles = new Map([[projectFile, encode(JSON.stringify(changed))], ...game.files]);
   const icon = options.icon === undefined ? undefined : gameFiles.get(options.icon);
   if (options.icon !== undefined && icon === undefined) {

@@ -15,6 +15,7 @@ const NAMES = [
   'cover',
   'transparent',
   'project shader',
+  'project shader in GLSL',
   ...['blur', 'glow', 'outline', 'dropShadow', 'color', 'flash', 'dissolve', 'bloom', 'pixelate'],
   ...['wave', 'sway', 'vignette', 'scanlines', 'chromaticAberration', 'curtain'],
 ] as const;
@@ -61,6 +62,9 @@ test('groups, effects, lights and views look the same with WebGPU and WebGL2', a
   near(at('transparent', 10, 32), [0, 0, 0, 0]);
   near(at('transparent', 48, 32), [255, 0, 0, 128]);
   near(at('project shader', 48, 32), [128, 0, 0, 255]);
+  // The left half is turned around, and the first row is red.
+  near(at('project shader in GLSL', 48, 16), [255, 0, 0, 255]);
+  expect(at('project shader in GLSL', 36, 40)).not.toEqual(at('project shader in GLSL', 60, 40));
   near(at('curtain', 5, 32), [0, 255, 0, 255]);
   near(at('curtain', 90, 32), [0, 0, 255, 255]);
   near(at('views', 24, 32), [255, 0, 0, 255]);

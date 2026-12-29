@@ -1,21 +1,25 @@
-/** The Shaders sheet: a graph of nodes or WGSL as text, the GLSL that is made from it, and a preview of both. */
+/** The Shaders sheet: a graph of nodes or text, what is made from it for each graphics API, and a preview with those of the project. */
 import { batch, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { readShader } from 'triangle/editor';
-import { shaderToGlsl } from '@triangle/shaders';
-import { createShader, openFile } from '../files.ts';
+import { checkWgsl, glslFromWgsl, glslToWgsl, readGlsl, shaderToGlsl } from '@triangle/shaders';
+import { createShader, newGlsl, openFile } from '../files.ts';
 import { fileMenu } from '../panels/files.tsx';
-import { startNaga } from '../play/play.ts';
-import { type Doc, nameOf } from '../project/project.ts';
-import { attempt, confirm, kept, messageOf, openShader, project, toast, view } from '../state.ts';
+import { API_NAMES, apisOf, AUTOMATIC, type GraphicsApi, rendererOf } from '../project/graphics.ts';
+import { type Doc, nameOf, type OpenProject } from '../project/project.ts';
+import { type Action, attempt, confirm, kept, messageOf, openArchive, openShader, project, showSetting, toast, view } from '../state.ts';
 import { Button, Check, ColorField, Empty, NumberField, Row, Select, show, Split, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
 import { openMenu } from '../ui/overlays.tsx';
+import { Ways } from '../ui/ways.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
 import { goTo, wanted } from '../scripts/goto.ts';
 import { add, arrange, change, codeOf, connect, disconnect, type Graph, type GraphNode, hasPicture, HEAD_HEIGHT, heightOf, isProperty, type Kind, kindOf, labelOf, nodeOf, readGraph, refuse, refuseName, remove, rename, ROW_HEIGHT, SAMPLES, SHOWN, TYPES, typeOf, warningsOf, widthOf, wireInto, writeCode, writeGraph } from './graph.ts';
+import { archive, archivesOf, byHandOf, drawsNothing, glslPathOf, type Mistake, mistakeIn, mistakeOf, putBack } from './by-hand.ts';
+import { startNaga } from './naga.ts';
+import { explain, forWebGl2Only, switchToAutomatic } from './switching.ts';
 import { createGlPreview, createGpuPreview, type Preview, samplePicture, type Source, type Values } from './preview.ts';
 
 const COLORS: Readonly<Record<Kind, string>> = { number: '#C9CEDA', vec2: '#5BD68A', color: '#E97B5A' };
@@ -26,24 +30,43 @@ const note = signal<string | null>(null);
 const thumbs = kept('shader.thumbs', true);
 const isMoving = signal(true);
 const swept = signal<string | null>(null);
-const look = kept<'webgl2' | 'webgpu' | 'both'>('shader.look', 'both');
+/** Which one is shown, in a project that is for both. */
+const look = kept<GraphicsApi | 'both'>('shader.look', 'both');
 const pictureOf = kept('shader.picture', '');
 const isChecked = kept('shader.checker', true);
 const codeTab = kept<'both' | 'wgsl' | 'glsl' | 'problems'>('shader.code', 'both');
 
 /** What came of building the shader that is open. */
-interface Built { readonly source: Source | null; readonly glsl: string; readonly error: { readonly message: string; readonly line: number | null } | null }
+interface Built {
+  readonly source: Source | null;
+  /** What was made from it: GLSL from WGSL, or WGSL from GLSL. It is empty if that isn't needed. */
+  readonly made: string;
+  readonly error: Mistake | null;
+  /** What would keep it from WebGPU, in a project that doesn't use that. */
+  readonly limit: Mistake | null;
+}
+const NOTHING: Built = { source: null, made: '', error: null, limit: null };
 
-async function buildShader(path: string, wgsl: string): Promise<Built> {
+/** Of WGSL that someone wrote, or that comes from a graph. */
+async function buildWgsl(path: string, wgsl: string, apis: readonly GraphicsApi[]): Promise<Built> {
   try {
     await startNaga();
-    const glsl = shaderToGlsl(wgsl);
-    return { source: readShader(path, wgsl, glsl), glsl, error: null };
+    if (!apis.includes('webgl2')) checkWgsl(wgsl);
+    const glsl = apis.includes('webgl2') ? shaderToGlsl(wgsl) : null;
+    return { ...NOTHING, source: readShader(path, wgsl, glsl), made: glsl ?? '' };
   } catch (error) {
-    const message = messageOf(error);
-    const line = / \(line (\d+), column \d+\)$/.exec(message);
-    return { source: null, glsl: '', error: { message, line: line === null ? null : Number(line[1]) } };
+    return { ...NOTHING, error: mistakeOf(error) };
   }
+}
+
+/** `path` is the shader that the GLSL in `file` belongs to. */
+async function buildGlsl(path: string, file: string, glsl: string, apis: readonly GraphicsApi[]): Promise<Built> {
+  await startNaga();
+  const error = mistakeIn(file, glsl, apis);
+  // The preview shows what WebGL2 makes of it all the same.
+  if (error !== null) return { ...NOTHING, error, source: error.api === 'webgpu' && apis.includes('webgl2') ? { ...readGlsl(file, glsl, null), name: path } : null };
+  const wgsl = apis.includes('webgpu') ? glslToWgsl(file, glsl) : null;
+  return { source: { ...readGlsl(file, glsl, wgsl), name: path }, made: wgsl ?? '', error: null, limit: wgsl === null ? mistakeIn(file, glsl, ['webgpu']) : null };
 }
 
 export function ShaderSheet() {
@@ -52,47 +75,59 @@ export function ShaderSheet() {
   const path = openShader.value !== null && shaders.includes(openShader.value) ? openShader.value : (shaders[0] ?? null);
   useEffect(() => { if (openShader.peek() !== path) openShader.value = path; }, [path]);
   // A file that is written anew has another document.
-  void open.dirty.value;
-  const doc = path === null ? null : open.textDoc(path);
+  void [open.dirty.value, open.rewritten.value];
+  const byHand = path === null ? null : byHandOf(open, path);
+  const old = path !== null && openArchive.value !== null && archivesOf(open, path).includes(openArchive.value) ? openArchive.value : null;
+  /** What is written in: GLSL that was put away, GLSL by hand, or the shader itself. */
+  const file = old ?? byHand ?? path;
+  const isGlsl = old !== null || byHand !== null;
+  const doc = file === null ? null : open.textDoc(file);
   const text = doc?.value.value ?? '';
-  const graph = useMemo(() => readGraph(text), [text]);
+  const graph = useMemo(() => (isGlsl ? null : readGraph(text)), [text, isGlsl]);
   const code = useMemo(() => (graph === null ? text : codeOf(graph)), [graph, text]);
-  const [built, setBuilt] = useState<Built>({ source: null, glsl: '', error: null });
+  const renderer = rendererOf(open.settings.value.value);
+  const apis = useMemo(() => apisOf(open.settings.value.peek()), [open, renderer]);
+  const [built, setBuilt] = useState<Built>(NOTHING);
   useEffect(() => {
-    if (path === null) return;
+    if (path === null || file === null) return;
     let isOver = false;
-    const timer = setTimeout(() => void buildShader(path, code).then((next) => { if (!isOver) setBuilt((last) => (next.source === null && last.source?.name === path ? { ...next, source: last.source } : next)); }), 120);
+    const timer = setTimeout(() => void (isGlsl ? buildGlsl(path, file, code, apis) : buildWgsl(path, code, apis)).then((next) => { if (!isOver) setBuilt((last) => (next.source === null && last.source?.name === path ? { ...next, source: last.source } : next)); }), 120);
     return () => { isOver = true; clearTimeout(timer); };
-  }, [path, code]);
+  }, [path, file, isGlsl, code, apis]);
   useEffect(() => { batch(() => { chosen.value = null; note.value = null; swept.value = null; }); }, [path]);
   return (
     <div class="body">
       <div class="panel" style={`width: ${view.left.value || 240}px`}>
         <div class="head"><span class="grow">Shaders</span><Button small flat icon="add" onClick={(event) => newMenu(event.currentTarget)}>New</Button></div>
         <div class={graph === null ? 'scroll' : ''} style="max-height: 34%; overflow: auto; flex: none">
-          {shaders.map((each) => <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => { openShader.value = each; }} onKeyDown={(event) => { if (event.key === 'Enter') openShader.value = each; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut small">{readGraph(open.text(each) ?? '') === null ? 'WGSL' : 'graph'}</span></div>)}
+          {shaders.map((each) => <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => choose(each)} onKeyDown={(event) => { if (event.key === 'Enter') choose(each); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut small">{drawsNothing(open, each) ? 'archived' : byHandOf(open, each) !== null ? 'GLSL' : readGraph(open.text(each) ?? '') === null ? 'WGSL' : 'graph'}</span></div>)}
         </div>
         {graph !== null && doc !== null && <Library doc={doc} graph={graph} />}
       </div>
       <Split size={view.left} side="left" />
-      {path === null || doc === null ? (
+      {path === null || doc === null || file === null ? (
         <div class="main"><div class="panel" style="flex: 1"><Empty title="No shaders yet"><span>A shader changes how sprites, layers or the whole picture look.</span><div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">{Object.entries(SAMPLES).map(([name, { about }]) => <Button key={name} title={about} onClick={() => void fromSample(name)}>{name}</Button>)}</div></Empty></div></div>
       ) : (
         <>
           <div class="main">
-            {graph === null ? <TextShader key={path} path={path} doc={doc} built={built} /> : <GraphView key={path} doc={doc} graph={graph} />}
+            {old === null && <PutAway open={open} path={path} apis={apis} />}
+            {graph === null ? <TextShader key={file} path={path} doc={doc} built={built} kind={old !== null ? 'archived' : isGlsl ? 'glsl' : 'wgsl'} /> : <GraphView key={path} doc={doc} graph={graph} />}
             <Split size={view.bottom} side="bottom" min={90} />
-            {view.bottom.value > 0 && <Code graph={graph} built={built} />}
+            {view.bottom.value > 0 && <Code path={path} file={file} graph={graph} code={code} built={built} apis={apis} isGlsl={isGlsl} />}
           </div>
           <Split size={view.right} side="right" />
-          <div class="panel" style={`width: ${view.right.value || 304}px`}><About path={path} doc={doc} graph={graph} built={built} /></div>
+          <div class="panel" style={`width: ${view.right.value || 304}px`}><About path={path} doc={doc} graph={graph} built={built} apis={apis} /></div>
         </>
       )}
     </div>
   );
 }
 
-const newMenu = (at: Element): void => openMenu(at, [...Object.entries(SAMPLES).map(([name, { about }]) => ({ label: `${name}: ${about.toLowerCase()}`, run: () => void fromSample(name) })), null, { label: 'WGSL text', run: () => void attempt('Could not make the shader', () => createShader()) }]);
+const choose = (path: string): void => batch(() => { openShader.value = path; openArchive.value = null; });
+
+const newMenu = (at: Element): void => openMenu(at, [...Object.entries(SAMPLES).map(([name, { about }]) => ({ label: `${name}: ${about.toLowerCase()}`, run: () => void fromSample(name) })), null, { label: 'WGSL text', run: () => void attempt('Could not make the shader', () => createShader()) }, {
+  label: 'GLSL text', key: rendererOf(project.peek()!.settings.value.peek()) === 'webgl2' ? undefined : 'for WebGL2 only', run: () => void attempt('Could not make the shader', async () => { if (await forWebGl2Only(project.peek()!)) await newGlsl(); }),
+}]);
 const fromSample = (name: string): Promise<unknown> => attempt('Could not make the shader', () => createShader(SAMPLES[name]!.file, writeGraph(SAMPLES[name]!.graph)));
 
 function edit(doc: Doc<string>, label: string, graph: Graph, key: string | null = null): void {
@@ -323,13 +358,59 @@ function NodeBox({ node, graph, isUsed, isChosen, onDown, onPort, onPick }: Node
   );
 }
 
-// WGSL as text
+// GLSL by hand
 
-function TextShader({ path, doc, built }: { path: string; doc: Doc<string>; built: Built }) {
+/** Goes on with the GLSL that is made from a shader as text. `renamed` are settings whose names mean something in GLSL. */
+async function takeOver(open: OpenProject, path: string, wgsl: string): Promise<void> {
+  if (!(await forWebGl2Only(open))) return;
+  await startNaga();
+  const { glsl, renamed } = glslFromWgsl(path, wgsl);
+  await open.write(glslPathOf(path), glsl);
+  if (renamed.length > 0) toast('warn', 'Some settings have other names now', `${renamed.map(({ from, to }) => `“${from}” is “${to}”`).join(', ')}, because GLSL uses the old ones itself. Scripts that set them need the new names.`, { label: 'Show the settings', run: () => goTo({ path: glslPathOf(path), line: 1, column: 1 }) });
+}
+
+const useAgain = (open: OpenProject, archived: string): Promise<void> => putBack(open, archived).then(() => { openArchive.value = null; });
+
+/** Says that GLSL of this shader was put away, why, and how it comes back. */
+function PutAway({ open, path, apis }: { open: OpenProject; path: string; apis: readonly GraphicsApi[] }) {
+  const [newest] = archivesOf(open, path);
+  const text = newest === undefined ? null : open.textDoc(newest).value.value;
+  const [mistake, setMistake] = useState<Mistake | null | undefined>(undefined);
+  useEffect(() => {
+    setMistake(undefined);
+    if (newest === undefined || text === null) return;
+    let isOver = false;
+    void startNaga().then(() => { if (!isOver) setMistake(mistakeIn(newest, text, apis)); });
+    return () => { isOver = true; };
+  }, [newest, text, apis]);
+  if (newest === undefined || mistake === undefined) return null;
+  const isEmpty = drawsNothing(open, path);
+  // Someone went on without it.
+  if (!isEmpty && byHandOf(open, path) !== null) return null;
+  const why = mistake === null ? '' : `, because ${mistake.api === 'webgpu' ? 'WebGPU can’t run it' : 'it has a mistake'}: ${explain(mistake)}`;
+  const ways: Action[] = [
+    ...(mistake === null ? [{ label: 'Use it again', run: () => useAgain(open, newest) }] : []),
+    { label: mistake !== null && mistake.line > 0 ? `Show line ${mistake.line}` : 'Look at it', run: () => goTo({ path: newest, line: Math.max(mistake?.line ?? 1, 1), column: Math.max(mistake?.column ?? 1, 1) }) },
+  ];
+  return <div class="note" style="flex: none; display: grid; gap: 4px"><span><Long text={isEmpty ? `${nameOf(path)} draws the picture as it is. What you wrote in it is archived${why}.` : `The GLSL that you wrote for ${nameOf(path)} is archived${why}. The one that is made from its WGSL is used.`} /></span><Ways ways={ways} /></div>;
+}
+
+// Shaders as text
+
+const ABOUT = {
+  wgsl: <>WGSL text. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
+  glsl: <>GLSL text. Uniforms are its settings. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
+  archived: <>Archived, so no game uses it. You can go on with it here.</>,
+};
+
+/** `path` is the shader by the name that scripts use, and `doc` the file with the text. */
+function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>; built: Built; kind: keyof typeof ABOUT }) {
+  const open = project.value!;
+  const file = doc.path;
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   useEffect(() => {
-    const made = new EditorView({ parent: host.current!, state: codeState({ path, text: doc.value.peek(), onChange: (text) => { if (doc.value.peek() !== text) doc.value.value = text; } }) });
+    const made = new EditorView({ parent: host.current!, state: codeState({ path: file, text: doc.value.peek(), onChange: (text) => { if (doc.value.peek() !== text) doc.value.value = text; } }) });
     editor.current = made;
     // Undo of another file can change this one too.
     const end = doc.value.subscribe((text) => { if (made.state.doc.toString() !== text) made.dispatch({ changes: { from: 0, to: made.state.doc.length, insert: text } }); });
@@ -338,22 +419,26 @@ function TextShader({ path, doc, built }: { path: string; doc: Doc<string>; buil
   const { value: place } = wanted;
   useEffect(() => {
     const now = editor.current;
-    if (place?.path !== path || now === null) return;
+    if (place?.path !== file || now === null) return;
     wanted.value = null;
     const line = now.state.doc.line(Math.min(Math.max(place.line, 1), now.state.doc.lines));
     now.dispatch({ selection: { anchor: Math.min(line.from + place.column - 1, line.to) }, effects: EditorView.scrollIntoView(line.from, { y: 'center' }) });
     now.focus();
-  }, [place, path]);
+  }, [place, file]);
   useEffect(() => {
     const now = editor.current;
     if (now === null) return;
     const { error } = built;
     const line = now.state.doc.line(Math.min(Math.max(error?.line ?? 1, 1), now.state.doc.lines));
+    // While something newer is built, this can be about a text that was there before.
     showProblems(now, error === null ? [] : [{ from: line.from + /^\s*/.exec(line.text)![0].length, to: Math.max(line.to, line.from + 1), message: error.message, severity: 'error', code: 0, fixable: false }]);
   }, [built]);
   return (
     <>
-      <div class="tool"><b class="cut">{nameOf(path)}</b><span class="mut">WGSL text. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</span></div>
+      <div class="tool"><b class="cut">{nameOf(kind === 'archived' ? file : path)}</b><span class="mut grow">{ABOUT[kind]}</span>
+        {kind === 'glsl' && file !== path && <Button small icon="back" title="Goes on with the GLSL that is made from the WGSL. What you wrote is archived" onClick={() => void attempt('Could not archive it', () => archive(open, file))}>Use the generated GLSL</Button>}
+        {kind === 'archived' && <>{built.error === null && <Button small kind="primary" icon="fix" title={byHandOf(open, path) !== null && !drawsNothing(open, path) ? 'What is used now is archived for it' : undefined} onClick={() => void attempt('Could not bring it back', () => useAgain(open, file))}>Use it again</Button>}<Button small icon="close" onClick={() => { openArchive.value = null; }}>Close</Button></>}
+      </div>
       <div ref={host} style="flex: 1; min-height: 0; background: var(--well)" />
     </>
   );
@@ -388,35 +473,48 @@ function Lines({ lines, about }: { lines: readonly { readonly text: string; read
   );
 }
 
-function Code({ graph, built }: { graph: Graph | null; built: Built }) {
+/** `file` is the one with the text in it, whose WGSL or GLSL is `code`. */
+function Code({ path, file, graph, code, built, apis, isGlsl }: { path: string; file: string; graph: Graph | null; code: string; built: Built; apis: readonly GraphicsApi[]; isGlsl: boolean }) {
+  const { error, limit } = built;
   const warnings = graph === null ? [] : warningsOf(graph);
-  const count = warnings.length + (built.error === null ? 0 : 1);
-  const tab = graph === null && codeTab.value !== 'problems' ? 'glsl' : codeTab.value;
-  const glsl = useMemo(() => {
+  const count = warnings.length + (error === null ? 0 : 1);
+  const [hasGlsl, hasWgsl] = [!isGlsl && apis.includes('webgl2'), isGlsl ? apis.includes('webgpu') : graph !== null];
+  const tabs = [
+    ...(graph !== null && hasGlsl ? [['both', 'WGSL and GLSL']] as const : []), ...(hasWgsl ? [['wgsl', 'WGSL']] as const : []),
+    ...(hasGlsl ? [['glsl', 'GLSL']] as const : []), ['problems', `Problems ${count || ''}`],
+  ] as const;
+  const tab = tabs.some(([name]) => name === codeTab.value) ? codeTab.value : tabs[0]![0];
+  const made = useMemo(() => {
     const ids = new Set(graph?.nodes.map(({ id }) => id));
-    return built.glsl.trimEnd().split('\n').map((text) => { const name = /^\s+\w+ (\w+?)_? = /.exec(text)?.[1]; return { text, id: name !== undefined && ids.has(name) ? name : null }; });
-  }, [built.glsl, graph]);
+    return built.made.trimEnd().split('\n').map((text) => { const name = /^\s+\w+ (\w+?)_? = /.exec(text)?.[1]; return { text, id: name !== undefined && ids.has(name) ? name : null }; });
+  }, [built.made, graph]);
   /** The line itself, or the node that it was written from. */
-  const showMistake = (line: number): void => {
-    if (graph === null) goTo({ path: openShader.peek()!, line, column: 1 });
+  const showMistake = ({ line, column }: Mistake): void => {
+    if (graph === null) goTo({ path: file, line, column: Math.max(column, 1) });
     else chosen.value = writeCode(graph)[line - 1]?.id ?? chosen.peek();
   };
+  const messageIn = (mistake: Mistake): string => `${mistake.api === null ? '' : `${API_NAMES[mistake.api]}: `}${mistake.message}${mistake.line > 0 ? ` (line ${mistake.line}, column ${mistake.column})` : ''}`;
+  const second = error === null
+    ? <Lines lines={made} about={isGlsl ? 'WGSL · translated from the GLSL, read only · runs on WebGPU' : 'GLSL · generated from the WGSL, read only · runs on WebGL2'} />
+    : <div class="note bad" style="margin: 10px; flex: 1; align-self: start; white-space: pre-wrap">{messageIn(error)}{error.line > 0 && <> <a onClick={() => showMistake(error)}>Go to it</a></>}</div>;
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" style="gap: 4px; padding: 0 8px">
-        {([...(graph === null ? [] : [['both', 'WGSL and GLSL'], ['wgsl', 'WGSL']] as const), ['glsl', 'GLSL'], ['problems', `Problems ${count || ''}`]] as const).map(([name, label]) => <Button key={name} small flat on={tab === name} onClick={() => { codeTab.value = name; }}>{label}</Button>)}
+        {tabs.map(([name, label]) => <Button key={name} small flat on={tab === name} onClick={() => { codeTab.value = name; }}>{label}</Button>)}
         <span class="grow" />{graph !== null && tab !== 'problems' && <span>Click a line to find its node</span>}
+        {hasGlsl && error === null && (tab === 'glsl' || tab === 'both') && <Button small icon="script" title="Go on with this GLSL as text, in projects for WebGL2 only" onClick={() => void attempt('Could not take the GLSL over', () => takeOver(project.peek()!, path, code))}>Edit the GLSL</Button>}
       </div>
       {tab === 'problems' ? (
         <div class="scroll console">
-          {built.error !== null && <div class="line error"><span>error</span><span class="grow"><Long text={built.error.message} /></span>{built.error.line !== null && <a onClick={() => showMistake(built.error!.line!)}>Show</a>}</div>}
+          {error !== null && <div class="line error"><span>error</span><span class="grow"><Long text={messageIn(error)} /></span>{error.line > 0 && <a onClick={() => showMistake(error)}>Show</a>}</div>}
           {warnings.map(({ id, message }) => <div key={id} class="line warn"><span>warning</span><span class="grow"><Long text={message} /></span><a onClick={() => { chosen.value = id; }}>Show</a></div>)}
-          {count === 0 && <div class="line mut">No problems. The shader builds for WebGPU and WebGL2.</div>}
+          {count === 0 && <div class="line mut">No problems. The shader builds for {apis.map((each) => API_NAMES[each]).join(' and ')}.</div>}
+          {error === null && limit !== null && <div class="line mut"><span>note</span><span class="grow"><Long text={`WebGPU couldn’t run it, so it would be archived if the project were for that too. ${messageIn({ ...limit, api: null })}`} /></span>{limit.line > 0 && <a onClick={() => showMistake(limit)}>Show</a>}</div>}
         </div>
       ) : (
         <div style="flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line)">
-          {graph !== null && tab !== 'glsl' && <Lines lines={writeCode(graph)} about="WGSL · written from the graph · runs on WebGPU" />}
-          {tab !== 'wgsl' && (built.error === null ? <Lines lines={glsl} about="GLSL · generated from the WGSL, read only · runs on WebGL2" /> : <div class="note bad" style="margin: 10px; flex: 1; align-self: start; white-space: pre-wrap">{built.error.message}{built.error.line !== null && <> <a onClick={() => showMistake(built.error!.line!)}>Go to it</a></>}</div>)}
+          {graph !== null && tab !== 'glsl' && <Lines lines={writeCode(graph)} about={`WGSL · written from the graph${apis.includes('webgpu') ? ' · runs on WebGPU' : ''}`} />}
+          {(graph === null || tab !== 'wgsl') && second}
         </div>
       )}
     </div>
@@ -443,7 +541,16 @@ function usePicture(path: string): ImageBitmap | null {
   return picture;
 }
 
-function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; graph: Graph | null; built: Built }) {
+/** One for each graphics API of the project, or null if the browser doesn't have it, and one for the pictures in the nodes. */
+interface Previews { readonly webgpu?: Preview | null; readonly webgl2?: Preview | null; readonly nodes: Preview | null }
+
+async function makePreviews(apis: readonly GraphicsApi[]): Promise<Previews> {
+  const make = (api: GraphicsApi): Promise<Preview | null> => (api === 'webgpu' ? createGpuPreview().catch(() => null) : Promise.resolve(createGlPreview()));
+  const own = Object.fromEntries(await Promise.all(apis.map(async (each) => [each, await make(each)] as const))) as Partial<Record<GraphicsApi, Preview | null>>;
+  return { ...own, nodes: await make(apis.includes('webgl2') ? 'webgl2' : 'webgpu') };
+}
+
+function About({ path, doc, graph, built, apis }: { path: string; doc: Doc<string>; graph: Graph | null; built: Built; apis: readonly GraphicsApi[] }) {
   const open = project.value!;
   const pictures = open.filesOfKind('texture');
   const picturePath = pictures.includes(pictureOf.value) ? pictureOf.value : '';
@@ -451,21 +558,16 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
   const settings = open.settings.value.value;
   const perMeter = settings.world?.pixelsPerMeter ?? 32;
   const isSmooth = settings.rendering?.textureFilter === 'linear';
-  const [previews, setPreviews] = useState<{ readonly gl: Preview | null; readonly gpu: Preview | null; readonly nodes: Preview | null } | null>(null);
+  const [previews, setPreviews] = useState<Previews | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempts, setAttempts] = useState(0);
-  const [targets] = useState(() => new Map<'webgl2' | 'webgpu', HTMLCanvasElement>());
+  const [targets] = useState(() => new Map<GraphicsApi, HTMLCanvasElement>());
   useEffect(() => {
-    let made: { gl: Preview | null; gpu: Preview | null; nodes: Preview | null } | null = null;
     let isOver = false;
-    const end = (): void => { for (const each of Object.values(made ?? {})) each?.destroy(); };
-    void createGpuPreview().catch(() => null).then((gpu) => {
-      made = { gl: createGlPreview(), gpu, nodes: createGlPreview() };
-      if (isOver) end();
-      else setPreviews(made);
-    });
-    return () => { isOver = true; end(); };
-  }, []);
+    const made = makePreviews(apis);
+    void made.then((next) => { if (!isOver) setPreviews(next); });
+    return () => { isOver = true; setPreviews(null); void made.then((all) => { for (const each of Object.values(all)) each?.destroy(); }); };
+  }, [apis]);
   useEffect(() => { tried.value = {}; }, [path]);
   const probe = useMemo(() => (graph === null ? null : codeOf(graph, true)), [graph]);
   const [isReady, setReady] = useState(0);
@@ -474,7 +576,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
     if (previews === null || source === null) return;
     let isOver = false;
     setFailed(null);
-    void Promise.allSettled([previews.gl?.use(source), previews.gpu?.use(source)]).then((all) => {
+    void Promise.allSettled([previews.webgl2?.use(source), source.wgsl === null ? undefined : previews.webgpu?.use(source)]).then((all) => {
       if (isOver) return;
       const bad = all.find((each) => each.status === 'rejected');
       if (bad !== undefined) setFailed(messageOf(bad.reason));
@@ -488,7 +590,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
     let isOver = false;
     const timer = setTimeout(() => void (async () => {
       await startNaga();
-      await previews.nodes!.use(readShader(path, probe, shaderToGlsl(probe)));
+      await previews.nodes!.use(readShader(path, probe, apis.includes('webgl2') ? shaderToGlsl(probe) : null));
       if (!isOver) setProbed((count) => count + 1);
     })().catch(console.warn), 150);
     return () => { isOver = true; clearTimeout(timer); };
@@ -510,9 +612,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
       const range = graph === null ? built.source?.settings.find(({ name }) => name === moving)?.range : (({ min = 0, max = 1 }: Partial<GraphNode>) => [min, max] as const)(graph.nodes.find(({ id }) => id === moving) ?? {});
       if (moving !== null && isMoving.value) values[moving] = (range?.[0] ?? 0) + ((range?.[1] ?? 1) - (range?.[0] ?? 0)) * (0.5 - 0.5 * Math.cos(time * 1.6));
       if (built.source !== null) {
-        const [a, b] = [targets.get('webgl2'), targets.get('webgpu')];
-        if (a) previews.gl?.draw(a, values, time);
-        if (b) previews.gpu?.draw(b, values, time);
+        for (const [api, target] of targets) previews[api]?.draw(target, values, time);
       }
       if (graph !== null && probed > 0) graph.nodes.forEach((node, index) => { const target = canvases.get(node.id); if (target) previews.nodes?.draw(target, { ...values, [SHOWN]: node.type === 'output' ? -1 : index }, time); });
     };
@@ -526,7 +626,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
     else paintAll(performance.now());
     return () => cancelAnimationFrame(frame);
   }, [previews, picture, graph, isReady, probed, isMoving.value, swept.value, look.value, thumbs.value, tried.value, built.source]);
-  const shownLooks = look.value === 'both' ? (['webgpu', 'webgl2'] as const) : [look.value];
+  const shownLooks = apis.length > 1 && look.value !== 'both' ? [look.value] : apis;
   const node = graph?.nodes.find(({ id }) => id === chosen.value);
   const usual = built.source?.settings.find(({ name }) => name !== 'time');
   const usage = useRef<HTMLDivElement>(null);
@@ -535,12 +635,16 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
     <div class="scroll">
       <div class="head"><span class="grow">Preview</span><Button small icon={isMoving.value ? 'pause' : 'play'} on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Moving' : 'Animate'}</Button></div>
       <div style={`height: 184px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 12px; ${isChecked.value ? 'background: repeating-conic-gradient(#252933 0 25%, #1C1F26 0 50%) 0 0 / 20px 20px' : `background: ${settings.display?.background ?? '#000'}`}`}>
-        {shownLooks.map((each) => { const side = look.value === 'both' ? 128 : 156; const [width, height] = wide >= 1 ? [side, side / wide] : [side * wide, side]; const isMissing = previews !== null && (each === 'webgpu' ? previews.gpu : previews.gl) === null; return (
-          <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{each === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>{isMissing ? <span class="mut" style={`width: ${side}px; text-align: center`}>not in this browser</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${each === 'webgpu' ? 'WebGPU' : 'WebGL2'}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
+        {shownLooks.map((each) => { const side = shownLooks.length > 1 ? 128 : 156; const [width, height] = wide >= 1 ? [side, side / wide] : [side * wide, side]; const isMissing = previews !== null && previews[each] === null; const cannot = each === 'webgpu' && built.source !== null && built.source.wgsl === null; return (
+          <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{API_NAMES[each]}</span>{isMissing || cannot ? <span class="mut" style={`width: ${side}px; text-align: center`}>{isMissing ? 'not in this browser' : 'can’t run it'}</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${API_NAMES[each]}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
         ); })}
       </div>
       {failed !== null && <div class="note bad"><Long text={failed} /> <a onClick={() => setAttempts((count) => count + 1)}>Try again</a></div>}
-      <div class="row" style="padding-top: 8px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} small on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
+      {apis.length > 1
+        ? <div class="row" style="padding-top: 8px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} small on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
+        : <div class="row" style="padding-top: 8px"><span class="mut grow">This project is for {API_NAMES[apis[0]!]} only.</span>{previews !== null && previews[apis[0]!] === null
+          ? <Button small kind="primary" icon="fix" title={AUTOMATIC} onClick={() => void attempt('Could not switch the graphics', () => switchToAutomatic(open, apis[0]!))}>Switch to Automatic</Button>
+          : <a onClick={() => showSetting('Rendering')}>Change it</a>}</div>}
       <Row label="Show on"><Select label="Picture" value={picturePath} options={[{ value: '', label: 'Sample' }, ...pictures.map((each) => ({ value: each, label: nameOf(each) }))]} onChange={(value) => { pictureOf.value = value; }} /></Row>
       <Row label="Behind it"><Check value={isChecked.value} onChange={(value) => { isChecked.value = value; }}>Checker</Check></Row>
       <div class="section"><span class="grow">Properties</span><span class="mut" style="font-weight: 400">set from scripts</span></div>

@@ -24,7 +24,7 @@ async function create(page: Page, template: string, renderer = 'webgl2'): Promis
   await page.getByRole('radio', { name: template }).click();
   await page.getByLabel('Graphics').selectOption(renderer);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByRole('button', { name: 'WebGL2' }).or(page.getByText(renderer === 'webgpu' ? 'WebGPU' : 'WebGL2', { exact: true }))).toBeVisible();
+  await expect(page.getByRole('button', { name: 'WebGL2' }).or(page.getByText(renderer === 'webgl2' ? 'WebGL2' : 'WebGPU', { exact: true }))).toBeVisible();
 }
 
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w| \\d)`) }).first();
@@ -1547,7 +1547,7 @@ test('the page of shortcuts opens with its key and closes with Escape, and small
 });
 
 test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
-  await create(page, 'Empty');
+  await create(page, 'Empty', 'auto');
   await tab(page, 'Shaders');
   await page.getByRole('button', { name: 'Dissolve' }).click();
   await page.keyboard.press('Enter');
@@ -1574,7 +1574,7 @@ test('the shader preview goes on after its picture is copied, and comes back aft
       return picture;
     };
   });
-  await create(page, 'Empty');
+  await create(page, 'Empty', 'auto');
   await tab(page, 'Shaders');
   await page.getByRole('button', { name: 'Dissolve' }).click();
   await page.keyboard.press('Enter');

@@ -10,7 +10,7 @@ import {
   type Texture as PixiTexture,
 } from 'pixi.js';
 import type { ShaderSource } from '../types.ts';
-import { effectModule, FRAGMENT_ENTRY, GL_VERTEX, VERTEX_ENTRY } from './module.ts';
+import { FRAGMENT_ENTRY, GL_VERTEX, VERTEX_ENTRY } from './module.ts';
 
 /** Numbers in `TrianglePass`, with the room at its end that both shader languages ask for. */
 const PASS_SIZE = 12;
@@ -33,9 +33,8 @@ export interface PassPlace {
 }
 
 /** What an effect is made from. */
-export interface EffectSource extends Pick<ShaderSource, 'name' | 'wgsl' | 'glsl' | 'size' | 'textures'> {
-  /** One of the engine's own, whose colors are premultiplied. */
-  readonly isOwn: boolean;
+export interface EffectSource extends Pick<ShaderSource, 'name' | 'wgsl' | 'glsl' | 'glNames' | 'size' | 'textures'> {
+  readonly hasSettings: boolean;
   /** Whether it reads a second picture. */
   readonly hasOther: boolean;
 }
@@ -56,7 +55,7 @@ export class EffectProgram {
   constructor(source: EffectSource, isWebGpu: boolean, blank: PixiTexture) {
     this.settings = new Float32Array(source.size);
     this.#passBuffer = uniformBuffer(this.#pass);
-    this.#settingsBuffer = /\bstruct\s+Settings\b/.test(source.wgsl) ? uniformBuffer(this.settings) : null;
+    this.#settingsBuffer = source.hasSettings ? uniformBuffer(this.settings) : null;
 
     const pictures = new BindGroup();
     pictures.setResource(new BufferResource({ buffer: this.#passBuffer }), 0);
@@ -107,8 +106,9 @@ function uniformBuffer(data: Float32Array): Buffer {
   return new Buffer({ data, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST, label: 'effect' });
 }
 
-function gpuProgram({ name, wgsl, isOwn }: EffectSource): GpuProgram {
-  const source = effectModule(wgsl, isOwn);
+function gpuProgram({ name, wgsl }: EffectSource): GpuProgram {
+  if (wgsl === null) throw new Error(`${name} has no WGSL, which WebGPU needs`);
+  const source = wgsl;
   return new GpuProgram({
     name,
     vertex: { source, entryPoint: VERTEX_ENTRY },
@@ -116,15 +116,15 @@ function gpuProgram({ name, wgsl, isOwn }: EffectSource): GpuProgram {
   });
 }
 
-function glProgram({ name, glsl }: EffectSource) {
+function glProgram({ name, glsl, glNames }: EffectSource) {
   if (glsl === null) {
     throw new Error(
       `${name} has no GLSL, which WebGL2 needs. It is made from the WGSL when the game is built, as ${name}.glsl`,
     );
   }
   // PixiJS finds the uniforms by their names in the GLSL.
-  const groupMap: Record<number, Record<number, string>> = {};
-  const names = [...glsl.matchAll(GL_BLOCK), ...glsl.matchAll(GL_TEXTURE)];
+  const groupMap: Record<number, Record<number, string>> = { ...glNames };
+  const names = glNames === undefined ? [...glsl.matchAll(GL_BLOCK), ...glsl.matchAll(GL_TEXTURE)] : [];
   for (const [, uniform, group, binding] of names) (groupMap[Number(group)] ??= {})[Number(binding)] = uniform!;
   return {
     glProgram: new GlProgram({ name: 'triangle-effect', vertex: GL_VERTEX, fragment: glsl, preferredFragmentPrecision: 'highp' }),

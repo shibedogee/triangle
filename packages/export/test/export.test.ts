@@ -1,7 +1,8 @@
 import * as esbuild from 'esbuild';
 import { inflateRawSync } from 'node:zlib';
-import { expect, test } from 'vitest';
-import { exportGame, type ExportOptions, type FileSource, zip } from '../src/index.ts';
+import { ShaderError } from '@triangle/shaders';
+import { describe, expect, test } from 'vitest';
+import { type ExportError, exportGame, type ExportOptions, type FileSource, zip } from '../src/index.ts';
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const decode = (data: Uint8Array | undefined) => new TextDecoder().decode(data);
@@ -126,4 +127,47 @@ test('a zip has the files as they were', async () => {
   expect(decode(found.get('a/ä.txt'))).toBe(text);
   expect(found.get('b.bin')).toEqual(new Uint8Array([1, 2, 3]));
   expect(data.length).toBeLessThan(text.length);
+});
+
+describe('shaders that are written in GLSL by hand', () => {
+  const WGSL = 'fn apply(color: vec4f, uv: vec2f) -> vec4f { return color; }';
+  const GLSL = 'uniform float strength;\nvec4 apply(vec4 color, vec2 uv) {\n  return color * strength;\n}\n';
+  const ONLY_GL = 'uniform sampler2D ramp;\nvec4 twice(sampler2D from, vec2 uv) {\n  return texture(from, uv) * 2.0;\n}\nvec4 apply(vec4 color, vec2 uv) {\n  return twice(ramp, uv);\n}\n';
+  const FILES = { 'main.scene': scene(), 'a.wgsl': WGSL, 'a.wgsl.glsl': GLSL, 'b.glsl': GLSL, 'c.wgsl': WGSL, 'old/d.glsl.archived': 'not in the game' };
+  const shaders = (files: ReadonlyMap<string, unknown>) => [...files.keys()].filter((path) => /\.(wgsl|glsl)/.test(path)).map((path) => path.slice('game/'.length)).sort();
+  const listed = (files: ReadonlyMap<string, Uint8Array>) => (JSON.parse(decode(files.get('game/project.triangle'))) as { files: string[] }).files.filter((path) => /\.(wgsl|glsl)/.test(path)).sort();
+
+  test('go into the game with what WebGPU needs, and take the place of what is made from the WGSL', async () => {
+    const { files } = await run(FILES);
+    expect(shaders(files)).toEqual(['a.wgsl', 'a.wgsl.glsl', 'a.wgsl.glsl.wgsl', 'b.glsl', 'b.glsl.wgsl', 'c.wgsl', 'c.wgsl.glsl']);
+    expect(decode(files.get('game/a.wgsl.glsl'))).toBe(GLSL);
+    expect(decode(files.get('game/b.glsl.wgsl'))).toContain('fn triangle_fragment(');
+    // The game knows by this list which are by hand.
+    expect(listed(files)).toEqual(['a.wgsl', 'a.wgsl.glsl', 'b.glsl', 'c.wgsl']);
+  });
+
+  test('need no WGSL in a game for WebGL2 only, so they can use what WebGPU doesn’t have', async () => {
+    const { files } = await run({ ...FILES, 'b.glsl': ONLY_GL }, { renderer: 'webgl2' });
+    expect(shaders(files)).toEqual(['a.wgsl', 'a.wgsl.glsl', 'b.glsl', 'c.wgsl', 'c.wgsl.glsl']);
+  });
+
+  test('are a mistake with its line where WebGPU can’t take them', async () => {
+    const error = await run({ ...FILES, 'b.glsl': ONLY_GL }).catch((failure: unknown) => failure as ExportError);
+    expect((error as ExportError).problems).toMatchObject([{ kind: 'error', place: { path: 'b.glsl', line: 2 } }]);
+  });
+
+  test('are looked at by WebGL2 itself where that is there', async () => {
+    const seen: string[] = [];
+    const checkGlsl = (path: string): void => { seen.push(path); if (path === 'b.glsl') throw new ShaderError('no', 3, 1); };
+    const error = await run(FILES, { renderer: 'webgl2', checkGlsl }).catch((failure: unknown) => failure as ExportError);
+    expect(seen).toEqual(['a.wgsl.glsl', 'b.glsl']);
+    expect((error as ExportError).problems).toMatchObject([{ message: 'b.glsl: no (line 3, column 1)', place: { path: 'b.glsl', line: 3 } }]);
+  });
+
+  test('go with their WGSL if only used files are wanted, and an old build beside it is made anew', async () => {
+    const { files, unused } = await run({ ...FILES, 'main.scene': scene({ name: 'A', script: { file: 'a.js' } }), 'a.js': `${SCRIPT}; const look = 'a.wgsl', other = 'c.wgsl';`, 'c.wgsl.glsl': '#version 300 es\nsmooth in vec2 _vs2fs_location0;\nvoid main() {}' }, { onlyUsedFiles: true, renderer: 'webgl2' });
+    expect(shaders(files)).toEqual(['a.wgsl', 'a.wgsl.glsl', 'c.wgsl', 'c.wgsl.glsl']);
+    expect(decode(files.get('game/c.wgsl.glsl'))).toContain('_fs2p_location0');
+    expect(unused).toEqual(['b.glsl']);
+  });
 });

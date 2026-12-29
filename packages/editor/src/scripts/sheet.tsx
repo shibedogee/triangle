@@ -306,7 +306,7 @@ const matches = computed((): readonly Found[] => {
   if (words.length < 2) return [];
   const open = project.value!;
   const list: Found[] = [];
-  for (const path of open.paths.value.filter((each) => isScript(each) || each.endsWith('.wgsl'))) {
+  for (const path of open.paths.value.filter((each) => isScript(each) || /\.(wgsl|glsl)$/.test(each))) {
     const text = open.textDoc(path).value.value;
     let line = 1;
     let start = 0;

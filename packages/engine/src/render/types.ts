@@ -191,13 +191,16 @@ export interface ShaderTexture {
   readonly sampler: number;
 }
 
-/** A shader file: `fn apply(color: vec4f, uv: vec2f) -> vec4f` and its settings. */
+/** A shader file: a function `apply`, which gets a color and its place, and its settings. */
 export interface ShaderSource {
   /** For messages. */
   readonly name: string;
-  readonly wgsl: string;
-  /** For WebGL2, made from the WGSL by `@triangle/shaders`. */
+  /** The whole module for WebGPU. */
+  readonly wgsl: string | null;
+  /** The whole program for WebGL2. */
   readonly glsl: string | null;
+  /** What that calls its blocks and textures, by group and binding, if they don't have the names that naga gives them. */
+  readonly glNames?: Readonly<Record<number, Readonly<Record<number, string>>>>;
   readonly settings: readonly ShaderSetting[];
   /** Of all settings together, in steps of 4 bytes. */
   readonly size: number;

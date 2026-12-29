@@ -610,6 +610,38 @@ A script can make one without a scene file, and draw it when it wants to:
 The calls are the same in all three languages. In TypeScript, `find` can be null, so it needs a `!` behind it. The script
 editor offers the names of the textures in the scenes.
 
+## Shaders in GLSL
+
+A project whose graphics are "WebGL2 only" can have shaders that are written in GLSL by hand: new ones, whose files
+end in `.glsl`, or the GLSL that the editor made from a graph or from WGSL, with "Edit the GLSL". Scripts use both like
+any other shader. One that began as `glow.wgsl` keeps that name for them.
+
+    // shaders/glow.glsl
+    uniform float strength; // = 0.5 [0, 1]
+    uniform vec3 tint; // = #FFD24A
+    uniform sampler2D ramp;
+
+    vec4 apply(vec4 color, vec2 uv) {
+      return vec4(mix(color.rgb, texture(ramp, uv).rgb * tint, strength), color.a);
+    }
+
+    # in a script
+    @effects.add new ShaderEffect 'shaders/glow.glsl', { strength: 1, ramp: Assets.texture 'ramp.png' }
+
+- There is no `main`. `apply` gets the color of a pixel and returns its new one, and `picture(uv)` and `pictureSize()` do
+  the same as in WGSL.
+- The settings are uniforms: `float`, `vec2`, `vec3`, `vec4` or `sampler2D`, each by itself, without blocks or arrays. The
+  comment after one gives its usual value and its range. One called `time` counts the seconds.
+- When the project is switched to "Automatic" or "WebGPU only", the editor translates each of them to WGSL. If that
+  works, WebGL2 goes on with what you wrote, and WebGPU gets the translation. If not, the file is archived: it gets
+  `.archived` after its name, and the GLSL that is made from its WGSL takes its place. A shader that is only GLSL then
+  leaves the picture as it is, with the same settings, so that scripts go on. The editor lists all of that before it
+  switches, with the lines that WebGPU can't run, and brings the archived files back when the project is for WebGL2 only again.
+- WebGPU can't run a function that takes a `sampler2D`: use the texture by its name in the function. `isnan`, `isinf`
+  and `outerProduct` don't work there either.
+
+This is the same in TypeScript, JavaScript and CoffeeScript.
+
 ## Rules that hold everywhere
 
 - The world is in meters, x to the right and y down. Angles are radians, clockwise. Time is in
@@ -622,7 +654,7 @@ editor offers the names of the textures in the scenes.
 - Calls take x and y as two numbers. Options take `{ x, y }` or `[x, y]`.
 - Scripts never see objects of PixiJS, zvuk or Box2D, so each of them can be replaced.
 - Shaders are files, written once in WGSL. The editor makes the GLSL, so it can't be done while the
-  game runs.
+  game runs. A project for WebGL2 only can have shaders in GLSL too, see "Shaders in GLSL".
 - Incline is there without an import. Scripts can import other scripts of the project, its `.json` files, and modules
   from an `https://` address. They can't import npm packages by name.
 
@@ -781,6 +813,9 @@ Added with pixel art and camera textures, the same in all three languages:
 - `CameraDef.texture` and `CameraDef.layers` in files. `Camera.texture`, `textureFps`, `transparent` and `refreshTexture()`.
 - `Graphics.createCameraTexture(width, height)`, and the names `camera:…` for `Assets.texture` and wherever a file is named.
 - The project settings `rendering.pixelArt`, `rendering.snapToPixels` and `display.wholeScale`.
+
+Added with GLSL by hand, the same in all three languages: `ShaderEffect` and exposed fields of the type `'shader'` take
+files that end in `.glsl`.
 
 ## Notes for the engine
 

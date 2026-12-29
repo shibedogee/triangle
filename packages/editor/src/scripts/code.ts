@@ -12,7 +12,7 @@ import { coffeeScript } from './coffeescript.ts';
 import { API_COLORS, colors } from './colors.ts';
 import { askNow } from './language.ts';
 import type { Asked, Problem, Signature } from './protocol.ts';
-import { wgsl } from './wgsl.ts';
+import { glsl, wgsl } from './shading.ts';
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--well)', color: 'var(--text)' },
@@ -34,9 +34,13 @@ const theme = EditorView.theme({
   '.cm-hint .docs': { fontFamily: 'Inter, sans-serif', color: 'var(--muted)', marginTop: '5px' },
 }, { dark: true });
 
+/** One that was put away is in the same language as before. */
+const shaderIn = (path: string): Extension | null => ({ wgsl, glsl })[/\.(wgsl|glsl)(?:\.\d+)?(?:\.archived)?$/i.exec(path)?.[1]?.toLowerCase() ?? ''] ?? null;
+
 export function languageOf(path: string): Extension {
+  const shader = shaderIn(path);
+  if (shader !== null) return shader;
   if (path.endsWith('.coffee')) return coffeeScript;
-  if (path.endsWith('.wgsl')) return wgsl;
   if (path.endsWith('.md')) return EditorView.lineWrapping;
   return javascript({ typescript: path.endsWith('.ts') });
 }
@@ -178,7 +182,8 @@ export interface CodeOptions {
 
 /** Makes the state of a file: its text, its own undo, and what helps with its language. */
 export function codeState({ path, text, onChange, onCursor, extensions = [], readOnly = false }: CodeOptions): EditorState {
-  const isScript = !path.endsWith('.wgsl') && !readOnly;
+  const isShader = shaderIn(path) !== null;
+  const isScript = !isShader && !readOnly;
   return EditorState.create({
     doc: text,
     extensions: [
@@ -187,7 +192,7 @@ export function codeState({ path, text, onChange, onCursor, extensions = [], rea
         autocompletion({ override: [completeFor(path)], activateOnTyping: true, maxRenderedOptions: 80 }),
         hoverTooltip(async (_view, at) => { const found = await askNow('hover', path, at); return found === null ? null : { pos: found.from, end: found.to, above: true, create: () => ({ dom: hint(found.signature, found.docs) }) }; }, { hoverTime: 350 }),
         signatures(path), nameField,
-      ] : path.endsWith('.wgsl') ? autocompletion() : [],
+      ] : isShader ? autocompletion() : [],
       EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
         if (docChanged) onChange?.(state.doc.toString());
         if (docChanged || selectionSet) onCursor?.(state.selection.main.head);

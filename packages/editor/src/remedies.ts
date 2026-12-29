@@ -16,8 +16,11 @@ import { chooseFile } from './scene/fields.tsx';
 import { openTimeline, showAnimation } from './scene/timeline.ts';
 import type { Place as ScriptPlace } from './scripts/build.ts';
 import { goTo } from './scripts/goto.ts';
+import { archive, type Mistake, mistakeIn, putBack, shaderMistake, shaderOf } from './shader/by-hand.ts';
+import { switchGraphics } from './shader/switching.ts';
+import { rendererOf } from './project/graphics.ts';
 import { meant, meantFile } from './scripts/spelling.ts';
-import { helping, messageOf, openScene, project, type Remedy, revealed, revealedSetting, revealedText, scenePath, select, SolvableError, toast, workspace } from './state.ts';
+import { helping, messageOf, openScene, project, type Remedy, revealed, revealedText, scenePath, select, showSetting, SolvableError, toast, workspace } from './state.ts';
 
 /** What is known about an error apart from what it says itself. */
 export interface About {
@@ -57,13 +60,6 @@ function showText(open: OpenProject, path: string, at: number): Remedy {
 }
 
 const SETTINGS: Readonly<Record<string, string>> = { display: 'Display', rendering: 'Rendering', world: 'Physics', input: 'Input actions', layers: 'Layers' };
-
-function showSetting(part: string): void {
-  batch(() => {
-    workspace.value = 'Settings';
-    revealedSetting.value = part;
-  });
-}
 
 function showSpot(open: OpenProject, { file, node, steps }: Spot): Remedy {
   const [first, second, third] = steps.map(String);
@@ -132,6 +128,28 @@ function forMissing(open: OpenProject, path: string, usedIn: readonly string[]):
     const spot = usedIn[0] === undefined ? null : spotAt(open, Place.parse(usedIn[0]));
     if (spot?.node != null) found.push(...takeOut(open, { ...spot, steps: spot.steps.slice(0, 1) }));
   }
+  return found;
+}
+
+/** A shader that one of the graphics APIs doesn't take. What someone wrote in GLSL is never lost. */
+function forShader(open: OpenProject, { path, line, column, api }: Mistake & { readonly path: string }): Remedy[] {
+  const found: Remedy[] = [];
+  const shader = shaderOf(path);
+  const glsl = open.text(path);
+  // Where only an export or a test wants WebGPU, the project is fine as it is.
+  const isNeeded = api === 'webgl2' || rendererOf(open.settings.value.peek()) !== 'webgl2';
+  if (glsl !== null && isNeeded && (shader !== path || (api === 'webgpu' && path.endsWith('.glsl')))) {
+    const done = shader === path ? `${nameOf(path)} draws the picture as it is now` : `${nameOf(shader)} uses the GLSL that is made from its WGSL now`;
+    found.push({
+      label: shader === path ? 'Draw without the effect' : 'Use the generated GLSL', fixes: true,
+      run: async () => {
+        const to = await archive(open, path);
+        toast('good', done, `What was written is in ${nameOf(to)}.`, { label: 'Undo', run: () => putBack(open, to) });
+      },
+    });
+  }
+  if (glsl !== null && isNeeded && api === 'webgpu' && mistakeIn(path, glsl, ['webgl2']) === null) found.push({ label: 'Switch to WebGL2 only', fixes: true, run: async () => { await switchGraphics(open, 'webgl2'); } });
+  if (open.has(path)) found.push(line > 0 ? goToScript({ path, line, column }) : { label: `Open ${nameOf(path)}`, run: () => openFile(path) });
   return found;
 }
 
@@ -278,6 +296,9 @@ function solve(open: OpenProject | null, chain: readonly Error[], { place, node 
   if (open === null) return [];
   const built = chain.find((each) => each instanceof ScriptBuildError)?.problems.find(({ path }) => path !== '');
   if (built !== undefined) return [goToScript(built)];
+
+  const shader = shaderMistake(chain);
+  if (shader !== null) return forShader(open, shader);
 
   const found: Remedy[] = [];
   const loads = chain.filter((each) => each instanceof LoadError);

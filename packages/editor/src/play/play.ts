@@ -1,15 +1,15 @@
 /** Runs the open project in the editor's own page. */
 import { batch, effect, signal, type Signal } from '@preact/signals';
-import { shaderToGlsl } from '@triangle/shaders';
-import { init } from 'naga-wasm';
-import nagaUrl from 'naga-wasm/naga_bg.wasm?url';
 import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
-import { type GraphicsApi, missingApi, rendererOf, switchToAutomatic } from '../project/graphics.ts';
+import { apisOf, type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
 import type { OpenProject } from '../project/project.ts';
 import { type Action, beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
 import { troublesOf } from '../remedies.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
+import { archivesOf, drawsNothing, mistakeIn, shaderFile } from '../shader/by-hand.ts';
+import { startNaga } from '../shader/naga.ts';
+import { switchToAutomatic } from '../shader/switching.ts';
 import { build, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {
@@ -90,6 +90,18 @@ export function inspect(value: unknown, depth = 2): string {
   return `${kind === 'Object' || kind === '' ? '' : `${kind} `}{ ${entries.join(', ')} }`;
 }
 
+/** A shader that was put away leaves the picture as it is, so that nobody looks for the reason in the game. */
+async function logArchived(open: OpenProject): Promise<void> {
+  const shaders = open.filesOfKind('shader').filter((path) => drawsNothing(open, path) && open.usersOf(path).length > 0);
+  if (shaders.length === 0) return;
+  await startNaga();
+  for (const path of shaders) {
+    const [archived] = archivesOf(open, path) as [string];
+    const mistake = mistakeIn(archived, open.text(archived)!, apisOf(open.settings.value.peek()));
+    log('warn', `${path} draws the picture as it is. What was written in it is archived${mistake === null ? ', and would run now' : `: ${mistake.message}`}`, { path: archived, line: Math.max(mistake?.line ?? 1, 1), column: Math.max(mistake?.column ?? 1, 1) });
+  }
+}
+
 /** What a script writes, with its place. */
 const logValues = (level: LogLine['level'], values: readonly unknown[]): void => log(level, values.map((each) => inspect(each)).join(' '), places.ofError(new Error()));
 followConsole(logValues);
@@ -104,20 +116,11 @@ function reportError(error: unknown): void {
 
 // Starting and stopping
 
-let naga: Promise<unknown> | null = null;
-export const startNaga = (): Promise<unknown> => (naga ??= init({ module_or_path: nagaUrl }));
-
-/** The engine wants the GLSL of each shader beside it. Here it is made when it is asked for. */
+/** The engine wants what each shader needs beside it. Here that is made when it is asked for. */
 export async function fetchFor(open: OpenProject, url: string): Promise<Response> {
   const path = decodeURIComponent(new URL(url).pathname.slice(1));
-  if (!path.endsWith('.wgsl.glsl') || open.has(path)) return open.fetch(path);
-  return glslOf(open.text(path.slice(0, -'.glsl'.length)));
-}
-
-export async function glslOf(wgsl: string | null): Promise<Response> {
-  if (wgsl === null) return new Response(null, { status: 404 });
-  await startNaga();
-  return new Response(shaderToGlsl(wgsl));
+  if (/\.(wgsl|glsl)$/.test(path)) await startNaga();
+  return (await shaderFile(path, (each) => open.text(each), apisOf(open.settings.value.peek()))) ?? open.fetch(path);
 }
 
 /** Takes the scripts out of a scene or prefab, to see how its bodies move by themselves. */
@@ -158,6 +161,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     ({ places } = built);
     for (const { path, line, column, message } of built.warnings) log('warn', message, path === '' ? null : { path, line, column });
     logIgnored(built);
+    await logArchived(open);
     const host = await holderReady();
     // A canvas keeps the graphics API that it was used with first, so each start gets a new one.
     canvas = document.createElement('canvas');
@@ -204,11 +208,11 @@ export async function start(fromScene = false, physics = false): Promise<void> {
 }
 
 /** Starts what failed to start again, with any graphics API that the browser has if one was missing. */
-export function tryAgain(anyGraphics = false): Promise<void> {
+export async function tryAgain(anyGraphics = false): Promise<void> {
   const missing = failure.peek()?.missing ?? null;
   if (anyGraphics && missing !== null) {
+    if (!(await switchToAutomatic(project.peek()!, missing))) return;
     renderer.value = 'auto';
-    switchToAutomatic(project.peek()!, missing);
   }
   return start(...lastStart);
 }

@@ -32,11 +32,13 @@ const KINDS: Readonly<Record<string, FileKind>> = {
   json: 'json', tileset: 'json', tilemap: 'json', tmj: 'json', tsj: 'json',
   txt: 'text', csv: 'text', md: 'text', xml: 'text', svg: 'text',
   ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', fnt: 'bitmapFont',
-  wgsl: 'shader',
+  wgsl: 'shader', glsl: 'shader',
   mp3: 'sound', wav: 'sound', ogg: 'sound', m4a: 'sound', aac: 'sound', flac: 'sound', opus: 'sound', webm: 'sound',
 };
 
 export function kindOf(path: string): FileKind {
+  // What belongs to a shader is no other one: the GLSL beside its WGSL, by hand or made from it, and the WGSL beside its GLSL.
+  if (/\.(wgsl\.glsl|glsl\.wgsl)$/i.test(path)) return 'text';
   const ending = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '';
   return KINDS[ending] ?? 'bytes';
 }

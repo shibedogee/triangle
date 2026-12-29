@@ -1,5 +1,6 @@
 /** An open project: its files, what was changed in them, and undo. */
 import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
+import { isGenerated } from '@triangle/shaders';
 import { FileError, kindOf, Place, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
@@ -13,6 +14,9 @@ export const decode = (data: Uint8Array): string => new TextDecoder().decode(dat
 
 export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 export const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
+
+/** Whether a file beside a shader is what a build made from it. The engine takes it for written by hand if it is listed. */
+export const isMade = (path: string, text: (path: string) => string): boolean => /\.glsl\.wgsl$/i.test(path) || (/\.wgsl\.glsl$/i.test(path) && isGenerated(text(path)));
 
 /** A file that is open for editing. */
 export class Doc<T> {
@@ -257,9 +261,9 @@ export class OpenProject {
     return data === null ? new Response(null, { status: 404 }) : new Response(data);
   };
 
-  /** The project file as the game needs it, with the list of all files. */
+  /** The project file as the game needs it, with the list of all files that nobody made from others. */
   runnable(): ProjectFile {
-    return { ...this.settings.value.peek(), files: this.paths.peek().filter((path) => path !== PROJECT_FILE) };
+    return { ...this.settings.value.peek(), files: this.paths.peek().filter((path) => path !== PROJECT_FILE && !isMade(path, (each) => this.text(each)!)) };
   }
 
   filesOfKind(...kinds: readonly string[]): string[] {
@@ -373,6 +377,7 @@ export class OpenProject {
     const moved = new Map([[from, to]]);
     const sheet = from.replace(/\.[^.]+$/, '.sheet');
     if (kindOf(from) === 'texture' && this.has(sheet)) moved.set(sheet, to.replace(/\.[^.]+$/, '.sheet'));
+    for (const path of this.besideShader(from)) moved.set(path, to + path.slice(from.length));
     for (const path of moved.values()) if (this.#files.has(path)) throw new Error(`There is a file ${path} already`);
     const moves = new Moves(moved, paths);
     const named = paths.filter((path) => path !== from && kindOf(path) === 'script' && isQuotedIn(this.text(path)!, from, paths));
@@ -443,6 +448,12 @@ export class OpenProject {
         return text.includes(JSON.stringify(path));
       }
     });
+  }
+
+  /** What someone wrote in GLSL for a shader, and what was put away of it. */
+  besideShader(shader: string): string[] {
+    if (kindOf(shader) !== 'shader') return [];
+    return this.paths.peek().filter((path) => path.startsWith(`${shader}.`) && /^(\.glsl|(\.glsl)?(\.\d+)?\.archived)$/.test(path.slice(shader.length)));
   }
 
   /** Writes all changes to where the project is kept. */
