@@ -6,7 +6,8 @@ import { addFiles, filesOfDrop, openFile } from '../files.ts';
 import { AUTOMATIC, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
 import { active, addNode, attempt, editDef, poser, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
-import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
+import { Button, NumberField, Toggle, useSize } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
 import { changeArea } from './mesh-tool.ts';
@@ -35,16 +36,16 @@ export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
     <>
       <div class="tool" role="toolbar" aria-label="Scene tools">
         <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
-        {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }}>{label}</Button>)}
+        {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} icon={name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }} />)}
         <span class="grow" />
         <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
-        <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
+        <Button small flat icon="fit" aria-label="Fit" title="Show the selection, or everything (F)" onClick={() => stage.fit()} />
         <ScreenPicker title="Shows the frame of the camera and the user interface as on this screen" />
-        <Check value={settings.snap.value} onChange={(value) => { settings.snap.value = value; }} title="Places on a grid. Ctrl does the opposite while dragging">Snap</Check>
+        <Toggle icon="snap" label="Snap" value={settings.snap} title="Snap to a grid (S). Ctrl does the opposite while dragging" />
         <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
-        <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>
-        <Check value={settings.colliders.value} onChange={(value) => { settings.colliders.value = value; }} title="Alt+C">Colliders</Check>
-        <Check value={settings.lights.value} onChange={(value) => { settings.lights.value = value; }} title="Shows the scene with its lights">Lights</Check>
+        <Toggle icon="grid" label="Grid" value={settings.grid} title="Grid (G)" />
+        <Toggle icon="colliders" label="Colliders" value={settings.colliders} title="Colliders (Alt+C)" />
+        <Toggle icon="light" label="Lights" value={settings.lights} title="Shows the scene with its lights" />
       </div>
       {tool.value === 'bones' && scene.value !== null && <BoneSteps />}
     </>
@@ -163,7 +164,7 @@ export function Viewport({ open }: { open: OpenProject }) {
     >
       <div ref={host} style="position: absolute; inset: 0" />
       <Problems />
-      {isShown.value && <span class="badge" style={`left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value && !poser.resting.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{poser.resting.value ? 'At rest, without the animation' : `${isRecording.value ? '● ' : ''}${animationName.value} at ${time.value.toFixed(2)} s`}</span>}
+      {isShown.value && <span class="badge" style={`display: flex; gap: 6px; align-items: center; left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value && !poser.resting.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{isRecording.value && !poser.resting.value && <Icon name="record" size={12} />}{poser.resting.value ? 'At rest, without the animation' : `${animationName.value} at ${time.value.toFixed(2)} s`}</span>}
       <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
@@ -184,7 +185,7 @@ function BoneSteps() {
   return (
     <div class="steps">
       <div role="group" aria-label="Steps of the Bones tool">
-        {(Object.keys(STEPS) as BoneMode[]).map((each) => <Button key={each} small on={mode === each} title={`${STEPS[each][1]} (T goes to the next step)`} onClick={() => chooseBones(each)}>{STEPS[each][0]}</Button>)}
+        {(Object.keys(STEPS) as BoneMode[]).map((each) => <Button key={each} small icon={each} on={mode === each} title={`${STEPS[each][1]} (T goes to the next step)`} onClick={() => chooseBones(each)}>{STEPS[each][0]}</Button>)}
       </div>
       <span>{isEmpty ? 'There is no character here yet. Attach two pictures to each other first.' : STEPS[mode][2]}</span>
     </div>
@@ -200,11 +201,11 @@ function Problems() {
       <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{message}</span>
         {missing === null
           ? <span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span>
-          : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
+          : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" icon="fix" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
       </div>
     );
   }
-  if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
+  if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button icon="add" onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
   const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, message]) => ({ id, part, message })));
   if (problems.length === 0) return null;
   return (

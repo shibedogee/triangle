@@ -204,7 +204,7 @@ test('deleting asks once, says how many, and can be taken back for 30 days', asy
   await bar(page).getByRole('button', { name: 'Delete for good…' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete for good' }).click();
   await expect(cards(page)).toHaveCount(7);
-  await page.getByRole('button', { name: '‹ Back' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(cards(page)).toHaveCount(2);
   expect((await stored(page)).projects).toHaveLength(9);
   // The restored one still opens.

@@ -3,12 +3,13 @@ import type { ComponentChildren } from 'preact';
 import { isLiveTexture, kindOf, liveTextureName, type SheetFile, type SliceDef } from 'triangle/files';
 import type { ExposeOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
-import { type Field, fromShown, PARTS, toShown } from '../parts.ts';
+import { type Field, fromShown, toShown } from '../parts.ts';
 import { type LiveTexture, liveTexturesOf, pathOfTexture } from '../project/live-textures.ts';
 import { isEqual, nearName, pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { active, openScene, project, scene, scenePath, select } from '../state.ts';
 import { Button, Check, ColorField, NumberField, type Option, Row, Select, TextField } from '../ui/controls.tsx';
+import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { pick } from '../ui/overlays.tsx';
 import { Thumb } from '../panels/files.tsx';
 import { DRAG_FILE } from './viewport.tsx';
@@ -21,8 +22,8 @@ export function chooseFile(title: string, kinds: readonly string[], onChoose: (p
   const paths = project.peek()!.filesOfKind(...kinds);
   const cameras = live ? liveTexturesOf(project.peek()!, scenePath.peek()).filter(({ name }, index, all) => all.findIndex((each) => each.name === name) === index) : [];
   pick(title, [
-    ...paths.map((path) => ({ label: nameOf(path), about: path, run: () => onChoose(path) })),
-    ...cameras.map(({ name, width, height, path }) => ({ label: name, about: `What a camera of ${nameOf(path)} sees, ${width} × ${height} px`, key: 'camera', color: PARTS.camera.color, run: () => onChoose(pathOfTexture(name)) })),
+    ...paths.map((path) => ({ label: nameOf(path), icon: iconOfFile(path), about: path, run: () => onChoose(path) })),
+    ...cameras.map(({ name, width, height, path }) => ({ label: name, icon: 'camera-texture' as const, about: `What a camera of ${nameOf(path)} sees, ${width} × ${height} px`, key: 'camera', run: () => onChoose(pathOfTexture(name)) })),
   ], paths.length + cameras.length === 0 ? 'The project has no such file yet. Drop one into the file browser.' : undefined);
 }
 
@@ -38,10 +39,10 @@ function LiveField({ value, label, onChoose, onRemove }: { value: string; label:
   return (
     <>
       <button type="button" class={`field cut ${camera === undefined ? 'bad' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={camera === undefined ? `No camera draws on “${name}”` : `What ${camera.node.def.name} sees`} onClick={onChoose}>
-        <span style={`color: ${PARTS.camera.color}`}>◉</span><span class="cut">{name}</span>
+        <Icon name="camera-texture" /><span class="cut">{name}</span>
       </button>
-      {camera !== undefined && <Button small flat title="Show its camera" onClick={() => showCamera(camera)}>↗</Button>}
-      <Button small flat title="Take it out" onClick={onRemove}>✕</Button>
+      {camera !== undefined && <Button small flat icon="go-to" title="Show its camera" onClick={() => showCamera(camera)} />}
+      <Button small flat icon="close" title="Take it out" onClick={onRemove} />
     </>
   );
 }
@@ -54,10 +55,10 @@ export function FileField({ value, kinds, label, onChange, changed, live = false
       onDrop={(event) => { const path = event.dataTransfer?.getData(DRAG_FILE); if (path && kinds.includes(kindOf(path))) { event.preventDefault(); event.stopPropagation(); onChange(path); } }}>
       {live && value !== undefined && isLiveTexture(value) ? <LiveField value={value} label={label} onChoose={choose} onRemove={() => onChange(undefined)} /> : <>
         <button type="button" class={`field cut ${isMissing ? 'bad' : changed ? 'changed' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={isMissing ? `There is no file ${value}` : value} onClick={choose}>
-          {value !== undefined && kindOf(value) === 'texture' && !isMissing && <Thumb path={value} size={16} />}<span class="cut">{value === undefined ? <span class="mut">choose…</span> : nameOf(value)}</span>
+          {value !== undefined && !isMissing && <Thumb path={value} size={16} />}<span class="cut">{value === undefined ? <span class="mut">choose…</span> : nameOf(value)}</span>
         </button>
-        {value !== undefined && !isMissing && <Button small flat title="Open the file" onClick={() => openFile(value)}>↗</Button>}
-        {value !== undefined && <Button small flat title="Take it out" onClick={() => onChange(undefined)}>✕</Button>}
+        {value !== undefined && !isMissing && <Button small flat icon="go-to" title="Open the file" onClick={() => openFile(value)} />}
+        {value !== undefined && <Button small flat icon="close" title="Take it out" onClick={() => onChange(undefined)} />}
       </>}
     </div>
   );
@@ -90,7 +91,7 @@ function Ramp({ value, field, onChange }: { value: unknown; field: Field; onChan
   return (
     <>
       <Numbers value={isRange ? (value as number[]) : [one]} first={undefined} labels={isRange ? ['from', 'to'] : ['']} field={field} onChange={(next, key) => onChange(next === undefined ? undefined : isRange ? next : (next as number[])[0], key)} />
-      <Button small flat title={isRange ? 'One value' : 'From one value to another'} onClick={() => onChange(isRange ? one : [one, one], null)}>{isRange ? '−' : '⋯'}</Button>
+      <Button small icon="range" flat on={isRange} title={isRange ? 'One value' : 'From one value to another'} onClick={() => onChange(isRange ? one : [one, one], null)} />
     </>
   );
 }
@@ -101,7 +102,7 @@ function Colors({ value, field, onChange }: { value: unknown; field: Field; onCh
   return (
     <div style="display: flex; flex-wrap: wrap; gap: 4px; align-items: center">
       {colors.map((each, index) => <input key={index} type="color" class="color" aria-label={`${field.label} ${index + 1}`} value={each} title="Alt+click takes it out" onClick={(event) => { if (event.altKey && colors.length > 1) { event.preventDefault(); set(colors.toSpliced(index, 1), null); } }} onInput={(event) => set(colors.with(index, event.currentTarget.value.toUpperCase()), field.key)} />)}
-      <Button small flat title="Add a color" onClick={() => set([...colors, colors.at(-1)!], null)}>+</Button>
+      <Button small flat icon="add" title="Add a color" onClick={() => set([...colors, colors.at(-1)!], null)} />
     </div>
   );
 }
@@ -194,7 +195,7 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
         return row(<>
           <input type="color" class="color" aria-label={`${label}, color`} value={isColor ? shown : '#000000'} onInput={(event) => onChange(event.currentTarget.value.toUpperCase(), key)} />
           <FileField label={label} kinds={field.accept!} live={live} value={isColor || shown === null ? undefined : (shown as string | undefined)} onChange={(next) => onChange(next, null)} />
-          {isColor && <Button small flat title="Take it out" onClick={() => onChange(first === undefined ? undefined : null, null)}>✕</Button>}
+          {isColor && <Button small flat icon="close" title="Take it out" onClick={() => onChange(first === undefined ? undefined : null, null)} />}
         </>);
       }
       return row(<FileField label={label} changed={changed} kinds={field.accept!} live={live} value={shown as string | undefined} onChange={(next) => onChange(next, null)} />);

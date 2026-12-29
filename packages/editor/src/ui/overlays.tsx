@@ -7,9 +7,11 @@ import { nameOf } from '../project/project.ts';
 import { openFile } from '../files.ts';
 import { commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
 import { Button } from './controls.tsx';
+import { Icon, iconOfFile } from './icon.tsx';
+import type { IconName } from './icons.ts';
 
 export type MenuEntry =
-  | { readonly label: string; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
+  | { readonly label: string; readonly icon?: IconName | undefined; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
   | null;
 
 const menu = signal<{ readonly x: number; readonly y: number; readonly entries: readonly MenuEntry[]; readonly from: Element | null } | null>(null);
@@ -26,8 +28,8 @@ export function openMenu(at: { readonly x: number; readonly y: number } | Elemen
 export function forCommand(id: string, label?: string): MenuEntry {
   const command = commands.get(id);
   if (command === undefined) throw new Error(`There is no command ${id}`);
-  const { title, key, enabled } = command;
-  return { label: label ?? title.replace(/^[^:]*: /, ''), key, run: () => runCommand(id), disabled: !(enabled?.() ?? true) };
+  const { title, icon, key, enabled } = command;
+  return { label: label ?? title.replace(/^[^:]*: /, ''), icon, key, run: () => runCommand(id), disabled: !(enabled?.() ?? true) };
 }
 
 export function Menu() {
@@ -56,6 +58,8 @@ export function Menu() {
     const buttons = [...ref.current!.querySelectorAll<HTMLElement>('button:not(:disabled)')];
     buttons.at((buttons.indexOf(document.activeElement as HTMLElement) + by) % buttons.length)?.focus();
   };
+  // All words begin at the same place.
+  const [hasChecks, hasIcons] = [open.entries.some((each) => each?.checked !== undefined), open.entries.some((each) => each?.icon !== undefined || each?.color !== undefined)];
   return (
     <div ref={ref} class="menu" role="menu" onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => {
       if (event.key === 'ArrowDown') step(1);
@@ -66,8 +70,10 @@ export function Menu() {
       event.stopPropagation();
     }}>
       {open.entries.map((entry, index) => entry === null ? <hr key={index} /> : (
-        <button key={index} type="button" role="menuitem" class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
-          {entry.color && <span class="dot round" style={`background: ${entry.color}`} />}<span class="grow">{entry.checked === undefined ? '' : entry.checked ? '✓ ' : '   '}{entry.label}</span><span class="mono mut">{entry.key}</span>
+        <button key={index} type="button" {...(entry.checked === undefined ? { role: 'menuitem' } : { role: 'menuitemcheckbox', 'aria-checked': entry.checked })} class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
+          {hasChecks && <span class="spot">{entry.checked && <Icon name="check" />}</span>}
+          {hasIcons && <span class="spot">{entry.icon ? <Icon name={entry.icon} /> : entry.color && <span class="dot round" style={`background: ${entry.color}`} />}</span>}
+          <span class="grow">{entry.label}</span><span class="mono mut">{entry.key}</span>
         </button>
       ))}
     </div>
@@ -140,15 +146,15 @@ export function Modal({ title, buttons, onClose, onSubmit, focus = 'input', widt
 }
 
 export function Toasts() {
-  const colors = { good: 'var(--good)', info: 'var(--select)', warn: 'var(--accent)', bad: 'var(--bad)' };
+  const icons = { good: 'saved', info: 'info', warn: 'warning', bad: 'error' } as const;
   return (
     <div class="toasts" role="status">
       {toasts.value.map(({ id, kind, title, text, action }) => (
         <div key={id} class="toast">
-          <span class="dot round" style={`margin-top: 4px; background: ${colors[kind]}`} />
+          <Icon name={icons[kind]} />
           <span class="grow"><b>{title}</b>{text && <><br /><span class="mut">{text}</span></>}</span>
           {action && <button type="button" onClick={() => { dropToast(id); action.run(); }}>{action.label}</button>}
-          <button type="button" aria-label="Close" class="mut" style="color: var(--muted)" onClick={() => dropToast(id)}>✕</button>
+          <button type="button" aria-label="Close" class="mut" onClick={() => dropToast(id)}><Icon name="close" /></button>
         </div>
       ))}
     </div>
@@ -161,7 +167,7 @@ export interface Choice {
   readonly label: string;
   readonly about?: string | undefined;
   readonly key?: string | undefined;
-  readonly color?: string;
+  readonly icon?: IconName | undefined;
   readonly group?: string;
   readonly run: () => void;
 }
@@ -180,10 +186,10 @@ export function openPalette(start: string): void {
     title: 'Command palette', start, foot: 'Type ">" for commands, or a file name to open a file.',
     list: (text) => {
       if (text.startsWith('>')) {
-        return [...commands.values()].filter(({ title, enabled }) => matches(text.slice(1).trim(), title) && (enabled?.() ?? true)).map(({ id, title, key }) => ({ label: title, key, run: () => runCommand(id) }));
+        return [...commands.values()].filter(({ title, enabled }) => matches(text.slice(1).trim(), title) && (enabled?.() ?? true)).map(({ id, title, icon, key }) => ({ label: title, icon, key, run: () => runCommand(id) }));
       }
       const paths = project.value?.paths.value ?? [];
-      return paths.filter((path) => matches(text, path)).slice(0, 80).map((path) => ({ label: nameOf(path), about: path, key: kindOf(path), run: () => openFile(path) }));
+      return paths.filter((path) => matches(text, path)).slice(0, 80).map((path) => ({ label: nameOf(path), about: path, icon: iconOfFile(path), key: kindOf(path), run: () => openFile(path) }));
     },
   };
 }
@@ -199,6 +205,7 @@ function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value
   const field = useRef<HTMLInputElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const found = list(text);
+  const hasIcons = found.some(({ icon }) => icon !== undefined);
   useLayoutEffect(() => field.current!.focus(), []);
   useEffect(() => rows.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }), [at]);
   const close = (): void => void (picker.value = null);
@@ -224,7 +231,7 @@ function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value
             <div key={index}>
               {each.group !== undefined && each.group !== found[index - 1]?.group && <div class="group">{each.group}</div>}
               <div class={`choice ${index === at ? 'selected' : ''}`} role="option" aria-selected={index === at} onPointerMove={() => setAt(index)} onClick={() => choose(each)}>
-                {each.color && <span class="dot" style={`background: ${each.color}`} />}<span>{each.label}</span><span class="grow mut cut">{each.about}</span><span class="mono mut">{each.key}</span>
+                {hasIcons && <span class="spot">{each.icon && <Icon name={each.icon} />}</span>}<span>{each.label}</span><span class="grow mut cut">{each.about}</span><span class="mono mut">{each.key}</span>
               </div>
             </div>
           ))}

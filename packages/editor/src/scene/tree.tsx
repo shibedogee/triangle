@@ -5,6 +5,7 @@ import { changeNode, contains, type EditNode, findNode, findParent, keepNames, w
 import { typeOf } from '../parts.ts';
 import { editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection, written } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { DRAG_FILE, openNodeMenu, placeFile } from './viewport.tsx';
 import { stage } from './stage.ts';
 
@@ -63,7 +64,7 @@ export function SceneTree() {
   return (
     <>
       <div class="head"><span class="grow">{model?.kind === 'prefab' ? 'Prefab' : 'Scene'}</span>
-        <Button small flat title="Add a node (Ctrl+Shift+A)" disabled={model === null} onClick={() => runCommand('node.add')}>+ Add</Button></div>
+        <Button small flat icon="add" title="Add a node (Ctrl+Shift+A)" disabled={model === null} onClick={() => runCommand('node.add')}>Add</Button></div>
       <div style="padding: 8px 10px 4px"><input class="field" type="search" placeholder="Filter by name, type or #tag" aria-label="Filter nodes" value={filter.value} onInput={(event) => { filter.value = event.currentTarget.value; }} /></div>
       <div
         ref={list} class="scroll tree" role="tree" aria-label="Nodes" aria-multiselectable="true" tabIndex={0}
@@ -101,7 +102,7 @@ export function SceneTree() {
 
 function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: readonly { node: EditNode }[] }) {
   const { id, def, children } = node;
-  const { label, color } = typeOf(def);
+  const { label, icon } = typeOf(def);
   const where = target.value?.id === id ? target.value.where : '';
   const isLocked = stage.locked.value.has(id);
   const isHidden = def.visible === false;
@@ -152,14 +153,15 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
         dragged = [];
       }}
     >
-      {children.length > 0 ? <button type="button" class="caret" tabIndex={-1} aria-label={folded.value.has(id) ? 'Unfold' : 'Fold'} onClick={() => { folded.value = toggled(folded.value, id); }}>{folded.value.has(id) ? '▸' : '▾'}</button> : <span class="caret" />}
-      <span class="dot" style={`background: ${color}`} title={label} />
+      {children.length > 0 ? <button type="button" class="caret" tabIndex={-1} aria-label={folded.value.has(id) ? 'Unfold' : 'Fold'} onClick={() => { folded.value = toggled(folded.value, id); }}><Icon name={folded.value.has(id) ? 'fold' : 'unfold'} /></button> : <span class="caret" />}
+      <Icon name={icon} label={label} />
       {renaming.value === id
         ? <input class="field" style="height: 20px" aria-label="Name" value={def.name} ref={(field) => { if (field && document.activeElement !== field) { field.focus(); field.select(); } }}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter') rename(id, event.currentTarget.value); if (event.key === 'Escape') { event.currentTarget.value = def.name; renaming.value = null; } }} onBlur={(event) => { if (renaming.value === id) rename(id, event.currentTarget.value); }} />
-        : <span class="cut grow">{def.name}{def.script && <span class="mut small" title={def.script.file}> ƒ</span>}{(def.tags ?? []).map((tag) => <span key={tag} class="mut small"> #{tag}</span>)}</span>}
-      <button type="button" tabIndex={-1} class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock against clicks in the picture'} onClick={() => { stage.locked.value = toggled(stage.locked.value, id); }}>{isLocked ? '🔒' : '🔓'}</button>
-      <button type="button" tabIndex={-1} class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide (also in the game)'} onClick={() => setVisible([id], isHidden)}>{isHidden ? '○' : '●'}</button>
+        : <span class="cut grow">{def.name}{(def.tags ?? []).map((tag) => <span key={tag} class="mut small"> #{tag}</span>)}</span>}
+      {def.script && icon !== 'node-script' && <Icon name="node-script" size={12} label={def.script.file} />}
+      <button type="button" tabIndex={-1} class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock against clicks in the picture'} onClick={() => { stage.locked.value = toggled(stage.locked.value, id); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
+      <button type="button" tabIndex={-1} class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide (also in the game)'} onClick={() => setVisible([id], isHidden)}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button>
     </div>
   );
 }
@@ -171,14 +173,14 @@ function Layers() {
   for (const { node } of walk(written.value?.nodes ?? [])) if (node.def.layer !== undefined) counts.set(node.def.layer, (counts.get(node.def.layer) ?? 0) + 1);
   return (
     <div style="flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding-bottom: 6px">
-      <div class="head" style="border: 0"><span class="grow">Layers</span><span class="mut small">only here</span></div>
+      <div class="head" style="border: 0"><Icon name="layers" /><span class="grow">Layers</span><span class="mut small">only here</span></div>
       {layers.toSorted((a, b) => b.z - a.z).map(({ name, z }) => {
         const [isHidden, isLocked] = [stage.hiddenLayers.value.has(name), stage.locked.value.has(`layer ${name}`)];
         return (
           <div key={name} class={`item ${isHidden ? 'off' : ''}`}>
             <span class="grow cut">{name}</span><span class="mut mono small">{counts.get(name) ?? 0} · z {z}</span>
-            <button type="button" class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock'} onClick={() => { stage.locked.value = toggled(stage.locked.value, `layer ${name}`); }}>{isLocked ? '🔒' : '🔓'}</button>
-            <button type="button" class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide in the editor'} onClick={() => { stage.hiddenLayers.value = toggled(stage.hiddenLayers.value, name); }}>{isHidden ? '○' : '●'}</button>
+            <button type="button" class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock'} onClick={() => { stage.locked.value = toggled(stage.locked.value, `layer ${name}`); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
+            <button type="button" class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide in the editor'} onClick={() => { stage.hiddenLayers.value = toggled(stage.hiddenLayers.value, name); }}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button>
           </div>
         );
       })}

@@ -6,13 +6,14 @@ import { walk } from '../project/nodes.ts';
 import { start } from '../play/play.ts';
 import { categories, FieldRow } from '../scene/fields.tsx';
 import { shapesFor } from '../scene/fit.ts';
-import { Inspector, Section, Shapes } from '../scene/inspector.tsx';
+import { Inspector, KIND_LIST, Section, Shapes } from '../scene/inspector.tsx';
 import { elementOf, expandedDef } from '../scene/prefabs.ts';
 import { stage } from '../scene/stage.ts';
 import { type Shape, shapeIndex, tool } from '../scene/tools.ts';
 import { Toolbar } from '../scene/viewport.tsx';
 import { active, editDef, editEverywhere, project, scene, scenePath, select, selection, setPartKey } from '../state.ts';
 import { Button, NumberField, Row } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 
 const TYPES = { dynamic: 'var(--good)', static: 'var(--muted)', kinematic: 'var(--accent)' } as const;
@@ -30,7 +31,7 @@ export function PhysicsLeft() {
           const type = def.body?.type ?? 'dynamic';
           return (
             <div key={node.id} class={`item ${selection.value.includes(node.id) ? 'selected' : ''}`} role="button" tabIndex={0} onClick={(event) => { shapeIndex.value = 0; select([node.id], event.shiftKey || event.ctrlKey); }} onDblClick={() => stage.fit()} onKeyDown={(event) => { if (event.key === 'Enter') select([node.id]); }}>
-              <span class="dot" style={`background: ${def.body === undefined ? 'var(--select)' : TYPES[type]}`} /><span class="grow cut">{def.name}</span><span class="mut">{def.body === undefined ? (def.mover ? 'mover' : 'tiles') : type}</span>
+              <span class="spot" style={def.body === undefined ? '' : `--tint: ${TYPES[type]}`}><Icon name={def.body === undefined ? (def.mover ? 'mover' : 'tilemap') : type === 'static' ? 'wall' : 'body'} /></span><span class="grow cut">{def.name}</span><span class="mut">{def.body === undefined ? (def.mover ? 'mover' : 'tiles') : type}</span>
             </div>
           );
         })}
@@ -93,8 +94,6 @@ function Matrix() {
   );
 }
 
-const SHAPES = [['box', 'Box'], ['circle', 'Circle'], ['capsule', 'Capsule'], ['polygon', 'Polygon'], ['chain', 'Chain']] as const;
-
 export function PhysicsBar() {
   const node = active.value;
   const add = (kind: string): void => {
@@ -109,9 +108,9 @@ export function PhysicsBar() {
       <Toolbar tools={[['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E']]} />
       <div class="tool">
         <span class="mut">{node === null ? 'Select a node to give it shapes' : `Add to ${node.def.name}:`}</span>
-        {SHAPES.map(([kind, label]) => <Button key={kind} small disabled={node === null || elementOf(node) !== null || node.def.prefab !== undefined} onClick={() => add(kind)}>{label}</Button>)}
+        {KIND_LIST.map(([kind, label]) => <Button key={kind} small icon={`shape-${kind}`} disabled={node === null || elementOf(node) !== null || node.def.prefab !== undefined} onClick={() => add(kind)}>{label}</Button>)}
         <span class="grow" />
-        <Button small kind="primary" title="Runs the scene without its scripts" onClick={() => void start(true, true)} disabled={scenePath.value?.endsWith('.scene') !== true}>▶ Try without scripts</Button>
+        <Button small kind="primary" icon="play" title="Runs the scene without its scripts" onClick={() => void start(true, true)} disabled={scenePath.value?.endsWith('.scene') !== true}>Try without scripts</Button>
       </div>
     </>
   );
@@ -126,18 +125,18 @@ export function PhysicsRight() {
   const own = body as unknown as Readonly<Record<string, unknown>> | undefined;
   return (
     <>
-      <div class="head"><span class="grow">{def.name}</span><Button small flat onClick={() => select([])}>World</Button></div>
+      <div class="head"><span class="grow">{def.name}</span><Button small flat icon="settings" onClick={() => select([])}>World</Button></div>
       <div class="scroll" style="padding-bottom: 40px">
         {own !== undefined && (
           <>
-            <Section name="body only" title="Body" color="#5BD68A" onMenu={(button) => openMenu(button, [{ label: 'Remove the body', danger: true, run: () => editDef(id, 'Remove body', ({ body: _body, ...rest }) => rest) }])}>
+            <Section name="body only" title="Body" icon="body" onMenu={(button) => openMenu(button, [{ label: 'Remove the body', icon: 'delete', danger: true, run: () => editDef(id, 'Remove body', ({ body: _body, ...rest }) => rest) }])}>
               {PARTS.body.fields.map((field) => <FieldRow key={field.key} field={field} value={own[field.key]} onChange={(value, key) => setPartKey(id, 'body', field.key, value, key && `body.${key}`)} />)}
               <Mass shapes={body!.shapes} />
             </Section>
-            <Section name="shapes only" title="Shapes" color="#5BD68A"><Shapes node={node} body={body!} /></Section>
+            <Section name="shapes only" title="Shapes" icon="colliders"><Shapes node={node} body={body!} /></Section>
           </>
         )}
-        {mover !== undefined && <Section name="mover only" title="Mover" color="#5BD68A">{PARTS.mover.fields.map((field) => <FieldRow key={field.key} field={field} value={(mover as Record<string, unknown>)[field.key]} onChange={(value, key) => setPartKey(id, 'mover', field.key, value, key && `mover.${key}`)} />)}</Section>}
+        {mover !== undefined && <Section name="mover only" title="Mover" icon="mover">{PARTS.mover.fields.map((field) => <FieldRow key={field.key} field={field} value={(mover as Record<string, unknown>)[field.key]} onChange={(value, key) => setPartKey(id, 'mover', field.key, value, key && `mover.${key}`)} />)}</Section>}
         <div style="padding: 10px 12px; color: var(--muted)">Joints are made by scripts, with <span class="mono">Physics.join(…)</span>.</div>
       </div>
     </>

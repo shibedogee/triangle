@@ -2,7 +2,7 @@
 import { batch, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { durationOf, Easing, kindOfTrack, type TimelineAnimation, type TimelineEvent, type TimelineTrack, type TimelineValue } from 'triangle/editor';
-import { type Field, PARTS } from '../parts.ts';
+import { type Field, PARTS, typeOf } from '../parts.ts';
 import { type EditNode, findNode, freeName, isEqual, nearName, walk } from '../project/nodes.ts';
 import { active, askName, editDef, kept, project, select, written } from '../state.ts';
 import { exposedOf } from '../scripts/build.ts';
@@ -14,6 +14,7 @@ import {
   setAnimation, setAnimations, showAnimation, snapped, snapStep, targetOf, time, togglePlay, valueNow, wholeDef, withCopiedKeys, withMovedKeys, withTrackKey, withoutKeys,
 } from '../scene/timeline.ts';
 import { Button, Empty, NumberField, Row, Select, TextField, useSize } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 
 const NAMES = 190;
@@ -28,7 +29,7 @@ export function TimelineDock() {
     return (
       <Empty title={inherited === undefined ? 'No timeline' : 'The timeline is in the prefab'}>
         <span>{inherited !== undefined ? 'Open the prefab to change its animations.' : node === null ? 'Select a node to animate it and those below it.' : 'A timeline changes places, colors, texts and more over time, of this node and of others.'}</span>
-        {node !== null && inherited === undefined && <Button kind="primary" onClick={() => { editDef(node.id, 'Add Timeline', (def) => ({ ...def, timeline: {} })); void newAnimation(); }}>Give {node.def.name} a timeline</Button>}
+        {node !== null && inherited === undefined && <Button kind="primary" icon="timeline" onClick={() => { editDef(node.id, 'Add Timeline', (def) => ({ ...def, timeline: {} })); void newAnimation(); }}>Give {node.def.name} a timeline</Button>}
       </Empty>
     );
   }
@@ -36,7 +37,7 @@ export function TimelineDock() {
     <div style="display: flex; flex: 1; min-height: 0">
       <div style="flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column">
         <Toolbar />
-        {animation.value === null ? <Empty title="No animations"><span>Animations change properties of {owner.value.def.name} and of other nodes over time.</span><Button kind="primary" onClick={() => void newAnimation()}>+ Animation</Button></Empty> : <Lanes animation={animation.value} />}
+        {animation.value === null ? <Empty title="No animations"><span>Animations change properties of {owner.value.def.name} and of other nodes over time.</span><Button icon="add" kind="primary" onClick={() => void newAnimation()}>Animation</Button></Empty> : <Lanes animation={animation.value} />}
       </div>
       {animation.value !== null && <ChosenKey animation={animation.value} />}
     </div>
@@ -60,16 +61,16 @@ function Toolbar() {
   const starts = owner.value!.def.timeline!.autoplay;
   const more = (button: Element): void => openMenu(button, [
     { label: 'Starts by itself', checked: starts === name, run: () => setAutoplay(starts === name ? undefined : name!) },
-    { label: 'Rename…', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
+    { label: 'Rename…', icon: 'rename', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
       if (next === null || next === name) return;
       batch(() => {
         editDef(owner.peek()!.id, 'Rename animation', (def) => ({ ...def, timeline: { ...def.timeline, ...(starts === name && { autoplay: next }), animations: Object.fromEntries(Object.entries(def.timeline!.animations!).map(([each, value]) => [each === name ? next : each, value])) } }));
         showAnimation(next);
       });
     }) },
-    { label: 'Duplicate', run: () => { const next = freeName(name!, Object.keys(animations.peek())); setAnimations('Duplicate animation', (all) => ({ ...all, [next]: all[name!]! })); showAnimation(next); } },
+    { label: 'Duplicate', icon: 'duplicate', run: () => { const next = freeName(name!, Object.keys(animations.peek())); setAnimations('Duplicate animation', (all) => ({ ...all, [next]: all[name!]! })); showAnimation(next); } },
     null,
-    { label: 'Delete', danger: true, run: () => batch(() => {
+    { label: 'Delete', icon: 'delete', danger: true, run: () => batch(() => {
       if (starts === name) setAutoplay(undefined);
       setAnimations('Delete animation', (all) => { const { [name!]: _old, ...others } = all; return others; });
     }) },
@@ -79,23 +80,23 @@ function Toolbar() {
     <div class="row" style="flex: none; padding: 4px 10px; flex-wrap: wrap; border-bottom: 1px solid var(--line)">
       <span class="cut mut" style="max-width: 120px"><a title="Select the node with this timeline" onClick={() => select([owner.peek()!.id])}>{owner.value!.def.name}</a></span>
       {name !== null && <span style="width: 120px"><Select label="Animation of the timeline" value={name} options={Object.keys(animations.value)} onChange={showAnimation} /></span>}
-      {name !== null && <Button small flat title="New animation" onClick={() => void newAnimation()}>+</Button>}
+      {name !== null && <Button small flat icon="add" title="New animation" onClick={() => void newAnimation()} />}
       {shown !== null && (
         <>
-          <Button small flat title="More about this animation" onClick={(event) => more(event.currentTarget)}>⋯</Button>
-          <Button small flat title="Back to the start" onClick={() => batch(() => { isPlaying.value = false; time.value = 0; })}>⏮</Button>
-          <Button small on={isPlaying.value} title="Play it here (Space in the timeline)" onClick={togglePlay}>{isPlaying.value ? 'Pause' : 'Play'}</Button>
+          <Button small flat icon="more" title="More about this animation" onClick={(event) => more(event.currentTarget)} />
+          <Button small flat icon="to-start" title="Back to the start" onClick={() => batch(() => { isPlaying.value = false; time.value = 0; })} />
+          <Button small icon={isPlaying.value ? 'pause' : 'play'} on={isPlaying.value} title="Play it here (Space in the timeline)" onClick={togglePlay}>{isPlaying.value ? 'Pause' : 'Play'}</Button>
           <span style="width: 64px"><NumberField label="Time" unit="s" step={0.05} min={0} value={time.value} onChange={(value) => batch(() => { isPlaying.value = false; time.value = Math.min(value ?? 0, length); })} /></span>
           <span class="mut">of</span>
           <span style="width: 64px"><NumberField label="Duration" unit="s" step={0.1} min={0.01} value={length} onChange={(value, dragging) => setAnimation('Change duration', (each) => { const { duration: _old, ...rest } = each; return value === null ? rest : { ...rest, duration: value }; }, dragging ? 'timeline.duration' : null)} /></span>
           <span style="width: 96px"><Select label="At the end" value={String(shown.loop ?? false)} options={[{ value: 'false', label: 'Stops' }, { value: 'true', label: 'Starts over' }, { value: 'pingPong', label: 'Goes back' }]} onChange={(value) => setAnimation('Change loop', (each) => { const { loop: _old, ...rest } = each; return value === 'false' ? rest : { ...rest, loop: value === 'pingPong' ? value : true }; })} /></span>
-          <Button small on={isRecording.value} title="Each change in the scene and the inspector makes a key at the playhead, also for what has no track yet" onClick={() => { isRecording.value = !isRecording.value; }}><span style="color: var(--bad)">●</span> Record</Button>
-          <Button small onClick={() => void chooseTrack()}>+ Track</Button>
+          <Button small icon="record" on={isRecording.value} title="Each change in the scene and the inspector makes a key at the playhead, also for what has no track yet" onClick={() => { isRecording.value = !isRecording.value; }}>Record</Button>
+          <Button small icon="add" onClick={() => void chooseTrack()}>Track</Button>
           <span class="grow" />
           <span class="row" style="padding: 0; flex: none">
             <span class="mut">Snap</span><span style="width: 58px"><NumberField label="Snap keys to" unit="s" step={0.01} min={0} value={snapStep.value} onChange={(value) => { snapStep.value = value ?? 0; }} /></span>
-            <Button small flat title="Show more of it" disabled={zoom.value <= 1} onClick={() => { zoom.value = Math.max(zoom.value / 1.5, 1); }}>−</Button>
-            <Button small flat title="Look closer (Ctrl+wheel)" onClick={() => { zoom.value = Math.min(zoom.value * 1.5, 40); }}>+</Button>
+            <Button small flat icon="zoom-out" title="Show more of it" disabled={zoom.value <= 1} onClick={() => { zoom.value = Math.max(zoom.value / 1.5, 1); }} />
+            <Button small flat icon="zoom-in" title="Look closer (Ctrl+wheel)" onClick={() => { zoom.value = Math.min(zoom.value * 1.5, 40); }} />
           </span>
         </>
       )}
@@ -114,7 +115,7 @@ async function chooseTrack(): Promise<void> {
     const known = animatables(whole).filter(({ property }) => !has(property)).flatMap((what): Choice[] => {
       const value = readValue(what, node.def, inheritedDef(node));
       const { part, field: { label } } = what;
-      return value === undefined ? [] : [{ label, about: part === null ? node.def.name : `${PARTS[part].label} of ${node.def.name}`, color: part === null ? '#9AA1B2' : PARTS[part].color, group, run: () => addKey(node.id, what, value) }];
+      return value === undefined ? [] : [{ label, icon: part === null ? 'node' : PARTS[part].icon, about: part === null ? node.def.name : `${PARTS[part].label} of ${node.def.name}`, group, run: () => addKey(node.id, what, value) }];
     });
     const file = whole.script?.file;
     const fields = file === undefined ? [] : await exposedOf(file).catch(() => []);
@@ -123,11 +124,11 @@ async function chooseTrack(): Promise<void> {
       const value = read(whole.script!.props?.[name]) ?? first;
       const isPlain = ['number', 'string', 'boolean'].includes(typeof value) || (Array.isArray(value) && value.length === 2);
       if (has(name) || !isPlain || ['file', 'node', 'font', 'animation'].includes(field.kind)) return [];
-      return [{ label: field.label, about: `Script of ${node.def.name}`, color: '#4CC9F0', group, run: () => addKey(node.id, { property: name, part: null, key: name, field }, value as TimelineValue) }];
+      return [{ label: field.label, icon: 'node-script', about: `Script of ${node.def.name}`, group, run: () => addKey(node.id, { property: name, part: null, key: name, field }, value as TimelineValue) }];
     });
     return [...known, ...own];
   }));
-  pick('Property to animate', [...lists.flat(), { label: 'Another property…', about: 'By the name that scripts have for it', color: '#9AA1B2', group: 'Anything else', run: () => void otherTrack() }]);
+  pick('Property to animate', [...lists.flat(), { label: 'Another property…', icon: 'rename', about: 'By the name that scripts have for it', group: 'Anything else', run: () => void otherTrack() }]);
 }
 
 /** For what the editor has no list of. */
@@ -190,8 +191,8 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
     chosen.value = [{ track: EVENTS, time: at }];
   });
   const eventMenu = (at: { x: number; y: number } | Element, seconds: number): void => openMenu(at, [
-    { label: 'Play a sound…', run: () => chooseFile('Sound', ['sound'], (play) => addEvent(seconds, { play })) },
-    { label: 'Call a method of the script', run: () => addEvent(seconds, { call: 'onStep' }) }, { label: 'Tell listeners', run: () => addEvent(seconds, { event: 'step' }) },
+    { label: 'Play a sound…', icon: 'audio', run: () => chooseFile('Sound', ['sound'], (play) => addEvent(seconds, { play })) },
+    { label: 'Call a method of the script', icon: 'script', run: () => addEvent(seconds, { call: 'onStep' }) }, { label: 'Tell listeners', icon: 'event', run: () => addEvent(seconds, { event: 'step' }) },
   ]);
   /** What the mouse does between the keys of a lane. */
   const lane = (onNew: (seconds: number, event: MouseEvent) => void) => ({
@@ -229,7 +230,7 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
             </div>
           </div>
           <div class={`lane ${chosen.value.some(({ track }) => track === EVENTS) ? 'selected' : ''}`}>
-            <span class="name mut"><span class="grow">Events</span><Button small flat title="Add an event at the playhead" onClick={(event) => eventMenu(event.currentTarget, snapped(time.peek()))}>+</Button></span>
+            <span class="name mut"><Icon name="event" size={14} /><span class="grow">Events</span><Button small flat icon="add" title="Add an event at the playhead" onClick={(event) => eventMenu(event.currentTarget, snapped(time.peek()))} /></span>
             <div {...lane((at, event) => eventMenu({ x: event.clientX, y: event.clientY }, at))}>{[...new Set((shown.events ?? []).map((event) => event.time))].map((at) => <Key key={at} track={EVENTS} at={at} left={x(at)} scale={scale} />)}</div>
           </div>
           {shown.tracks.map((track, index) => {
@@ -240,12 +241,12 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
               <div key={`${track.node}:${track.property}`} class={`lane ${chosen.value.some((each) => each.track === index) ? 'selected' : ''}`}>
                 <span class="name" title={node === null ? `There is no node ${track.node}` : `${track.node ?? node.def.name}: ${track.property}`}>
                   <a class="cut grow" style={node === null ? 'color: var(--bad-text)' : 'color: inherit'} onClick={() => { if (node !== null) select([node.id]); }}><span class="mut">{node === null ? `${track.node}?` : node.def.name}</span> {label}</a>
-                  <button type="button" class={`key-mark ${isAt ? 'on' : ''}`} aria-label={`Key for ${label} of ${track.node ?? from.def.name}`} title={isAt ? 'Take this key out' : 'Key at the playhead'} onClick={() => setAnimation(isAt ? 'Remove key' : 'Add key', (each) => (isAt ? withoutKeys(each, [{ track: index, time: time.peek() }]) : { ...each, tracks: each.tracks.with(index, withTrackKey(track, time.peek(), valueNow(track, time.peek()))) }))}>{isAt ? '◆' : '◇'}</button>
-                  <Button small flat title="More about this track" onClick={(event) => openMenu(event.currentTarget, [
-                    { label: 'Choose all keys', run: () => { chosen.value = track.keys.map((key) => ({ track: index, time: key.time })); } },
-                    { label: 'Another node…', run: () => pick('Node to animate', [...walk(nodes)].map(({ node: each }) => ({ label: each.def.name, about: each.id === from.id ? 'The node with the timeline' : '', run: () => setAnimation('Change node of track', (all) => ({ ...all, tracks: all.tracks.with(index, retarget(track, each, from)) })) }))) },
-                    null, { label: 'Delete the track', danger: true, run: () => batch(() => { chosen.value = []; setAnimation('Delete track', (each) => ({ ...each, tracks: each.tracks.toSpliced(index, 1) })); }) },
-                  ])}>⋯</Button>
+                  <button type="button" class={`key-mark ${isAt ? 'on' : ''}`} aria-label={`Key for ${label} of ${track.node ?? from.def.name}`} title={isAt ? 'Take this key out' : 'Key at the playhead'} onClick={() => setAnimation(isAt ? 'Remove key' : 'Add key', (each) => (isAt ? withoutKeys(each, [{ track: index, time: time.peek() }]) : { ...each, tracks: each.tracks.with(index, withTrackKey(track, time.peek(), valueNow(track, time.peek()))) }))}><Icon name={isAt ? 'key' : 'key-empty'} size={14} /></button>
+                  <Button small flat icon="more" title="More about this track" onClick={(event) => openMenu(event.currentTarget, [
+                    { label: 'Choose all keys', icon: 'select-all', run: () => { chosen.value = track.keys.map((key) => ({ track: index, time: key.time })); } },
+                    { label: 'Another node…', icon: 'node', run: () => pick('Node to animate', [...walk(nodes)].map(({ node: each }) => ({ label: each.def.name, icon: typeOf(each.def).icon, about: each.id === from.id ? 'The node with the timeline' : '', run: () => setAnimation('Change node of track', (all) => ({ ...all, tracks: all.tracks.with(index, retarget(track, each, from)) })) }))) },
+                    null, { label: 'Delete the track', icon: 'delete', danger: true, run: () => batch(() => { chosen.value = []; setAnimation('Delete track', (each) => ({ ...each, tracks: each.tracks.toSpliced(index, 1) })); }) },
+                  ])} />
                 </span>
                 <div {...lane((at) => batch(() => { setAnimation('Add key', (each) => ({ ...each, tracks: each.tracks.with(index, withTrackKey(track, at, valueNow(track, at))) })); chosen.value = [{ track: index, time: at }]; time.value = Math.min(at, length); }))}>
                   {kindOfTrack(track) !== 'step' && track.keys.slice(1).map((key, before) => (isEqual(key.value, track.keys[before]!.value) || track.keys[before]!.ease === 'hold' ? null : <span key={`s${key.time}`} class="span" style={`left: ${x(track.keys[before]!.time)}px; width: ${(key.time - track.keys[before]!.time) * scale}px`} />))}
@@ -254,7 +255,7 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
               </div>
             );
           })}
-          {shown.tracks.length === 0 && <div class="row mut" style="position: sticky; left: 0; width: max-content">Add a track, press ◇ beside a setting in the inspector, or turn on Record and change something in the scene.</div>}
+          {shown.tracks.length === 0 && <div class="row mut" style="position: sticky; left: 0; width: max-content">Add a track, press <Icon name="key-empty" size={12} /> beside a setting in the inspector, or turn on Record and change something in the scene.</div>}
           <span class="past" style={`left: ${NAMES + 1 + x(length)}px`} />
           <span class="playhead" style={`left: ${NAMES + x(time.value)}px`} />
         </div>
@@ -317,8 +318,8 @@ function Key({ track, at, left, scale }: { track: number; at: number; left: numb
         event.preventDefault();
         choose();
         openMenu({ x: event.clientX, y: event.clientY }, [
-          { label: 'Copy to the playhead', run: () => setAnimation('Copy keys', (each) => withCopiedKeys(each, chosen.peek(), time.peek())) },
-          { label: 'Delete', key: 'Delete', danger: true, run: () => void removeChosen() },
+          { label: 'Copy to the playhead', icon: 'copy', run: () => setAnimation('Copy keys', (each) => withCopiedKeys(each, chosen.peek(), time.peek())) },
+          { label: 'Delete', icon: 'delete', key: 'Delete', danger: true, run: () => void removeChosen() },
         ]);
       }}
     />
@@ -339,7 +340,7 @@ function ChosenKey({ animation: shown }: { animation: TimelineAnimation }) {
       batch(() => { setAnimation('Move keys', (each) => withMovedKeys(each, chosen.peek(), by), dragging ? 'timeline.time' : null); chosen.value = chosen.value.map((each) => ({ ...each, time: Number((each.time + by).toFixed(4)) })); });
     }} /></Row>
   );
-  const head = (title: string) => <div class="head" style="border: 0"><span class="grow">{count > 1 ? `${count} keys` : title}</span><Button small flat title="Take it out (Delete)" onClick={() => void removeChosen()}>✕</Button></div>;
+  const head = (title: string) => <div class="head" style="border: 0"><span class="grow">{count > 1 ? `${count} keys` : title}</span><Button small flat icon="close" title="Take it out (Delete)" onClick={() => void removeChosen()} /></div>;
   const box = 'width: 250px; flex: none; border-left: 1px solid var(--line)';
   if (now.track === EVENTS) {
     const events = shown.events ?? [];

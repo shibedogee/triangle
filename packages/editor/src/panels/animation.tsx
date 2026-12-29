@@ -193,16 +193,16 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
     setSteps(list.length === 1 ? 'Add frame' : `Add ${list.length} frames`, steps.toSpliced(at, 0, ...list.map((each) => ({ picture: each, length, events: [] }))), chosenFrames.peek().length === 0 ? [] : list.map((_, index) => at + index));
   };
   const more = (): readonly MenuEntry[] => [
-    { label: 'Rename…', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
+    { label: 'Rename…', icon: 'rename', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
       if (next === null || next === name) return;
       batch(() => {
         followName(image, name!, next, () => change('Rename animation', { ...sheet, animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each === name ? next : each, value])) }));
         chosenAnimation.value = next;
       });
     }) },
-    { label: 'Duplicate', run: () => batch(() => { const next = freeName(name!, names); change('Duplicate animation', { ...sheet, animations: { ...animations, [next]: animation! } }); chosenAnimation.value = next; }) },
+    { label: 'Duplicate', icon: 'duplicate', run: () => batch(() => { const next = freeName(name!, names); change('Duplicate animation', { ...sheet, animations: { ...animations, [next]: animation! } }); chosenAnimation.value = next; }) },
     { label: `Use all ${pictures.length} frames of the image`, disabled: pictures.length === 0, run: () => { const length = 1 / fpsOf(animation!); setSteps('Use all frames', rows.flat().map((each) => ({ picture: each.picture, length, events: [] })), []); } },
-    null, { label: 'Delete', danger: true, run: deleteAnimation },
+    null, { label: 'Delete', icon: 'delete', danger: true, run: deleteAnimation },
   ];
 
   const frames = animation === null ? null : { tools, animation, name: name!, setSteps, onEmpty: () => void deleteOnlyFrame() };
@@ -220,16 +220,16 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
       }}
     >
       <div class="tool" style="border-bottom: 1px solid var(--line)">
-        <Button small on={isSlicing.value} title="Cut the image into frames" onClick={() => { isSlicing.value = true; }}>1. Slice</Button>
-        <Button small on={!isSlicing.value} title="Put frames together to animations" onClick={() => { isSlicing.value = false; }}>2. Animate</Button>
+        <Button small icon="cut" on={isSlicing.value} title="Cut the image into frames" onClick={() => { isSlicing.value = true; }}>1. Slice</Button>
+        <Button small icon="animator" on={!isSlicing.value} title="Put frames together to animations" onClick={() => { isSlicing.value = false; }}>2. Animate</Button>
         <span class="bar" />
         {!isSlicing.value && (
           <>
             {animation !== null && <span style="width: 130px"><Select label="Animation" value={name!} options={names} onChange={(value) => { chosenAnimation.value = value; }} /></span>}
-            <Button small kind={animation === null ? 'primary' : undefined} title="New animation" onClick={(event) => openMenu(event.currentTarget, newEntries())}>+ Animation</Button>
+            <Button small icon="add" kind={animation === null ? 'primary' : undefined} title="New animation" onClick={(event) => openMenu(event.currentTarget, newEntries())}>Animation</Button>
             {animation !== null && (
               <>
-                <Button small flat title="More about this animation" onClick={(event) => openMenu(event.currentTarget, more())}>⋯</Button>
+                <Button small flat icon="more" title="More about this animation" onClick={(event) => openMenu(event.currentTarget, more())} />
                 <span style="width: 70px"><NumberField label="Speed in frames per second" unit="fps" step={1} min={0.1} value={fpsOf(animation)} onChange={(value, dragging) => setAnimation(withFps(animation, value ?? 10), 'Change speed', dragging ? 'fps' : null)} /></span>
                 <span style="width: 96px"><Select label="After the last frame" value={String(animation.loop ?? true)} options={[{ value: 'true', label: 'Starts over' }, { value: 'pingPong', label: 'Goes back' }, { value: 'false', label: 'Stops' }]} onChange={(value) => setAnimation({ ...animation, loop: value === 'pingPong' ? value : value === 'true' }, 'Change loop')} /></span>
               </>
@@ -238,7 +238,7 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
         )}
         {isSlicing.value && <span class="mut cut">{nameOf(image)}, {picture.width} × {picture.height} pixels</span>}
         <span class="grow" />
-        {!tall && <Button small title="Work on it with more room, in the Assets sheet" onClick={() => batch(() => { chosenFile.value = image; workspace.value = 'Assets'; })}>⤢ Larger</Button>}
+        {!tall && <Button small icon="go-to" title="Work on it with more room, in the Assets sheet" onClick={() => batch(() => { chosenFile.value = image; workspace.value = 'Assets'; })}>Larger</Button>}
       </div>
       <div class={`animate ${tall ? 'tall' : ''}`}>
         {isSlicing.value ? (
@@ -250,7 +250,7 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
           <>
             <ChoosePicture tools={tools} pictures={pictures} isSliced={isSliced} used={animation?.frames ?? []} onAdd={addFrames} whole={whole} newEntries={newEntries} />
             {frames === null
-              ? <Empty title="No animations"><span>{isSliced ? 'Click a frame on the image, or drag over several, to make one of them.' : 'Slice the image into frames first, then put them together here.'}</span>{isSliced ? <Button kind="primary" onClick={(event) => openMenu(event.currentTarget, newEntries())}>+ Animation</Button> : <Button kind="primary" onClick={() => { isSlicing.value = true; }}>Slice it…</Button>}</Empty>
+              ? <Empty title="No animations"><span>{isSliced ? 'Click a frame on the image, or drag over several, to make one of them.' : 'Slice the image into frames first, then put them together here.'}</span>{isSliced ? <Button icon="add" kind="primary" onClick={(event) => openMenu(event.currentTarget, newEntries())}>Animation</Button> : <Button kind="primary" onClick={() => { isSlicing.value = true; }}>Slice it…</Button>}</Empty>
               : <><div class="scroll frames-side"><Frames {...frames} /><Events animation={animation!} onChange={(events) => { const { events: _old, ...rest } = animation!; setAnimation(events.length === 0 ? rest : { ...rest, events }, 'Change events'); }} /></div><Preview key={name} {...frames} /></>}
           </>
         )}

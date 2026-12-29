@@ -2,6 +2,7 @@
 import { batch, computed, effect, type ReadonlySignal, signal, type Signal } from '@preact/signals';
 import type { NodeDef } from 'triangle/files';
 import type { PartName } from './parts.ts';
+import type { IconName } from './ui/icons.ts';
 import {
   changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, keepNames, mapDefs, removeNodes,
   type SceneModel, toDef, topmost, walk, withKey,
@@ -10,6 +11,7 @@ import { type Doc, nameOf, type OpenProject } from './project/project.ts';
 
 export type Workspace = 'Scene' | 'Script' | 'Physics' | 'Audio' | 'Assets' | 'Shaders' | 'Settings' | 'Export';
 export const TABS: readonly Workspace[] = ['Scene', 'Script', 'Physics', 'Audio', 'Assets', 'Shaders'];
+export const SHEET_ICONS: Readonly<Record<Workspace, IconName>> = { Scene: 'scene', Script: 'script', Physics: 'physics', Audio: 'audio', Assets: 'assets', Shaders: 'shaders', Settings: 'settings', Export: 'export' };
 
 export const project: Signal<OpenProject | null> = signal(null);
 /** Things to do before a project is closed, such as stopping the game. */
@@ -340,6 +342,7 @@ export function checkPath(path: string): string | null {
 export interface Command {
   readonly id: string;
   readonly title: string;
+  readonly icon?: IconName;
   /** As in `Ctrl+Shift+P`. On a Mac, Cmd works like Ctrl. */
   readonly key?: string;
   readonly run: () => unknown;

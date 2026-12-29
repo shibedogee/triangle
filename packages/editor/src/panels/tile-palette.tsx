@@ -5,6 +5,7 @@ import { DIRECTIONS } from 'triangle/editor';
 import { project } from '../state.ts';
 import { FileField } from '../scene/fields.tsx';
 import { Button, Check, Empty, NumberField, TextField } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { fromFile, toFile } from '../project/references.ts';
 import { brush, mode, openMap, type PaintMode, type TileDef, type Tileset } from '../scene/tiles.ts';
 import { tool } from '../scene/tools.ts';
@@ -93,10 +94,10 @@ function Palette({ map }: { map: OwnMap }) {
     <div style="display: flex; flex: 1; min-height: 0">
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
         <div class="row" style="flex: none; padding: 4px 10px">
-          {MODES.map(([name, label]) => <Button key={name} small on={tool.value === 'paint' && mode.value === name} onClick={() => { mode.value = name; tool.value = 'paint'; }}>{label}</Button>)}
+          {MODES.map(([name, label]) => <Button key={name} small icon={name} on={tool.value === 'paint' && mode.value === name} onClick={() => { mode.value = name; tool.value = 'paint'; }}>{label}</Button>)}
           <span class="grow" />
-          {terrains.map((name) => <button key={name} type="button" class={`chip ${brush.value.terrain === name ? 'on' : ''}`} title="Paints and picks the fitting tiles by itself" onClick={() => { const first = Object.entries(tiles).find(([, each]) => each.terrain === name)![0]; brush.value = { width: 1, cells: [Number(first) + 1], terrain: name! }; mode.value = 'pen'; tool.value = 'paint'; }}>▦ {name}</button>)}
-          <Button small onClick={() => { zoom.value = Math.max(zoom.value / 2, 0.5); }}>−</Button><Button small onClick={() => { zoom.value = Math.min(zoom.value * 2, 8); }}>+</Button>
+          {terrains.map((name) => <button key={name} type="button" class={`chip ${brush.value.terrain === name ? 'on' : ''}`} title="Paints and picks the fitting tiles by itself" onClick={() => { const first = Object.entries(tiles).find(([, each]) => each.terrain === name)![0]; brush.value = { width: 1, cells: [Number(first) + 1], terrain: name! }; mode.value = 'pen'; tool.value = 'paint'; }}><Icon name="tiles" size={14} />{name}</button>)}
+          <Button small flat icon="zoom-out" title="Zoom out" onClick={() => { zoom.value = Math.max(zoom.value / 2, 0.5); }} /><Button small flat icon="zoom-in" title="Zoom in" onClick={() => { zoom.value = Math.min(zoom.value * 2, 8); }} />
         </div>
         <div class="scroll" style="padding: 8px; background: var(--well)">
           <canvas ref={canvas} style="cursor: crosshair; touch-action: none; image-rendering: pixelated" onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); from.current = cellOf(event); choose(event); }} onPointerMove={(event) => { if (from.current) choose(event); }} onPointerUp={() => { from.current = null; }} />

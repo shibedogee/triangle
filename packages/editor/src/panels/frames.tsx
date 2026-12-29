@@ -5,6 +5,7 @@ import type { AnimationDef } from 'triangle/files';
 import { type AnimationEvent, fpsOf, inserted, moved, type Rect, removed, type Changed, type Step, stepsOf, turnedAround } from '../project/sheet.ts';
 import { active, kept } from '../state.ts';
 import { Button, NumberField, show, TextField, useSize } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { chooseFile, FileField } from '../scene/fields.tsx';
 import type { OpenSheet } from './animation.tsx';
@@ -153,11 +154,11 @@ export function Frames(props: FramesProps) {
     const now = actions(props);
     const has = now.chosen.length > 0;
     openMenu({ x: event.clientX, y: event.clientY }, [
-      { label: 'Cut', key: 'Ctrl+X', disabled: !has, run: now.cut }, { label: 'Copy', key: 'Ctrl+C', disabled: !has, run: now.copy },
-      { label: 'Paste behind', key: 'Ctrl+V', disabled: !now.canPaste, run: now.paste }, { label: 'Duplicate', key: 'Ctrl+D', disabled: !has, run: now.duplicate }, null,
-      { label: 'Move to the start', disabled: !has, run: () => now.move(0) }, { label: 'Move to the end', disabled: !has, run: () => now.move(steps.length) },
-      { label: 'Reverse the order', disabled: now.chosen.length < 2, run: now.turnAround }, null,
-      { label: 'Choose all', key: 'Ctrl+A', run: now.all }, null,
+      { label: 'Cut', icon: 'cut', key: 'Ctrl+X', disabled: !has, run: now.cut }, { label: 'Copy', icon: 'copy', key: 'Ctrl+C', disabled: !has, run: now.copy },
+      { label: 'Paste behind', icon: 'paste', key: 'Ctrl+V', disabled: !now.canPaste, run: now.paste }, { label: 'Duplicate', icon: 'duplicate', key: 'Ctrl+D', disabled: !has, run: now.duplicate }, null,
+      { label: 'Move to the start', icon: 'to-start', disabled: !has, run: () => now.move(0) }, { label: 'Move to the end', icon: 'step', disabled: !has, run: () => now.move(steps.length) },
+      { label: 'Reverse the order', icon: 'ping-pong', disabled: now.chosen.length < 2, run: now.turnAround }, null,
+      { label: 'Choose all', icon: 'select-all', key: 'Ctrl+A', run: now.all }, null,
       { label: now.chosen.length > 1 ? `Delete ${now.chosen.length} frames` : 'Delete', key: 'Delete', danger: true, disabled: !has, run: now.remove },
     ]);
   };
@@ -171,9 +172,9 @@ export function Frames(props: FramesProps) {
               <span class="mono">{chosen.length === 1 ? `Frame ${first}` : `${chosen.length} frames`}</span>
               <span class="mut">Length</span>
               <span style="width: 70px"><NumberField label="Length of the chosen frames" unit="s" step={0.01} min={0.001} value={length} placeholder="mixed" onChange={(value, dragging) => can.setLength(value ?? usual, dragging ? 'frame length' : null)} /></span>
-              {chosen.some((index) => isLong(steps[index]!.length)) && <Button small flat title={`As long as the speed says, ${show(usual)} s`} onClick={() => can.setLength(usual)}>↺</Button>}
-              <Button small title="Duplicate (Ctrl+D)" onClick={can.duplicate}>Duplicate</Button>
-              <Button small kind="danger" title="Delete (Delete)" onClick={can.remove}>Delete</Button>
+              {chosen.some((index) => isLong(steps[index]!.length)) && <Button small flat icon="reset" title={`As long as the speed says, ${show(usual)} s`} onClick={() => can.setLength(usual)} />}
+              <Button small icon="duplicate" title="Duplicate (Ctrl+D)" onClick={can.duplicate}>Duplicate</Button>
+              <Button small kind="danger" icon="delete" title="Delete (Delete)" onClick={can.remove}>Delete</Button>
             </>
           )}
         <span class="mut" style="margin-left: auto">{steps.length} frame{steps.length === 1 ? '' : 's'}, {Number(steps.reduce((sum, step) => sum + step.length, 0).toFixed(2))} s</span>
@@ -220,8 +221,8 @@ function Frame({ index, picture, rect, seconds, isLong, events, isChosen, mark, 
       onPointerDown={onDown} onClick={onClick} onContextMenu={(event) => { event.preventDefault(); onMenu(event); }}
     >
       <span class="thumb"><Cut picture={picture} rect={rect} size={52} /></span>
-      <span class="mono small about"><span>{index}{events > 0 && <span style="color: var(--select)"> ●</span>}</span><span class={isLong ? 'long' : ''}>{show(seconds)} s</span></span>
-      <button type="button" class="out" tabIndex={-1} aria-label={`Delete frame ${index}`} title="Delete this frame" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRemove(); }}>✕</button>
+      <span class="mono small about"><span>{index}{events > 0 && <Icon name="event" size={10} />}</span><span class={isLong ? 'long' : ''}>{show(seconds)} s</span></span>
+      <button type="button" class="out" tabIndex={-1} aria-label={`Delete frame ${index}`} title="Delete this frame" onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRemove(); }}><Icon name="close" size={12} /></button>
     </div>
   );
 }
@@ -298,12 +299,12 @@ export function Preview({ tools, animation, name }: FramesProps) {
     <div class="preview">
       <div ref={size} class="checkers"><canvas ref={canvas} role="img" aria-label={`Preview of ${name}`} width={1} height={1} /></div>
       <div class="row controls">
-        <Button small title="The frame before (←)" onClick={() => step(-1)}>◀</Button>
-        <Button small on={isPlaying.value} title="Play or pause (Space)" onClick={() => { isPlaying.value = !isPlaying.value; }}>{isPlaying.value ? 'Pause' : 'Play'}</Button>
-        <Button small title="The next frame (→)" onClick={() => step(1)}>▶</Button>
+        <Button small icon="previous" title="The frame before (←)" onClick={() => step(-1)} />
+        <Button small icon={isPlaying.value ? 'pause' : 'play'} on={isPlaying.value} title="Play or pause (Space)" onClick={() => { isPlaying.value = !isPlaying.value; }}>{isPlaying.value ? 'Pause' : 'Play'}</Button>
+        <Button small icon="next" title="The next frame (→)" onClick={() => step(1)} />
         <span class="mut">{isWaiting ? 'End' : `Frame ${index}`}</span>
         <span class="grow" />
-        <Button small on={isOnion.value} title="Onion skin: shows the frame before faintly behind this one" onClick={() => { isOnion.value = !isOnion.value; }}>Onion</Button>
+        <Button small icon="onion" on={isOnion.value} title="Onion skin: shows the frame before faintly behind this one" onClick={() => { isOnion.value = !isOnion.value; }}>Onion</Button>
       </div>
     </div>
   );
@@ -315,10 +316,10 @@ export function Events({ animation, onChange }: { animation: AnimationDef; onCha
   return (
     <>
       <div class="section" style="padding: 0; margin-top: 10px"><span class="grow">Events</span>
-        <Button small flat title="Something that happens at the chosen frame" onClick={(event) => openMenu(event.currentTarget, [
-          { label: 'Play a sound…', run: () => chooseFile('Sound', ['sound'], (play) => add({ play })) },
-          { label: 'Call a method of the script', run: () => add({ call: 'onStep' }) }, { label: 'Tell listeners', run: () => add({ event: 'step' }) },
-        ])}>+ Event</Button></div>
+        <Button small flat icon="add" title="Something that happens at the chosen frame" onClick={(event) => openMenu(event.currentTarget, [
+          { label: 'Play a sound…', icon: 'audio', run: () => chooseFile('Sound', ['sound'], (play) => add({ play })) },
+          { label: 'Call a method of the script', icon: 'script', run: () => add({ call: 'onStep' }) }, { label: 'Tell listeners', icon: 'event', run: () => add({ event: 'step' }) },
+        ])}>Event</Button></div>
       {events.map((each, index) => {
         const set = (next: AnimationEvent): void => onChange(events.with(index, next));
         return (
@@ -327,7 +328,7 @@ export function Events({ animation, onChange }: { animation: AnimationDef; onCha
             {each.play !== undefined ? <FileField label="Sound" kinds={['sound']} value={each.play} onChange={(play) => { if (play !== undefined) set({ frame: each.frame, play }); }} />
               : each.call !== undefined ? <><span class="mut">calls</span><TextField mono label="Method" value={each.call} onChange={(call) => set({ frame: each.frame, call })} /></>
                 : <><span class="mut">tells</span><TextField mono label="Event" value={each.event ?? ''} onChange={(event) => set({ frame: each.frame, event })} /></>}
-            <Button small flat title="Take it out" onClick={() => onChange(events.toSpliced(index, 1))}>✕</Button>
+            <Button small flat icon="close" title="Take it out" onClick={() => onChange(events.toSpliced(index, 1))} />
           </div>
         );
       })}

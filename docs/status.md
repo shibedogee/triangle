@@ -76,7 +76,7 @@ doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
 folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-All 13 sheets of the design are there. Tried in Chrome:
+All sheets of the design are there, with the icons and the sign of its sheet 14. Tried in Chrome:
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
@@ -278,7 +278,7 @@ Known gaps in the engine:
 
 | What | Where |
 |---|---|
-| Design of the editor, 13 sheets, with the shader editor that the developer approved | a private page |
+| Design of the editor, 14 sheets, with the shader editor and the icons that the developer approved | a private page |
 | Report on JavaScript modules to reuse | a private page |
 | Script editor and language support: findings and working probes | `/mnt/project-files/editor` |
 | Audio check: libraries, measurements, all effects | `/mnt/project-files/audio/js-mixer/README.md` |

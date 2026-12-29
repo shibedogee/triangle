@@ -2,6 +2,8 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
+import { Icon } from './icon.tsx';
+import type { IconName } from './icons.ts';
 
 /** Reads `16*3` and the like. Null if it is no number. */
 export function calculate(text: string): number | null {
@@ -187,11 +189,20 @@ export function Row({ label, children, changed, title, onReset, mark }: { label?
   );
 }
 
-export function Button({ children, on, kind, small, flat, ...rest }: { on?: boolean; kind?: 'primary' | 'danger' | undefined; small?: boolean; flat?: boolean } & Omit<ButtonHTMLAttributes, 'kind'>) {
+interface ButtonProps extends Omit<ButtonHTMLAttributes, 'kind' | 'icon' | 'title'> { readonly icon?: IconName | undefined; readonly title?: string | undefined; readonly on?: boolean; readonly kind?: 'primary' | 'danger' | undefined; readonly small?: boolean; readonly flat?: boolean }
+
+/** A button that is only an icon needs a title: it is the tip, and what screen readers say, up to the first bracket. */
+export function Button({ children, icon, title, on, kind, small, flat, ...rest }: ButtonProps) {
+  const isBare = icon !== undefined && children === undefined;
   return (
-    <button type="button" class={`button ${on ? 'on' : ''} ${kind ?? ''} ${small ? 'small' : ''} ${flat && !on ? 'flat' : ''}`} {...(on !== undefined && { 'aria-pressed': on })} {...rest}>{children}</button>
+    <button type="button" title={title} class={`button ${on ? 'on' : ''} ${kind ?? ''} ${small ? 'small' : ''} ${flat && !on ? 'flat' : ''} ${isBare ? 'bare' : ''}`} {...(isBare && { 'aria-label': title?.split(' (')[0] })} {...(on !== undefined && { 'aria-pressed': on })} {...rest}>{icon && <Icon name={icon} />}{children}</button>
   );
 }
+
+/** Switches something about a view on and off. */
+export const Toggle = ({ icon, label, title, value, onChange = (next) => { value.value = next; } }: { icon: IconName; label: string; title: string; value: { value: boolean }; onChange?: (next: boolean) => void }) => (
+  <Button small icon={icon} aria-label={label} title={title} on={value.value} onClick={() => onChange(!value.value)} />
+);
 
 /** The line between two panels. Drag it to change the size, double-click to fold the panel. */
 export function Split({ size, side, min = 160, max = 720 }: { size: Signal<number>; side: 'left' | 'right' | 'bottom'; min?: number; max?: number }) {

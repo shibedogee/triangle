@@ -1,5 +1,6 @@
 /** What the inspector knows about nodes: the settings of their parts and of elements, with limits and first values. */
 import { isUiType, type NodeDef, type UiType } from 'triangle/files';
+import type { IconName } from './ui/icons.ts';
 
 export type PartName =
   | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
@@ -35,7 +36,7 @@ export interface PartInfo {
   readonly label: string;
   readonly group: 'Drawing' | 'Physics' | 'Sound' | 'Logic';
   readonly about: string;
-  readonly color: string;
+  readonly icon: IconName;
   readonly fields: readonly Field[];
   /** What a new one starts with. `file` is one that was dropped or chosen. */
   readonly create: (file?: string) => object;
@@ -59,7 +60,7 @@ const alpha = number('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.05 });
 
 export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   sprite: {
-    label: 'Sprite', group: 'Drawing', about: 'Shows an image or an animation', color: '#E97B5A', needs: ['texture'],
+    label: 'Sprite', group: 'Drawing', about: 'Shows an image or an animation', icon: 'sprite', needs: ['texture'],
     create: (texture) => ({ texture }),
     fields: [
       file('texture', 'Texture', 'texture'),
@@ -73,7 +74,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   text: {
-    label: 'Text', group: 'Drawing', about: 'Words in the world', color: '#E97B5A', create: () => ({ text: 'Text' }),
+    label: 'Text', group: 'Drawing', about: 'Words in the world', icon: 'text', create: () => ({ text: 'Text' }),
     fields: [
       { key: 'text', label: 'Text', kind: 'multiline' }, { key: 'font', label: 'Font', kind: 'font' },
       number('size', 'Line height', 0.5, { unit: 'm', min: 0.01, step: 0.1 }), color('color', 'Color'),
@@ -82,7 +83,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   tilemap: {
-    label: 'Tile map', group: 'Drawing', about: 'A grid of tiles to paint', color: '#5E8F55', create: (map) => (map ? { map } : {}),
+    label: 'Tile map', group: 'Drawing', about: 'A grid of tiles to paint', icon: 'tilemap', create: (map) => (map ? { map } : {}),
     fields: [
       file('map', 'Map', 'json'), boolean('collides', 'Solid tiles', true), { key: 'category', label: 'Category', kind: 'category', default: 'Default' },
       { key: 'collidesWith', label: 'Collides with', kind: 'categories' },
@@ -90,7 +91,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   particles: {
-    label: 'Particles', group: 'Drawing', about: 'Smoke, sparks, rain', color: '#C9CEDA', create: () => ({}),
+    label: 'Particles', group: 'Drawing', about: 'Smoke, sparks, rain', icon: 'particles', create: () => ({}),
     fields: [
       file('texture', 'Texture', 'texture'), boolean('active', 'Active', true), number('rate', 'Rate', 20, { unit: '/s', min: 0 }),
       number('burst', 'Burst', 0, { min: 0, step: 1 }), boolean('gpu', 'On the graphics card', false, { tip: 'The graphics card moves the particles, so that there can be very many. They look the same' }),
@@ -102,33 +103,33 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   trail: {
-    label: 'Trail', group: 'Drawing', about: 'A ribbon behind a moving node', color: '#C9CEDA', create: () => ({}),
+    label: 'Trail', group: 'Drawing', about: 'A ribbon behind a moving node', icon: 'trail', create: () => ({}),
     fields: [
       number('lifetime', 'Lifetime', 0.5, { unit: 's', min: 0.01, step: 0.1 }), ramp('width', 'Width', [0.2, 0], { unit: 'm', min: 0 }), { key: 'color', label: 'Colors', kind: 'colors' },
       ramp('alpha', 'Opacity', [1, 0], { min: 0, max: 1, step: 0.05 }), file('texture', 'Texture', 'texture'), blend,
     ],
   },
   drawing: {
-    label: 'Drawing', group: 'Drawing', about: 'Shapes that a script draws', color: '#E97B5A', create: () => ({}), fields: [alpha, blend],
+    label: 'Drawing', group: 'Drawing', about: 'Shapes that a script draws', icon: 'drawing', create: () => ({}), fields: [alpha, blend],
   },
   parallax: {
-    label: 'Parallax', group: 'Drawing', about: 'Moves slower than the world, as if far away', color: '#4CC9F0', create: () => ({}),
+    label: 'Parallax', group: 'Drawing', about: 'Moves slower than the world, as if far away', icon: 'parallax', create: () => ({}),
     fields: [
       { key: 'factor', label: 'Factor', kind: 'pair', default: [0.5, 0.5], step: 0.05, tip: '1 moves with the world, 0 stays with the camera' },
       choice('repeat', 'Repeat', ['none', 'x', 'y', 'both'], 'none'), { key: 'drift', label: 'Drift', kind: 'pair', default: [0, 0], unit: 'm/s', step: 0.1 },
     ],
   },
   light: {
-    label: 'Light', group: 'Drawing', about: 'Lights up a scene with ambient light', color: '#FFB224', create: () => ({}),
+    label: 'Light', group: 'Drawing', about: 'Lights up a scene with ambient light', icon: 'light', create: () => ({}),
     fields: [
       choice('kind', 'Kind', ['point', 'cone', 'directional'], 'point', { tip: 'A point shines all around, and a cone to the right side of the node. Directional light is like the sun: it is everywhere, and goes to the right side of the node' }), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
       number('radius', 'Radius', 5, { unit: 'm', min: 0.1, when: ({ kind }) => kind !== 'directional' }), number('height', 'Height', 1, { unit: 'm', min: 0, step: 0.1, tip: 'How far it is in front of the picture. The lower, the more the bumps of a normal map show. Directional light comes in at 45° with 1, and flatter with less' }),
       number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false, { tip: 'Whatever has an Occluder casts one' }),
     ],
   },
-  occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts a shadow of the body, the solid tiles or the picture', color: '#FFB224', create: () => ({}), fields: [] },
+  occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts a shadow of the body, the solid tiles or the picture', icon: 'occluder', create: () => ({}), fields: [] },
   camera: {
-    label: 'Camera', group: 'Drawing', about: 'Decides what the player sees', color: '#B79CFF', create: () => ({}),
+    label: 'Camera', group: 'Drawing', about: 'Decides what the player sees', icon: 'camera', create: () => ({}),
     fields: [
       number('zoom', 'Zoom', 1, { min: 0.01, step: 0.1 }), { key: 'follow', label: 'Follow', kind: 'node' }, number('smoothing', 'Smoothing', 0, { unit: 's', min: 0, step: 0.05 }),
       { key: 'deadZone', label: 'Dead zone', kind: 'pair', default: [0, 0], unit: 'm', min: 0 }, { key: 'limits', label: 'Limits', kind: 'rect', unit: 'm' },
@@ -136,14 +137,14 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   animator: {
-    label: 'Animator', group: 'Drawing', about: 'Plays the animations of the sprite', color: '#E97B5A', create: () => ({}),
+    label: 'Animator', group: 'Drawing', about: 'Plays the animations of the sprite', icon: 'animator', create: () => ({}),
     fields: [file('source', 'Animations', 'sheet'), { key: 'autoplay', label: 'Starts with', kind: 'animation' }],
   },
   timeline: {
-    label: 'Timeline', group: 'Logic', about: 'Changes anything over time, such as a door that opens', color: '#FF9EC4', create: () => ({}), fields: [],
+    label: 'Timeline', group: 'Logic', about: 'Changes anything over time, such as a door that opens', icon: 'timeline', create: () => ({}), fields: [],
   },
   body: {
-    label: 'Physics body', group: 'Physics', about: 'Falls, collides and can be pushed', color: '#5BD68A',
+    label: 'Physics body', group: 'Physics', about: 'Falls, collides and can be pushed', icon: 'body',
     create: () => ({ shapes: [{ kind: 'box', width: 1, height: 1 }] }),
     fields: [
       choice('type', 'Type', ['dynamic', 'static', 'kinematic'], 'dynamic'), number('gravityScale', 'Gravity scale', 1, { step: 0.1 }),
@@ -152,18 +153,18 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   mover: {
-    label: 'Mover', group: 'Physics', about: 'Walks along walls and slopes without a body', color: '#5BD68A', create: () => ({}),
+    label: 'Mover', group: 'Physics', about: 'Walks along walls and slopes without a body', icon: 'mover', create: () => ({}),
     fields: [
       number('radius', 'Radius', 0.4, { unit: 'm', min: 0.01, step: 0.05 }), number('height', 'Height', 1.6, { unit: 'm', min: 0.02, step: 0.1 }), number('maxSlope', 'Steepest slope', 0.8, { unit: '°', min: 0 }),
       number('snap', 'Snap to ground', 0.1, { unit: 'm', min: 0, step: 0.05 }), { key: 'collidesWith', label: 'Stopped by', kind: 'categories' },
     ],
   },
   path: {
-    label: 'Path', group: 'Logic', about: 'A line that others can follow, straight or curved', color: '#FF9EC4', create: () => ({ points: [[-2, 0], [2, 0]] }),
+    label: 'Path', group: 'Logic', about: 'A line that others can follow, straight or curved', icon: 'path-node', create: () => ({ points: [[-2, 0], [2, 0]] }),
     fields: [boolean('closed', 'Closed', false, { tip: 'Goes from the last point back to the first' })],
   },
   follower: {
-    label: 'Path follower', group: 'Logic', about: 'Goes along a path, as a guard or a lift does', color: '#FF9EC4', create: () => ({ loop: 'pingPong' }),
+    label: 'Path follower', group: 'Logic', about: 'Goes along a path, as a guard or a lift does', icon: 'follower', create: () => ({ loop: 'pingPong' }),
     fields: [
       { key: 'path', label: 'Path', kind: 'node', part: 'path', near: true, tip: 'The node with the path. If empty, the one above' }, number('speed', 'Speed', 2, { unit: 'm/s', step: 0.1, tip: 'Below 0 it goes backwards' }),
       number('progress', 'Start', 0, { min: 0, max: 1, step: 0.01, tip: 'From 0 to 1. In the scene, drag the node along the path' }), { key: 'loop', label: 'At the end', kind: 'loop', default: true },
@@ -171,18 +172,18 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   navmesh: {
-    label: 'Navigation mesh', group: 'Logic', about: 'The ground that characters walk on, without the walls', color: '#2DD4BF', create: () => ({ area: [[-5, -3], [5, -3], [5, 3], [-5, 3]] }),
+    label: 'Navigation mesh', group: 'Logic', about: 'The ground that characters walk on, without the walls', icon: 'navmesh', create: () => ({ area: [[-5, -3], [5, -3], [5, 3], [-5, 3]] }),
     fields: [
       number('clearance', 'Clearance', 0.3, { unit: 'm', min: 0, step: 0.05, tip: 'How far ways stay away from walls. About half as much as the characters are wide' }),
       { key: 'blockedBy', label: 'Blocked by', kind: 'categories', tip: 'Only static bodies and solid tiles are in the way' },
     ],
   },
   agent: {
-    label: 'Path finder', group: 'Logic', about: 'Finds its way to a place, around walls', color: '#B79CFF', create: () => ({}),
+    label: 'Path finder', group: 'Logic', about: 'Finds its way to a place, around walls', icon: 'agent', create: () => ({}),
     fields: [{ key: 'chase', label: 'Chases', kind: 'node', near: true, tip: 'Goes after this node from the start. If it is empty, a script says where to go' }, number('speed', 'Speed', 3, { unit: 'm/s', min: 0 }), number('arriveDistance', 'Arrives within', 0.1, { unit: 'm', min: 0, step: 0.05 })],
   },
   audio: {
-    label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', color: '#B79CFF', needs: ['sound'], create: (clip) => ({ clip }),
+    label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', icon: 'emitter', needs: ['sound'], create: (clip) => ({ clip }),
     fields: [
       file('clip', 'Clip', 'sound'), { key: 'bus', label: 'Bus', kind: 'bus' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
       boolean('loop', 'Loop', false), boolean('autoplay', 'Autoplay', false), boolean('spatial', 'Quieter far away', true),
@@ -190,7 +191,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   pointer: {
-    label: 'Pointer area', group: 'Logic', about: 'Reacts to clicks and drags', color: '#4CC9F0', create: () => ({}),
+    label: 'Pointer area', group: 'Logic', about: 'Reacts to clicks and drags', icon: 'pointer', create: () => ({}),
     fields: [choice('area', 'Area', ['sprite', 'body'], 'sprite'), boolean('draggable', 'Draggable', false), { key: 'cursor', label: 'Cursor', kind: 'text', default: 'pointer' }],
   },
 };
@@ -204,6 +205,7 @@ export const partsOf = (def: Partial<NodeDef>): PartName[] => PART_ORDER.filter(
 
 export interface ElementInfo {
   readonly label: string;
+  readonly icon: IconName;
   readonly about: string;
   /** What fits this kind, beside its place and size. */
   readonly fields: readonly Field[];
@@ -238,38 +240,39 @@ const range: readonly Field[] = [number('value', 'Value', 0, { step: 0.05 }), nu
 
 /** The kinds of elements, in the order in which they are offered. */
 export const ELEMENTS: Readonly<Record<UiType, ElementInfo>> = {
-  Label: { label: 'Label', about: 'Words on the screen', create: { text: 'Label' }, fields: [...words, align('left'), ...box()] },
-  Button: { label: 'Button', about: 'Can be pressed', create: { text: 'Button' }, fields: [...words, align('center'), ...box('#3A4256', 6, 10), autofocus] },
-  Picture: { label: 'Picture', about: 'An image on the screen', create: {}, fields: [file('texture', 'Image', 'texture'), ...box()] },
-  Panel: { label: 'Panel', about: 'A box for others', create: { width: 240, height: 160, background: '#1C1F26' }, fields: box('#20242F') },
-  Row: { label: 'Row', about: 'Puts what is in it side by side', create: { gap: 8 }, fields: [gap(), ...box()] },
-  Column: { label: 'Column', about: 'Puts what is in it below each other', create: { gap: 8 }, fields: [gap(), ...box()] },
-  Grid: { label: 'Grid', about: 'Rows and columns', create: { gap: 8 }, fields: [number('columns', 'Columns', 2, { min: 1, step: 1 }), gap(), ...box()] },
-  ScrollArea: { label: 'Scroll area', about: 'A longer list in a small space', create: { width: 240, height: 200 }, fields: [color('color', 'Color of the bar'), ...box()] },
-  Toggle: { label: 'Toggle', about: 'On or off', create: { text: 'Toggle' }, fields: [boolean('checked', 'Checked', false), ...words, gap('Gap', 'Between the box and the words. With 0, it comes from the font size'), ...box(undefined, 6), autofocus] },
-  Slider: { label: 'Slider', about: 'A bar that can be dragged', create: { value: 0.5, width: 200, height: 20 }, fields: [...range, number('stepSize', 'Step', 0, { min: 0, tip: 'It goes from one multiple of this to the next. 0 is any number' }), color('color', 'Color'), ...box('#3A4256', 6), autofocus] },
-  ProgressBar: { label: 'Progress bar', about: 'Shows a number, such as health', create: { value: 0.6, width: 200, height: 16 }, fields: [...range, color('color', 'Color'), ...box('#20242F', 6)] },
+  Label: { label: 'Label', icon: 'ui-label', about: 'Words on the screen', create: { text: 'Label' }, fields: [...words, align('left'), ...box()] },
+  Button: { label: 'Button', icon: 'ui-button', about: 'Can be pressed', create: { text: 'Button' }, fields: [...words, align('center'), ...box('#3A4256', 6, 10), autofocus] },
+  Picture: { label: 'Picture', icon: 'ui-picture', about: 'An image on the screen', create: {}, fields: [file('texture', 'Image', 'texture'), ...box()] },
+  Panel: { label: 'Panel', icon: 'ui-panel', about: 'A box for others', create: { width: 240, height: 160, background: '#1C1F26' }, fields: box('#20242F') },
+  Row: { label: 'Row', icon: 'ui-row', about: 'Puts what is in it side by side', create: { gap: 8 }, fields: [gap(), ...box()] },
+  Column: { label: 'Column', icon: 'ui-column', about: 'Puts what is in it below each other', create: { gap: 8 }, fields: [gap(), ...box()] },
+  Grid: { label: 'Grid', icon: 'ui-grid', about: 'Rows and columns', create: { gap: 8 }, fields: [number('columns', 'Columns', 2, { min: 1, step: 1 }), gap(), ...box()] },
+  ScrollArea: { label: 'Scroll area', icon: 'ui-scroll', about: 'A longer list in a small space', create: { width: 240, height: 200 }, fields: [color('color', 'Color of the bar'), ...box()] },
+  Toggle: { label: 'Toggle', icon: 'ui-toggle', about: 'On or off', create: { text: 'Toggle' }, fields: [boolean('checked', 'Checked', false), ...words, gap('Gap', 'Between the box and the words. With 0, it comes from the font size'), ...box(undefined, 6), autofocus] },
+  Slider: { label: 'Slider', icon: 'ui-slider', about: 'A bar that can be dragged', create: { value: 0.5, width: 200, height: 20 }, fields: [...range, number('stepSize', 'Step', 0, { min: 0, tip: 'It goes from one multiple of this to the next. 0 is any number' }), color('color', 'Color'), ...box('#3A4256', 6), autofocus] },
+  ProgressBar: { label: 'Progress bar', icon: 'ui-progress', about: 'Shows a number, such as health', create: { value: 0.6, width: 200, height: 16 }, fields: [...range, color('color', 'Color'), ...box('#20242F', 6)] },
   TextInput: {
-    label: 'Text input', about: 'A line to type in', create: { width: 220, height: 36 },
+    label: 'Text input', icon: 'ui-input', about: 'A line to type in', create: { width: 220, height: 36 },
     fields: [words[0]!, { key: 'placeholder', label: 'Placeholder', kind: 'text', tip: 'What it shows while it is empty' }, { key: 'maxLength', label: 'Letters at most', kind: 'number', min: 1, step: 1 }, ...words.slice(1), ...box('#14171F', 6, 8), autofocus],
   },
 };
 export const ELEMENT_ORDER = Object.keys(ELEMENTS) as UiType[];
-export const ELEMENT_COLOR = '#C9CEDA';
 
 /** Angles are radians in files and degrees in the editor. */
 export const toShown = (value: number, unit?: string): number => (unit === '°' ? (value * 180) / Math.PI : value);
 export const fromShown = (value: number, unit?: string): number => (unit === '°' ? (value * Math.PI) / 180 : value);
 
-/** What a node is called in the tree, by the first thing that says what it is for. */
-export function typeOf(def: NodeDef): { readonly label: string; readonly color: string } {
-  if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
-  if (isUiType(def.type)) return { label: ELEMENTS[def.type].label, color: ELEMENT_COLOR };
+/** What says most about what a node is for comes first. */
+export const KIND_ORDER: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'navmesh', 'path', 'timeline'];
+
+/** What a node is called in the tree. */
+export function typeOf(def: NodeDef): { readonly label: string; readonly icon: IconName } {
+  if (def.prefab !== undefined) return { label: 'Prefab', icon: 'prefab' };
+  if (isUiType(def.type)) return ELEMENTS[def.type];
   const has = partsOf(def);
-  const order: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'navmesh', 'path', 'timeline'];
-  const name = order.find((each) => has.includes(each));
-  if (name !== undefined) return { label: name === 'body' ? 'Physics' : PARTS[name].label, color: PARTS[name].color };
-  return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };
+  const name = KIND_ORDER.find((each) => has.includes(each));
+  if (name !== undefined) return { label: name === 'body' ? 'Physics' : PARTS[name].label, icon: PARTS[name].icon };
+  return def.script === undefined ? { label: 'Node2D', icon: 'node' } : { label: 'Script', icon: 'node-script' };
 }
 
 const COMMON_SHAPE: readonly Field[] = [

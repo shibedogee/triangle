@@ -9,6 +9,7 @@ import { canOpenFolders, pickFolder } from './project/store.ts';
 import { TEMPLATES } from './project/templates.ts';
 import { runCommand } from './state.ts';
 import { Button, Check } from './ui/controls.tsx';
+import { Icon, Logo } from './ui/icon.tsx';
 
 export function Launcher() {
   useEffect(() => {
@@ -22,7 +23,7 @@ export function Launcher() {
   const at = place.value;
   return (
     <div class="app" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const { dataTransfer } = event; if (dataTransfer?.types.includes('Files')) void doing('Reading the files…', 'Could not open it', async () => importFiles(await filesOfDrop(dataTransfer))); }}>
-      <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button small flat onClick={() => runCommand('help.credits')}>Credits</Button></div>
+      <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button small flat icon="credits" onClick={() => runCommand('help.credits')}>Credits</Button></div>
       <div class="page" key={at} style="align-items: center">
         <div class="launcher">
           {at === 'home' ? <Home /> : at === 'all' ? <All /> : <Deleted />}
@@ -32,7 +33,7 @@ export function Launcher() {
   );
 }
 
-const Back = () => <Button title="Back (Esc)" onClick={() => go('home')}>‹ Back</Button>;
+const Back = () => <Button icon="back" title="Back (Esc)" onClick={() => go('home')}>Back</Button>;
 
 function All() {
   return (
@@ -40,7 +41,7 @@ function All() {
       <div class="heading"><Back /><h1 class="grow">All projects</h1>
         <input type="search" class="field" style="height: 28px; width: 220px" aria-label="Search projects" placeholder="Search projects" value={search.value} onInput={(event) => { search.value = event.currentTarget.value; }}
           onKeyDown={(event) => { if (event.key === 'Escape' && search.peek() !== '') { event.preventDefault(); search.value = ''; } }} />
-        <label class="check"><span class="mut">Sort by</span><select class="field" style="height: 28px; width: 130px" value={sort.value} onChange={(event) => { sort.value = event.currentTarget.value as Sort; }}><option value="opened">Last edited</option><option value="name">Name</option><option value="category">Category</option></select></label></div>
+        <label class="check"><Icon name="sort" /><span class="mut">Sort by</span><select class="field" style="height: 28px; width: 130px" value={sort.value} onChange={(event) => { sort.value = event.currentTarget.value as Sort; }}><option value="opened">Last edited</option><option value="name">Name</option><option value="category">Category</option></select></label></div>
       <Projects />
     </>
   );
@@ -58,8 +59,8 @@ function Home() {
   return (
     <>
       <div class="heading"><h1 class="grow">Projects</h1>
-        <Button onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>Open folder…</Button>
-        <Button onClick={() => void doing('Reading the file…', 'Could not open the file', async () => importFiles(await chooseFiles({ accept: '.zip' })))}>Open zip…</Button></div>
+        <Button icon="open-folder" onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>Open folder…</Button>
+        <Button icon="zip" onClick={() => void doing('Reading the file…', 'Could not open the file', async () => importFiles(await chooseFiles({ accept: '.zip' })))}>Open zip…</Button></div>
       {!lasts.value && <div class="note" style="margin: 0">This page can’t keep anything in the browser. Download your project before you close it.</div>}
       {living.value?.length === 0 && <span class="mut">Nothing here yet. Start with a template below, or drop a project folder or zip onto this page.</span>}
       {living.value !== null && <Projects />}
@@ -92,11 +93,9 @@ function NewProject() {
         <label style="display: grid; gap: 5px; width: 220px"><span class="mut">Name</span><input class="field" style="height: 28px" value={typed ?? suggested} placeholder={suggested} onInput={(event) => setTyped(event.currentTarget.value)} /></label>
         <label style="display: grid; gap: 5px; width: 190px"><span class="mut">Graphics</span><select class="field" style="height: 28px" value={renderer} onChange={(event) => setRenderer(event.currentTarget.value as 'auto')}><option value="auto">WebGPU, or else WebGL2</option><option value="webgpu">WebGPU only</option><option value="webgl2">WebGL2 only</option></select></label>
         {canOpenFolders() && <Check value={inFolder} onChange={setInFolder}>In a folder on this computer</Check>}
-        <Button kind="primary" type="submit" style="height: 28px" disabled={busy.value !== null}>Create project</Button>
+        <Button kind="primary" icon="new-project" type="submit" style="height: 28px" disabled={busy.value !== null}>Create project</Button>
         {busy.value !== null && <span class="mut">{busy.value}</span>}
       </form>
     </>
   );
 }
-
-export const Logo = () => <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 1.5 16.5 16h-15z" fill="none" stroke="#FFB224" stroke-width="2" stroke-linejoin="round" /></svg>;

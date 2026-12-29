@@ -32,7 +32,7 @@ export function NoShade({ id }: { id: string }) {
   const found = withoutOccluder(id);
   const solid = found.filter(({ shade }) => shade !== 'picture').map(({ node }) => node);
   const choose = (): void => pick('Cast a shadow of', found.map(({ node, shade }) => (
-    { label: node.def.name, about: SHAPES[shade], key: pathOf(scene.peek()!.nodes, node.id), color: typeOf(node.def).color, run: () => addOccluders([node]) }
+    { label: node.def.name, about: SHAPES[shade], key: pathOf(scene.peek()!.nodes, node.id), icon: typeOf(node.def).icon, run: () => addOccluders([node]) }
   )));
   return (
     <div class="note">

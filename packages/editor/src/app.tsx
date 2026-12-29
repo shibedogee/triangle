@@ -6,7 +6,7 @@ import { followSaving, saveProblem, savesItself } from './autosave.ts';
 import { registerCommands } from './commands.ts';
 import { LauncherDialogs } from './launcher/dialogs.tsx';
 import { keepInList } from './launcher/pictures.ts';
-import { Launcher, Logo } from './launcher.tsx';
+import { Launcher } from './launcher.tsx';
 import { Dock } from './panels/dock.tsx';
 import { failure, followProject, game, isMuted, renderer, setMuted, state } from './play/play.ts';
 import { PlayScreen } from './play/screen.tsx';
@@ -18,8 +18,9 @@ import { stage } from './scene/stage.ts';
 import { SceneTree } from './scene/tree.tsx';
 import { Toolbar, Viewport } from './scene/viewport.tsx';
 import { closeProject } from './files.ts';
-import { attempt, commands, handleKey, project, runCommand, scenePath, selection, TABS, view, workspace } from './state.ts';
+import { attempt, commands, handleKey, project, runCommand, scenePath, selection, SHEET_ICONS, TABS, view, workspace } from './state.ts';
 import { Button, Split } from './ui/controls.tsx';
+import { Icon, Logo } from './ui/icon.tsx';
 import { Dialog, forCommand, Menu, type MenuEntry, menuOwner, openMenu, Picker, Toasts } from './ui/overlays.tsx';
 import { sheets } from './sheets.ts';
 
@@ -96,9 +97,9 @@ function TopBar() {
   const open = project.value!;
   const isRunning = game.value !== null;
   const backend = game.value?.backend ?? stage.view.value?.backend;
-  const command = (id: string, label: string, kind?: 'primary') => {
+  const command = (id: string, label: string, kind?: 'primary', icon = commands.get(id)!.icon) => {
     const { title, key, enabled } = commands.get(id)!;
-    return <Button small kind={kind} disabled={!(enabled?.() ?? true)} title={`${title.replace(/^.*?: /, '')}${key ? ` (${key})` : ''}`} onClick={() => runCommand(id)}>{label}</Button>;
+    return <Button small kind={kind} icon={icon} disabled={!(enabled?.() ?? true)} title={`${title.replace(/^.*?: /, '')}${key ? ` (${key})` : ''}`} onClick={() => runCommand(id)}>{label}</Button>;
   };
   return (
     <div class="top">
@@ -109,14 +110,14 @@ function TopBar() {
             onPointerEnter={(event) => { const owner = menuOwner(); if (owner !== null && owner.parentElement === event.currentTarget.parentElement && owner !== event.currentTarget) openMenu(event.currentTarget, entries()); }}>{name}</button>
         ))}
       </div>
-      <div class="tabs" role="tablist" aria-label="Sheets">{TABS.map((name) => <button key={name} type="button" role="tab" aria-selected={workspace.value === name} onClick={() => { workspace.value = name; }}>{name}</button>)}</div>
+      <div class="tabs" role="tablist" aria-label="Sheets">{TABS.map((name) => <button key={name} type="button" role="tab" aria-selected={workspace.value === name} onClick={() => { workspace.value = name; }}><Icon name={SHEET_ICONS[name]} />{name}</button>)}</div>
       <span class="grow" />
-      {isRunning ? command('play.start', '↻ Start again') : command('play.start', state.value === 'starting' ? 'Starting…' : '▶ Play', 'primary')}
-      {isRunning && <span class="spare">{command('play.pause', state.value === 'paused' ? 'Go on' : 'Pause')}{command('play.step', 'Step')}</span>}
-      {(isRunning || state.value !== 'stopped' || failure.value !== null) && <Button small onClick={() => runCommand('play.stop')} title="Stop (Shift+F5)">■ Stop</Button>}
+      {isRunning ? command('play.start', 'Start again', undefined, 'restart') : command('play.start', state.value === 'starting' ? 'Starting…' : 'Play', 'primary')}
+      {isRunning && <span class="spare">{state.value === 'paused' ? command('play.pause', 'Go on', undefined, 'play') : command('play.pause', 'Pause')}{command('play.step', 'Step')}</span>}
+      {(isRunning || state.value !== 'stopped' || failure.value !== null) && <Button small icon="stop" onClick={() => runCommand('play.stop')} title="Stop (Shift+F5)">Stop</Button>}
       {backend !== undefined && <span class="pill" title="What draws the picture">{backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>}
-      <Button small flat onClick={() => { workspace.value = 'Settings'; }} on={workspace.value === 'Settings'}>Settings</Button>
-      <Button small onClick={() => { workspace.value = 'Export'; }} on={workspace.value === 'Export'}>Export</Button>
+      <Button small flat icon="settings" onClick={() => { workspace.value = 'Settings'; }} on={workspace.value === 'Settings'}>Settings</Button>
+      <Button small icon="export" onClick={() => { workspace.value = 'Export'; }} on={workspace.value === 'Export'}>Export</Button>
     </div>
   );
 }
@@ -128,13 +129,13 @@ function StatusBar() {
   const isSaving = savesItself.value && saveProblem.value === null;
   return (
     <div class="status">
-      <button type="button" title={saveProblem.value ?? 'Save (Ctrl+S)'} onClick={() => runCommand('file.save')} style={`color: var(${count === 0 ? '--good' : isSaving ? '--muted' : '--accent'})`}>{count === 0 ? '✓ saved' : isSaving ? '○ saving…' : `● ${count} not saved`}</button>
+      <button type="button" title={saveProblem.value ?? 'Save (Ctrl+S)'} onClick={() => runCommand('file.save')} style={`color: var(${count === 0 ? '--good' : isSaving ? '--muted' : '--accent'})`}><Icon name={count === 0 ? 'saved' : isSaving ? 'saving' : 'unsaved'} size={14} />{count === 0 ? 'saved' : isSaving ? 'saving…' : `${count} not saved`}</button>
       <span>{scenePath.value === null ? 'no scene' : nameOf(scenePath.value)}</span>
       {selection.value.length > 0 && workspace.value === 'Scene' && <span>{selection.value.length} selected</span>}
       <span class="grow" />
       {isBuilding.value && <span>building scripts…</span>}
-      {first !== undefined && <button type="button" style="color: var(--bad-text)" onClick={() => goTo(first)}>{problems.value.length} problem{problems.value.length > 1 ? 's' : ''} in scripts</button>}
-      {isMuted.value && <button type="button" onClick={() => setMuted(false)}>muted</button>}
+      {first !== undefined && <button type="button" style="color: var(--bad-text)" onClick={() => goTo(first)}><Icon name="error" size={14} />{problems.value.length} problem{problems.value.length > 1 ? 's' : ''} in scripts</button>}
+      {isMuted.value && <button type="button" onClick={() => setMuted(false)}><Icon name="muted" size={14} />muted</button>}
       {renderer.value !== 'auto' && <span>plays with {renderer.value}</span>}
       <span>{open.info.kind === 'folder' ? 'folder on this computer' : 'kept in this browser'}</span>
       <button type="button" onClick={() => runCommand('view.palette')}>Ctrl+Shift+P for commands</button>
@@ -148,7 +149,7 @@ function Overlay() {
   useLayoutEffect(() => box.current!.focus(), []);
   return (
     <div ref={box} tabIndex={-1} class="app" style="position: fixed; inset: 0; z-index: 40; background: var(--app); outline: none" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') page.value = null; }}>
-      <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button onClick={() => { page.value = null; }}>Close</Button></div>
+      <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button icon="close" onClick={() => { page.value = null; }}>Close</Button></div>
       {page.value === 'credits' ? <Credits /> : (
         <div class="page"><h1>Shortcuts</h1><span class="mut">On a Mac, Cmd works like Ctrl.</span>
           <div style="columns: 3 280px; column-gap: 40px">{[...commands.values()].filter(({ key }) => key !== undefined).map(({ id, title, key }) => <div key={id} class="row" style="padding: 0; break-inside: avoid"><span class="grow">{title}</span><span class="chip mono" style="cursor: default">{key}</span></div>)}</div>

@@ -76,9 +76,9 @@ export function SheetPicture({ picture, label, hint, children, cursor, onDown, o
         </div>}
       </div>
       <div class="under"><span class="mut">{hint}</span><span class="zoom">
-        <Button small flat title="Smaller" onClick={() => setScale(scale / 1.5)}>−</Button>
+        <Button small flat icon="zoom-out" title="Zoom out" onClick={() => setScale(scale / 1.5)} />
         <Button small flat title="As large as there is room" onClick={() => setZoom(null)}>{Math.round(scale * 100)}%</Button>
-        <Button small flat title="Larger (Ctrl+wheel)" onClick={() => setScale(scale * 1.5)}>+</Button>
+        <Button small flat icon="zoom-in" title="Zoom in (Ctrl+wheel)" onClick={() => setScale(scale * 1.5)} />
       </span></div>
     </div>
   );
@@ -369,7 +369,7 @@ function UnevenSettings({ tools }: { tools: OpenSheet }) {
   return (
     <>
       <div class="row" style="flex-wrap: wrap; padding: 6px 12px">
-        <Button small kind={names.length === 0 ? 'primary' : undefined} title="By the empty space between them" onClick={() => void find()}>Find the frames</Button>
+        <Button small icon="search" kind={names.length === 0 ? 'primary' : undefined} title="By the empty space between them" onClick={() => void find()}>Find the frames</Button>
         <Button small disabled={same.length < 2} title="Gives them the size of the largest, from where they stand, so that an animation doesn’t jump" onClick={() => change('Same size', { ...sheet, slices: withSameSize(slices, same, picture) })}>{chosen.length > 1 ? 'Even out these' : 'Even out all'}</Button>
       </div>
       {count.value === 1 && one !== undefined && (
@@ -384,7 +384,7 @@ function UnevenSettings({ tools }: { tools: OpenSheet }) {
         <div key={name} class={`row part ${chosen.includes(name) ? 'selected' : ''}`} onPointerDown={(event) => { if (!(event.target instanceof HTMLButtonElement)) chosenParts.value = event.ctrlKey || event.metaKey ? (chosen.includes(name) ? chosen.filter((each) => each !== name) : [...chosen, name]) : [name]; }}>
           <TextField label={`Name of ${name}`} value={name} onChange={(next) => { if (checkName(tools, name)(next) === null) renamePart(tools, name, next.trim()); }} />
           <span class="mono mut small">{slices[name]!.width}×{slices[name]!.height}</span>
-          <Button small flat title={`Delete ${name}`} onClick={() => removeParts(tools, [name])}>✕</Button>
+          <Button small flat icon="close" title={`Delete ${name}`} onClick={() => removeParts(tools, [name])} />
         </div>
       ))}
       {names.length === 0 && <div class="row mut">None yet.</div>}

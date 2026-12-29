@@ -1,6 +1,7 @@
 /** The button behind a setting that gives it a key at the playhead, while the timeline is open. */
 import { findNode } from '../project/nodes.ts';
 import { scene, written } from '../state.ts';
+import { Icon } from '../ui/icon.tsx';
 import { animatable, readValue } from './animatable.ts';
 import { inheritedDef } from './prefabs.ts';
 import { addKey, animation, hasKeyAt, indexOfTrack, isShown, owner, setAnimation, time, wholeDef, withoutKeys } from './timeline.ts';
@@ -24,6 +25,6 @@ export function KeyMark({ id, property }: { id: string; property: string }) {
       onClick={() => {
         if (isKey) setAnimation(`Remove key for ${label}`, (each) => withoutKeys(each, [{ track: index, time: at }]));
         else addKey(id, what, value!);
-      }}>{isKey ? '◆' : '◇'}</button>
+      }}><Icon name={isKey ? 'key' : 'key-empty'} size={14} /></button>
   );
 }

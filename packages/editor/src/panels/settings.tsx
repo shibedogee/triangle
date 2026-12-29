@@ -10,13 +10,15 @@ import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
 import { askName, editEverywhere, project, toast } from '../state.ts';
 import { Button, Check, ColorField, Line, NumberField, Select, TextField } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
+import type { IconName } from '../ui/icons.ts';
 import { openMenu } from '../ui/overlays.tsx';
 import { AspectSettings } from './aspect.tsx';
 
 type Action = NonNullable<NonNullable<ProjectFile['input']>['actions']>[string];
 type Binding = NonNullable<Extract<Action, { kind: 'button' }>['bindings']>[number];
 
-const SECTIONS = ['General', 'Display', 'Rendering', 'Physics', 'Input actions', 'Layers', 'Editor'];
+const SECTIONS: readonly (readonly [string, IconName])[] = [['General', 'general'], ['Display', 'screen'], ['Rendering', 'shaders'], ['Physics', 'physics'], ['Input actions', 'gamepad'], ['Layers', 'layers'], ['Editor', 'editor']];
 
 export function SettingsSheet() {
   const open = project.value!;
@@ -34,7 +36,7 @@ export function SettingsSheet() {
   return (
     <div class="body">
       <div class="panel" style="width: 220px"><div class="head">Project settings</div>
-        {SECTIONS.map((name) => <div key={name} class="item" role="link" tabIndex={0} onClick={() => document.getElementById(`settings-${name}`)?.scrollIntoView({ behavior: 'smooth' })} onKeyDown={(event) => { if (event.key === 'Enter') document.getElementById(`settings-${name}`)?.scrollIntoView(); }}>{name}</div>)}
+        {SECTIONS.map(([name, icon]) => <div key={name} class="item" role="link" tabIndex={0} onClick={() => document.getElementById(`settings-${name}`)?.scrollIntoView({ behavior: 'smooth' })} onKeyDown={(event) => { if (event.key === 'Enter') document.getElementById(`settings-${name}`)?.scrollIntoView(); }}><Icon name={icon} />{name}</div>)}
         <div class="row mut" style="padding-top: 12px">Kept in project.triangle. Undo works here too.</div></div>
       <div class="page">
         <h1 id="settings-General">General</h1>
@@ -60,7 +62,7 @@ export function SettingsSheet() {
         <Line label="Sub-steps"><NumberField label="Sub-steps" step={1} min={1} max={16} value={file.world?.subSteps ?? 4} onChange={(value) => set('world', 'subSteps', Math.round(value ?? 4), 'subSteps')} /></Line>
 
         <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Input actions">Input actions</h2>
-          <Button small onClick={(event) => openMenu(event.currentTarget, (['button', 'axis'] as const).map((kind) => ({ label: kind === 'button' ? 'Button: pressed or not' : 'Axis: from -1 to 1', run: () => void askName('New action', 'Name, as scripts ask for it', kind === 'button' ? 'fire' : 'move_y', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : file.input?.actions?.[text.trim()] ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('input', 'actions', { ...file.input?.actions, [name]: { kind } }); }) })))}>+ Action</Button></div>
+          <Button small icon="add" onClick={(event) => openMenu(event.currentTarget, (['button', 'axis'] as const).map((kind) => ({ label: kind === 'button' ? 'Button: pressed or not' : 'Axis: from -1 to 1', run: () => void askName('New action', 'Name, as scripts ask for it', kind === 'button' ? 'fire' : 'move_y', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : file.input?.actions?.[text.trim()] ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('input', 'actions', { ...file.input?.actions, [name]: { kind } }); }) })))}>Action</Button></div>
         {Object.entries(file.input?.actions ?? {}).map(([name, action]) => <ActionRow key={name} name={name} action={action} onChange={(next) => set('input', 'actions', next === null ? withKey(file.input!.actions!, name, undefined) : { ...file.input!.actions, [name]: next })} onRename={(next) => set('input', 'actions', Object.fromEntries(Object.entries(file.input!.actions!).map(([each, value]) => [each === name ? next : each, value])))} taken={Object.keys(file.input!.actions!)} />)}
         {Object.keys(file.input?.actions ?? {}).length === 0 && <span class="mut">Scripts ask for actions such as “jump” instead of keys, so players can use any of the bindings.</span>}
 
@@ -99,6 +101,7 @@ function PixelArt({ file, onChange }: { file: ProjectFile; onChange: (label: str
   );
 }
 
+const iconOf = (binding: Binding): IconName => (typeof binding === 'string' || 'key' in binding ? 'keyboard' : 'gamepadAxis' in binding ? 'stick' : 'gamepadButton' in binding ? 'gamepad' : 'mouse' in binding ? 'mouse' : 'pointer');
 const read = (binding: Binding): string => nameOfBinding(typeof binding === 'string' ? { key: binding } : binding, null);
 
 function ActionRow({ name, action, onChange, onRename, taken }: { name: string; action: Action; onChange: (next: Action | null) => void; onRename: (name: string) => void; taken: readonly string[] }) {
@@ -106,14 +109,14 @@ function ActionRow({ name, action, onChange, onRename, taken }: { name: string; 
   const titles = { bindings: '', negative: 'to −1', positive: 'to 1', analog: 'any value' };
   return (
     <div class="card" style="padding: 10px 14px; display: grid; gap: 6px; max-width: 760px; overflow: visible">
-      <div style="display: flex; gap: 10px; align-items: center"><span style="width: 170px"><TextField mono label="Name of the action" value={name} onChange={(next) => { const wanted = next.trim(); if (wanted !== '' && !taken.includes(wanted)) onRename(wanted); }} /></span><span class="mut grow">{action.kind === 'button' ? 'Button' : 'Axis'}</span><Button small flat title="Take the action out" onClick={() => onChange(null)}>✕</Button></div>
+      <div style="display: flex; gap: 10px; align-items: center"><span style="width: 170px"><TextField mono label="Name of the action" value={name} onChange={(next) => { const wanted = next.trim(); if (wanted !== '' && !taken.includes(wanted)) onRename(wanted); }} /></span><span class="mut grow">{action.kind === 'button' ? 'Button' : 'Axis'}</span><Button small flat icon="close" title="Take the action out" onClick={() => onChange(null)} /></div>
       {sides.map((side) => {
         const list = ((action as unknown as Record<string, readonly Binding[] | undefined>)[side] ?? []);
         const set = (next: readonly Binding[]): void => onChange(withKey(action, side, next.length === 0 ? undefined : next));
         return (
           <div key={side} style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center">
             {titles[side] !== '' && <span class="mut" style="width: 70px">{titles[side]}</span>}
-            {list.map((each, index) => <button key={index} type="button" class="chip" title="Click to take it out" onClick={() => set(list.toSpliced(index, 1))}>{read(each)} <span class="mut">×</span></button>)}
+            {list.map((each, index) => <button key={index} type="button" class="chip" title="Click to take it out" onClick={() => set(list.toSpliced(index, 1))}><Icon name={iconOf(each)} size={14} />{read(each)}<Icon name="close" size={10} /></button>)}
             <AddBinding analog={side === 'analog'} onAdd={(binding) => { if (!list.some((each) => JSON.stringify(each) === JSON.stringify(binding))) set([...list, binding]); }} />
           </div>
         );
@@ -140,14 +143,14 @@ function AddBinding({ analog, onAdd }: { analog: boolean; onAdd: (binding: Bindi
     addEventListener('pointerdown', mouse, true);
     return () => { clearInterval(pads); removeEventListener('keydown', key, true); removeEventListener('pointerdown', mouse, true); };
   }, [isWaiting]);
-  if (analog) return <Button small flat onClick={(event) => openMenu(event.currentTarget, [0, 1, 2, 3].map((axis) => ({ label: read({ gamepadAxis: axis } as Binding), run: () => onAdd({ gamepadAxis: axis } as Binding) })))}>+ Stick</Button>;
+  if (analog) return <Button small flat icon="add" onClick={(event) => openMenu(event.currentTarget, [0, 1, 2, 3].map((axis) => ({ label: read({ gamepadAxis: axis } as Binding), run: () => onAdd({ gamepadAxis: axis } as Binding) })))}>Stick</Button>;
   return (
     <>
-      <Button small on={isWaiting} onClick={() => setWaiting(true)}>{isWaiting ? 'Press a key or button…' : '+ Key'}</Button>
-      <Button small flat title="Others" onClick={(event) => openMenu(event.currentTarget, [
-        ...['left', 'right'].map((side) => ({ label: `Tap on the ${side} half`, run: () => onAdd({ touch: side } as Binding) })), null,
-        ...[0, 1, 2, 3, 9, 12, 13, 14, 15].map((button) => ({ label: `Gamepad: ${read({ gamepadButton: button } as Binding)}`, run: () => onAdd({ gamepadButton: button } as Binding) })),
-      ])}>▾</Button>
+      <Button small icon={isWaiting ? 'keyboard' : 'add'} on={isWaiting} onClick={() => setWaiting(true)}>{isWaiting ? 'Press a key or button…' : 'Key'}</Button>
+      <Button small flat icon="unfold" title="Others" onClick={(event) => openMenu(event.currentTarget, [
+        ...['left', 'right'].map((side) => ({ label: `Tap on the ${side} half`, icon: 'pointer' as const, run: () => onAdd({ touch: side } as Binding) })), null,
+        ...[0, 1, 2, 3, 9, 12, 13, 14, 15].map((button) => ({ label: `Gamepad: ${read({ gamepadButton: button } as Binding)}`, icon: 'gamepad' as const, run: () => onAdd({ gamepadButton: button } as Binding) })),
+      ])} />
     </>
   );
 }
@@ -163,7 +166,7 @@ function LayerList() {
   };
   return (
     <>
-      <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }]); })}>+ Layer</Button></div>
+      <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small icon="add" onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }]); })}>Layer</Button></div>
       <span class="mut">Nodes on a layer with a higher z are drawn over those on lower ones.</span>
       {layers.map((layer, index) => (
         <div key={index} style="display: flex; gap: 8px; align-items: center; max-width: 560px">
@@ -174,7 +177,7 @@ function LayerList() {
           }} />
           <span style="width: 90px"><NumberField label="Z of the layer" step={1} value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
           <span style="width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'Ordered by z' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>
-          <Button small flat title="Take it out" onClick={() => remove(layer.name, index)}>✕</Button>
+          <Button small flat icon="close" title="Take it out" onClick={() => remove(layer.name, index)} />
         </div>
       ))}
     </>

@@ -31,7 +31,7 @@ for (const renderer of ['webgl2', 'webgpu']) {
   test(`the museum has a small map and a screen for two cameras, with ${renderer}`, async ({ page }) => {
     await create(page, 'Pixel art', renderer);
     await page.keyboard.press('F5');
-    await expect(page.getByText('● live')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     expect(await run(page, '[Display.width, Display.height, scene.find("Monitor/Screen").sprite.width, scene.find("Monitor/Name").text.text === "Vault"]')).toEqual([320, 180, 5, true]);
     /** A place on the floor that the screen shows, whatever the slime does: 2 m left of its middle and 1.2 m below it. */
@@ -124,6 +124,6 @@ test('a camera is put on a texture, shown on a sprite, and renamed', async ({ pa
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/pictures/camera-texture.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('● live')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(await run(page, 'scene.find("Picture").texture === "camera:small map" || scene.find("Picture").texture')).toBe(true);
 });

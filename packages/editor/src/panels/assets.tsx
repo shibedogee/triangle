@@ -34,7 +34,7 @@ function Look({ path }: { path: string }) {
   const kind = kindOf(path);
   switch (kind) {
     case 'scene': case 'prefab': case 'script': case 'shader': return <Empty title={nameOf(path)}><Button kind="primary" onClick={() => openFile(path)}>Open</Button></Empty>;
-    case 'sound': return <Empty title={nameOf(path)}><div style="display: flex; gap: 8px"><Button kind="primary" onClick={() => void attempt('Could not play it', () => playClip(path))}>▶ Play</Button><Button onClick={() => { workspace.value = 'Audio'; }}>Open in Audio</Button></div></Empty>;
+    case 'sound': return <Empty title={nameOf(path)}><div style="display: flex; gap: 8px"><Button kind="primary" icon="play" onClick={() => void attempt('Could not play it', () => playClip(path))}>Play</Button><Button icon="audio" onClick={() => { workspace.value = 'Audio'; }}>Open in Audio</Button></div></Empty>;
     case 'font': return <FontLook path={path} />;
     case 'json': case 'text': case 'bitmapFont': return <TextLook path={path} />;
     default: return <Empty title={nameOf(path)}><span>{sizeOf(open.bytes(path)?.length ?? 0)}. The editor has no view for this kind of file. Scripts can load it with Assets.</span></Empty>;

@@ -9,6 +9,7 @@ import { nameOf, type OpenProject } from '../project/project.ts';
 import { toWav } from '../project/wav.ts';
 import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
 import { Button, Check, NumberField, Row, Select, Split } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { fileMenu } from './files.tsx';
 
@@ -171,11 +172,11 @@ export function AudioSheet() {
   return (
     <div class="body">
       <div class="panel" style={`width: ${view.left.value || 264}px`}>
-        <div class="head"><span class="grow">Clips</span><Button small flat onClick={() => void chooseFiles({ accept: 'audio/*' }).then((files) => addFiles(files))}>Import…</Button></div>
+        <div class="head"><span class="grow">Clips</span><Button small flat icon="import" onClick={() => void chooseFiles({ accept: 'audio/*' }).then((files) => addFiles(files))}>Import…</Button></div>
         <div class="scroll" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer) void addFiles([...event.dataTransfer.files]); }}>
           {clips.map((path) => (
             <div key={path} class={`item ${path === file ? 'selected' : ''} ${listed[path] === undefined ? 'off' : ''}`} role="button" tabIndex={0} title={listed[path] === undefined ? 'The project file doesn’t list this sound, so games can’t play it' : path} onClick={() => { chosenFile.value = path; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, path); }}>
-              <button type="button" class="caret" style="width: 16px; font-size: 11px" aria-label={`Play ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; if (playing.value?.path === path) { playing.value.voice.stop(); playing.value = null; } else void attempt('Could not play it', () => playClip(path)); }}>{playing.value?.path === path ? '■' : '▶'}</button>
+              <button type="button" class="caret" style="width: 16px" aria-label={`Play ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; if (playing.value?.path === path) { playing.value.voice.stop(); playing.value = null; } else void attempt('Could not play it', () => playClip(path)); }}><Icon name={playing.value?.path === path ? 'stop' : 'play'} /></button>
               <span class="grow cut">{nameOf(path)}</span>{listed[path] === undefined ? <Button small flat onClick={(event) => { event.stopPropagation(); listClip(path); }}>Add</Button> : <span class="mut">{listed[path]!.bus ?? 'SFX'}</span>}
             </div>
           ))}
@@ -185,8 +186,8 @@ export function AudioSheet() {
       <Split size={view.left} side="left" />
       <div class="main">
         {file !== null && <Clip key={file} path={file} def={listed[file] ?? {}} />}
-        <div class="tool"><b>Mixer</b><span class="grow" />
-          <Button small onClick={() => void askName('New bus', 'Name', 'Ambience', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : Object.hasOwn(buses, text.trim()) || text.trim() === 'Master' ? 'There is one with this name' : null)).then((name) => { if (name === null) return; setBus(name, {}, `Add ${name}`); chosenBus.value = name; })}>+ Bus</Button></div>
+        <div class="tool"><Icon name="bus" /><b>Mixer</b><span class="grow" />
+          <Button small icon="add" onClick={() => void askName('New bus', 'Name', 'Ambience', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : Object.hasOwn(buses, text.trim()) || text.trim() === 'Master' ? 'There is one with this name' : null)).then((name) => { if (name === null) return; setBus(name, {}, `Add ${name}`); chosenBus.value = name; })}>Bus</Button></div>
         <div style="flex: 1; overflow: auto; background: var(--app); padding: 14px; display: flex; gap: 10px; align-items: stretch; min-height: 300px">
           {['Master', ...Object.keys(buses).filter((name) => name !== 'Master')].map((name, index) => <Strip key={name} name={name} def={buses[name] ?? {}} color={name === 'Master' ? '#E6E8EE' : COLORS[(index - 1) % COLORS.length]!} chosen={bus === name} onChange={(next, key) => setBus(name, next, `Change ${name}`, key)} />)}
         </div>
@@ -226,7 +227,7 @@ function Strip({ name, def, color, chosen, onChange }: { name: string; def: BusD
         <span style="width: 8px; background: var(--well); border-radius: 3px; position: relative; overflow: hidden"><span style={`position: absolute; left: 0; right: 0; bottom: 0; height: ${Math.min(level * 100, 100)}%; background: ${level > 0.95 ? 'var(--bad)' : 'var(--good)'}`} /></span>
       </div>
       <span class="mono" style="text-align: center">{db <= -60 ? '−∞' : db.toFixed(1)} dB</span>
-      {name !== 'Master' && <div style="display: flex; gap: 4px; justify-content: center"><Button small on={soloed.value === name} title="Hear only this one, here in the editor" onClick={(event) => { event.stopPropagation(); soloed.value = soloed.value === name ? null : name; setLive((audio) => { for (const other of Object.keys(mixerOf(project.peek()!).buses)) audio.bus(other).muted = soloed.value !== null && soloed.value !== other; }); }}>Solo</Button></div>}
+      {name !== 'Master' && <div style="display: flex; gap: 4px; justify-content: center"><Button small icon="solo" on={soloed.value === name} title="Hear only this one, here in the editor" onClick={(event) => { event.stopPropagation(); soloed.value = soloed.value === name ? null : name; setLive((audio) => { for (const other of Object.keys(mixerOf(project.peek()!).buses)) audio.bus(other).muted = soloed.value !== null && soloed.value !== other; }); }}>Solo</Button></div>}
     </div>
   );
 }
@@ -272,13 +273,13 @@ function Bus({ name, def, buses, onChange, onRemove }: { name: string; def: BusD
   const setEffects = (next: readonly EffectDef[]): void => onChange(next.length === 0 ? withKey(def, 'effects', undefined) : { ...def, effects: next }, null);
   return (
     <>
-      <div class="head"><span class="grow">Bus · {name}</span>{onRemove && <Button small flat onClick={onRemove}>Delete</Button>}</div>
+      <div class="head"><span class="grow">Bus · {name}</span>{onRemove && <Button small flat icon="delete" onClick={onRemove}>Delete</Button>}</div>
       <Row label="Volume"><NumberField label="Volume" unit="dB" step={0.5} min={-60} max={0} value={toDb(def.volume ?? 1)} onChange={(value, dragging) => onChange(withKey(def, 'volume', value === null || value === 0 ? undefined : fromDb(value)), dragging ? 'volume' : null)} /></Row>
       {name !== 'Master' && <Row label="Max voices" title="One more ends the least important sound, or else the oldest"><NumberField label="Max voices" step={1} min={1} value={def.maxVoices ?? 16} onChange={(value) => onChange(withKey(def, 'maxVoices', value === null || value === 16 ? undefined : Math.round(value)), 'voices')} /></Row>}
-      <div class="section"><span class="grow">Effects, the top one first</span><Button small flat onClick={(event) => openMenu(event.currentTarget, (Object.keys(KINDS) as EffectKind[]).map((kind) => ({ label: KINDS[kind], run: () => setEffects([...effects, { kind } as EffectDef]) })))}>+ Effect</Button></div>
+      <div class="section"><span class="grow">Effects, the top one first</span><Button small flat icon="add" onClick={(event) => openMenu(event.currentTarget, (Object.keys(KINDS) as EffectKind[]).map((kind) => ({ label: KINDS[kind], icon: 'effect' as const, run: () => setEffects([...effects, { kind } as EffectDef]) })))}>Effect</Button></div>
       {effects.map((each, index) => (
         <div key={index}>
-          <div class="row"><b class="grow">{KINDS[each.kind]}</b><Button small flat title="Up" disabled={index === 0} onClick={() => setEffects(effects.toSpliced(index, 1).toSpliced(index - 1, 0, each))}>↑</Button><Button small flat title="Take it out" onClick={() => setEffects(effects.toSpliced(index, 1))}>✕</Button></div>
+          <div class="row"><b class="grow">{KINDS[each.kind]}</b><Button small flat icon="up" title="Up" disabled={index === 0} onClick={() => setEffects(effects.toSpliced(index, 1).toSpliced(index - 1, 0, each))} /><Button small flat icon="close" title="Take it out" onClick={() => setEffects(effects.toSpliced(index, 1))} /></div>
           {Object.keys(EFFECT_SETTINGS[each.kind]).map((key) => <Setting key={key} kind={each.kind} name={key} value={(each as unknown as Record<string, number>)[key]} onChange={(next, dragging) => setEffect(index, withKey(each, key, next), dragging ? `${index}.${key}` : null)} />)}
         </div>
       ))}
@@ -316,7 +317,7 @@ function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDe
   const limits = (index: number, place: (change: TempoChange) => number, first: number) => ({ min: index === 0 ? first : place(changes[index - 1]!), max: index + 1 < changes.length ? place(changes[index + 1]!) : Infinity });
   return (
     <>
-      <div class="section"><span class="grow">Tempo changes</span><Button small flat title="Where the music gets faster or slower" onClick={() => set([...changes, { beat: last === undefined ? 4 * (def.beatsPerBar ?? 4) : Math.round(beatOf(last)) + 4 * map.beatsPerBarAt(beatOf(last)), bpm: last?.bpm ?? def.bpm! }])}>+ Change</Button></div>
+      <div class="section"><span class="grow">Tempo changes</span><Button small flat icon="add" title="Where the music gets faster or slower" onClick={() => set([...changes, { beat: last === undefined ? 4 * (def.beatsPerBar ?? 4) : Math.round(beatOf(last)) + 4 * map.beatsPerBarAt(beatOf(last)), bpm: last?.bpm ?? def.bpm! }])}>Change</Button></div>
       {changes.map((change, index) => (
         <div key={index} class="row" role="group" aria-label={`Tempo change ${index + 1}`}>
           {change.beat === undefined
@@ -324,7 +325,7 @@ function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDe
             : <NumberField label="From this beat on" unit="beat" step={1} {...limits(index, beatOf, 0)} value={change.beat} onChange={(beat, dragging) => { if (beat !== null) set(changes.with(index, { ...change, beat }), dragging ? `change ${index}` : null); }} />}
           <NumberField label="Beats per minute from there on" unit="bpm" step={1} min={1} value={change.bpm} onChange={(bpm, dragging) => { if (bpm !== null) set(changes.with(index, { ...change, bpm }), dragging ? `change ${index}` : null); }} />
           <NumberField label="Beats per bar from there on" unit="/ bar" step={1} min={1} placeholder="same" value={change.beatsPerBar} onChange={(beats) => set(changes.with(index, withKey(change, 'beatsPerBar', beats === null ? undefined : Math.round(beats))))} />
-          <Button small flat title="Take it out" onClick={() => set(changes.toSpliced(index, 1))}>✕</Button>
+          <Button small flat icon="close" title="Take it out" onClick={() => set(changes.toSpliced(index, 1))} />
         </div>
       ))}
       {changes.length === 0 && <div class="row mut">None. The tempo stays the same.</div>}
@@ -393,11 +394,11 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
       <div class="tool">
         <b class="cut">{nameOf(path)}</b>{buffer && <span class="mono mut">{buffer.duration.toFixed(2)} s · {buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · {((bytes?.length ?? 0) / 1024).toFixed(0)} KB</span>}
         <span class="grow" />
-        {now ? <Button small onClick={() => { now.stop(); playing.value = null; }}>■ Stop</Button> : <Button small kind="primary" onClick={() => void attempt('Could not play it', () => playClip(path, isLooping))}>▶ Preview</Button>}
+        {now ? <Button small icon="stop" onClick={() => { now.stop(); playing.value = null; }}>Stop</Button> : <Button small kind="primary" icon="play" onClick={() => void attempt('Could not play it', () => playClip(path, isLooping))}>Preview</Button>}
         <Check value={isLooping} onChange={setLooping}>Loop</Check>
         {def.bpm !== undefined && <Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check>}
-        <Button small disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
-        <Button small disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
+        <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
+        <Button small icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
       </div>
       {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound.</div> : <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} style="height: 130px; width: 100%; background: var(--well); cursor: text; touch-action: none"
         onPointerDown={(event) => { from.current = place(event); event.currentTarget.setPointerCapture(event.pointerId); setRange(null); }}

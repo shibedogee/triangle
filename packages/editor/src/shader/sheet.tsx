@@ -10,6 +10,7 @@ import { startNaga } from '../play/play.ts';
 import { type Doc, nameOf } from '../project/project.ts';
 import { attempt, confirm, kept, messageOf, openShader, project, toast, view } from '../state.ts';
 import { Button, Check, ColorField, Empty, NumberField, Row, Select, show, Split, TextField } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
 import { wanted } from '../scripts/goto.ts';
@@ -66,9 +67,9 @@ export function ShaderSheet() {
   return (
     <div class="body">
       <div class="panel" style={`width: ${view.left.value || 240}px`}>
-        <div class="head"><span class="grow">Shaders</span><Button small flat onClick={(event) => newMenu(event.currentTarget)}>+ New</Button></div>
+        <div class="head"><span class="grow">Shaders</span><Button small flat icon="add" onClick={(event) => newMenu(event.currentTarget)}>New</Button></div>
         <div class={graph === null ? 'scroll' : ''} style="max-height: 34%; overflow: auto; flex: none">
-          {shaders.map((each) => <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => { openShader.value = each; }} onKeyDown={(event) => { if (event.key === 'Enter') openShader.value = each; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><span class="grow cut">{nameOf(each)}</span><span class="mono mut small">{readGraph(open.text(each) ?? '') === null ? 'WGSL' : 'graph'}</span></div>)}
+          {shaders.map((each) => <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => { openShader.value = each; }} onKeyDown={(event) => { if (event.key === 'Enter') openShader.value = each; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut small">{readGraph(open.text(each) ?? '') === null ? 'WGSL' : 'graph'}</span></div>)}
         </div>
         {graph !== null && doc !== null && <Library doc={doc} graph={graph} />}
       </div>
@@ -229,11 +230,11 @@ function GraphView({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
     <>
       <div class="tool">
         <b class="cut">{nameOf(doc.path)}</b><span class="grow" />
-        <Button small disabled={!history.canUndo} onClick={() => history.undo()}>Undo</Button>
-        <Button small title="Puts the nodes into columns" onClick={() => { edit(doc, 'Arrange', arrange(graph)); }}>Arrange</Button>
+        <Button small icon="undo" disabled={!history.canUndo} onClick={() => history.undo()}>Undo</Button>
+        <Button small icon="tidy" title="Puts the nodes into columns" onClick={() => { edit(doc, 'Arrange', arrange(graph)); }}>Arrange</Button>
         <Check value={thumbs.value} onChange={(value) => { thumbs.value = value; }}>Node previews</Check>
         <Button small class="button small mono" title="Show the whole graph" onClick={fit}>{Math.round(zoom * 100)} %</Button>
-        <Button small onClick={() => void confirm('Go on with text?', 'The WGSL stays, and you can write in it. The graph is taken out of the file. This can’t be undone.', 'Convert to text').then((yes) => { if (yes) void project.peek()!.write(doc.path, codeOf(graph)); })}>Convert to WGSL text…</Button>
+        <Button small icon="script" onClick={() => void confirm('Go on with text?', 'The WGSL stays, and you can write in it. The graph is taken out of the file. This can’t be undone.', 'Convert to text').then((yes) => { if (yes) void project.peek()!.write(doc.path, codeOf(graph)); })}>Convert to WGSL text…</Button>
       </div>
       <div style="flex: 1; min-height: 0; position: relative; display: flex">
         <div ref={host} tabIndex={0} role="group" aria-label="Shader graph" onKeyDown={key} onWheel={zoomAt} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
@@ -259,7 +260,7 @@ function GraphView({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
               onPick={(end_, side) => { if (side === 'outputs') { setPending(end_); note.value = 'Now pick an input to connect to. Esc stops this.'; } else if (pending !== null) join(pending, end_); }} />)}
             {menu !== null && got !== null && (
               <div class="card" style={`position: absolute; left: ${menu.x}px; top: ${menu.y}px; width: 230px; z-index: 5; padding: 4px; background: var(--raised); border-color: var(--strong); box-shadow: 0 8px 24px rgb(0 0 0 / .5)`} onPointerDown={(event) => event.stopPropagation()}>
-                <div class="mut" style="display: flex; padding: 4px 8px; font-size: 11px"><span class="grow">Nodes that take a {got}</span><button type="button" class="caret" aria-label="Close" onClick={() => setMenu(null)}>×</button></div>
+                <div class="mut" style="display: flex; padding: 4px 8px; font-size: 11px"><span class="grow">Nodes that take a {got}</span><button type="button" class="caret" aria-label="Close" onClick={() => setMenu(null)}><Icon name="close" /></button></div>
                 {Object.entries(TYPES).filter(([, type]) => type.group !== '' && type.inputs.some(([, kind]) => kind === 'any' || kind === got || got === 'number')).slice(0, 14).map(([type, { name, about, inputs }]) => (
                   <button key={type} type="button" class="item" style="width: 100%; background: none; border: 0; cursor: pointer" onClick={() => {
                     const next = add(graph, type, menu.x, menu.y);
@@ -274,7 +275,7 @@ function GraphView({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
           </div>
         </div>
         <span class="mut" style="position: absolute; left: 10px; bottom: 10px; padding: 4px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 11px; pointer-events: none">Drag from a port to connect. Drop on empty space to add a node.</span>
-        {note.value !== null && <div role="status" style="position: absolute; left: 10px; top: 10px; max-width: 440px; padding: 8px 12px; display: flex; gap: 10px; background: var(--accent-wash); color: #FFD580; border-radius: 6px"><span>{note.value}</span><button type="button" class="caret" aria-label="Close" onClick={() => { note.value = null; }}>×</button></div>}
+        {note.value !== null && <div role="status" style="position: absolute; left: 10px; top: 10px; max-width: 440px; padding: 8px 12px; display: flex; gap: 10px; background: var(--accent-wash); color: #FFD580; border-radius: 6px"><span>{note.value}</span><button type="button" class="caret" aria-label="Close" onClick={() => { note.value = null; }}><Icon name="close" /></button></div>}
       </div>
     </>
   );
@@ -524,7 +525,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
   const wide = picture === null ? 1 : picture.width / picture.height;
   return (
     <div class="scroll">
-      <div class="head"><span class="grow">Preview</span><Button small on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Ⅱ Moving' : '▶ Animate'}</Button></div>
+      <div class="head"><span class="grow">Preview</span><Button small icon={isMoving.value ? 'pause' : 'play'} on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Moving' : 'Animate'}</Button></div>
       <div style={`height: 184px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 12px; ${isChecked.value ? 'background: repeating-conic-gradient(#252933 0 25%, #1C1F26 0 50%) 0 0 / 20px 20px' : `background: ${settings.display?.background ?? '#000'}`}`}>
         {shownLooks.map((each) => { const side = look.value === 'both' ? 128 : 156; const [width, height] = wide >= 1 ? [side, side / wide] : [side * wide, side]; const isMissing = previews !== null && (each === 'webgpu' ? previews.gpu : previews.gl) === null; return (
           <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{each === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>{isMissing ? <span class="mut" style={`width: ${side}px; text-align: center`}>not in this browser</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${each === 'webgpu' ? 'WebGPU' : 'WebGL2'}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
@@ -537,7 +538,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
       <div class="section"><span class="grow">Properties</span><span class="mut" style="font-weight: 400">set from scripts</span></div>
       {graph !== null ? <GraphProperties doc={doc} graph={graph} /> : <TextProperties source={built.source} />}
       {node !== undefined && graph !== null && <NodeFields key={node.id} doc={doc} graph={graph} node={node} />}
-      <div class="section"><span class="grow">Use it from a script</span><Button small flat onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(`const effect = this.effects.add(new ShaderEffect('${path}'));`); toast('good', 'Copied'); })}>Copy</Button></div>
+      <div class="section"><span class="grow">Use it from a script</span><Button small flat icon="copy" onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(`const effect = this.effects.add(new ShaderEffect('${path}'));`); toast('good', 'Copied'); })}>Copy</Button></div>
       <div class="mono" style="margin: 6px 12px; padding: 8px; background: var(--well); border: 1px solid var(--border); border-radius: 4px; font-size: 10.5px; line-height: 1.6; overflow-wrap: anywhere; user-select: text">const effect = this.effects.add(<br />&nbsp; new ShaderEffect('{path}'));{usual && <><br />effect.set('{usual.name}', {usual.count === 1 ? show(usual.range?.[1] ?? 1) : usual.count === 3 ? `0x${hexOf(Array.isArray(usual.first) ? usual.first : [1, 1, 1]).slice(1)}` : `[${Array.from({ length: usual.count }, () => 1).join(', ')}]`});</>}</div>
       <div class="row" style="padding-bottom: 14px; align-items: baseline"><span class="label">Used by</span><span class="grow">{open.usersOf(path).map((each) => <a key={each} style="display: block" onClick={() => openFile(each)}>{nameOf(each)}</a>)}{open.usersOf(path).length === 0 && <span class="mut">nothing yet</span>}</span></div>
     </div>
@@ -596,13 +597,13 @@ function NodeFields({ doc, graph, node }: { doc: Doc<string>; graph: Graph; node
         const wire = wireInto(graph, node.id, port);
         return (
           <Row key={port} label={port}>
-            {wire !== undefined ? <><span class="mut grow cut">from {labelOf(graph.nodes.find(({ id }) => id === nodeOf(wire.from))!)}</span><Button small flat title="Take the wire off" onClick={() => edit(doc, 'Disconnect', disconnect(graph, wire.to))}>✕</Button></>
+            {wire !== undefined ? <><span class="mut grow cut">from {labelOf(graph.nodes.find(({ id }) => id === nodeOf(wire.from))!)}</span><Button small flat icon="close" title="Take the wire off" onClick={() => edit(doc, 'Disconnect', disconnect(graph, wire.to))} /></>
               : kind === 'vec2' ? <span class="mut">the place itself</span> : kind === 'color' ? <span class="mut">the picture’s color</span> : node.type === 'output' ? <span class="mut">the picture’s alpha</span>
                 : <NumberField label={port} step={0.05} value={node.inputs?.[port] ?? first ?? 0} onChange={(value, dragging) => set(`Change ${port}`, { inputs: { ...node.inputs, [port]: value ?? first ?? 0 } }, dragging ? `${node.id}.${port}` : null)} />}
           </Row>
         );
       })}
-      {node.id !== 'output' && <div class="row"><Button small onClick={() => { edit(doc, 'Delete node', remove(graph, [node.id])); chosen.value = null; }}>Delete node</Button></div>}
+      {node.id !== 'output' && <div class="row"><Button small icon="delete" onClick={() => { edit(doc, 'Delete node', remove(graph, [node.id])); chosen.value = null; }}>Delete node</Button></div>}
     </>
   );
 }

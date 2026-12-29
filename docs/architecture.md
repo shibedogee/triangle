@@ -395,6 +395,20 @@ turns them into one list of steps (`stepsOf` in the editor's `project/sheet.ts`)
 - The scene shows the first frame of the animation that a sprite starts with, as the game does, and says if there is none of that name.
 - Frames are dragged with pointer events and not with the browser's drag and drop, which tests can't do in Firefox.
 
+### Icons are text, and take the color of their button
+
+The editor's icons are in its `ui/icons.ts`: each is a color and a few SVG paths on a grid of 16 × 16, so they are sharp
+at every size, and nothing has to be loaded. `Icon` in `ui/icon.tsx` puts one into the page, and `drawIcon` draws the same
+one on a canvas, for the marks in the scene.
+
+- A letter before each path says what it is: `l` a line in the color of the text, `a` one in the icon's own color, and
+  `L`, `f` and `w` filled shapes.
+- `--tint` in the styles makes all of an icon one color. Buttons that are on, amber or red set it to the color of their
+  text, since other colors are hard to see there.
+- Lines are 1 wide, and their middle is on a half (7.5), or they are smeared over two pixels.
+- A button with only an icon has its name in its tip, and as the name that screen readers say. `Button` does that by itself.
+- The pictures of the aspect ratio settings (`ui/screens.tsx`) are worked out by the same functions as the game's picture.
+
 ### The editor shows an animation without changing the scene
 
 While the Timeline panel is open, the scene is shown as it is at the playhead, but the document keeps the

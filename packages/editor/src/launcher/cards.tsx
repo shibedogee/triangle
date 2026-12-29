@@ -4,6 +4,7 @@ import { openProject } from '../files.ts';
 import type { ProjectInfo } from '../project/store.ts';
 import { attempt } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
+import { Logo } from '../ui/icon.tsx';
 import { type MenuEntry, openMenu } from '../ui/overlays.tsx';
 import {
   categories, changeCategory, chosen, deleted, doing, erase, FEW, fillPictures, filter, found, go, living, place, remove, rename, restore, selected, showCategory, shown, useAutomaticPicture,
@@ -51,8 +52,8 @@ export function Projects() {
       {list.length === 0 && place.value === 'deleted' && <span class="mut">Nothing was deleted in the last 30 days.</span>}
       {place.value !== 'deleted' && (hasMore || deleted.value.length > 0) && (
         <div style="display: flex; gap: 10px; align-items: center">
-          {hasMore && <Button onClick={() => { if (!isPart) showCategory(null); go('all'); }}>See all {isPart ? `${found.value.length} in ${filter.value || 'no category'}` : `${living.value!.length} projects`}…</Button>}
-          {deleted.value.length > 0 && <Button flat onClick={() => go('deleted')}>Recently deleted ({deleted.value.length})</Button>}
+          {hasMore && <Button icon="projects" onClick={() => { if (!isPart) showCategory(null); go('all'); }}>See all {isPart ? `${found.value.length} in ${filter.value || 'no category'}` : `${living.value!.length} projects`}…</Button>}
+          {deleted.value.length > 0 && <Button flat icon="delete" onClick={() => go('deleted')}>Recently deleted ({deleted.value.length})</Button>}
         </div>
       )}
       {chosen.value.length > 0 && <ChosenBar />}
@@ -68,14 +69,14 @@ function Card({ info, onTick }: { info: ProjectInfo; onTick: (isRange: boolean) 
   const isGone = place.value === 'deleted';
   const isPicking = chosen.value.length > 0;
   const menu = (): readonly MenuEntry[] => (isGone ? [
-    { label: 'Restore', run: () => void attempt('Could not restore', () => restore([info])) }, null,
-    { label: 'Delete for good…', danger: true, run: () => void attempt('Could not delete', () => erase([info])) },
+    { label: 'Restore', icon: 'restore', run: () => void attempt('Could not restore', () => restore([info])) }, null,
+    { label: 'Delete for good…', icon: 'delete', danger: true, run: () => void attempt('Could not delete', () => erase([info])) },
   ] : [
-    { label: 'Rename…', run: () => void rename([info]) },
-    { label: 'Category…', run: () => chooseCategory([info]) }, null,
-    { label: 'Choose a picture…', run: () => void attempt('Could not use the picture', () => choosePicture(info)) },
-    ...(info.ownPicture === undefined ? [] : [{ label: 'Use the automatic picture', run: () => void attempt('Could not change the picture', () => useAutomaticPicture(info)) }]), null,
-    { label: kind === 'folder' ? 'Take off the list…' : 'Delete…', danger: true, run: () => void attempt('Could not delete', () => remove([info])) },
+    { label: 'Rename…', icon: 'rename', run: () => void rename([info]) },
+    { label: 'Category…', icon: 'category', run: () => chooseCategory([info]) }, null,
+    { label: 'Choose a picture…', icon: 'picture', run: () => void attempt('Could not use the picture', () => choosePicture(info)) },
+    ...(info.ownPicture === undefined ? [] : [{ label: 'Use the automatic picture', icon: 'reset' as const, run: () => void attempt('Could not change the picture', () => useAutomaticPicture(info)) }]), null,
+    { label: kind === 'folder' ? 'Take off the list…' : 'Delete…', icon: kind === 'folder' ? 'close' : 'delete', danger: true, run: () => void attempt('Could not delete', () => remove([info])) },
   ]);
   const press = (event: MouseEvent): void => {
     // While some are ticked, a click ticks more.
@@ -91,12 +92,13 @@ function Card({ info, onTick }: { info: ProjectInfo; onTick: (isRange: boolean) 
         {category && <span class="label"><Dot color={category.color} /><span class="cut">{category.name}</span></span>}
       </button>
       <input type="checkbox" class="tick" aria-label={`Select ${name}`} checked={selected.value.has(id)} onClick={(event) => onTick(event.shiftKey)} />
-      <Button flat class="button flat more" title={`More about ${name}`} onClick={(event) => openMenu(event.currentTarget, menu())}>⋯</Button>
+      <Button flat icon="more" class="button flat more" title={`More about ${name}`} onClick={(event) => openMenu(event.currentTarget, menu())} />
     </div>
   );
 }
 
-const Blank = () => <svg width="34" height="34" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5 16 15.5H2z" fill="none" stroke="var(--border)" stroke-width="1.2" stroke-linejoin="round" /></svg>;
+/** What a project without a picture shows. */
+const Blank = () => <Logo size={34} />;
 
 /** One for each category, with its color. */
 function Filters() {
@@ -113,14 +115,14 @@ function Filters() {
       {chip(null, 'All', total)}
       {all.map((category) => {
         const menu: readonly MenuEntry[] = [
-          { label: 'Rename the category…', run: () => void attempt('Could not rename the category', () => renameCategory(category)) },
+          { label: 'Rename the category…', icon: 'rename', run: () => void attempt('Could not rename the category', () => renameCategory(category)) },
           { label: 'Change the color…', color: category.color, run: () => colorCategory(category) }, null,
-          { label: 'Take it off all projects', danger: true, run: () => void attempt('Could not change the category', () => changeCategory(category.name, null)) },
+          { label: 'Take it off all projects', icon: 'close', danger: true, run: () => void attempt('Could not change the category', () => changeCategory(category.name, null)) },
         ];
         return (
           <span key={category.name} style="display: inline-flex" onContextMenu={(event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menu); }}>
             {chip(category.name, category.name, category.count, category.color)}
-            {now === category.name && <Button flat small title={`Change the category ${category.name}`} onClick={(event) => openMenu(event.currentTarget, menu)}>⋯</Button>}
+            {now === category.name && <Button flat small icon="more" title={`Change the category ${category.name}`} onClick={(event) => openMenu(event.currentTarget, menu)} />}
           </span>
         );
       })}
@@ -135,16 +137,16 @@ function ChosenBar() {
   return (
     <div class="chosen" role="toolbar" aria-label="Selected projects">
       <b>{infos.length} selected</b>
-      {infos.length < shown.value.length && <Button flat onClick={selectAll}>Select all {shown.value.length}</Button>}
+      {infos.length < shown.value.length && <Button flat icon="select-all" onClick={selectAll}>Select all {shown.value.length}</Button>}
       {place.value === 'deleted' ? <>
-        <Button onClick={run('Could not restore', () => restore(infos))}>Restore</Button>
-        <Button kind="danger" onClick={run('Could not delete', () => erase(infos))}>Delete for good…</Button>
+        <Button icon="restore" onClick={run('Could not restore', () => restore(infos))}>Restore</Button>
+        <Button kind="danger" icon="delete" onClick={run('Could not delete', () => erase(infos))}>Delete for good…</Button>
       </> : <>
-        <Button onClick={run('Could not rename', () => rename(infos))}>Rename…</Button>
-        <Button onClick={() => chooseCategory(infos)}>Category…</Button>
-        <Button kind="danger" onClick={run('Could not delete', () => remove(infos))}>Delete…</Button>
+        <Button icon="rename" onClick={run('Could not rename', () => rename(infos))}>Rename…</Button>
+        <Button icon="category" onClick={() => chooseCategory(infos)}>Category…</Button>
+        <Button kind="danger" icon="delete" onClick={run('Could not delete', () => remove(infos))}>Delete…</Button>
       </>}
-      <Button flat title="Select none (Esc)" onClick={() => { selected.value = new Set(); }}>✕</Button>
+      <Button flat icon="close" title="Select none (Esc)" onClick={() => { selected.value = new Set(); }} />
     </div>
   );
 }

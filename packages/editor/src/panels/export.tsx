@@ -11,6 +11,7 @@ import { beforeClose, kept, messageOf, project, toast } from '../state.ts';
 import { esbuild } from '../scripts/build.ts';
 import { goTo } from '../scripts/goto.ts';
 import { Button, Check, Select, TextField } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
 
 type Shape = 'zip' | 'html' | 'folder';
 const shape = kept<Shape>('export.shape', 'zip');
@@ -122,8 +123,8 @@ export function ExportSheet() {
         {line('Graphics', <Select label="Graphics API" value={renderer.value} options={[{ value: 'project', label: 'As in the project settings' }, { value: 'auto', label: 'WebGPU, or else WebGL2' }, { value: 'webgpu', label: 'WebGPU only' }, { value: 'webgl2', label: 'WebGL2 only' }]} onChange={(value) => { renderer.value = value as 'project'; }} />)}
         {line('Files', <Check value={onlyUsed.value} onChange={(value) => { onlyUsed.value = value; }} title="A name that a script puts together isn't found. List such files in the project file under files">Leave out files that nothing names</Check>)}
         {line('For finding mistakes', <Check value={debug.value} onChange={(value) => { debug.value = value; }}>Debug output, readable scripts and source maps</Check>)}
-        <div style="display: flex; gap: 8px"><Button kind="primary" disabled={isBusy.value} onClick={() => void run(true)}>{isBusy.value ? 'Exporting…' : 'Export'}</Button><Button disabled={isBusy.value} onClick={() => void run(false)}>Only check</Button></div>
-        {steps.value.map(({ text, state }) => <span key={text} class="mono" style={`color: ${state === 'bad' ? 'var(--bad-text)' : state === 'now' ? 'var(--accent)' : 'var(--good)'}`}>{state === 'done' ? '✓' : state === 'now' ? '…' : '✕'} {text}</span>)}
+        <div style="display: flex; gap: 8px"><Button kind="primary" icon="export" disabled={isBusy.value} onClick={() => void run(true)}>{isBusy.value ? 'Exporting…' : 'Export'}</Button><Button icon="check" disabled={isBusy.value} onClick={() => void run(false)}>Only check</Button></div>
+        {steps.value.map(({ text, state }) => <span key={text} class="mono" style={`color: ${state === 'bad' ? 'var(--bad-text)' : state === 'now' ? 'var(--accent)' : 'var(--good)'}`}><Icon name={state === 'done' ? 'saved' : state === 'now' ? 'saving' : 'error'} /> {text}</span>)}
         {error !== null && <Failure error={error} />}
         <span class="mut">Every export has THIRD-PARTY-NOTICES.txt in it, with the licenses of the engine’s parts.</span>
       </div>

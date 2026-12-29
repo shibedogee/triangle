@@ -5,13 +5,14 @@ import { keymap } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isScript } from '@triangle/scripts';
 import { beforeSave, newScript } from '../files.ts';
-import { colorOf, fileMenu } from '../panels/files.tsx';
+import { fileMenu } from '../panels/files.tsx';
 import { Console } from '../panels/dock.tsx';
 import { hotReload } from '../play/play.ts';
 import { pathOf, walk } from '../project/nodes.ts';
 import { folderOf, nameOf } from '../project/project.ts';
 import { beforeClose, addCommands, askName, attempt, editEverywhere, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
+import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
 import { codeState, EditorView, showNames, showProblems } from './code.ts';
@@ -55,15 +56,15 @@ export function ScriptSheet() {
     <div class="body">
       {view.left.value > 0 && (
         <div class="panel" style={`width: ${view.left.value}px`}>
-          <div class="head"><span class="grow">Scripts</span><Button small flat onClick={() => void attempt('Could not make the script', () => newScript())}>+ New</Button></div>
+          <div class="head"><span class="grow">Scripts</span><Button small flat icon="add" onClick={() => void attempt('Could not make the script', () => newScript())}>New</Button></div>
           <div class="scroll">
             {folders.map((folder) => (
               <div key={folder}>
-                {folder !== '' && <div class="item mut">{folder}</div>}
+                {folder !== '' && <div class="item mut"><Icon name="folder" />{folder}</div>}
                 {scripts.filter((each) => folderOf(each) === folder).map((each) => {
                   return (
                     <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} style="padding-left: 20px" onClick={() => { openScript.value = each; }} onKeyDown={(event) => { if (event.key === 'Enter') openScript.value = each; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}>
-                      <span class="mono small" style={`color: ${languageColor(each)}`}>{tagOf(each)}</span><span class="grow cut">{nameOf(each)}</span>
+                      <Icon name={iconOfFile(each)} /><span class="grow cut">{nameOf(each)}</span>
                       <Counts problems={problemsOf.value.get(each) ?? []} />
                     </div>
                   );
@@ -81,12 +82,12 @@ export function ScriptSheet() {
         <div class="tool" role="tablist" style="gap: 2px; padding: 0 6px">
           {shown.map((each) => (
             <span key={each} class="chip" style={`height: 26px; flex: none; ${each === path ? 'background: var(--raised); border-color: var(--strong)' : 'border-color: transparent; background: none'}`} role="tab" aria-selected={each === path} onClick={() => { openScript.value = each; }} onAuxClick={(event) => { if (event.button === 1) close(each); }}>
-              <span class="mono small" style={`color: ${languageColor(each)}`}>{tagOf(each)}</span>{nameOf(each)}{!isTypes(each) && open.textDoc(each).dirty.value && <span class="dot round" style="background: var(--accent); width: 6px; height: 6px" title="Not saved" />}
-              <button type="button" aria-label={`Close ${nameOf(each)}`} style="border: 0; background: none; cursor: pointer; padding: 0 0 0 3px; color: var(--muted)" onClick={(event) => { event.stopPropagation(); close(each); }}>×</button>
+              <Icon name={iconOfFile(each)} />{nameOf(each)}{!isTypes(each) && open.textDoc(each).dirty.value && <span class="dot round" style="background: var(--accent); width: 6px; height: 6px" title="Not saved" />}
+              <button type="button" aria-label={`Close ${nameOf(each)}`} style="border: 0; background: none; cursor: pointer; padding: 0 0 0 3px; color: var(--muted)" onClick={(event) => { event.stopPropagation(); close(each); }}><Icon name="close" size={12} /></button>
             </span>
           ))}
           <span class="grow" />
-          <Button small disabled={path === null || isTypes(path)} title="Shift+Alt+F" onClick={() => void formatNow()}>Format</Button>
+          <Button small icon="tidy" disabled={path === null || isTypes(path)} title="Shift+Alt+F" onClick={() => void formatNow()}>Format</Button>
           <Button small disabled={isBuilding.value} title="Ctrl+B" onClick={() => void buildNow()}>{isBuilding.value ? 'Building…' : 'Build'}</Button>
         </div>
         <div style="flex: 1; min-height: 0; background: var(--well)">{path === null || (!isTypes(path) && !open.paths.value.includes(path)) ? <Empty title="No script is open"><Button onClick={() => void newScript()}>New script</Button></Empty> : <Code key={path} path={path} />}</div>
@@ -100,7 +101,6 @@ export function ScriptSheet() {
 }
 
 const tagOf = (path: string): string => ({ ts: 'TS', js: 'JS', mjs: 'JS', coffee: 'CS', json: '{}' })[path.split('.').at(-1)!] ?? '';
-const languageColor = (path: string): string => (path.endsWith('.coffee') ? '#E97B5A' : /\.m?js$/.test(path) ? '#FFB224' : path.endsWith('.json') ? '#9AA1B2' : colorOf('a.ts'));
 
 /** The nodes of all scenes that have this script. */
 function usersOf(path: string): { scene: string; id: string; name: string }[] {
@@ -334,7 +334,7 @@ function Below({ path }: { path: string | null }) {
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" style="gap: 4px; padding: 0 8px">
-        {([['Problems', <>Problems <Counts problems={all} /></>], ['Console', 'Console'], ['Find', 'Find in files']] as const).map(([name, label]) => <Button key={name} small flat on={tab.value === name} onClick={() => { tab.value = name; }}>{label}</Button>)}
+        {([['Problems', 'warning', <>Problems <Counts problems={all} /></>], ['Console', 'console', 'Console'], ['Find', 'search', 'Find in files']] as const).map(([name, icon, label]) => <Button key={name} small flat icon={icon} on={tab.value === name} onClick={() => { tab.value = name; }}>{label}</Button>)}
         <span class="grow" />{!isReady.value && <span>Reading the types…</span>}
       </div>
       {tab.value === 'Console' && <Console />}
@@ -344,8 +344,8 @@ function Below({ path }: { path: string | null }) {
           {all.toSorted((a, b) => STRENGTHS.indexOf(a.severity) - STRENGTHS.indexOf(b.severity)).map((each, index) => {
             const place = lineOf(each.path, each.from);
             return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow">{each.message}</span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
-              ? <Button small flat onClick={() => void fixNow(each.path, each)}>{each.fix}</Button>
-              : each.fixable && each.path === path && <Button small flat onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
+              ? <Button small flat icon="fix" onClick={() => void fixNow(each.path, each)}>{each.fix}</Button>
+              : each.fixable && each.path === path && <Button small flat icon="fix" onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
           })}
           {all.length + buildProblems.value.length === 0 && isReady.value && <div class="line mut">No problems found.</div>}
         </div>
@@ -391,7 +391,7 @@ function About({ path }: { path: string | null }) {
         <Row label="Language"><span>{language}</span></Row>
         <Row label="On Ctrl+S"><Check value={formatOnSave.value} onChange={(value) => { formatOnSave.value = value; }}>Format</Check><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }} title="Puts the new scripts into the running game">Reload the game</Check></Row>
         <div class="section">New script</div>
-        <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript']] as const).map(([ending, title]) => <Button key={ending} small onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
+        <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">{([['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript']] as const).map(([ending, title]) => <Button key={ending} small icon={iconOfFile(`.${ending}`)} onClick={() => void attempt('Could not make the script', () => newScript(false, ending))}>{title}</Button>)}</div>
         <div class="row mut">A script can import one in another language.</div>
         <div class="section">Keys</div>
         {[['Go to definition', 'F12'], ['Find all uses', 'Shift+F12'], ['Rename symbol', 'F2'], ['Quick fix', 'Ctrl+.'], ['Find in files', 'Ctrl+Shift+F'], ['Comment out', 'Ctrl+/']].map(([label, key]) => <div key={key} class="row"><span class="grow mut">{label}</span><span class="mono mut">{key}</span></div>)}

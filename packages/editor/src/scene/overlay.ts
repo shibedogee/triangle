@@ -1,9 +1,11 @@
 /** The lines over the scene: the grid, colliders, cameras, and the handles of the selected nodes. */
 import { type Affine, apply, cornersOf } from 'triangle/editor';
 import { alwaysShown, type NodeDef } from 'triangle/files';
+import { typeOf } from '../parts.ts';
 import { rulesOf } from '../project/aspect.ts';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
+import { colorOfIcon, drawIcon } from '../ui/icons.ts';
 import { meshHandles } from './mesh-tool.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
 import { boneHandles, boneLines, link, linkLines, linkText, shownCharacters } from './bone-tool.ts';
@@ -232,19 +234,16 @@ function drawMark(context: Context, node: EditNode): void {
   const { def, id } = node;
   const { a, b, tx, ty } = stage.matrixOf(id);
   const { x, y } = stage.toScreen({ x: tx, y: ty });
-  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : def.navmesh ? ['N', MESH] : def.path ? ['P', LINE] : ['S', SELECT];
+  const { icon } = typeOf(def);
+  const color = def.light?.color ?? colorOfIcon(icon);
   context.fillStyle = 'rgb(28 31 38 / .9)';
   context.strokeStyle = color;
   context.lineWidth = 1.2;
   context.beginPath();
-  context.arc(x, y, 8, 0, 2 * Math.PI);
+  context.arc(x, y, 12, 0, 2 * Math.PI);
   context.fill();
   context.stroke();
-  context.fillStyle = color;
-  context.font = '600 10px Inter, sans-serif';
-  context.textAlign = 'center';
-  context.fillText(letter, x, y + 3.5);
-  context.textAlign = 'left';
+  drawIcon(context, icon, x, y, def.light?.color);
   if (node !== active.peek()) return;
   if (def.light?.kind === 'directional') {
     drawRays(context, x, y, Math.atan2(b, a), color);

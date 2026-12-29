@@ -1,13 +1,16 @@
 /** What is shown while the game runs: its picture, the nodes as they are now, and how long frames take. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import type { incline } from 'triangle/editor';
+import { incline } from 'triangle/editor';
+import { ELEMENTS, KIND_ORDER, PARTS } from '../parts.ts';
 import { goTo } from '../scripts/goto.ts';
 import { screenBox } from '../project/aspect.ts';
 import { AUTOMATIC } from '../project/graphics.ts';
 import { findNode, type EditNode } from '../project/nodes.ts';
 import { editDef, kept, project, scene, scenePath, toast, view } from '../state.ts';
-import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, useSize } from '../ui/controls.tsx';
+import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, Toggle, useSize } from '../ui/controls.tsx';
+import { Icon } from '../ui/icon.tsx';
+import type { IconName } from '../ui/icons.ts';
 import { ScreenPicker } from '../ui/screens.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
@@ -21,32 +24,34 @@ export const chosen = signal<LiveNode | null>(null);
 const folded = signal<ReadonlySet<LiveNode>>(new Set());
 const size = kept('playSize', 'fit');
 
+const Live = () => <span class="live"><Icon name="live" size={14} />live</span>;
+
 export function PlayScreen() {
   const isRunning = game.value !== null;
   return (
     <>
       <div class="panel" style={`width: ${view.left.value}px`}>
-        <div class="head"><span class="grow">Running nodes</span>{game.value === null ? <span>starting…</span> : <span style="color: var(--good)">● live</span>}</div>
+        <div class="head"><span class="grow">Running nodes</span>{game.value === null ? <span>starting…</span> : <Live />}</div>
         <LiveTree />
         <Watches />
       </div>
       <Split size={view.left} side="left" />
       <div class="main">
         <div class="tool" role="toolbar" aria-label="Play tools">
-          <Button small kind="primary" onClick={() => void start()} title="Start over with the changed project">{isRunning ? 'Start again' : 'Play'}</Button>
-          <Button small disabled={!isRunning} on={state.value === 'paused'} onClick={togglePause} title="F6">Pause</Button>
-          <Button small disabled={!isRunning} onClick={step} title="One frame (F10)">Step</Button>
-          <Button small disabled={!isRunning} onClick={() => void restart()} title="Go back to the first scene">Restart</Button>
-          <Button small onClick={stop} title="Shift+F5">Stop</Button>
+          <Button small kind="primary" icon={isRunning ? 'restart' : 'play'} onClick={() => void start()} title="Start over with the changed project">{isRunning ? 'Start again' : 'Play'}</Button>
+          <Button small icon="pause" disabled={!isRunning} on={state.value === 'paused'} onClick={togglePause} title="Pause or go on (F6)">Pause</Button>
+          <Button small icon="step" disabled={!isRunning} onClick={step} title="One frame (F10)">Step</Button>
+          <Button small icon="to-start" disabled={!isRunning} onClick={() => void restart()} title="Go back to the first scene">Restart</Button>
+          <Button small icon="stop" onClick={stop} title="Stop (Shift+F5)">Stop</Button>
           <span class="grow" />
           <span style="width: 104px"><Select label="Size of the picture" value={size.value} options={[{ value: 'fit', label: 'Fit' }, { value: '1', label: '100 %' }, { value: '0.5', label: '50 %' }, { value: 'phone', label: 'Phone 390' }]} onChange={(value) => { size.value = value; }} /></span>
           <ScreenPicker title="Plays the game as on this screen" />
           <span style="width: 124px"><Select label="Graphics API" value={renderer.value} options={[{ value: 'auto', label: 'As the project' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl2', label: 'WebGL2' }]} onChange={(value) => { renderer.value = value as 'auto'; void start(); }} /></span>
-          <Check value={showColliders.value} onChange={setColliders}>Colliders</Check>
-          <Check value={showNavigation.value} onChange={setNavigation} title="Shows navigation meshes, and the ways that path finders are going">Ways</Check>
-          <Check value={showStats.value} onChange={(value) => { showStats.value = value; }}>Stats</Check>
-          <Check value={isMuted.value} onChange={setMuted}>Mute</Check>
-          <Button small disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'This page may not fill the screen'))}>Full screen</Button>
+          <Toggle icon="colliders" label="Colliders" title="Colliders" value={showColliders} onChange={setColliders} />
+          <Toggle icon="navmesh" label="Ways" title="Shows navigation meshes, and the ways that path finders are going" value={showNavigation} onChange={setNavigation} />
+          <Toggle icon="profiler" label="Stats" title="Shows how long frames take" value={showStats} />
+          <Toggle icon="muted" label="Mute" title="Mute" value={isMuted} onChange={setMuted} />
+          <Button small icon="fullscreen" title="Full screen" disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'This page may not fill the screen'))} />
         </div>
         <Picture />
       </div>
@@ -71,7 +76,7 @@ function Picture() {
       {failed !== null && (
         <div class="empty" style="position: absolute; inset: 0"><b>The game didn’t start</b>
           <pre style="margin: 0; white-space: pre-wrap; text-align: left; max-width: 700px; font: 12px/1.5 var(--mono); color: var(--bad-text); overflow: auto">{failed.message}</pre>
-          <div style="display: flex; gap: 8px">{failed.place && <Button kind="primary" onClick={() => goTo(failed.place!)}>Open {failed.place.path}</Button>}{failed.missing !== null && <Button kind="primary" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}<Button onClick={() => void tryAgain()}>Try again</Button><Button onClick={stop}>Back to the scene</Button></div>
+          <div style="display: flex; gap: 8px">{failed.place && <Button kind="primary" icon="go-to" onClick={() => goTo(failed.place!)}>Open {failed.place.path}</Button>}{failed.missing !== null && <Button kind="primary" icon="fix" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}<Button icon="restart" onClick={() => void tryAgain()}>Try again</Button><Button icon="back" onClick={stop}>Back to the scene</Button></div>
         </div>
       )}
       {state.value === 'paused' && <span class="badge" style="top: 10px; left: 50%; transform: translateX(-50%); color: var(--accent)">Paused</span>}
@@ -91,6 +96,13 @@ function Stats() {
   );
 }
 
+/** By what the running node has now, which scripts can change. */
+function iconOf(node: LiveNode): IconName {
+  const [, type] = Object.entries(ELEMENTS).find(([name]) => node instanceof (incline as unknown as Readonly<Record<string, new () => LiveNode>>)[name]!) ?? [];
+  const part = KIND_ORDER.find((name) => node.has(name));
+  return type?.icon ?? (part !== undefined ? PARTS[part].icon : node.constructor.name === 'Node2D' ? 'node' : 'node-script');
+}
+
 function LiveTree() {
   void tick.value;
   const running = game.value;
@@ -108,8 +120,8 @@ function LiveTree() {
     <div class="scroll tree" role="tree" aria-label="Running nodes">
       {rows.map(({ node, depth }, index) => (
         <div key={index} role="treeitem" aria-selected={chosen.value === node} class={`item ${chosen.value === node ? 'selected' : ''} ${node.visible && node.enabled ? '' : 'off'}`} style={`padding-left: ${10 + depth * 14}px`} onClick={() => { chosen.value = node; }}>
-          {node.children.length > 0 ? <button type="button" class="caret" aria-label="Fold" onClick={(event) => { event.stopPropagation(); const next = new Set(folded.value); if (!next.delete(node)) next.add(node); folded.value = next; }}>{folded.value.has(node) ? '▸' : '▾'}</button> : <span class="caret" />}
-          <span class="cut grow">{node.name}</span>{node.constructor.name !== 'Node2D' && <span class="mut small">{node.constructor.name}</span>}
+          {node.children.length > 0 ? <button type="button" class="caret" aria-label="Fold" onClick={(event) => { event.stopPropagation(); const next = new Set(folded.value); if (!next.delete(node)) next.add(node); folded.value = next; }}><Icon name={folded.value.has(node) ? 'fold' : 'unfold'} /></button> : <span class="caret" />}
+          <Icon name={iconOf(node)} /><span class="cut grow">{node.name}</span>{node.constructor.name !== 'Node2D' && <span class="mut small">{node.constructor.name}</span>}
         </div>
       ))}
       {rows.length >= 400 && <div class="row mut">Only the first 400 are shown.</div>}
@@ -181,7 +193,7 @@ function LiveInspector() {
   };
   return (
     <>
-      <div class="head"><span class="grow">Inspector</span>{game.value === null ? <span>starting…</span> : <span style="color: var(--good)">● live</span>}</div>
+      <div class="head"><span class="grow">Inspector</span>{game.value === null ? <span>starting…</span> : <Live />}</div>
       <div class="scroll">
         <div class="note">Edits made while playing are thrown away on Stop.{source !== null && <> <a onClick={keep}>Keep changes</a></>}</div>
         <Row label="Name"><b class="cut">{node.name}</b></Row>
@@ -189,12 +201,12 @@ function LiveInspector() {
         <Row label="Rotation"><NumberField label="Rotation" unit="°" step={1} value={(node.rotation * 180) / Math.PI} onChange={(value) => { node.rotation = ((value ?? 0) * Math.PI) / 180; }} /></Row>
         <Row label=""><Check value={node.visible} onChange={(value) => { node.visible = value; }}>Visible</Check><Check value={node.enabled} onChange={(value) => { node.enabled = value; }}>Enabled</Check></Row>
         {node.has('body') && (
-          <Section name="live body" title="Physics body" color="#5BD68A">
+          <Section name="live body" title="Physics body" icon="body">
             <Row label="Velocity"><NumberField label="Velocity X" unit="m/s" value={node.body.velocity.x} onChange={(value) => { node.body.velocity.x = value ?? 0; }} /><NumberField label="Velocity Y" unit="m/s" value={node.body.velocity.y} onChange={(value) => { node.body.velocity.y = value ?? 0; }} /></Row>
           </Section>
         )}
         {own.length > 0 && (
-          <Section name="live script" title={node.constructor.name} color="#4CC9F0">
+          <Section name="live script" title={node.constructor.name} icon="node-script">
             {own.map((name) => {
               const value = live[name];
               if (typeof value === 'number') return <Row key={name} label={name}><NumberField label={name} value={value} onChange={(next) => { if (next !== null) live[name] = next; }} /></Row>;
