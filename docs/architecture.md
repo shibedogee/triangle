@@ -195,6 +195,18 @@ happens, so it costs nothing.
 
 - Directional light is a mesh too, built around what each camera sees (`runtime/daylight.ts`). All its
   corners have the same place in the texture, which tells the same shader where the light comes from.
+- Shadows come from outlines that light can enter but not leave (`runtime/lighting.ts`). So a lamp in the middle of
+  a ball lights the ball, and what stops light is lit itself. A mesh looks in a few directions: just before and just
+  after each corner of an outline. Triangles next to each other share the exact same side (`runtime/light-rays.ts`),
+  since a graphics card rounds corners to a fraction of a pixel. A sliver between two of them can turn over by that,
+  and then single pixels get the light twice.
+- An outline of a picture or a body is about as wide as the picture, so light would show around it as a dotted
+  rim. It ends 1.5 pixels inside instead.
+- An occluder is made from its own points, or else solid tiles and the shapes of the body, or else the outline of
+  the sprite (`runtime/silhouettes.ts`, which uses the same search as "Fit"). A picture that a scene or prefab needs
+  it for is looked at while it loads, so its shadow is there from the first frame.
+- The scene view of the editor has no physics. There the shapes come from the definition of the body
+  (`runtime/solid-shapes.ts`), and `SceneView.shadeOf` says what the inspector writes about an occluder.
 - What has no normal map gets the light evenly, as before. It still covers the normals behind it.
 - The faces are kept as directions in the world, so a turned camera needs no extra work. Sprites and
   tiles that are turned or mirrored turn their normals while they are drawn.

@@ -1,4 +1,5 @@
 import type { Vec2 } from '../math.ts';
+import { castRays, fillBetween } from './light-rays.ts';
 import type { Edge } from './lighting.ts';
 import { type MeshBuilder, packColor } from './quads.ts';
 
@@ -27,32 +28,13 @@ export function buildDaylight(mesh: MeshBuilder, facing: number, center: Vec2, r
   const dx = Math.cos(facing);
   const dy = Math.sin(facing);
   const seen = seenEdges(edges, dx, dy, center, radius);
-  const places = [-radius, radius];
-  for (const { v1, v2 } of seen) {
-    // Rays that just pass the corner show what is behind it.
-    for (const v of [v1, v2]) {
-      for (const beside of [v - 1e-4, v, v + 1e-4]) if (Math.abs(beside) < radius) places.push(beside);
-    }
-  }
-  places.sort((one, other) => one - other);
-
   const strips = sortIntoStrips(seen, radius);
+  const rays = castRays([-radius, radius], [], seen.flatMap(({ v1, v2 }) => [v1, v2]), (v, beside) => reach(seen, strips[stripOf(beside, radius)]!, v, beside, radius));
   mesh.begin(null);
-  const first = mesh.reserve(2 * places.length, 6 * (places.length - 1));
+  mesh.reserve(3 * rays.length, 12 * rays.length);
   const add = (u: number, v: number): number =>
     mesh.vertex(u * dx - v * dy, u * dy + v * dx, 0.5 + dx / 2, 0.5 + dy / 2, BRIGHT);
-  let before = -radius;
-  places.forEach((v, index) => {
-    const end = reach(seen, strips[stripOf(v, radius)]!, v, radius);
-    add(-radius, v);
-    add(end, v);
-    const corner = first + 2 * index;
-    if (index > 0 && (before > -radius || end > -radius)) {
-      mesh.triangle(corner - 2, corner - 1, corner + 1);
-      mesh.triangle(corner - 2, corner + 1, corner);
-    }
-    before = end;
-  });
+  fillBetween(mesh, rays, ({ at }) => add(-radius, at), ({ at }, end) => add(end, at));
   mesh.end();
 }
 
@@ -84,13 +66,17 @@ function sortIntoStrips(edges: readonly SeenEdge[], radius: number): readonly nu
   return strips;
 }
 
-/** Where the light at `v` ends, between the two ends of the circle. */
-function reach(edges: readonly SeenEdge[], strip: readonly number[], v: number, radius: number): number {
+/** Where the light at `v` ends, between the two ends of the circle, by what is in its way at `beside`. */
+function reach(edges: readonly SeenEdge[], strip: readonly number[], v: number, beside: number, radius: number): number {
   let end = radius;
+  let found: SeenEdge | null = null;
+  const endOn = ({ u1, v1, u2, v2, depth }: SeenEdge, at: number): number => u1 + (u2 - u1) * Math.min(Math.max((at - v1) / (v2 - v1), 0), 1) + depth;
   for (const index of strip) {
-    const { u1, v1, u2, v2, depth } = edges[index]!;
-    const along = (v - v1) / (v2 - v1);
-    if (along >= -1e-9 && along <= 1 + 1e-9) end = Math.min(end, u1 + (u2 - u1) * along + depth);
+    const edge = edges[index]!;
+    const along = (beside - edge.v1) / (edge.v2 - edge.v1);
+    if (along < -1e-9 || along > 1 + 1e-9) continue;
+    const here = endOn(edge, beside);
+    if (here < end) [end, found] = [here, edge];
   }
-  return Math.max(end, -radius);
+  return Math.max(Math.min(found === null ? end : endOn(found, v), radius), -radius);
 }

@@ -57,6 +57,10 @@ has no `radius`. Its `height` says how steep it comes in: 0 is from the side, 1 
     this.sun.light.kind = 'directional'
     this.sun.rotation += Time.delta * 0.1
 
+An occluder needs nothing but itself: `"occluder": {}` casts a shadow of the node's body and its solid tiles, or
+else of its sprite. `points` gives it another outline. Light that starts inside of an outline lights all of it and
+ends there, so a lamp in a room or in a lantern stays in it. This is the same in all three languages.
+
 Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
 shader of the project changes only the colors: light falls as if the shader wasn't there.
 
@@ -489,6 +493,8 @@ Changed before v1.0:
 - In a class body of CoffeeScript, `visible: false` works. Before, the script failed when it was loaded.
 - A shape of the kind `polygon` can have dents and any number of points. It had to be convex, with up to 8. In queries
   it still has to be. This is the same in TypeScript, JavaScript and CoffeeScript.
+- An occluder on a node without a body or solid tiles casts a shadow of its sprite. Before, it cast none.
+  This is the same in TypeScript, JavaScript and CoffeeScript.
 
 New:
 

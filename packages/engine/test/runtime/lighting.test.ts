@@ -175,8 +175,9 @@ function wrongPlaces(light: LightDraw, inside: Inside, lamp: readonly [number, n
   for (let x = -3.05; x <= 3.1; x += 0.3) {
     for (let y = -3.05; y <= 3.1; y += 0.3) {
       const expected = shouldBeLit(inside, lamp, x, y);
-      // The outline of something round has corners, so places right at a border don't count.
-      const isAtBorder = [[-0.08, 0], [0.08, 0], [0, -0.08], [0, 0.08]].some(([dx, dy]) => shouldBeLit(inside, lamp, x + dx!, y + dy!) !== expected);
+      // The outline of something round has corners, and light ends a little before it, so places at a border don't count.
+      const isAtBorder = [[-0.15, 0], [0.15, 0], [0, -0.15], [0, 0.15]].some(([dx, dy]) => (
+        shouldBeLit(inside, lamp, x + dx!, y + dy!) !== expected || inside(x + dx!, y + dy!) !== inside(x, y)));
       if (!isAtBorder && isLit(light, x, y) !== expected) wrong.push(`lamp at ${lamp}: ${x.toFixed(2)}, ${y.toFixed(2)} should be ${expected ? 'lit' : 'dark'}`);
     }
   }
@@ -185,6 +186,44 @@ function wrongPlaces(light: LightDraw, inside: Inside, lamp: readonly [number, n
 
 /** In the middle, right below it, elsewhere inside, and outside on two sides. */
 const LAMPS: readonly (readonly [number, number])[] = [[0, 0], [0, 0.05], [0.2, -0.25], [3.2, 0.1], [-2.4, -2.3]];
+
+/**
+ * Triangles that a graphics card would turn over, as it moves corners to a grid of 1/256 of a pixel, and sides
+ * in the middle of the light that belong to only one triangle. Both leave single pixels that are too bright or dark.
+ */
+function hairlines({ lights }: LightDraw): string[] {
+  return lights.flatMap((light) => {
+    const { mesh, tx, ty } = light as MeshDraw;
+    const place = (corner: number): [number, number] =>
+      [mesh.positions[2 * corner]! + tx, mesh.positions[2 * corner + 1]! + ty].map((value) => Math.round(value * 32 * 256)) as [number, number];
+    const found: string[] = [];
+    const sides = new Map<string, number>();
+    for (let index = 0; index < mesh.indexCount; index += 3) {
+      const corners = [0, 1, 2].map((corner) => mesh.indices[index + corner]!);
+      const [a, b, c] = corners.map(place) as [[number, number], [number, number], [number, number]];
+      const area = ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2 / 256 ** 2;
+      // Right at the lamp, two corners can be in nearly the same direction. That matters to one picture in a hundred.
+      if (area < -0.01) found.push(`triangle ${index / 3} is turned over, with ${-area} pixels`);
+      [[a, b], [b, c], [c, a]].forEach(([one, other]) => {
+        if (String(one) === String(other)) return;
+        const back = `${other} ${one}`;
+        if (sides.get(back) === 1) sides.delete(back);
+        else sides.set(`${one} ${other}`, (sides.get(`${one} ${other}`) ?? 0) + 1);
+      });
+    }
+    // What is left goes around the light, so each corner has as many sides that arrive as leave.
+    const balance = new Map<string, number>();
+    for (const [side, count] of sides) {
+      if (count > 1) found.push(`${side} is there ${count} times`);
+      const [one, other] = side.split(' ') as [string, string];
+      balance.set(one, (balance.get(one) ?? 0) + 1);
+      balance.set(other, (balance.get(other) ?? 0) - 1);
+    }
+    const [middle] = mesh.vertexCount > 0 ? [String(place(0))] : [];
+    if (middle !== undefined && mesh.texture !== null) for (const side of sides.keys()) if (side.split(' ').includes(middle)) found.push(`${side} has no neighbor`);
+    return found;
+  });
+}
 
 describe('shadows of bodies', () => {
   /** Each kind of shape, and what is in it by a formula of its own. */
@@ -228,6 +267,27 @@ describe('shadows of bodies', () => {
       game.advance(1 / 60);
       expect(wrongPlaces(renderer.lastPicture!.views[0]!.light!, inside, lamp)).toEqual([]);
     }
+  });
+
+  test('leave no hairlines, neither with a lamp nor with the sun', async () => {
+    const { game, renderer } = await startTestGame({
+      nodes: [
+        ...Object.values(shapes).map(({ def }, index): NodeDef => (
+          { name: `Thing ${index}`, position: [(index % 4) * 4 - 6, Math.floor(index / 4) * 5 - 2.5], rotation: index, body: { type: 'static', shapes: [def] }, occluder: {} })),
+        { name: 'Lamp', light: { radius: 14, shadows: true } },
+        { name: 'Sun', light: { kind: 'directional', shadows: true } },
+      ],
+      platform: { createPhysicsWorld },
+    });
+    Lighting.enabled = true;
+    const found = new Set<string>();
+    for (let look = 0; look < 40; look++) {
+      game.scene.find('Lamp')!.position.set(Math.cos(look) * look * 0.3, Math.sin(look) * look * 0.2);
+      game.scene.find('Sun')!.rotation = look * 0.7;
+      game.advance(1 / 60);
+      for (const each of hairlines(renderer.lastPicture!.views[0]!.light!)) found.add(`${look}: ${each}`);
+    }
+    expect([...found]).toEqual([]);
   });
 });
 

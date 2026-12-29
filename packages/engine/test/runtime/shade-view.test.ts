@@ -40,8 +40,8 @@ describe('shadows in the editor', () => {
       .filter((i) => Math.abs(light().mesh.positions[2 * i + 1]!) < 0.5).map((i) => light().mesh.positions[2 * i]!));
     expect(farthestRight()).toBeGreaterThan(8.9);
     await show(lamp, { ...crate, occluder: {} });
-    // The lamp is 5 m away from the far side of the box.
-    expect(farthestRight()).toBeCloseTo(5);
+    // The lamp is 5 m away from the far side of the box, and its light ends a pixel and a half before that.
+    expect(farthestRight()).toBeCloseTo(5 - 1.5 / 32);
   });
 
   test('come from the body, the solid tiles or the picture, whichever there is first', async () => {
