@@ -81,7 +81,7 @@ function SceneSheet() {
       <div class="main">
         {isPhysics ? <PhysicsBar /> : <Toolbar />}
         <Viewport open={open} />
-        {!isPhysics && <><Split size={view.bottom} side="bottom" min={120} /><Dock tabs={['Assets', 'Console', 'Animation', 'Tile palette']} /></>}
+        {!isPhysics && <><Split size={view.bottom} side="bottom" min={120} /><Dock tabs={['Assets', 'Console', 'Animation', 'Timeline', 'Tile palette']} /></>}
       </div>
       <Split size={view.right} side="right" />
       {view.right.value > 0 && <div class="panel" style={`width: ${view.right.value}px`}>{isPhysics ? <PhysicsRight /> : <Inspector />}</div>}

@@ -53,6 +53,14 @@ export { type StateDef, StateMachine } from './runtime/state-machine.ts';
 export type { Text, TextDef } from './runtime/text.ts';
 export type { TextAlign } from './runtime/text-block.ts';
 export type { Cell, Tile, Tilemap, TilemapDef, TilePlacement } from './runtime/tilemap.ts';
+export type { PlayTimelineOptions, Timeline, TimelineDef } from './runtime/timeline.ts';
+export type {
+  TimelineAnimation,
+  TimelineEvent,
+  TimelineKey,
+  TimelineTrack,
+  TimelineValue,
+} from './runtime/files/timeline-file.ts';
 export { Time, type Timer } from './runtime/time.ts';
 export type { Trail, TrailDef } from './runtime/trail.ts';
 export type { Transition } from './runtime/transitions.ts';

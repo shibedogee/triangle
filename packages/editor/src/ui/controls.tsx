@@ -175,13 +175,14 @@ export function Check({ value, onChange, children, title }: { value: boolean; on
   return <label class="check" title={title}><input type="checkbox" checked={value} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
 }
 
-export function Row({ label, children, changed, title, onReset }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void }) {
+export function Row({ label, children, changed, title, onReset, mark }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void; mark?: ComponentChildren }) {
   return (
     <div class="row" title={title}>
       {label !== undefined && (
         <span class={`label ${changed ? 'changed' : ''}`} onDblClick={onReset} title={changed && onReset ? 'Double-click to go back to the first value' : title}>{label}</span>
       )}
       {children}
+      {mark}
     </div>
   );
 }

@@ -14,6 +14,7 @@ export * from './effects.js';
 export * from './lighting.js';
 export * from './camera.js';
 export * from './animation.js';
+export * from './timeline.js';
 export * from './tween.js';
 export * from './particles.js';
 export * from './path.js';

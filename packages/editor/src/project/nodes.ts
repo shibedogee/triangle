@@ -110,6 +110,19 @@ function mapNames(def: NodeDef, change: (name: string, near: boolean) => string)
     const path = change(follower.path, true);
     if (path !== follower.path) result = { ...result, follower: { ...follower, path } };
   }
+  const { timeline } = def;
+  if (timeline?.animations !== undefined) {
+    let changed = false;
+    const animations = Object.fromEntries(Object.entries(timeline.animations).map(([key, animation]) => [key, {
+      ...animation,
+      tracks: animation.tracks.map((track) => {
+        const node = track.node === undefined ? undefined : change(track.node, true);
+        changed ||= node !== track.node;
+        return node === track.node ? track : { ...track, node: node! };
+      }),
+    }]));
+    if (changed) result = { ...result, timeline: { ...timeline, animations } };
+  }
   return result;
 }
 

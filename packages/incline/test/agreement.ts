@@ -162,6 +162,14 @@ export interface Types {
   TilePlacement: Check<Same<Engine.TilePlacement, Defined.TilePlacement>>;
   Tilemap: Check<Has<Engine.Tilemap, Defined.Tilemap, 'collectEdges' | 'load' | 'owns' | 'toGrid'>>;
   TilemapDef: Check<Same<Engine.TilemapDef, Defined.TilemapDef>>;
+  PlayTimelineOptions: Check<Same<Engine.PlayTimelineOptions, Defined.PlayTimelineOptions>>;
+  Timeline: Check<Has<Engine.Timeline, Defined.Timeline>>;
+  TimelineAnimation: Check<Same<Engine.TimelineAnimation, Defined.TimelineAnimation>>;
+  TimelineDef: Check<Same<Engine.TimelineDef, Defined.TimelineDef>>;
+  TimelineEvent: Check<Same<Engine.TimelineEvent, Defined.TimelineEvent>>;
+  TimelineKey: Check<Same<Engine.TimelineKey, Defined.TimelineKey>>;
+  TimelineTrack: Check<Same<Engine.TimelineTrack, Defined.TimelineTrack>>;
+  TimelineValue: Check<Same<Engine.TimelineValue, Defined.TimelineValue>>;
   Timer: Check<Has<Engine.Timer, Defined.Timer>>;
   Trail: Check<Has<Engine.Trail, Defined.Trail, 'bounds'>>;
   TrailDef: Check<Same<Engine.TrailDef, Defined.TrailDef>>;

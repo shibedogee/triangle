@@ -50,8 +50,9 @@ Triangle is under MIT-0 (`LICENSE`).
   GTK 4, as C++20 and C++11, from C and Go (and by hand from Python), with WebGL2 and software rendering. Saved games are still there
   in the next run. The parts without a window also ran with checks for wrong memory use and for threads.
 - For Windows, `packages/host` and the Go example build with MinGW, and the parts without a window work under Wine.
+  The developer ran a Go program with `games/hosted` on Windows: the game drew with WebGPU in WebView2, and its messages arrived.
 
-Never tested: `packages/host` with a real WebView2, with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
+Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
 ## The editor

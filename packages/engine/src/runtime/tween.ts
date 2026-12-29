@@ -1,5 +1,6 @@
 import { Color } from '../color.ts';
 import { type Ease, easeOf } from '../easing.ts';
+import { isColorName } from './files/timeline-file.ts';
 import type { NodeState } from './node-state.ts';
 import { Author, callScript, current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
@@ -56,10 +57,6 @@ interface Piece {
   changes(target: object): boolean;
 }
 
-function isColor(name: string): boolean {
-  return name === 'tint' || name === 'color' || name.endsWith('Color');
-}
-
 class Change implements Piece {
   readonly #target: Record<string, number>;
   readonly #to: Readonly<Record<string, number>>;
@@ -114,7 +111,7 @@ class Change implements Piece {
       const from = this.#from[key]!;
       const to = this.#to[key]!;
       const atEnd = part === 1 && !back;
-      target[key] = atEnd ? to : isColor(key) ? Color.mix(from, to, eased) : from + (to - from) * eased;
+      target[key] = atEnd ? to : isColorName(key) ? Color.mix(from, to, eased) : from + (to - from) * eased;
     }
   }
 

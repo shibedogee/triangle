@@ -17,6 +17,8 @@ import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from '
 import { round, stage } from './stage.ts';
 import { createMap, openMap } from './tiles.ts';
 import { rename } from './tree.tsx';
+import { animation, animationName, animations, openTimeline, showAnimation } from './timeline.ts';
+import { KeyMark } from './key-mark.tsx';
 import { editShape, type Shape, shapeIndex, tool } from './tools.ts';
 
 const folded = signal<ReadonlySet<string>>(new Set());
@@ -41,13 +43,14 @@ export function Inspector() {
         )}
         {whole.ui === undefined && <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} />}
         <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />
-        <Row label="Z, opacity" changed={def.z !== undefined || def.opacity !== undefined}>
+        <Row label="Z, opacity" changed={def.z !== undefined || def.opacity !== undefined} mark={<><KeyMark id={id} property="z" /><KeyMark id={id} property="opacity" /></>}>
           <NumberField label="Z" step={1} value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === 0 ? undefined : value, dragging ? 'z' : null)} />
           <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
         </Row>
         <Row label="Tags"><TextField label="Tags" placeholder="enemy, boss" value={(def.tags ?? inherited.tags ?? []).join(', ')} onChange={(text) => { const tags = text.split(',').map((each) => each.trim()).filter(Boolean); setKey(id, 'tags', tags.length === 0 ? undefined : [...new Set(tags)]); }} /></Row>
         <div class="row" style="flex-wrap: wrap; padding: 4px 12px 4px 106px">
           <Check value={(def.visible ?? inherited.visible) !== false} onChange={(value) => setKey(id, 'visible', value ? undefined : false)}>Visible</Check>
+          <KeyMark id={id} property="visible" />
           <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title="Off: its scripts and body rest">Enabled</Check>
           <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
         </div>
@@ -96,14 +99,14 @@ function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inhe
   const follows = (stage.view.value?.progressAt(id, 0, 0) ?? null) !== null;
   return (
     <>
-      {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>}
-      <Row label="Rotation" changed={def.rotation !== undefined} onReset={() => setKey(id, 'rotation', undefined)}><NumberField label="Rotation" unit="°" step={1} value={toShown(angle, '°')} onChange={(value, dragging) => setKey(id, 'rotation', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'rotation' : null)} /></Row>
+      {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)} mark={<KeyMark id={id} property="position" />}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>}
+      <Row label="Rotation" changed={def.rotation !== undefined} onReset={() => setKey(id, 'rotation', undefined)} mark={<KeyMark id={id} property="rotation" />}><NumberField label="Rotation" unit="°" step={1} value={toShown(angle, '°')} onChange={(value, dragging) => setKey(id, 'rotation', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'rotation' : null)} /></Row>
       {hasBody
         ? def.scale !== undefined && <div class="note bad">Nodes with a body can’t have a scale. <a onClick={() => setKey(id, 'scale', undefined)}>Take it out</a></div>
-        : <Row label="Scale" changed={def.scale !== undefined} onReset={() => setKey(id, 'scale', undefined)}><NumberField label="Scale X" value={sx} step={0.05} onChange={scale(0)} /><NumberField label="Scale Y" value={sy} step={0.05} onChange={scale(1)} /></Row>}
+        : <Row label="Scale" changed={def.scale !== undefined} onReset={() => setKey(id, 'scale', undefined)} mark={<KeyMark id={id} property="scale" />}><NumberField label="Scale X" value={sx} step={0.05} onChange={scale(0)} /><NumberField label="Scale Y" value={sy} step={0.05} onChange={scale(1)} /></Row>}
       {hasBody
         ? def.skew !== undefined && <div class="note bad">Nodes with a body can’t have a skew. <a onClick={() => setKey(id, 'skew', undefined)}>Take it out</a></div>
-        : <Row label="Skew" title="Leans it over. In the scene, Alt+drag a side with the Scale tool" changed={def.skew !== undefined} onReset={() => setKey(id, 'skew', undefined)}><NumberField label="Skew" unit="°" step={1} min={-89} max={89} value={toShown(skew, '°')} onChange={(value, dragging) => setKey(id, 'skew', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'skew' : null)} /></Row>}
+        : <Row label="Skew" title="Leans it over. In the scene, Alt+drag a side with the Scale tool" changed={def.skew !== undefined} onReset={() => setKey(id, 'skew', undefined)} mark={<KeyMark id={id} property="skew" />}><NumberField label="Skew" unit="°" step={1} min={-89} max={89} value={toShown(skew, '°')} onChange={(value, dragging) => setKey(id, 'skew', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'skew' : null)} /></Row>}
     </>
   );
 }
@@ -144,14 +147,28 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       { label: from === inherited[name] ? 'Go back to the prefab' : 'Remove', danger: true, disabled: def[name] === undefined, run: () => editDef(id, `Remove ${label}`, (each) => withKey(each, name, undefined)) },
     ])}>
       {fields.filter(({ when }) => when?.(whole) ?? true).map((field) => (
-        <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => setPartKey(id, name, field.key, value, key && `${name}.${key}`)} />
+        <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => setPartKey(id, name, field.key, value, key && `${name}.${key}`)} mark={<KeyMark id={id} property={`${name}.${field.key}`} />} />
       ))}
       {name === 'body' && <Shapes node={node} body={whole as unknown as NonNullable<NodeDef['body']>} />}
       {name === 'tilemap' && <MapTools node={node} />}
       {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}
       {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
+      {name === 'timeline' && <TimelineTools id={id} timeline={whole as NonNullable<NodeDef['timeline']>} isOwn={def.timeline !== undefined} prefab={def.prefab} />}
       {name === 'occluder' && <div class="row mut">Lights with shadows see its shape.</div>}
     </Section>
+  );
+}
+
+function TimelineTools({ id, timeline, isOwn, prefab }: { id: string; timeline: NonNullable<NodeDef['timeline']>; isOwn: boolean; prefab: string | undefined }) {
+  const names = Object.keys(timeline.animations ?? {});
+  const open = (name: string): void => { select([id]); openTimeline(); showAnimation(name); };
+  return (
+    <>
+      <Row label="Starts with"><Select label="Starts with" value={timeline.autoplay ?? ''} options={[{ value: '', label: 'none' }, ...names]} onChange={(name) => setPartKey(id, 'timeline', 'autoplay', name === '' ? undefined : name)} /></Row>
+      {isOwn
+        ? <div class="row" style="flex-wrap: wrap">{names.map((name) => <button key={name} type="button" class={`chip ${animation.value === animations.value[name] && animationName.value === name ? 'on' : ''}`} onClick={() => open(name)}>{name}</button>)}<Button small onClick={openTimeline}>Open the timeline</Button></div>
+        : prefab !== undefined && <div class="note">Its animations are in the prefab. <a onClick={() => openFile(prefab)}>Open it</a></div>}
+    </>
   );
 }
 
@@ -248,6 +265,7 @@ export function pickPart(node: EditNode): void {
         const { scale: _scale, skew: _skew, ...rest } = next;
         return def.scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
       });
+      if (name === 'timeline') openTimeline();
       if (name === 'path') { pointIndex.value = 1; tool.value = 'path'; }
       if (name === 'body') { shapeIndex.value = 0; if (view.colliders.peek()) stage.draw(); }
     };

@@ -104,6 +104,8 @@ export interface FieldProps {
   readonly onChange: SetValue;
   /** The image that parts, animations and edges are about. */
   readonly sheet?: string | undefined;
+  /** What stands behind the field, such as the button for a key of the timeline. */
+  readonly mark?: ComponentChildren;
 }
 
 const sheetOf = (path: string | undefined): { slices?: object; animations?: object } => {
@@ -113,12 +115,12 @@ const sheetOf = (path: string | undefined): { slices?: object; animations?: obje
   try { return open.json<object>(sheet).value.value; } catch { return {}; }
 };
 
-export function FieldRow({ field, value, first = field.default, onChange, sheet }: FieldProps) {
+export function FieldRow({ field, value, first = field.default, onChange, sheet, mark }: FieldProps) {
   const { kind, label, unit, min, max, step, choices, key } = field;
   const changed = value !== undefined && field.default !== undefined && !isEqual(value, field.default);
   const shown = value ?? first;
   const row = (children: ComponentChildren, wide = false) => (
-    <Row label={wide ? undefined! : label} changed={changed} title={field.tip} onReset={() => onChange(undefined, null)}>{children}</Row>
+    <Row label={wide ? undefined! : label} changed={changed} title={field.tip} onReset={() => onChange(undefined, null)} mark={mark}>{children}</Row>
   );
   const optional = (options: readonly string[], none: string): Option[] => [{ value: '', label: none }, ...options];
   switch (kind) {

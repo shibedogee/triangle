@@ -26,7 +26,8 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Effects and shaders | `effects` | `Effects`, `ShaderEffect` |
 | Lights | `lighting` | `Light`, `Occluder`, `Lighting` |
 | Camera | `camera` | `Camera` |
-| Animation | `animation` | `Animator` |
+| Animation of pictures | `animation` | `Animator` |
+| Animations of any property | `timeline` | `Timeline`, `TimelineAnimation` |
 | Tweens | `tween` | `Tweens`, `Tween` |
 | Particles | `particles` | `Particles` |
 | Paths | `path` | `Path`, `Follower` |
@@ -83,6 +84,44 @@ in the world, or drives a follower itself. The calls are the same in all three l
     const next = track.path.pointAt(track.path.nearest(x, y) + 1)
 
 CoffeeScript only leaves out `const` and writes `this.` as `@`, as everywhere. A point is `[x, y]` for a corner, or `{ at, in, out }` with handles for a curve.
+
+A `timeline` plays animations that change properties of its node and of others with keys at certain times,
+such as a door that opens. (An `animator` shows the pictures of a sprite one after the other.) The
+Timeline panel of the editor makes them, and scripts play them:
+
+    await this.timeline.play('open')
+    this.timeline.play('hit', { next: 'idle' })
+    this.timeline.onEvent((event, animation) => …)
+
+- A track names a property as a script writes it after the node: `position`, `scale.x`, `sprite.tint`,
+  `follower.progress`, or a field of the script such as `health`. `node` names another node, by its name
+  or its place as in `Body/Arm`. What is below the node with the timeline comes first, then what is
+  around it, so several copies of a prefab each move their own parts.
+- Between keys, numbers, pairs `[x, y]` and colors change evenly, or as the `ease` of the first key says.
+  `hold` waits, and texts, `true` and `false` always do.
+- Rotations are plain numbers. From 0 to 4π is two full turns.
+- An animation leaves everything as it is at its end, so an opened door stays open. `stop()` goes back
+  to the start.
+- Bodies that aren't static are moved by their velocity, so a lift carries and a press pushes. Starting
+  an animation and setting `time` put them there at once.
+
+A script can also make animations. This is where the languages look different:
+
+    // TypeScript and JavaScript
+    this.timeline.define('fade', {
+      tracks: [{ property: 'opacity', keys: [{ time: 0, value: 1 }, { time: 0.5, value: 0, ease: 'quadIn' }] }],
+    });
+
+    # CoffeeScript
+    @timeline.define 'fade',
+      tracks: [
+        property: 'opacity'
+        keys: [{ time: 0, value: 1 }, { time: 0.5, value: 0, ease: 'quadIn' }]
+      ]
+
+TypeScript finds a wrong `ease` or a missing `time` while you type. In JavaScript and CoffeeScript `define`
+throws an error that names the key. In all three, a misspelled property shows up in the console when the
+animation is played.
 
 ## Rules that hold everywhere
 
@@ -188,6 +227,7 @@ New:
 - Nodes in files: `enabled`, `runsWhenPaused`, `skew`.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.
 - `Path` and `Follower`, for lines that nodes go along.
+- `Timeline`, for animations of any property of any node.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
 - Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.
 - Particles: `burst` in files, and `spin`, `acceleration`, `shape` and `blend` for scripts.

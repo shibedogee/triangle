@@ -100,11 +100,11 @@ says how to build both. In C:
 | System | Web view | Draws with |
 |---|---|---|
 | Linux | WebKitGTK, with GTK 3 or GTK 4 | WebGL2. It has no WebGPU. |
-| Windows | WebView2, which is a part of Windows 11 | WebGPU or WebGL2, as in Edge. Not tried. |
+| Windows | WebView2, which is a part of Windows 11 | WebGPU, or WebGL2 where Edge has no WebGPU |
 | macOS | WebKit | WebGL2, and maybe WebGPU. Not tried. |
 
-**Only Linux was tested in a real window.** The library and the Go example build for Windows with MinGW, and
-the parts without a window were tested under Wine. A real WebView2, Visual Studio's compiler, and macOS were never tried.
+Linux has automatic tests in a real window. On Windows, the developer ran the Go example with `games/hosted`, built with
+MinGW: it drew with WebGPU, and its messages arrived. **Visual Studio's compiler and macOS were never tried.**
 
 ## In a browser, from any language
 

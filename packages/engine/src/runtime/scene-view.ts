@@ -63,7 +63,7 @@ const BASE = 'https://project.invalid/';
 /** What only says where a node is and how it is drawn. A change of these makes no part anew. */
 const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'skew', 'layer', 'z', 'visible', 'opacity', 'enabled', 'runsWhenPaused', 'script', 'children']);
 /** What only a game can do. */
-const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'animator', 'particles', 'trail']);
+const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'animator', 'timeline', 'particles', 'trail']);
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

@@ -6,6 +6,7 @@ import { walk } from './project/nodes.ts';
 import { game, restart, start, state, step, stop, togglePause } from './play/play.ts';
 import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
+import { openTimeline, removeChosen } from './scene/timeline.ts';
 import { pickPart, shapeFor } from './scene/inspector.tsx';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
@@ -71,7 +72,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'edit.copy', title: 'Edit: Copy', key: 'Ctrl+C', enabled: hasNode, run: copySelected },
     { id: 'edit.paste', title: 'Edit: Paste', key: 'Ctrl+V', enabled: inScene, run: fromClipboard },
     { id: 'edit.duplicate', title: 'Edit: Duplicate', key: 'Ctrl+D', enabled: hasNode, run: duplicateSelected },
-    { id: 'edit.delete', title: 'Edit: Delete', key: 'Delete', enabled: hasNode, run: () => { if (!removePoint()) deleteSelected(); } },
+    { id: 'edit.delete', title: 'Edit: Delete', key: 'Delete', enabled: hasNode, run: () => { if (!removeChosen() && !removePoint()) deleteSelected(); } },
     { id: 'edit.delete2', title: 'Edit: Delete with Backspace', key: 'Backspace', enabled: hasNode, run: () => { if (!removePoint()) deleteSelected(); } },
     { id: 'edit.selectAll', title: 'Edit: Select all', key: 'Ctrl+A', enabled: inScene, run: () => select([...walk(scene.peek()!.nodes)].filter(({ depth }) => depth === 0).map(({ node }) => node.id)) },
     { id: 'edit.settings', title: 'Edit: Project settings', key: 'Ctrl+,', enabled: isOpen, run: go('Settings') },
@@ -79,6 +80,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'view.palette', title: 'View: Command palette', key: 'Ctrl+Shift+P', always: true, run: () => openPalette('>') },
     { id: 'view.open', title: 'View: Open file…', key: 'Ctrl+P', always: true, enabled: isOpen, run: () => openPalette('') },
     { id: 'view.dock', title: 'View: Show or hide the dock', key: 'Ctrl+J', always: true, enabled: isOpen, run: () => { view.bottom.value = view.bottom.value === 0 ? 220 : 0; } },
+    { id: 'view.timeline', title: 'View: Timeline', enabled: inScene, run: openTimeline },
     { id: 'view.console', title: 'View: Console', enabled: isOpen, run: () => batch(() => { dockTab.value = 'Console'; if (view.bottom.value === 0) view.bottom.value = 220; }) },
     { id: 'view.fit', title: 'View: Show the selection, or everything', key: 'F', enabled: inScene, run: () => stage.fit() },
     { id: 'view.grid', title: 'View: Grid', key: 'G', enabled: inScene, run: () => { view.grid.value = !view.grid.value; } },

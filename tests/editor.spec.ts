@@ -58,9 +58,27 @@ const run = async (page: Page, line: string): Promise<string> => {
 async function pick(page: Page, words: string): Promise<void> {
   const list = page.locator('.palette');
   await list.locator('input').fill(words);
+  // Visible isn't enough: a list without any height hides all of it.
+  await expect(list.getByRole('option').first()).toBeInViewport({ ratio: 0.9 });
   await list.locator('input').press('Enter');
   await expect(list).toBeHidden();
 }
+
+test('the list of components is seen as a whole, and one is chosen with the mouse', async ({ page }) => {
+  await create(page, 'Empty');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Control+Shift+A');
+  await page.locator('.palette').getByRole('option', { name: /^Text/ }).first().click();
+  await page.getByRole('button', { name: '+ Add component' }).click();
+  const list = page.locator('.palette');
+  const options = list.getByRole('option');
+  await expect(options.nth(5)).toBeInViewport({ ratio: 0.9 });
+  await list.locator('input').fill('light');
+  await expect(options.first()).toBeInViewport({ ratio: 0.9 });
+  await options.filter({ hasText: /^Light/ }).first().click();
+  await expect(list).toBeHidden();
+  await expect(page.getByLabel('Radius').first()).toBeVisible();
+});
 
 test('a scene can be changed, undone, saved and opened again', async ({ page }) => {
   await create(page, 'Top-down');
