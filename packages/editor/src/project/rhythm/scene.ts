@@ -41,7 +41,7 @@ const cone = (name: string, x: number): NodeDef => ({ name, position: [x, -1.75]
 export const stage = ({ size, zoom }: Scale): NodeDef[] => [
   { name: 'MainCamera', camera: { zoom } },
   { name: 'City', layer: 'Background', sprite: { texture: 'sprites/city.png', size: CITY } },
-  { name: 'Radio', position: [WIRE[0], 6.5], layer: 'World', sprite: { texture: 'sprites/radio.png', size: RADIO, anchor: [0.5, 1] }, script: { file: 'scripts/radio.js' }, children: [cone('Left', -1.95), cone('Right', 1.95)] },
+  { name: 'Radio', position: [WIRE[0], 6.5], layer: 'World', sprite: { texture: 'sprites/radio.png', size: RADIO, anchor: [0.5, 1] }, script: { file: 'scripts/radio.dart' }, children: [cone('Left', -1.95), cone('Right', 1.95)] },
   { name: 'Pip', position: WIRE, layer: 'Entities', drawsAsOne: true, sprite: { texture: 'sprites/pip.png', size: PIP, anchor: [0.5, 0.93] }, script: { file: 'scripts/pip.coffee' }, children: [face('Quiet'), face('Sings'), face('Oops')] },
   {
     name: 'Lanes', position: [LANES, 0], layer: 'World', sprite: { texture: 'sprites/panel.png', size: [4 * WIDTH + 0.6, CITY[1]], alpha: 0.66 },

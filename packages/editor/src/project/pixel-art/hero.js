@@ -1,5 +1,6 @@
 /** Walks around in the museum. It moves as smoothly as any body, and only its picture stays on whole pixels. */
 export default class Hero extends Node2D {
+  /** How fast it walks. */
   @expose({ min: 0, max: 20, unit: 'm/s' }) speed = 5;
 
   onFixedUpdate() {

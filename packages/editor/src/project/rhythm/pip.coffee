@@ -1,4 +1,4 @@
-# Pip nods on each beat, sings with every hit, and leans to the side of the note.
+#** Pip nods on each beat, sings with every hit, and leans to the side of the note.
 export default class Pip extends Node2D
   onReady: ->
     @own Events.on 'song', (song) =>
@@ -16,7 +16,7 @@ export default class Pip extends Node2D
     @rotation = [-0.16, -0.05, 0.05, 0.16][lane]
     @tween this, { rotation: 0 }, { duration: 0.35 }
 
-  # Shows one of the three faces, and the quiet one again after some seconds.
+  #** Shows one of the three faces, and the quiet one again after some seconds.
   look: (name, seconds) ->
     @find(each).visible = each is name for each in ['Quiet', 'Sings', 'Oops']
     @back?.stop()

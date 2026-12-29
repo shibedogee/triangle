@@ -4,7 +4,7 @@ import type { Bytes } from '../store.ts';
 import { chart, METRONOME, metronome, song, TEMPO, tick } from './music.ts';
 import { ball, pictures } from './pictures.ts';
 import pipScript from './pip.coffee?raw';
-import radioScript from './radio.js?raw';
+import radioScript from './radio.dart?raw';
 import ringScript from './ring.js?raw';
 import { ACTIONS, NOTE_PREFAB, scaleOf, stage, timing, TIMING_ACTIONS } from './scene.ts';
 import stageScript from './stage.ts?raw';
@@ -20,7 +20,10 @@ interface Parts {
   readonly actions: Actions;
 }
 
-/** A scene in which the player taps along with a metronome, so that songs know how late the sound is. */
+/**
+ * A scene in which the player taps along with a metronome, so that songs know how late the sound is. Its script isn't in
+ * Dart, since a project without Dart would have to load that for it.
+ */
 export async function timingTest(height: number, pixelsPerMeter: number, next: string): Promise<Parts> {
   const scene: SceneFile = { format: 1, name: 'Timing', nodes: timing(scaleOf(height, pixelsPerMeter), next) };
   return {
@@ -40,7 +43,7 @@ export async function rhythm(height: number, pixelsPerMeter: number): Promise<Pa
     files: {
       ...test.files, ...(await pictures()),
       'prefabs/note.prefab': { format: 1, name: 'Note', node: NOTE_PREFAB },
-      'scripts/stage.ts': stageScript, 'scripts/ring.js': ringScript, 'scripts/radio.js': radioScript, 'scripts/pip.coffee': pipScript,
+      'scripts/stage.ts': stageScript, 'scripts/ring.js': ringScript, 'scripts/radio.dart': radioScript, 'scripts/pip.coffee': pipScript,
       'songs/pip-on-the-wire.json': `{\n  "about": "Each note is a beat of the song, and a lane from 0, the left one, to 3.",\n  "notes": [\n${notes}\n  ]\n}\n`,
       'sounds/band.wav': band, 'sounds/voice.wav': voice, 'sounds/tick.wav': tick(),
     },

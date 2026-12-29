@@ -1,7 +1,7 @@
-# Wanders about, and runs after the hero when nothing is between them.
+#** Wanders about, and runs after the hero when nothing is between them.
 export default class Guard extends Node2D
   @exposed: ['sight']
-  # How far he sees, in meters.
+  #** How far he sees, in meters.
   sight: 14
 
   onReady: ->

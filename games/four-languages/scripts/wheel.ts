@@ -1,5 +1,6 @@
 import { Turning } from './turning.ts';
 
+/** A wheel with spokes, drawn by the script. */
 export default class Wheel extends Turning {
   @expose({ min: 3, max: 12, step: 1 }) spokes = 5;
   @expose override turns = 0.2;

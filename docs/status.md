@@ -126,6 +126,10 @@ There too, polygons were fitted to the ball and the metal tiles of "Lights", and
 In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
 "Super ultrawide" and "Tablet". Only the editor's own shapes were tried, no real ultrawide screen and no phone.
 
+When their scripts were put into four languages, all templates were played before and after with the same input and the same random
+numbers, without a browser, and every node was the same in every frame. "Pixel art", where only comments changed, wasn't compared. All of
+them were then played in Chrome with WebGL2 and in Firefox 146.0.1 with WebGPU, and no script had a mistake.
+
 In Firefox 146.0.1 the "Four languages" template played on WebGPU and WebGL2. Its script in Dart got a mistake, which was put
 right with the click that the editor offers, and a name was completed. The check of the Export sheet built it for the web.
 Opening another sheet or playing right after a project opened could freeze the page there on WebGPU. In 18 tries since the
@@ -161,7 +165,11 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
   Chrome and Firefox by loading, leaving and closing the page right after a change.
 
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
-needed, since every new script can be in any of the four. The templates start with TypeScript. The "Lights"
+needed, since every new script can be in any of the four. The templates are examples of all of them: with two to four scripts, each has
+a language of its own; with more, all four are there; and those with one script are spread evenly. Every script says at its top what it
+is, and what `**` comments describe shows in the script editor and the inspector. `packages/editor/test/shipped.test.ts` checks both.
+"Menu", "Pathfinding", "Physics toy", "Rhythm" and "Four languages" have a script in Dart, so the first of them that is opened gets
+Dart's 40 MB. The timing test stays in TypeScript, because it can be added to projects without Dart. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
 shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
@@ -175,11 +183,11 @@ The copy to try is private. To make it anew, run
 pages need: a description, and saving files through the viewer. The page has to declare `downloads`.
 
 "Pathfinding" has a hero who walks to the click, a crowd of chicks that shares one map of ways to him, a guard who
-wanders about until he sees the hero, and a gate that opens a shorter way. Its scripts are in TypeScript, JavaScript and CoffeeScript. Its
+wanders about until he sees the hero, and a gate that opens a shorter way. Its
 baked mesh is in `src/project/pathfinding/baked.json`; after a change of its walls, `BAKE=1 npx vitest run packages/editor/test/pathfinding.test.ts` writes it again.
 
 In "Rhythm", Pip sings along to his radio. Its song, its pictures and its notes are made by `src/project/rhythm`. The notes are
-in `songs/pip-on-the-wire.json`, and can be changed by hand. Its scripts are in TypeScript, JavaScript and CoffeeScript. The timing test is a scene of its own, which
+in `songs/pip-on-the-wire.json`, and can be changed by hand. The timing test is a scene of its own, which
 "New timing test" in the File menu adds to any project.
 
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The

@@ -303,6 +303,39 @@ test('a new script in Dart is there with a click, and follows its files', async 
   await expect(page.getByText('No problems found.')).toBeVisible();
 });
 
+test('formatting changes the script that it was asked for, also when another one is open by then', async ({ page }) => {
+  const other = `/** ${'A long comment. '.repeat(20)}*/\nexport default class Other extends Node2D {}\n`;
+  await open(page, { 'untidy.dart': 'class Untidy extends Node2D {\n@override\nvoid onReady( ) { rotation=1; }\n}\n', 'other.ts': other }, [node('A', 'untidy.dart'), node('B', 'other.ts')]);
+  await tab(page, 'Script');
+  await file(page, 'untidy.dart');
+  await expect.poll(() => code(page)).toContain('class Untidy');
+  await page.getByRole('button', { name: 'Format' }).click();
+  await file(page, 'other.ts');
+  await expect.poll(() => code(page)).toBe(other);
+  await page.waitForTimeout(3000);
+  expect(await code(page)).toBe(other);
+  await file(page, 'untidy.dart');
+  await expect.poll(() => code(page), { timeout: 20_000 }).toBe('class Untidy extends Node2D {\n  @override\n  void onReady() {\n    rotation = 1;\n  }\n}\n');
+});
+
+test('while Dart is loaded, mistakes in the other languages are marked as always', async ({ page }) => {
+  let arrive = (): void => {};
+  const arrived = new Promise<void>((resolve) => { arrive = resolve; });
+  await page.route(/\/dart\/worker\.js/, async (route) => { await arrived; await route.fallback(); });
+  await open(page, { 'orbit.dart': ORBIT.replace('double speed', 'double sped'), 'plain.js': 'export default class Plain extends Node2D {\n  speed = 1;\n}\n' }, [node('Moon', 'orbit.dart'), node('Plain', 'plain.js')]);
+  await tab(page, 'Script');
+  await file(page, 'plain.js');
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Starting Dart…')).toBeVisible();
+  await cursorAfter(page, 'speed = 1;', '\n  onReady() { this.sped.toFixed(); }');
+  await expect(lines(page, "'sped' does not exist")).toBeVisible();
+  await cursorAfter(page, 'this.sp', 'e');
+  await expect(lines(page, "'sped' does not exist")).toBeHidden();
+  // Its own marks come when it is there.
+  arrive();
+  await expect(page.locator('.item').filter({ hasText: 'orbit.dart' }).first()).toHaveText(/orbit\.dart\d+$/, { timeout: 25_000 });
+});
+
 test('a download of Dart that fails can be tried again with a click', async ({ page }) => {
   let isDown = true;
   await page.route(/\/dart\/worker\.js/, (route) => (isDown ? route.fulfill({ status: 502, contentType: 'text/plain; charset=utf-8', body: 'Dart couldn’t be downloaded. Is there an internet connection?' }) : route.fallback()));

@@ -1,7 +1,7 @@
-# Hops about in the vault. The camera called VaultCamera follows it, and draws on the texture "Vault".
+#** Hops about in the vault. The camera called VaultCamera follows it, and draws on the texture "Vault".
 export default class Slime extends Node2D
   @exposed: ['far']
-  # How far a hop goes at most, in meters.
+  #** How far a hop goes at most, in meters.
   far: 2.5
 
   onReady: ->

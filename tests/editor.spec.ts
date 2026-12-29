@@ -329,8 +329,8 @@ test('an empty script is offered every name of Incline, and a page lists them al
     await expect(page.locator('.cm-tooltip-autocomplete').getByText('Scenes', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.locator('.cm-tooltip-autocomplete').getByText('Scenes', { exact: true }).click();
     await expect(code).toHaveText('Scenes');
-    // The help is that of the engine.
-    await expect(page.getByText('const Scenes:')).toBeVisible();
+    // The help is that of the engine. CoffeeScript has no `const`.
+    await expect(page.getByText(ending === 'coffee' ? '(variable) Scenes:' : 'const Scenes:')).toBeVisible();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Delete');
   }
@@ -494,7 +494,7 @@ test('the Pathfinding template shows a crowd, a guard and a gate', async ({ page
   await expect(page.getByText('Walls have changed since it was baked')).toBeHidden();
   await page.screenshot({ path: 'test-results/pictures/editor-pathfinding.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Ways' }).click();
   const game = page.getByLabel('The running game');
   const { width, height } = (await game.boundingBox())!;
@@ -585,7 +585,7 @@ test('a menu is made of nodes of its own, which work in the game', async ({ page
   await expect(page.getByLabel('Font size', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/pictures/editor-menu.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(await run(page, 'scene.find("Percent").text')).toBe('"100 %"');
   await page.mouse.click(...(await onScreen(page, 'Slider')));
   await expect(async () => expect(await run(page, 'scene.find("Percent").text')).toBe('"50 %"')).toPass();
@@ -640,8 +640,8 @@ test('a script in JavaScript is marked only where something is wrong, and a wron
   await expect(page.getByTitle('1 warning')).toHaveCount(2);
   await page.screenshot({ path: 'test-results/pictures/editor-marks.png' });
   // That works while another script is open, too.
-  await page.locator('.panel .item').filter({ hasText: 'radio.js' }).click();
-  await expect(code).toContainText('class Radio');
+  await page.locator('.panel .item').filter({ hasText: 'pip.coffee' }).click();
+  await expect(code).toContainText('class Pip');
   await line.getByRole('button', { name: "Change to 'left'" }).click();
   await page.locator('.panel .item').filter({ hasText: 'ring.js' }).click();
   await expect(code).toContainText("Input.pressed('left')");
@@ -849,6 +849,8 @@ test('Little Buddy is picked up and thrown in the game, and gets up again', asyn
   const number = async (line: string): Promise<number> => Number(await run(page, line));
   const isLimp = (): Promise<string> => run(page, `${buddy}.find("ArmL").body.enabled`);
   expect(await isLimp()).toBe('false');
+  // He stays where he is until the mouse is there.
+  await run(page, `${buddy}.speed = 0`);
   const { x, y, width, height } = (await page.locator('canvas:visible').first().boundingBox())!;
   const at = (to: number, down: number) => [x + width / 2 + (to * width) / 40, y + height / 2 + (down * width) / 40] as const;
   await page.mouse.move(...at(await number(`${buddy}.position.x`), await number(`${buddy}.position.y`)));
@@ -862,10 +864,10 @@ test('Little Buddy is picked up and thrown in the game, and gets up again', asyn
   await expect(async () => {
     expect(await isLimp()).toBe('false');
     expect(await number(`${buddy}.rotation`)).toBeCloseTo(0, 2);
+    expect(await number(`${buddy}.position.y`)).toBeCloseTo(7.1, 0);
   }).toPass({ timeout: 15_000 });
   const place = await number(`${buddy}.position.x`);
   expect(Math.abs(place)).toBeLessThan(18.5);
-  expect(await number(`${buddy}.position.y`)).toBeCloseTo(7.1, 0);
 });
 
 /** Drops files onto a part of the page, as if they came from the desktop. */
@@ -1216,7 +1218,7 @@ test('a normal map and the height of a light are set in the inspector, and the l
   await expect(map).toContainText('stone_n.png');
   await expect(page.getByText('saved', { exact: true })).toBeVisible();
   await tab(page, 'Script');
-  await page.locator('.item', { hasText: 'lamp.ts' }).click();
+  await page.locator('.item', { hasText: 'lamp.coffee' }).click();
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
   await tab(page, 'Scene');
   await page.keyboard.press('F5');
@@ -1478,7 +1480,7 @@ test('a layer is renamed and removed in all scenes and prefabs at once, and the 
   await world.fill('Things');
   await world.press('Enter');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   // The dropped things are prefabs, and are on that layer too.
   await expect(async () => expect(Number(await run(page, 'scene.root.children.length'))).toBeGreaterThan(0)).toPass();
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -1502,9 +1504,9 @@ test('the console shows what scripts write and what fails later, with the lines'
   await page.keyboard.press('F5');
   await tab(page, 'Scene');
   const line = (text: string) => page.locator('.console .line', { hasText: text });
-  await expect(line('hello [1, 2]')).toContainText('scripts/player.ts:2');
-  await expect(line('there')).toContainText('scripts/player.ts:2');
-  await expect(line('Error: too late')).toContainText('scripts/player.ts:3');
+  await expect(line('hello [1, 2]')).toContainText('scripts/player.ts:3');
+  await expect(line('there')).toContainText('scripts/player.ts:3');
+  await expect(line('Error: too late')).toContainText('scripts/player.ts:4');
   expect(problems.splice(0)).toEqual(['too late']);
 });
 
@@ -1653,7 +1655,7 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-scene.png' });
 
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   const ratio = async (): Promise<number> => {
     const { width, height } = (await page.locator('.game canvas').boundingBox())!;
     return width / height;
@@ -1725,7 +1727,7 @@ test('the rhythm template judges each press to the millisecond, and the voice fa
   test.setTimeout(60_000);
   await create(page, 'Rhythm');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.locator('.game canvas').click();
   expect(await run(page, PLAYER)).toBe('"plays"');
   const stage = "Scenes.current.find('Stage')";

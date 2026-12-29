@@ -145,6 +145,9 @@ The code is our own.
 - In the middle of a region (`now`, `beat`, `bar`), the two go over into each other within 8 ms, so that it doesn't click.
 - Events come from the same sections and the clock of what is heard (`RegionWatch` in `regions.ts`), once in each frame. A short
   region that is over within one frame still gives both events.
+- Firefox 146 starts a sound 19 to 40 ms after the time it is asked for if that time is too near, and leaves out what it missed at the end.
+  It tells no base latency, so where that is 0, sounds get the lead that songs have (0.06 s in place of 0.01 s). Recorded in Chrome 159 and
+  Firefox 146.0.1, regions then begin, repeat and end on the sample.
 - Whether a region repeats without a jump is worked out in the editor (`src/project/seam.ts`), from the unpacked clip.
 
 ### Scripts are node classes

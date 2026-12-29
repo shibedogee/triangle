@@ -6,7 +6,7 @@ import buddyScript from './little-buddy/buddy.ts?raw';
 import { pictures as buddyPictures } from './little-buddy/pictures.ts';
 import { nodes as buddyRoom } from './little-buddy/scene.ts';
 import crowdScript from './pathfinding/crowd.ts?raw';
-import gateScript from './pathfinding/gate.ts?raw';
+import gateScript from './pathfinding/gate.dart?raw';
 import guardScript from './pathfinding/guard.coffee?raw';
 import heroScript from './pathfinding/hero.js?raw';
 import { CHICK, nodes as pathfindingRoom } from './pathfinding/scene.ts';
@@ -64,43 +64,48 @@ export function starterScript(language: Language, name: string, type: NodeType =
 
 const GO_TO = `/** A button that goes to another scene. */
 export default class GoTo extends Button {
+  /** The scene that it goes to. */
   @expose({ type: 'scene' }) target = 'scenes/game.scene';
 
-  override onClick() {
+  onClick() {
     Scenes.load(this.target, { transition: 'fade' });
   }
 }
 `;
 
-const VOLUME = `/** A slider for how loud the game is. */
-export default class Volume extends Slider {
-  override onReady() {
-    this.value = Audio.master.volume;
-    this.show();
+const VOLUME = `/// A slider for how loud the game is.
+class Volume extends Slider {
+  @override
+  void onReady() {
+    value = Audio.master.volume;
+    show();
   }
 
-  override onChange() {
-    Audio.master.volume = this.value;
-    this.show();
+  @override
+  void onChange() {
+    Audio.master.volume = value;
+    show();
   }
 
-  show() {
-    this.scene.find<Label>('Percent')!.text = \`\${Math.round(this.value * 100)} %\`;
-  }
-}
-`;
-
-const SPIN = `export default class Spin extends Node2D {
-  /** Radians per second. */
-  @expose speed = 1;
-
-  override onUpdate(dt: number) {
-    this.rotation += this.speed * dt;
+  /// Writes the volume beside the slider.
+  void show() {
+    scene.find<Label>('Percent')!.text = '\${(value * 100).round()} %';
   }
 }
 `;
 
-const TOPDOWN = `export default class Player extends Node2D {
+const SPIN = `#** Turns round and round.
+export default class Spin extends Node2D
+  @exposed: ['speed']
+  #** Radians per second.
+  speed: 1
+
+  onUpdate: (dt) ->
+    @rotation += @speed * dt
+`;
+
+const TOPDOWN = `/** Walks in eight directions. */
+export default class Player extends Node2D {
   /** m/s. */
   @expose({ min: 0, max: 20, unit: 'm/s' }) speed = 6;
 
@@ -115,15 +120,21 @@ const TOPDOWN = `export default class Player extends Node2D {
 }
 `;
 
-const TOY = `/** Drops a crate or a ball wherever you click. */
-export default class Dropper extends Node2D {
-  @expose({ type: 'prefab' }) crate = 'prefabs/crate.prefab';
-  @expose({ type: 'prefab' }) ball = 'prefabs/ball.prefab';
+const TOY = `/// Drops a crate or a ball wherever you click.
+class Dropper extends Node2D {
+  /// One of the two things that it drops.
+  @Expose(type: .prefab)
+  String crate = 'prefabs/crate.prefab';
 
-  override onUpdate() {
+  /// The other one.
+  @Expose(type: .prefab)
+  String ball = 'prefabs/ball.prefab';
+
+  @override
+  void onUpdate(double dt) {
     if (!Input.pressed('drop')) return;
-    const { x, y } = Input.pointer.world;
-    this.scene.spawn(Random.chance(0.5) ? this.crate : this.ball, { position: [x, y] });
+    final thing = Random.chance(0.5) ? crate : ball;
+    scene.spawn(thing, position: Input.pointer.world);
   }
 }
 `;
@@ -133,35 +144,34 @@ export default class Firework extends Node2D {
   /** How many a click sends out. */
   @expose({ min: 0, max: 50000, step: 1000 }) amount = 5000;
 
-  override onUpdate() {
+  onUpdate() {
     if (Input.pressed('launch')) {
       const { x, y } = Input.pointer.world;
       this.position.x = x;
       this.position.y = y;
       this.particles.burst(this.amount);
     }
-    const all = this.particles.count + this.scene.find('Fountain')!.particles.count;
-    this.scene.find('Count')!.text.text = \`\${all.toLocaleString()} particles. Click for more.\`;
+    const all = this.particles.count + this.scene.find('Fountain').particles.count;
+    this.scene.find('Count').text.text = \`\${all.toLocaleString()} particles. Click for more.\`;
   }
 }
 `;
 
-const LAMP = `/** Carries its light to the pointer. The wheel moves it closer to the wall or further away. */
-export default class Lamp extends Node2D {
-  /** How fast it follows, from 0 to 1. */
-  @expose({ min: 0, max: 1 }) speed = 0.2;
-  /** Null until the pointer moves. */
-  private goal: Readonly<Vec2> | null = null;
+const LAMP = `#** Carries its light to the pointer. The wheel moves it closer to the wall or further away.
+export default class Lamp extends Node2D
+  @exposed: { speed: { min: 0, max: 1 } }
+  #** How fast it follows, from 0 to 1.
+  speed: 0.2
+  #** Where it goes, or null until the pointer moves.
+  goal: null
 
-  override onUpdate() {
-    this.light.height = Calc.clamp(this.light.height - Input.wheel / 500, 0.2, 5);
-    const { moved, world } = Input.pointer;
-    if (moved.x !== 0 || moved.y !== 0) this.goal = { x: world.x, y: world.y };
-    if (this.goal === null) return;
-    this.position.x += (this.goal.x - this.position.x) * this.speed;
-    this.position.y += (this.goal.y - this.position.y) * this.speed;
-  }
-}
+  onUpdate: ->
+    @light.height = Calc.clamp @light.height - Input.wheel / 500, 0.2, 5
+    { moved, world } = Input.pointer
+    @goal = { x: world.x, y: world.y } if moved.x isnt 0 or moved.y isnt 0
+    return if @goal is null
+    @position.x += (@goal.x - @position.x) * @speed
+    @position.y += (@goal.y - @position.y) * @speed
 `;
 
 async function picture(width: number, height: number, draw: (context: OffscreenCanvasRenderingContext2D) => void): Promise<Bytes> {
@@ -298,12 +308,12 @@ export const TEMPLATES: readonly Template[] = [
               name: 'Menu', type: 'Column', anchor: 'center', gap: size(20), padding: size(36), background: '#101826', corner: size(16),
               children: [
                 { name: 'Title', type: 'Label', anchor: 'center', text: options.name, fontSize: size(52), color: '#F2CC5B' },
-                { name: 'Start', type: 'Button', anchor: 'fill', text: 'Start', fontSize: size(28), background: '#2F6FED', autofocus: true, script: { file: 'scripts/go-to.ts', props: { target: 'scenes/game.scene' } } },
+                { name: 'Start', type: 'Button', anchor: 'fill', text: 'Start', fontSize: size(28), background: '#2F6FED', autofocus: true, script: { file: 'scripts/go-to.js', props: { target: 'scenes/game.scene' } } },
                 {
                   name: 'Volume', type: 'Row', gap: size(14),
                   children: [
                     { name: 'Words', type: 'Label', anchor: 'center', text: 'Volume', fontSize: size(24) },
-                    { name: 'Slider', type: 'Slider', anchor: 'center', width: size(220), height: size(24), value: 1, color: '#F2CC5B', script: { file: 'scripts/volume.ts' } },
+                    { name: 'Slider', type: 'Slider', anchor: 'center', width: size(220), height: size(24), value: 1, color: '#F2CC5B', script: { file: 'scripts/volume.dart' } },
                     { name: 'Percent', type: 'Label', anchor: 'center', width: size(72), text: '100 %', align: 'right', fontSize: size(24) },
                   ],
                 },
@@ -316,11 +326,11 @@ export const TEMPLATES: readonly Template[] = [
             format: 1, name: 'Game',
             nodes: [
               { name: 'MainCamera', camera: {} },
-              { name: 'Box', layer: 'Entities', sprite: { texture: 'sprites/box.png', size: [3, 3] }, script: { file: 'scripts/spin.ts' } },
-              { name: 'Back', type: 'Button', x: size(20), y: size(20), text: 'Back to the menu', fontSize: size(22), script: { file: 'scripts/go-to.ts', props: { target: 'scenes/main.scene' } } },
+              { name: 'Box', layer: 'Entities', sprite: { texture: 'sprites/box.png', size: [3, 3] }, script: { file: 'scripts/spin.coffee' } },
+              { name: 'Back', type: 'Button', x: size(20), y: size(20), text: 'Back to the menu', fontSize: size(22), script: { file: 'scripts/go-to.js', props: { target: 'scenes/main.scene' } } },
             ],
           } satisfies SceneFile,
-          'scripts/go-to.ts': GO_TO, 'scripts/volume.ts': VOLUME, 'scripts/spin.ts': SPIN,
+          'scripts/go-to.js': GO_TO, 'scripts/volume.dart': VOLUME, 'scripts/spin.coffee': SPIN,
           'sprites/box.png': await box(64, 64, '#4CC9F0', '#23708a', 4),
         },
       );
@@ -372,7 +382,7 @@ export const TEMPLATES: readonly Template[] = [
       }),
       { format: 1, name: 'Main', nodes: pathfindingRoom },
       {
-        'scripts/hero.js': heroScript, 'scripts/crowd.ts': crowdScript, 'scripts/gate.ts': gateScript, 'scripts/guard.coffee': guardScript,
+        'scripts/hero.js': heroScript, 'scripts/crowd.ts': crowdScript, 'scripts/gate.dart': gateScript, 'scripts/guard.coffee': guardScript,
         'prefabs/chick.prefab': { format: 1, name: 'Chick', node: CHICK },
         'sprites/floor.png': await box(64, 64, '#2F4A45', '#2a423e', 1), 'sprites/wall.png': await box(64, 64, '#5A4A3A', '#3d3228'),
         'sprites/gate.png': await box(16, 16, '#C9A227', '#7d6416', 2), 'sprites/pillar.png': await disc(96, '#5A4A3A', '#3d3228', false),
@@ -394,12 +404,12 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'Ramp', position: [-8, 2], rotation: 0.35, layer: 'World', sprite: { texture: 'sprites/ground.png', size: [10, 0.5], fit: 'tile' }, body: { type: 'static', shapes: [{ kind: 'box', width: 10, height: 0.5 }] } },
             { name: 'Seesaw', position: [7, 6.5], layer: 'World', sprite: { texture: 'sprites/ground.png', size: [8, 0.4], fit: 'tile' }, body: { shapes: [{ kind: 'box', width: 8, height: 0.4 }] } },
             { name: 'Pivot', position: [7, 7.45], layer: 'World', sprite: { texture: 'sprites/ball.png', size: [1.5, 1.5] }, body: { type: 'static', shapes: [{ kind: 'circle', radius: 0.75 }] } },
-            { name: 'Dropper', script: { file: 'scripts/dropper.ts' } },
+            { name: 'Dropper', script: { file: 'scripts/dropper.dart' } },
             { name: 'Crate', position: [-10, -4], prefab: 'prefabs/crate.prefab' }, { name: 'Ball', position: [-9, -7], prefab: 'prefabs/ball.prefab' },
           ],
         },
         {
-          'scripts/dropper.ts': TOY,
+          'scripts/dropper.dart': TOY,
           'prefabs/crate.prefab': { format: 1, name: 'Crate', node: { name: 'Crate', layer: 'Entities', sprite: { texture: 'sprites/crate.png' }, body: { shapes: [{ kind: 'box', width: 1, height: 1, friction: 0.6 }] } } },
           'prefabs/ball.prefab': { format: 1, name: 'Ball', node: { name: 'Ball', layer: 'Entities', sprite: { texture: 'sprites/ball.png' }, body: { shapes: [{ kind: 'circle', radius: 0.5, bounce: 0.6 }] } } },
           'sprites/crate.png': await box(32, 32, '#B98A54', '#7d5a33', 3), 'sprites/ball.png': await disc(32, '#4CC9F0', '#23708a'), 'sprites/ground.png': await box(32, 32, '#5E8F55', '#4d7745', 2),
@@ -421,12 +431,12 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'Wall', layer: 'Background', sprite: { texture: 'sprites/bricks.png', normalMap: 'sprites/bricks_n.png', size: [60, 40], fit: 'tile' } },
             { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' }, occluder: {} },
             { name: 'Plates', position: [-12, 3], layer: 'World', tilemap: { map: 'tiles/plates.tilemap' }, occluder: {} },
-            { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2, shadows: true }, script: { file: 'scripts/lamp.ts' } },
+            { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2, shadows: true }, script: { file: 'scripts/lamp.coffee' } },
             { name: 'Moon', position: [12, -8], rotation: 2.2, light: { kind: 'directional', color: '#8FB4FF', intensity: 0.4, height: 0.6, shadows: true } },
           ],
         },
         {
-          'scripts/lamp.ts': LAMP,
+          'scripts/lamp.coffee': LAMP,
           'sprites/bricks.png': wall, 'sprites/bricks_n.png': wallNormals, 'sprites/stone.png': ball, 'sprites/stone_n.png': ballNormals,
           'sprites/plates.png': plate, 'sprites/plates_n.png': plateNormals,
           'tiles/plates.tileset': { format: 1, image: '../sprites/plates.png', normalMap: '../sprites/plates_n.png', grid: { width: 64, height: 64 }, tiles: { 0: { solid: true }, 1: { solid: true }, 2: { solid: true }, 3: { solid: true } } },
@@ -534,7 +544,7 @@ export const TEMPLATES: readonly Template[] = [
             },
           },
           {
-            name: 'Firework', script: { file: 'scripts/firework.ts' },
+            name: 'Firework', script: { file: 'scripts/firework.js' },
             particles: {
               gpu: true, max: 200_000, rate: 0, lifetime: [0.8, 2.5], speed: [0.5, 9], acceleration: [0, 3],
               size: [0.2, 0.05], color: ['#FFFFFF', '#4CC9F0', '#7B2CBF'], alpha: [1, 0], blend: 'add',
@@ -543,7 +553,7 @@ export const TEMPLATES: readonly Template[] = [
           { name: 'Count', position: [0, -9.5], text: { text: 'Click', size: 0.8, color: '#9AA0B4' } },
         ],
       },
-      { 'scripts/firework.ts': FIREWORK },
+      { 'scripts/firework.js': FIREWORK },
     ),
   },
   { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', make: (options) => example('four-languages', options) },

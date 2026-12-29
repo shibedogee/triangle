@@ -1,6 +1,8 @@
 /** Chicks that all run after the hero. */
 export default class Crowd extends Node2D {
+  /** What the crowd is made of. */
   @expose({ type: 'prefab' }) chick = 'prefabs/chick.prefab';
+  /** How many there are. */
   @expose({ min: 0, max: 500, step: 1 }) count = 40;
   private routes!: RouteMap;
 

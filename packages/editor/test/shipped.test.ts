@@ -66,6 +66,41 @@ test.each(Object.keys(projects))('the TypeScript in %s has no marks as JavaScrip
   expect(marksIn(files)).toEqual([]);
 });
 
+/** The scripts of each template, by its name. */
+const templates = async (): Promise<[name: string, scripts: [path: string, text: string][]][]> => Promise.all(TEMPLATES.map(async ({ id, name }) => {
+  const files = await projects[id === 'platformer' ? 'games/first-playable' : id === 'languages' ? 'games/four-languages' : `the template "${name}"`]!();
+  return [name, Object.entries(files).filter(([path]) => isScript(path))];
+}));
+const endingOf = (path: string): string => path.split('.').at(-1)!;
+
+test('up to four scripts of a template each have a language of their own, and more have all four', async () => {
+  const single: Record<string, number> = { ts: 0, js: 0, coffee: 0, dart: 0 };
+  for (const [name, scripts] of await templates()) {
+    const languages = scripts.map(([path]) => endingOf(path));
+    if (languages.length === 1) single[languages[0]!]! += 1;
+    expect([name, new Set(languages).size]).toEqual([name, Math.min(languages.length, 4)]);
+  }
+  // Templates with one script are spread evenly.
+  expect(Math.max(...Object.values(single)) - Math.min(...Object.values(single))).toBeLessThan(2);
+});
+
+test('the scripts of the templates say what they are, also to the script editor', async () => {
+  const bare: string[] = [];
+  for (const [name, scripts] of await templates()) {
+    for (const [path, text] of scripts) {
+      const lines = text.split('\n');
+      // Only what a script imports may come before its first comment.
+      if (!/^(?:\/\/|\/\*|#)/.test(lines.find((line) => line !== '' && !line.startsWith('import'))!)) bare.push(`${name}, ${path}: nothing at the top`);
+      const classAt = lines.findIndex((line) => /^(?:export (?:default )?)?class /.test(line));
+      const described = endingOf(path) === 'coffee' ? /^#\*\*/ : /^\/\/\/|^\/\*\*|^ \*\/$/;
+      if (!described.test(lines[classAt - 1] ?? '')) bare.push(`${name}, ${path}: ${lines[classAt]}`);
+      // A plain comment above a class, a field or a method isn't shown anywhere else in CoffeeScript.
+      if (endingOf(path) === 'coffee') lines.forEach((line, index) => { if (/^(?: {2})?#(?!\*\*)/.test(line) && /^(?:export default class| {2}@?\w+:)/.test(lines[index + 1] ?? '')) bare.push(`${name}, ${path}: ${line}`); });
+    }
+  }
+  expect(bare).toEqual([]);
+});
+
 test('the examples in Dart in the script guide can be built', async () => {
   const guide = readFileSync(join(root, 'packages/incline/README.md'), 'utf8');
   const examples = [...guide.matchAll(/^ {4}\/\/ Dart(?:,.*)?\n((?: {4}.*\n|\n(?= {4}))+)/gm)].map(([, text]) => text!.replaceAll(/^ {4}/gm, ''));
