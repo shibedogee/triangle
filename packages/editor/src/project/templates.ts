@@ -320,14 +320,14 @@ export const TEMPLATES: readonly Template[] = [
             name: 'Fountain', position: [0, 10],
             particles: {
               gpu: true, max: 50_000, rate: 4000, lifetime: [2, 3.5], speed: [11, 16], angle: [-1.8, -1.34], acceleration: [0, 9.81],
-              size: [0.12, 0.04], color: ['#FFF4C0', '#FF9040', '#C02060'], alpha: [1, 0], blend: 'add',
+              size: [0.2, 0.06], color: ['#FFF4C0', '#FF9040', '#C02060'], alpha: [1, 0], blend: 'add',
             },
           },
           {
             name: 'Firework', script: { file: 'scripts/firework.ts' },
             particles: {
               gpu: true, max: 200_000, rate: 0, lifetime: [0.8, 2.5], speed: [0.5, 9], acceleration: [0, 3],
-              size: [0.12, 0.03], color: ['#FFFFFF', '#4CC9F0', '#7B2CBF'], alpha: [1, 0], blend: 'add',
+              size: [0.2, 0.05], color: ['#FFFFFF', '#4CC9F0', '#7B2CBF'], alpha: [1, 0], blend: 'add',
             },
           },
           { name: 'Count', position: [0, -9.5], text: { text: 'Click', size: 0.8, color: '#9AA0B4' } },

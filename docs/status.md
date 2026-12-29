@@ -79,8 +79,9 @@ tried there on WebGPU with a software driver, and in Firefox 146.0.1.
 
 The developer used it in Firefox on WebGPU, with a real graphics card, and exported a game with it.
 
-In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` and
-`tests/render/particles.ts` are the same as in Chrome, and the "Lights" and "Fireworks" templates draw and play.
+In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
+in Chrome, particles on the graphics card look the same as the others (`tests/render/particles.ts`), and the
+"Lights" and "Fireworks" templates draw and play.
 
 Never tried: Safari, a screen to touch, and a large project.
 
