@@ -1,8 +1,8 @@
 /** The picture of the scene with its tools. */
 import { effect } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { kindOf, type NodeDef } from 'triangle/files';
-import { addFiles, openFile } from '../files.ts';
+import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
+import { addFiles, filesOfDrop, openFile } from '../files.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
 import { active, addNode, attempt, editDef, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
@@ -150,7 +150,7 @@ export function Viewport({ open }: { open: OpenProject }) {
         const { dataTransfer } = event;
         const path = dataTransfer?.getData(DRAG_FILE);
         if (path) placeFile(path, world, event.altKey);
-        else if (dataTransfer) void attempt('Could not add the files', async () => { for (const each of await addFiles([...dataTransfer.files])) placeFile(each, world, false); });
+        else if (dataTransfer) void attempt('Could not add the files', async () => { for (const each of await addFiles(await filesOfDrop(dataTransfer))) placeFile(each, world, false); });
       }}
     >
       <div ref={host} style="position: absolute; inset: 0" />
@@ -188,6 +188,19 @@ export function openNodeMenu(at: { readonly clientX: number; readonly clientY: n
 
 const nameFor = (path: string): string => nameOf(path).replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').replace(/(^| )\p{L}/gu, (each) => each.toUpperCase()).replaceAll(' ', '');
 
+/** A sprite of an image, which plays an animation if the image has some, and has the normal map beside it. */
+function spriteOf(texture: string): Omit<NodeDef, 'name'> {
+  const open = project.peek()!;
+  const base = texture.replace(/\.[^.]+$/, '');
+  const sheet = open.has(`${base}.sheet`) ? open.json<SheetFile>(`${base}.sheet`).value.peek() : null;
+  const names = Object.keys(sheet?.animations ?? {});
+  const autoplay = names.find((name) => /^(idle|default)$/i.test(name)) ?? names[0];
+  return {
+    sprite: { texture, ...(open.has(`${base}_n.png`) && { normalMap: `${base}_n.png` }) },
+    ...(autoplay !== undefined && { animator: { autoplay } }),
+  };
+}
+
 /** Makes a node of a file, or gives the file to the selected node with Alt. */
 export function placeFile(path: string, world: Point, onSelected: boolean): void {
   const position = settings.snap.peek() ? [snapped(world.x), snapped(world.y)] as const : [round(world.x), round(world.y)] as const;
@@ -202,7 +215,7 @@ export function placeFile(path: string, world: Point, onSelected: boolean): void
   switch (kindOf(path)) {
     case 'texture':
       if (onSelected && node !== null) editDef(node.id, 'Change texture', (def) => ({ ...def, sprite: { ...def.sprite, texture: path } }));
-      else at({ sprite: { texture: path } });
+      else at(spriteOf(path));
       break;
     case 'prefab': at({ prefab: path }); break;
     case 'sound': at({ audio: { clip: path } }); break;

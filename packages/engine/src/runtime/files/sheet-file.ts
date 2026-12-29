@@ -3,11 +3,13 @@ import {
   arrayOf,
   boolean,
   type Check,
+  fraction,
   integer,
   notNegative,
   object,
   oneOf,
   optional,
+  pair,
   Place,
   positive,
   record,
@@ -49,6 +51,22 @@ export interface GridDef {
   readonly margin?: number;
 }
 
+/** Pixels at each side of an image. */
+export interface Edges {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** A part of an image. A sprite that starts with it takes over its other settings, unless it has its own. */
+export interface SliceDef extends Frame {
+  /** The corners for `nineSlice` and `nineTile`. */
+  readonly edges?: Edges;
+  /** The point of the part that sits at the node, 0 to 1. */
+  readonly anchor?: readonly [x: number, y: number];
+}
+
 /**
  * What a `.sheet` file holds, as JSON: what the parts of an image are. It is beside the image and
  * has its name, as `player.sheet` for `player.png`.
@@ -57,7 +75,7 @@ export interface SheetFile {
   readonly format: 1;
   readonly grid?: GridDef;
   /** Parts of the image by name. */
-  readonly slices?: Readonly<Record<string, Frame>>;
+  readonly slices?: Readonly<Record<string, SliceDef>>;
   readonly animations?: Readonly<Record<string, AnimationDef>>;
 }
 
@@ -66,6 +84,17 @@ export const checkFrame = object<Frame>({
   y: notNegative,
   width: positive,
   height: positive,
+});
+
+export const checkEdges = object<Edges>({ left: notNegative, top: notNegative, right: notNegative, bottom: notNegative });
+
+const checkSlice = object<SliceDef>({
+  x: notNegative,
+  y: notNegative,
+  width: positive,
+  height: positive,
+  edges: optional(checkEdges),
+  anchor: optional(pair(fraction)),
 });
 
 const checkPicture: Check = (value, at) => {
@@ -109,7 +138,7 @@ export const checkGrid = object<GridDef>({
 const checkSheet = object<SheetFile>({
   format: oneOf(1),
   grid: optional(checkGrid),
-  slices: optional(record(checkFrame)),
+  slices: optional(record(checkSlice)),
   animations: optional(record(checkAnimation)),
 });
 

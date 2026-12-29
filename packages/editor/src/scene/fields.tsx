@@ -1,6 +1,6 @@
 /** One setting of a node or a script, with the field that fits its kind. */
 import type { ComponentChildren } from 'preact';
-import { kindOf } from 'triangle/files';
+import { kindOf, type SheetFile, type SliceDef } from 'triangle/files';
 import type { ExposeOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
 import { type Field, fromShown, toShown } from '../parts.ts';
@@ -33,6 +33,8 @@ export function FileField({ value, kinds, label, onChange, changed }: { value: s
     </div>
   );
 }
+
+type Edges = NonNullable<SliceDef['edges']>;
 
 const pairOf = (value: unknown): readonly [number, number] | undefined => (typeof value === 'number' ? [value, value] : Array.isArray(value) ? (value as unknown as [number, number]) : undefined);
 
@@ -108,11 +110,11 @@ export interface FieldProps {
   readonly mark?: ComponentChildren;
 }
 
-const sheetOf = (path: string | undefined): { slices?: object; animations?: object } => {
+const sheetOf = (path: string | undefined): Partial<SheetFile> => {
   const open = project.value!;
   const sheet = path?.replace(/\.[^.]+$/, '.sheet');
   if (sheet === undefined || !open.paths.value.includes(sheet)) return {};
-  try { return open.json<object>(sheet).value.value; } catch { return {}; }
+  try { return open.json<SheetFile>(sheet).value.value; } catch { return {}; }
 };
 
 export function FieldRow({ field, value, first = field.default, onChange, sheet, mark }: FieldProps) {
@@ -139,8 +141,13 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
       ));
     }
     case 'edges': {
-      const edges = typeof shown === 'number' ? [shown, shown, shown, shown] : Array.isArray(shown) ? (shown as number[]) : undefined;
-      return row(<Numbers value={edges} first={[8, 8, 8, 8]} labels={['left', 'top', 'right', 'bottom']} field={{ ...field, unit: undefined!, step: 1, min: 0 }} onChange={onChange} />);
+      const sides = ['left', 'top', 'right', 'bottom'] as const;
+      const listOf = (edges: Edges | undefined): readonly number[] | undefined => edges && sides.map((side) => edges[side]);
+      // A part of an image can have its own.
+      const frame = active.value?.def.sprite?.frame;
+      const own = typeof frame === 'string' ? sheetOf(sheet).slices?.[frame]?.edges : undefined;
+      return row(<Numbers value={listOf(shown as Edges | undefined)} first={listOf(own) ?? [0, 0, 0, 0]} labels={sides} field={{ ...field, unit: undefined!, step: 1, min: 0 }}
+        onChange={(next, how) => onChange(next === undefined ? undefined : Object.fromEntries(sides.map((side, index) => [side, (next as number[])[index]])), how)} />);
     }
     case 'boolean': return row(<Check value={(shown as boolean | undefined) ?? false} onChange={(next) => onChange(next === field.default && first === field.default ? undefined : next, null)} title={field.tip} />);
     case 'choice': return row(<Select label={label} changed={changed} value={(shown as string | undefined) ?? ''} options={field.default === undefined ? optional(choices!, 'auto') : choices!} onChange={(next) => onChange(next === '' || (next === field.default && first === field.default) ? undefined : next, null)} />);

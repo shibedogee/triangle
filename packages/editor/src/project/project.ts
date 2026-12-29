@@ -248,13 +248,23 @@ export class OpenProject {
   // Changing files
 
   async write(path: string, data: Bytes | string): Promise<void> {
-    const bytes = typeof data === 'string' ? encode(data) : data;
-    this.#close(path);
-    const isNew = !this.#files.has(path);
-    this.#files.set(path, bytes);
-    if (isNew) this.paths.value = [...this.#files.keys()].sort(comparePaths);
-    this.#changed(path);
-    await this.#queue(() => this.#store.writeAll(new Map([[path, bytes]])));
+    await this.writeAll(new Map([[path, data]]));
+  }
+
+  async writeAll(files: ReadonlyMap<string, Bytes | string>): Promise<void> {
+    const all = new Map([...files].map(([path, data]) => [path, typeof data === 'string' ? encode(data) : data]));
+    batch(() => {
+      let isNew = false;
+      for (const [path, bytes] of all) {
+        this.#close(path);
+        isNew ||= !this.#files.has(path);
+        this.#files.set(path, bytes);
+      }
+      if (isNew) this.paths.value = [...this.#files.keys()].sort(comparePaths);
+      // After all are there, since what listens to one can look for another.
+      for (const path of all.keys()) this.#changed(path);
+    });
+    await this.#queue(() => this.#store.writeAll(all));
   }
 
   #queue(run: () => Promise<void>): Promise<void> {

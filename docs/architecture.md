@@ -26,6 +26,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
 | `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
+| `packages/importers` | Turns files of Aseprite into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
 | `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
 | `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
 
@@ -213,6 +214,18 @@ shown. They differ by the `poser`, which `scene/timeline.ts` provides.
   everything does.
 - `scene/animatable.ts` lists what can be animated about each part. `test/timeline.test.ts` starts the engine
   with each entry of it, so the list can't promise something that doesn't work.
+
+### Files of other programs are converted when they are imported
+
+Games read only Triangle's own files. So the engine stays small, the import can take its time, and what
+came in can be changed like anything made here. To take over a new version, the file is imported again.
+What the other program knows nothing about is kept then, such as the events of an animation.
+
+`aseprite-io` (MIT) reads Aseprite's format; mixing the layers is our own code, since no module does all
+19 ways of mixing. It was compared with 45 files and the pictures that Aseprite itself made of them
+(`tests/data` of `alpine-alpaca/asefile`): the same, except for 1 or 2 of 255 in some of the rarer ways of
+mixing. For "Hue" and "Saturation" those pictures come from an old Aseprite with a mistake, which today's
+doesn't have; ours follows today's source.
 
 ### Export is plain files
 

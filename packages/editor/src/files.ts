@@ -3,6 +3,7 @@ import { batch } from '@preact/signals';
 import { zip } from '@triangle/export';
 import { kindOf, type ProjectFile } from 'triangle/files';
 import { savesItself } from './autosave.ts';
+import { importForeign, isForeign } from './import.ts';
 import { formatJson } from './project/format.ts';
 import { encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
@@ -92,7 +93,7 @@ export function chooseFiles({ folder = false, accept = '' } = {}): Promise<File[
   });
 }
 
-const bytesOf = async (file: Blob): Promise<Bytes> => new Uint8Array(await file.arrayBuffer());
+export const bytesOf = async (file: Blob): Promise<Bytes> => new Uint8Array(await file.arrayBuffer());
 
 /** A project as a zip or as all files of a folder. */
 export async function importFiles(files: readonly File[]): Promise<void> {
@@ -196,13 +197,17 @@ export async function deleteProject(info: ProjectInfo): Promise<boolean> {
 
 // Files of the open project
 
-const FOLDERS: Readonly<Record<string, string>> = {
+export const FOLDERS: Readonly<Record<string, string>> = {
   texture: 'sprites/', sound: 'sounds/', font: 'fonts/', bitmapFont: 'fonts/', script: 'scripts/', shader: 'shaders/', scene: 'scenes/', prefab: 'prefabs/', json: 'tiles/', sheet: 'sprites/',
 };
 
-/** Adds files to the project, each to the folder of its kind unless another is given. */
+/**
+ * Adds files to the project, each to the folder of its kind unless another is given. Those of
+ * other programs are turned into files that games can read. Returns what can be put into a scene.
+ */
 export async function addFiles(files: readonly File[], folder?: string): Promise<string[]> {
   const open = project.peek()!;
+  if (files.some(({ name }) => isForeign(name))) return importForeign(files, folder);
   const added: string[] = [];
   for (const file of files) {
     const name = file.name.replace(/[\\:*?"<>|#%]/g, '_');
