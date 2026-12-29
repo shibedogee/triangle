@@ -1,5 +1,5 @@
-/** The elements of the user interface in a project's scenes, for the types of its scripts. */
-import { isUiType, type NodeDef, type SceneFile, type UiType } from 'triangle/files';
+/** What a project's scripts may name in quotes: its input actions, layers, files and elements of the user interface. */
+import { isUiType, kindOf, type NodeDef, type ProjectFile, type SceneFile, type UiType } from 'triangle/files';
 
 /** What a node is. Null is something in the world, or not known. */
 export type Named = readonly [name: string, type: UiType | null, prefab: string | undefined];
@@ -32,4 +32,17 @@ export function elementsByName(files: ReadonlyMap<string, readonly Named[]>): Re
     found.set(name, (found.get(name) ?? new Set()).add(typeOf(named)));
   }
   return new Map([...found].filter(([, types]) => !types.has(null)).map(([name, types]) => [name, [...types] as UiType[]]));
+}
+
+/** A file of types with the names of a project. The types of Incline then know them, and find those that are misspelled. */
+export function namesFile({ input, layers = [] }: ProjectFile, paths: readonly string[], scenes: ReadonlyMap<string, readonly Named[]>): string {
+  const actions = Object.entries(input?.actions ?? {});
+  const kinds: Record<string, readonly string[]> = {
+    buttons: actions.filter(([, { kind }]) => kind === 'button').map(([name]) => name), axes: actions.filter(([, { kind }]) => kind === 'axis').map(([name]) => name),
+    layers: layers.map(({ name }) => name),
+    assets: paths.filter((path) => ['texture', 'sound', 'prefab', 'scene', 'font', 'bitmapFont', 'shader', 'json', 'text'].includes(kindOf(path))),
+  };
+  const lines = Object.entries(kinds).filter(([, names]) => names.length > 0).map(([kind, names]) => `    ${kind}: ${names.map((name) => JSON.stringify(name)).join(' | ')};`);
+  const elements = [...elementsByName(scenes)].map(([name, types]) => `    ${JSON.stringify(name)}: ${types.map((type) => `import('incline').${type}`).join(' | ')};`);
+  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n  interface ProjectElements {\n${elements.join('\n')}\n  }\n}\n`;
 }
