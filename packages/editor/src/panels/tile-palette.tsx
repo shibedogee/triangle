@@ -3,8 +3,9 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DIRECTIONS } from 'triangle/editor';
 import { project } from '../state.ts';
+import { FileField } from '../scene/fields.tsx';
 import { Button, Check, Empty, NumberField, TextField } from '../ui/controls.tsx';
-import { brush, mode, openMap, type PaintMode, type TileDef, type Tileset } from '../scene/tiles.ts';
+import { brush, fromFile, mode, openMap, type PaintMode, type TileDef, type Tileset, toFile } from '../scene/tiles.ts';
 import { tool } from '../scene/tools.ts';
 
 const MODES: readonly (readonly [PaintMode, string])[] = [['pen', 'Pen'], ['rectangle', 'Rectangle'], ['fill', 'Fill'], ['erase', 'Rub out'], ['pick', 'Pick']];
@@ -22,7 +23,7 @@ type OwnMap = Extract<NonNullable<typeof openMap.value>, { foreign: false }>;
 
 function Palette({ map }: { map: OwnMap }) {
   const { set, image } = map;
-  const { grid, tiles = {} } = set.value.value;
+  const { grid, normalMap, tiles = {} } = set.value.value;
   const { width, height, spacing = 0, margin = 0 } = grid;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [picture, setPicture] = useState<HTMLImageElement | null>(null);
@@ -80,6 +81,10 @@ function Palette({ map }: { map: OwnMap }) {
     const { [tile]: _old, ...others } = tiles;
     change('Change tile', { ...set.value.peek(), tiles: Object.keys(def).length === 0 ? others : { ...others, [tile]: def } });
   };
+  const setNormalMap = (path: string | undefined): void => {
+    const { format, image, normalMap: _old, ...others } = set.value.peek();
+    change('Change normal map', { format, image, ...(path !== undefined && { normalMap: toFile(map.setPath, path) }), ...others });
+  };
   const terrains = [...new Set(Object.values(tiles).map(({ terrain }) => terrain).filter((each) => each !== undefined))];
   const tile = chosen.value;
   const def = tile === null ? undefined : (tiles[tile] ?? {});
@@ -99,6 +104,7 @@ function Palette({ map }: { map: OwnMap }) {
       <div class="scroll" style="width: 250px; flex: none; border-left: 1px solid var(--line); padding: 6px 0">
         <div class="row"><span class="label">Tile size</span><NumberField label="Tile width" unit="px" step={1} min={1} value={width} onChange={(value) => change('Change tile size', { ...set.value.peek(), grid: { ...grid, width: Math.round(value ?? width) } }, 'tile size')} /><NumberField label="Tile height" unit="px" step={1} min={1} value={height} onChange={(value) => change('Change tile size', { ...set.value.peek(), grid: { ...grid, height: Math.round(value ?? height) } }, 'tile size')} /></div>
         <div class="row"><span class="label">Gap, edge</span><NumberField label="Spacing" unit="px" step={1} min={0} value={spacing} onChange={(value) => change('Change tile size', { ...set.value.peek(), grid: { ...grid, spacing: Math.round(value ?? 0) } }, 'tile size')} /><NumberField label="Margin" unit="px" step={1} min={0} value={margin} onChange={(value) => change('Change tile size', { ...set.value.peek(), grid: { ...grid, margin: Math.round(value ?? 0) } }, 'tile size')} /></div>
+        <div class="row" title="An image laid out like the tiles, whose colors say which way they face. Lights use it. Green is up"><span class="label">Normal map</span><FileField label="Normal map" kinds={['texture']} value={normalMap === undefined ? undefined : fromFile(map.setPath, normalMap)} onChange={setNormalMap} /></div>
         {tile !== null && def !== undefined && (
           <>
             <div class="section">Tile {tile}</div>

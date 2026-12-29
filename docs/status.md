@@ -34,7 +34,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; normal maps and the height of a light in the inspector; a shader graph on both renderers; the exported page.
+  in scripts; painted tiles that are solid; normal maps of sprites and tilesets, and the height of a light; a shader graph on both renderers; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
@@ -67,6 +67,9 @@ shader graph, export, and the Physics, Audio and Assets sheets. The shader previ
 tried there on WebGPU with a software driver, and in Firefox 146.0.1.
 
 The developer used it in Firefox on WebGPU, with a real graphics card, and exported a game with it.
+
+In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
+in Chrome, and the "Lights" template draws and plays.
 
 Never tried: Safari, a screen to touch, and a large project.
 
@@ -102,8 +105,8 @@ What the editor builds on:
 
 Known gaps in the engine:
 
-- Only sprites have normal maps. Tilesets have no place for one in their file yet, though the renderer
-  could draw it. A shader of the project that moves a picture doesn't move its normals.
+- Sprites and tilesets have normal maps; text, shapes and particles don't. A shader of the project that
+  moves a picture doesn't move its normals.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
 - The hosted game is the first version. It wasn't published again after the engine grew.

@@ -264,6 +264,28 @@ test('a normal map and the height of a light are set in the inspector, and the l
   expect(await run(page, 'scene.find("Stone").sprite.normalMap.width')).toBe('128');
 });
 
+test('the normal map of a tileset is set in the tile palette, and the light uses it', async ({ page }) => {
+  await create(page, 'Lights');
+  await item(page, 'Plates').click();
+  await page.getByRole('tab', { name: 'Tile palette' }).click();
+  const map = page.getByRole('button', { name: 'Normal map', exact: true });
+  await expect(map).toContainText('plates_n.png');
+  const look = async (): Promise<string> => { await page.mouse.move(5, 5); return (await page.getByLabel('Scene view').screenshot()).toString('base64'); };
+  let withMap = '';
+  await expect(async () => { withMap = await look(); expect(await look()).toBe(withMap); }).toPass();
+  await page.locator('.row', { has: map }).getByTitle('Take it out').click();
+  await expect(map).toContainText('choose');
+  await expect(async () => expect(await look()).not.toBe(withMap)).toPass();
+  await map.click();
+  await pick(page, 'plates_n');
+  await expect(map).toContainText('plates_n.png');
+  // The path is relative to the tileset, and the picture is as it was.
+  await expect(async () => expect(await look()).toBe(withMap)).toPass();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Plates").tilemap.area.width')).toBe('12');
+});
+
 test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
   await create(page, 'Empty');
   await tab(page, 'Shaders');
