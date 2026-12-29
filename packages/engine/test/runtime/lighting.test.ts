@@ -3,6 +3,7 @@ import { Assets, Lighting } from '../../src/incline.ts';
 import type { LightDraw, MeshDraw, SpriteDraw } from '../../src/render/types.ts';
 import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
 import type { ShapeDef } from '../../src/physics/types.ts';
+import type { Platform } from '../../src/runtime/launch.ts';
 import { startTestGame } from './fakes.ts';
 import { createPhysicsWorld } from './real-physics.ts';
 
@@ -154,8 +155,38 @@ describe('directional lights', () => {
   });
 });
 
+type Inside = (x: number, y: number) => boolean;
+
+/** Light gets into a shape and through it, but never out of it. */
+function shouldBeLit(inside: Inside, from: readonly [number, number], x: number, y: number): boolean {
+  let wasInside = false;
+  for (let step = 0; step <= 400; step++) {
+    const part = step / 400;
+    const isInside = inside(from[0] + (x - from[0]) * part, from[1] + (y - from[1]) * part);
+    if (wasInside && !isInside) return false;
+    wasInside = isInside;
+  }
+  return true;
+}
+
+/** Which places are lit though they shouldn't be, or dark, looking at some all around the origin. */
+function wrongPlaces(light: LightDraw, inside: Inside, lamp: readonly [number, number]): string[] {
+  const wrong: string[] = [];
+  for (let x = -3.05; x <= 3.1; x += 0.3) {
+    for (let y = -3.05; y <= 3.1; y += 0.3) {
+      const expected = shouldBeLit(inside, lamp, x, y);
+      // The outline of something round has corners, so places right at a border don't count.
+      const isAtBorder = [[-0.08, 0], [0.08, 0], [0, -0.08], [0, 0.08]].some(([dx, dy]) => shouldBeLit(inside, lamp, x + dx!, y + dy!) !== expected);
+      if (!isAtBorder && isLit(light, x, y) !== expected) wrong.push(`lamp at ${lamp}: ${x.toFixed(2)}, ${y.toFixed(2)} should be ${expected ? 'lit' : 'dark'}`);
+    }
+  }
+  return wrong;
+}
+
+/** In the middle, right below it, elsewhere inside, and outside on two sides. */
+const LAMPS: readonly (readonly [number, number])[] = [[0, 0], [0, 0.05], [0.2, -0.25], [3.2, 0.1], [-2.4, -2.3]];
+
 describe('shadows of bodies', () => {
-  type Inside = (x: number, y: number) => boolean;
   /** Each kind of shape, and what is in it by a formula of its own. */
   const shapes: Record<string, { readonly def: ShapeDef; readonly inside: Inside }> = {
     box: { def: { kind: 'box', width: 3, height: 2 }, inside: (x, y) => Math.abs(x) < 1.5 && Math.abs(y) < 1 },
@@ -183,23 +214,6 @@ describe('shadows of bodies', () => {
     },
   };
 
-  /** Light gets into a shape and through it, but never out of it. */
-  function shouldBeLit(inside: Inside, from: readonly [number, number], x: number, y: number): boolean {
-    let wasInside = false;
-    for (let step = 0; step <= 400; step++) {
-      const part = step / 400;
-      const isInside = inside(from[0] + (x - from[0]) * part, from[1] + (y - from[1]) * part);
-      if (wasInside && !isInside) return false;
-      wasInside = isInside;
-    }
-    return true;
-  }
-
-  const lamps = {
-    'in the middle': [0, 0], 'just below the middle': [0, 0.05], 'inside, off the middle': [0.3, -0.2],
-    'on the right': [3.2, 0.1], 'on the left, above': [-2.4, -2.3],
-  } as const;
-
   test.each(Object.entries(shapes))('of a %s, wherever the lamp is', async (_kind, { def, inside }) => {
     const { game, renderer } = await startTestGame({
       nodes: [
@@ -209,20 +223,143 @@ describe('shadows of bodies', () => {
       platform: { createPhysicsWorld },
     });
     Lighting.enabled = true;
-    const wrong: string[] = [];
-    for (const [name, lamp] of Object.entries(lamps)) {
+    for (const lamp of LAMPS) {
       game.scene.find('Lamp')!.position.set(...lamp);
       game.advance(1 / 60);
-      const { light } = renderer.lastPicture!.views[0]!;
-      for (let x = -3.05; x <= 3.1; x += 0.3) {
-        for (let y = -3.05; y <= 3.1; y += 0.3) {
-          const expected = shouldBeLit(inside, lamp, x, y);
-          // The outline of something round has corners, so places right at a border don't count.
-          const isAtBorder = [[-0.08, 0], [0.08, 0], [0, -0.08], [0, 0.08]].some(([dx, dy]) => shouldBeLit(inside, lamp, x + dx!, y + dy!) !== expected);
-          if (!isAtBorder && isLit(light!, x, y) !== expected) wrong.push(`lamp ${name}: ${x.toFixed(2)}, ${y.toFixed(2)} should be ${expected ? 'lit' : 'dark'}`);
-        }
-      }
+      expect(wrongPlaces(renderer.lastPicture!.views[0]!.light!, inside, lamp)).toEqual([]);
     }
-    expect(wrong).toEqual([]);
+  });
+});
+
+describe('shadows of pictures', () => {
+  /** For images of 64 x 64 pixels: whether there is something to see, from 0 to 1. */
+  const pictures: Record<string, Inside> = {
+    'disc.png': (u, v) => Math.hypot(u - 0.5, v - 0.5) < 0.5,
+    'ring.png': (u, v) => Math.hypot(u - 0.5, v - 0.5) < 0.5 && Math.hypot(u - 0.5, v - 0.5) > 0.3,
+    'boot.png': (u, v) => u < 0.4 || v > 0.6,
+    'both.png': (u, v) => (u < 0.5 ? pictures['disc.png']!(u * 2, v) : pictures['boot.png']!(u * 2 - 1, v)),
+    'full.png': () => true,
+    'empty.png': () => false,
+  };
+  const SIZE = 64;
+
+  /** Images that say only by their name what is in them, and a canvas that shows it. */
+  const platform = (): Partial<Platform> => ({
+    decodeImage: async (blob) => ({ name: await blob.text(), width: SIZE, height: SIZE, close() {} }) as unknown as ImageBitmap,
+    createCanvas: () => {
+      let isSeen: Inside;
+      const context = {
+        drawImage: (image: { name: string }) => { isSeen = pictures[image.name]!; },
+        getImageData: (_x: number, _y: number, width: number, height: number) => ({
+          data: Uint8Array.from({ length: width * height * 4 }, (_, at) => {
+            const pixel = at >> 2;
+            return at % 4 === 3 && isSeen(((pixel % width) + 0.5) / width, (Math.floor(pixel / width) + 0.5) / height) ? 255 : 0;
+          }),
+        }),
+      };
+      return { width: 1, height: 1, getContext: () => context as unknown as OffscreenCanvasRenderingContext2D };
+    },
+  });
+
+  async function shine(thing: Partial<NodeDef>) {
+    const result = await startTestGame({
+      nodes: [{ name: 'Thing', ...thing }, { name: 'Lamp', light: { radius: 9, shadows: true } }],
+      files: Object.fromEntries(Object.keys(pictures).map((name) => [name, name])),
+      platform: { ...platform(), createPhysicsWorld },
+    });
+    Lighting.enabled = true;
+    const look = (): LightDraw => {
+      result.game.advance(1 / 60);
+      return result.renderer.lastPicture!.views[0]!.light!;
+    };
+    /** Looks with the lamp at several places. `inside` is what the picture is in the world. */
+    const check = (inside: Inside): void => {
+      for (const lamp of LAMPS) {
+        result.game.scene.find('Lamp')!.position.set(...lamp);
+        expect(wrongPlaces(look(), inside, lamp)).toEqual([]);
+      }
+    };
+    return { ...result, look, check };
+  }
+  /** An image that is 3 m wide around the origin, or placed another way. */
+  const placed = (name: string, change: (x: number, y: number) => readonly [number, number] = (x, y) => [x, y]): Inside => (x, y) => {
+    const [px, py] = change(x, y);
+    const [u, v] = [px / 3 + 0.5, py / 3 + 0.5];
+    return u > 0 && u < 1 && v > 0 && v < 1 && pictures[name]!(u, v);
+  };
+  const size = [3, 3] as const;
+
+  test.each(['disc.png', 'ring.png', 'boot.png', 'full.png', 'empty.png'])('have the outline of %s', async (texture) => {
+    const { check } = await shine({ sprite: { texture, size }, occluder: {} });
+    check(placed(texture));
+  });
+
+  test('follow a picture that is mirrored, turned, scaled and moved from its middle', async () => {
+    const { check, game } = await shine({ sprite: { texture: 'boot.png', size, flipX: true }, occluder: {} });
+    const thing = game.scene.find('Thing')!;
+    check(placed('boot.png', (x, y) => [-x, y]));
+    thing.sprite.flipY = true;
+    check(placed('boot.png', (x, y) => [-x, -y]));
+    [thing.sprite.flipX, thing.sprite.flipY] = [false, false];
+    thing.rotation = Math.PI / 2;
+    check(placed('boot.png', (x, y) => [y, -x]));
+    thing.rotation = 0;
+    thing.scale.set(-1, 0.5);
+    check(placed('boot.png', (x, y) => [-x, y * 2]));
+    thing.scale.set(1, 1);
+    thing.sprite.anchor.x = 0.2;
+    check(placed('boot.png', (x, y) => [x - 0.9, y]));
+  });
+
+  test('change along with the part of the image and with the image', async () => {
+    const { check, game } = await shine({ sprite: { texture: 'both.png', size, frame: { x: 0, y: 0, width: 32, height: 64 } }, occluder: {} });
+    check(placed('disc.png'));
+    const { sprite } = game.scene.find('Thing')!;
+    sprite.frame = { x: 32, y: 0, width: 32, height: 64 };
+    check(placed('boot.png'));
+    await Assets.load(['ring.png']);
+    sprite.frame = null;
+    sprite.texture = Assets.texture('ring.png');
+    game.advance(1 / 60);
+    // It wasn't known before that this image would need an outline.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    check(placed('ring.png'));
+  });
+
+  test('go around an image that is repeated', async () => {
+    const { check, game } = await shine({ sprite: { texture: 'full.png', size, fit: 'tile' }, occluder: {} });
+    check(placed('full.png'));
+    const { sprite } = game.scene.find('Thing')!;
+    await Assets.load(['boot.png']);
+    sprite.texture = Assets.texture('boot.png');
+    game.advance(1 / 60);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // It is 2 m wide in the test's project, so it begins again after that.
+    check((x, y) => Math.abs(x) < 1.5 && Math.abs(y) < 1.5 && pictures['boot.png']!(((x + 1.5) % 2) / 2, ((y + 1.5) % 2) / 2));
+  });
+
+  test('are there from the first picture on, and load no image twice', async () => {
+    const { requests, renderer } = await shine({ sprite: { texture: 'disc.png', size }, occluder: {} });
+    expect(renderer.lastPicture).not.toBeNull();
+    expect(requests.filter((url) => url.endsWith('disc.png'))).toHaveLength(1);
+  });
+
+  test('come soon after a script has added the occluder', async () => {
+    const { check, game, look, requests, errors } = await shine({ sprite: { texture: 'disc.png', size } });
+    game.scene.find('Thing')!.addComponent('occluder', {});
+    expect(isLit(look(), 2.95, 2.95)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    check(placed('disc.png'));
+    expect(requests.filter((url) => url.endsWith('disc.png'))).toHaveLength(2);
+    expect(errors).toEqual([]);
+  });
+
+  test('give way to the shape of a body, unless it is only a trigger', async () => {
+    const sprite = { texture: 'boot.png', size } as const;
+    const shape = { kind: 'box', width: 1, height: 1 } as const;
+    const solid = await shine({ sprite, body: { type: 'static', shapes: [shape] }, occluder: {} });
+    solid.check((x, y) => Math.abs(x) < 0.5 && Math.abs(y) < 0.5);
+    const trigger = await shine({ sprite, body: { type: 'static', shapes: [{ ...shape, trigger: true }] }, occluder: {} });
+    trigger.check(placed('boot.png'));
   });
 });

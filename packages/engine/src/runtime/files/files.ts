@@ -122,6 +122,17 @@ export function usesOf(nodes: readonly NodeDef[], place: string): Uses {
   return uses;
 }
 
+/** The images among them that cast a shadow of their own shape, as far as the nodes themselves say. */
+export function outlinedImages(nodes: readonly NodeDef[]): Set<string> {
+  const images = new Set<string>();
+  const visit = ({ sprite, occluder, children = [] }: NodeDef): void => {
+    if (sprite?.texture !== undefined && occluder !== undefined && occluder.points === undefined) images.add(sprite.texture);
+    children.forEach(visit);
+  };
+  nodes.forEach(visit);
+  return images;
+}
+
 function collectFiles(
   nodes: readonly NodeDef[],
   path: string,

@@ -1,6 +1,7 @@
-/** Finds the lines around what can be seen of a picture. Only the editor needs this. */
+/** Finds the lines around what can be seen of a picture, for shapes in the editor and for shadows. */
 import { crossingOf, isCrossing, type Outline, signedArea } from '../outline.ts';
-import type { DrawItem, Texture } from '../render/types.ts';
+import type { DrawItem, MeshDraw, SpriteDraw, Texture, TextureSource } from '../render/types.ts';
+import type { TextCanvas } from './text-block.ts';
 
 /** How solid the pixels of an image are, which may be made smaller for this. */
 export interface Mask {
@@ -18,8 +19,33 @@ export interface Area {
 
 type Corner = readonly [x: number, y: number];
 
+/** What it needs of something that is drawn, wherever that is. */
+type Shown =
+  | Pick<MeshDraw, 'mesh'>
+  | Pick<SpriteDraw, 'texture' | 'frame' | 'width' | 'height' | 'anchorX' | 'anchorY' | 'flipX' | 'flipY'>
+  | Exclude<DrawItem, MeshDraw | SpriteDraw>;
+
 /** A larger picture is looked at more coarsely. */
 const MOST_PIXELS = 2 ** 22;
+/** The longer side of a mask. */
+const LARGEST_MASK = 1024;
+/** From 0 to 255. Less than this can hardly be seen. */
+const SOLID = 25;
+
+/** Looks at the pixels of an image. Null if all of them can be seen, or if they are only numbers. */
+export function readMask(image: TextureSource, canvas: TextCanvas): Mask | null {
+  if ('data' in image) return null;
+  const share = Math.min(1, LARGEST_MASK / Math.max(image.width, image.height));
+  const [width, height] = [image.width, image.height].map((size) => Math.max(Math.round(size * share), 1)) as [number, number];
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (context === null) return null;
+  context.drawImage(image, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  const isSolid = Uint8Array.from({ length: width * height }, (_, index) => (data[index * 4 + 3]! >= SOLID ? 1 : 0));
+  return isSolid.includes(0) ? { width, height, isSolid } : null;
+}
 
 /** A part of an image as it is drawn: the unit square goes to `(x, y) + s * (a, b) + t * (c, d)`. */
 interface Quad {
@@ -35,7 +61,7 @@ interface Quad {
   readonly to: Corner;
 }
 
-function* quadsOf(items: readonly DrawItem[]): Generator<Quad> {
+function* quadsOf(items: readonly Shown[]): Generator<Quad> {
   for (const item of items) {
     if ('mesh' in item) {
       const { texture, positions, uvs, vertexCount, isQuads } = item.mesh;
@@ -65,7 +91,7 @@ function* quadsOf(items: readonly DrawItem[]): Generator<Quad> {
  * The areas where sprites and tiles have something to see, in meters. The items must not be turned, and
  * `maskOf` returns null for images that are solid everywhere.
  */
-export function findAreas(items: readonly DrawItem[], maskOf: (texture: Texture) => Mask | null): Area[] {
+export function findAreas(items: readonly Shown[], maskOf: (texture: Texture) => Mask | null, mostPixels = MOST_PIXELS): Area[] {
   const quads = [...quadsOf(items)].map((quad) => {
     const { x, y, a, b, c, d, texture, from, to } = quad;
     const mask = texture && maskOf(texture);
@@ -86,7 +112,7 @@ export function findAreas(items: readonly DrawItem[], maskOf: (texture: Texture)
   const [right, bottom] = [most(quads.map((quad) => quad.right)), most(quads.map((quad) => quad.bottom))];
   let [fineX, fineY] = [most(quads.map((quad) => quad.fineX)), most(quads.map((quad) => quad.fineY))];
   // In halves, so that the sides of tiles stay between pixels.
-  while ((right - left) * fineX * (bottom - top) * fineY > MOST_PIXELS) [fineX, fineY] = [fineX / 2, fineY / 2];
+  while ((right - left) * fineX * (bottom - top) * fineY > mostPixels) [fineX, fineY] = [fineX / 2, fineY / 2];
   const width = Math.max(Math.round((right - left) * fineX), 1);
   const height = Math.max(Math.round((bottom - top) * fineY), 1);
   const isSolid = new Uint8Array(width * height);

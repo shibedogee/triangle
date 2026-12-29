@@ -1,5 +1,6 @@
 import { colorAt } from '../color.ts';
 import { type Point, toVec2, type Vec2 } from '../math.ts';
+import { signedArea } from '../outline.ts';
 import type { LightDraw, LightItem, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import { buildDaylight } from './daylight.ts';
@@ -9,6 +10,7 @@ import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
 import { MeshBuilder, packColor } from './quads.ts';
 import { api, current } from './running.ts';
+import { shapesOf } from './solid-shapes.ts';
 
 /** The light of one scene. */
 export class LightingState {
@@ -291,7 +293,10 @@ function reach(
 }
 
 export interface OccluderDef {
-  /** The outline in meters around the node. By default the shapes of its body or its solid tiles. */
+  /**
+   * The outline in meters around the node. By default the shapes of its body and its solid tiles. A node
+   * with neither has the outline of its sprite.
+   */
   readonly points?: readonly Point[];
 }
 
@@ -302,7 +307,10 @@ const checkPoint: Check = (value, at) => {
 
 export const checkOccluder = object<OccluderDef>({ points: optional(arrayOf(checkPoint, 2)) });
 
-/** Casts a shadow in lights that have shadows turned on. */
+/**
+ * Casts a shadow in lights that have shadows turned on, in the shape of the node's body or solid tiles. A
+ * node with neither casts that of its sprite, as far as its image can be seen.
+ */
 export class Occluder {
   /** False casts none. */
   enabled = true;
@@ -313,25 +321,31 @@ export class Occluder {
   }
 
   /** Adds its edges in the world. `at` is where the node is drawn. */
-  collect(edges: Edge[], at: Readonly<Affine>, { body, tilemap }: NodeState): void {
+  collect(edges: Edge[], at: Readonly<Affine>, state: NodeState): void {
     if (!this.enabled) return;
     if (this.#points !== null) {
       addOutline(edges, [...this.#points, this.#points[0]!], at);
       return;
     }
+    const { body, sprite, tilemap } = state;
+    const before = edges.length;
     tilemap?.collectEdges(edges, at);
-    if (body === null || !body.alive) return;
-    // Shapes keep their size when the node is scaled.
-    const scale = Math.hypot(at.a, at.b) || 1;
-    const turned = { a: at.a / scale, b: at.b / scale, c: -at.b / scale, d: at.a / scale, tx: at.tx, ty: at.ty };
-    for (const shape of body.shapes) {
-      if (!shape.trigger && !tilemap?.owns(shape)) addOutline(edges, shape.outline, turned);
+    if (body === null || body.alive) {
+      // Shapes keep their size when the node is scaled.
+      const scale = Math.hypot(at.a, at.b) || 1;
+      const turned = { a: at.a / scale, b: at.b / scale, c: -at.b / scale, d: at.a / scale, tx: at.tx, ty: at.ty };
+      for (const { trigger, outline } of shapesOf(state)) if (!trigger) addOutline(edges, outline, turned);
+    }
+    if (edges.length > before || sprite === null) return;
+    for (const outline of sprite.outlines) {
+      const points = outline.map(([x, y]) => ({ x, y }));
+      addOutline(edges, [...points, points[0]!], at, signedArea(outline) < 0);
     }
   }
 }
 
-/** Closed outlines let light in and stop it at their far side. */
-function addOutline(edges: Edge[], points: readonly Vec2[], at: Readonly<Affine>): void {
+/** Closed outlines let light in and stop it at their far side, or where a hole in them begins. */
+function addOutline(edges: Edge[], points: readonly Vec2[], at: Readonly<Affine>, isHole = false): void {
   const placed = points.map(({ x, y }) => ({ x: at.a * x + at.c * y + at.tx, y: at.b * x + at.d * y + at.ty }));
   const first = placed[0]!;
   const last = placed.at(-1)!;
@@ -340,7 +354,7 @@ function addOutline(edges: Edge[], points: readonly Vec2[], at: Readonly<Affine>
   for (let i = 1; i < placed.length; i++) {
     area += placed[i - 1]!.x * placed[i]!.y - placed[i]!.x * placed[i - 1]!.y;
   }
-  if (area < 0) placed.reverse();
+  if (area < 0 !== isHole) placed.reverse();
   for (let i = 1; i < placed.length; i++) {
     const { x: x1, y: y1 } = placed[i - 1]!;
     const { x: x2, y: y2 } = placed[i]!;
@@ -353,6 +367,20 @@ function holds(state: NodeState, other: NodeState): boolean {
   for (let above: NodeState | null = other; above !== null; above = above.parent) if (above === state) return true;
   return false;
 }
+
+/** Everything that is in the way of light. */
+export function collectShades(states: readonly NodeState[]): readonly Shade[] {
+  const shades: Shade[] = [];
+  for (const state of states) {
+    const edges: Edge[] = [];
+    state.occluder?.collect(edges, state.drawn, state);
+    if (edges.length > 0) shades.push({ owner: state, edges });
+  }
+  return shades;
+}
+
+/** What is in the way of the light of one node. A lamp isn't in the shadow of whoever carries it. */
+export const shadesFor = (light: NodeState, shades: readonly Shade[]): readonly Shade[] => shades.filter(({ owner }) => !holds(owner, light));
 
 /** From the middle of a view to its corners, however it is turned. */
 const reachOf = ({ width, height }: Eye): number => Math.hypot(width, height) / 2;
@@ -368,19 +396,9 @@ export function collectLight(
   const items: LightItem[] = [];
   const { x, y } = list.eye;
   const lights = states.filter(({ light, drawn }) => light?.reaches(drawn, x, y, reachOf(list.eye)));
-  const shades: Shade[] = [];
-  if (lights.some(({ light }) => light!.shadows)) {
-    for (const state of states) {
-      const edges: Edge[] = [];
-      state.occluder?.collect(edges, state.drawn, state);
-      if (edges.length > 0) shades.push({ owner: state, edges });
-    }
-  }
+  const shades = lights.some(({ light }) => light!.shadows) ? collectShades(states) : [];
   for (const state of lights) {
-    // A lamp isn't in the shadow of whoever carries it.
-    const edges = state.light!.shadows
-      ? shades.flatMap(({ owner, edges }) => (holds(owner, state) ? [] : edges))
-      : [];
+    const edges = state.light!.shadows ? shadesFor(state, shades).flatMap(({ edges }) => edges) : [];
     state.light!.shine(items, state.drawn, glow(), edges, list);
   }
   return { ambient, lights: items };

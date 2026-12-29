@@ -55,11 +55,17 @@ export interface Light {
 
 /** What an occluder is made from. */
 export interface OccluderDef {
-  /** The outline in meters around the node. By default the shapes of its body. */
+  /**
+   * The outline in meters around the node. By default the shapes of its body and its solid tiles. A node
+   * with neither has the outline of its sprite.
+   */
   readonly points?: readonly Point[];
 }
 
-/** Casts a shadow in lights that have shadows turned on. */
+/**
+ * Casts a shadow in lights that have shadows turned on, in the shape of the node's body or solid tiles. A
+ * node with neither casts that of its sprite, as far as its image can be seen.
+ */
 export interface Occluder {
   /** False casts none. */
   enabled: boolean;

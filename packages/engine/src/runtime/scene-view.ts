@@ -3,7 +3,7 @@
  * What can't be shown is left out and listed as a problem, because a scene is often half done.
  */
 import { Rect, Vec2 } from '../math.ts';
-import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, Texture, TextureSource, View } from '../render/types.ts';
+import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
 import { type Affine, apply, IDENTITY } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
 import type { AnimatorDef } from './animator.ts';
@@ -20,13 +20,14 @@ import type { NodeDef } from './files/scene-file.ts';
 import { findPicture } from './files/sheet-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
-import { collectLight, type Edge, LightingState } from './lighting.ts';
+import { collectLight, collectShades, type Edge, LightingState, shadesFor } from './lighting.ts';
 import { type BakedMesh, NavMesh, type NavMeshDef } from './nav-mesh.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
-import { type Area, findAreas, type Mask } from './silhouette.ts';
+import { type Area, findAreas } from './silhouette.ts';
+import { shapesOf } from './solid-shapes.ts';
 import type { Tilemap } from './tilemap.ts';
 import { worldMatrix } from './transform.ts';
 import { applySettings, type ElementState } from './ui/element.ts';
@@ -57,7 +58,7 @@ export interface NodeBox {
   readonly at: Readonly<Affine>;
 }
 
-export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loadSound' | 'fetch' | 'onImage'> {
+export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loadSound' | 'fetch'> {
   /** Loads files of the project by their path. */
   readonly fetch: (path: string) => Promise<Response>;
 }
@@ -68,6 +69,9 @@ interface Shown {
   source: ViewNode;
   problems: Map<string, string>;
 }
+
+/** What an occluder can take its shape from. `points` are its own. */
+export type Shade = 'points' | 'body' | 'tiles' | 'picture';
 
 const BASE = 'https://project.invalid/';
 /** What only says where a node is and how it is drawn. A change of these makes no part anew. */
@@ -85,10 +89,6 @@ const NO_PAGE: Page = {
   onChange: null, disconnect() {},
 };
 
-const LARGEST_MASK = 1024;
-/** From 0 to 255. Less than this can hardly be seen. */
-const SOLID = 25;
-
 export class SceneView {
   readonly look: Outlook = { x: 0, y: 0, scale: 32 };
   /** Whether the lights of the scene are shown. */
@@ -105,8 +105,6 @@ export class SceneView {
   readonly #lighting = new LightingState();
   readonly #list = new DrawList();
   #nodes: readonly ViewNode[] = [];
-  /** Null for images without a place to see through. */
-  readonly #masks = new WeakMap<Texture, Mask | null>();
   /** Files that could not be loaded, with the reason. They are tried again once they change. */
   readonly #failed = new Map<string, string>();
   /** Whether baked navigation meshes are out of date, by the id of their node. Empty after each change. */
@@ -138,10 +136,9 @@ export class SceneView {
         fetch: (url) => fetch(decodeURIComponent(new URL(url).pathname.slice(1))),
         loadScript: async () => ({ default: class extends Node2D {} }),
         loadSound: async () => {},
-        onImage: (texture, image) => { this.#masks.set(texture, this.#maskOf(image)); },
       },
       this.#renderer,
-      { baseUrl: BASE, filter: project.rendering.textureFilter, files: project.files },
+      { baseUrl: BASE, filter: project.rendering.textureFilter, files: project.files, looksAtImages: true },
     );
     const layers = new Map([...project.layers].map(([name, { z, sortBy }]) => [name, new LayerState(name, z, sortBy)]));
     this.#context = { assets: this.#assets, project, picture: this.#picture, layers };
@@ -544,7 +541,7 @@ export class SceneView {
     const state = this.#shown.get(id)?.state;
     const sprite = state?.sprite;
     if (state === undefined || !sprite || sprite.fit !== 'stretch') return false;
-    const mask = this.#masks.get(sprite.texture) ?? null;
+    const mask = this.#assets.silhouettes.maskOf(sprite.texture) ?? null;
     const at = worldMatrix(state);
     const inverse = invert(at);
     if (mask === null || inverse === null) return false;
@@ -575,7 +572,7 @@ export class SceneView {
     const list = new DrawList().begin({ x: 0, y: 0, width: 1e9, height: 1e9, sharpness: 1, layers: null });
     sprite?.draw(list, IDENTITY, 0);
     tilemap?.draw(list, IDENTITY, 0);
-    return findAreas(list.items, (texture) => this.#masks.get(texture) ?? null);
+    return findAreas(list.items, (texture) => this.#assets.silhouettes.maskOf(texture) ?? null);
   }
 
   /** Makes a navigation mesh for a node from the bodies and tiles of the scene. Null if the node isn't shown. */
@@ -596,6 +593,25 @@ export class SceneView {
     return isStale;
   }
 
+  /** What an occluder at a node takes its shape from, or null if there is nothing that could cast a shadow. */
+  shadeOf(id: string): Shade | null {
+    const { state, source } = this.#shown.get(id) ?? {};
+    if (state === undefined) return null;
+    if (source?.def.occluder?.points !== undefined) return 'points';
+    if (shapesOf(state).some(({ trigger }) => !trigger)) return 'body';
+    const edges: Edge[] = [];
+    state.tilemap?.collectEdges(edges, IDENTITY);
+    if (edges.length > 0) return 'tiles';
+    return (state.sprite?.outlines.length ?? 0) > 0 ? 'picture' : null;
+  }
+
+  /** Whether anything in the scene can throw a shadow in the light of a node, also something in a prefab. */
+  isShaded(id: string): boolean {
+    const light = this.#shown.get(id)?.state;
+    if (light === undefined) return false;
+    return shadesFor(light, collectShades(this.#all().filter(({ visible }) => visible))).length > 0;
+  }
+
   /** Whether bodies collide with some of the tiles of a node. */
   hasSolidTiles(id: string): boolean {
     let isSolid = false;
@@ -613,22 +629,6 @@ export class SceneView {
   #solidTilesOf(id: string): Tilemap | null {
     const shown = this.#shown.get(id);
     return shown === undefined || shown.source.def.tilemap?.collides === false ? null : shown.state.tilemap;
-  }
-
-  /** The image can't be read any more once it is on the graphics card. */
-  #maskOf(image: TextureSource): Mask | null {
-    if ('data' in image) return null;
-    const share = Math.min(1, LARGEST_MASK / Math.max(image.width, image.height));
-    const [width, height] = [image.width, image.height].map((size) => Math.max(Math.round(size * share), 1)) as [number, number];
-    const canvas = this.#sources.createCanvas();
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (context === null) return null;
-    context.drawImage(image, 0, 0, width, height);
-    const { data } = context.getImageData(0, 0, width, height);
-    const isSolid = Uint8Array.from({ length: width * height }, (_, index) => (data[index * 4 + 3]! >= SOLID ? 1 : 0));
-    return isSolid.includes(0) ? { width, height, isSolid } : null;
   }
 
   /** Whether one node is drawn over another one. */
