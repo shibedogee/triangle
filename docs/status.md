@@ -40,7 +40,7 @@ Triangle is under MIT-0 (`LICENSE`).
 ## What was tested
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
-  drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
+  drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
   that is recorded in the scene, changed on the timeline and played by the game; the hand of a character
   that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
@@ -68,7 +68,7 @@ All 13 sheets of the design are there. Tried in Chrome:
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
-- Script: completion, help, errors, outline and exposed fields in TypeScript, errors in CoffeeScript.
+- Script: completion, help, errors, outline, formatting and exposed fields, in all three languages.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project, meters. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.

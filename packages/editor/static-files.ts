@@ -11,7 +11,7 @@ const json = (value: unknown): string => JSON.stringify(value);
 const read = (path: string): string => readFileSync(join(root, path), 'utf8');
 
 /** The type files of TypeScript that games need, and those that these refer to. */
-function typeFiles(): Record<string, string> {
+export function typeFiles(): Record<string, string> {
   const files: Record<string, string> = {};
   const add = (name: string): void => {
     if (files[`lib/${name}`] !== undefined) return;
