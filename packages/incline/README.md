@@ -48,6 +48,14 @@ script changes both in the same way in all three languages:
     lamp.light.height = 0.5
     this.sprite.normalMap = Assets.texture('sprites/wall_n.png')
 
+A light whose `kind` is `directional` is like the sun or the moon. It shines on the whole scene, wherever
+its node is, in the direction of the node's right side, so a script turns the node to turn the light. It
+has no `radius`. Its `height` says how steep it comes in: 0 is from the side, 1 is at 45 degrees. With
+`shadows`, whatever has an occluder casts one without end. This too is the same in all three languages:
+
+    this.sun.light.kind = 'directional'
+    this.sun.rotation += Time.delta * 0.1
+
 Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
 shader of the project changes only the colors: light falls as if the shader wasn't there.
 

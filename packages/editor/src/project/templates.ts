@@ -257,7 +257,7 @@ export const TEMPLATES: readonly Template[] = [
       ),
   },
   {
-    id: 'lights', name: 'Lights', about: 'A lamp at the pointer, and normal maps',
+    id: 'lights', name: 'Lights', about: 'A lamp at the pointer, moonlight, and normal maps',
     make: async (options) => {
       const [wall, wallNormals] = await bricks();
       const [ball, ballNormals] = await stone();
@@ -272,6 +272,7 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' } },
             { name: 'Plates', position: [-12, 3], layer: 'World', tilemap: { map: 'tiles/plates.tilemap' } },
             { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2 }, script: { file: 'scripts/lamp.ts' } },
+            { name: 'Moon', position: [12, -8], rotation: 2.2, light: { kind: 'directional', color: '#8FB4FF', intensity: 0.4, height: 0.6 } },
           ],
         },
         {

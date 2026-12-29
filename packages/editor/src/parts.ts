@@ -119,8 +119,8 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   light: {
     label: 'Light', group: 'Drawing', about: 'Lights up a scene with ambient light', color: '#FFB224', create: () => ({}),
     fields: [
-      choice('kind', 'Kind', ['point', 'cone'], 'point'), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
-      number('radius', 'Radius', 5, { unit: 'm', min: 0.1 }), number('height', 'Height', 1, { unit: 'm', min: 0, step: 0.1, tip: 'How far it is in front of the picture. The lower, the more the bumps of a normal map show' }),
+      choice('kind', 'Kind', ['point', 'cone', 'directional'], 'point', { tip: 'A point shines all around, and a cone to the right side of the node. Directional light is like the sun: it is everywhere, and goes to the right side of the node' }), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
+      number('radius', 'Radius', 5, { unit: 'm', min: 0.1, when: ({ kind }) => kind !== 'directional' }), number('height', 'Height', 1, { unit: 'm', min: 0, step: 0.1, tip: 'How far it is in front of the picture. The lower, the more the bumps of a normal map show. Directional light comes in at 45° with 1, and flatter with less' }),
       number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false),
     ],
   },

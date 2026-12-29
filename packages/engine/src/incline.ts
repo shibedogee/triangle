@@ -30,7 +30,7 @@ export type { AxisBindings, Binding, BindingDef } from './runtime/input/bindings
 export type { Gamepad } from './runtime/input/gamepad.ts';
 export { Input, type InputDevice } from './runtime/input/input.ts';
 export type { Pointer } from './runtime/input/pointer.ts';
-export { type Light, type LightDef, Lighting, type Occluder, type OccluderDef } from './runtime/lighting.ts';
+export { type Light, type LightDef, Lighting, type LightKind, type Occluder, type OccluderDef } from './runtime/lighting.ts';
 export type { Mover, MoverDef } from './runtime/mover.ts';
 export type { NavGrid, PathOptions } from './runtime/nav-grid.ts';
 export { Navigation, type NavGridOptions } from './runtime/navigation.ts';

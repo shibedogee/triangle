@@ -187,7 +187,8 @@ export type LightItem = (SpriteDraw | MeshDraw) & {
   /**
    * How far the light is in front of the picture, in parts of its radius, which is half the width of
    * the texture in the world. Normal maps need it, and then the glow must not be turned. Without it,
-   * the light ignores them.
+   * the light ignores them. A mesh without a texture can say with the places in one where the light
+   * comes from: at the edge of the texture, `distance` is how steep it comes in.
    */
   readonly distance?: number | undefined;
 };

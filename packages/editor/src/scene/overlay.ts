@@ -157,7 +157,7 @@ function drawPath(context: Context, node: EditNode): void {
 
 function drawMark(context: Context, node: EditNode): void {
   const { def, id } = node;
-  const { tx, ty } = stage.matrixOf(id);
+  const { a, b, tx, ty } = stage.matrixOf(id);
   const { x, y } = stage.toScreen({ x: tx, y: ty });
   const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : def.path ? ['P', LINE] : ['S', SELECT];
   context.fillStyle = 'rgb(28 31 38 / .9)';
@@ -173,6 +173,10 @@ function drawMark(context: Context, node: EditNode): void {
   context.fillText(letter, x, y + 3.5);
   context.textAlign = 'left';
   if (node !== active.peek()) return;
+  if (def.light?.kind === 'directional') {
+    drawRays(context, x, y, Math.atan2(b, a), color);
+    return;
+  }
   const radius = def.light ? (def.light.radius ?? 5) : def.audio && def.audio.spatial !== false ? (def.audio.maxDistance ?? 20) : 0;
   if (radius === 0) return;
   context.setLineDash([4, 4]);
@@ -180,6 +184,19 @@ function drawMark(context: Context, node: EditNode): void {
   context.arc(x, y, radius * stage.scale.peek(), 0, 2 * Math.PI);
   context.stroke();
   context.setLineDash([]);
+}
+
+/** Where directional light goes, which has no place of its own. */
+function drawRays(context: Context, x: number, y: number, facing: number, color: string): void {
+  const along = { x: Math.cos(facing), y: Math.sin(facing) };
+  const at = (forward: number, aside: number): { x: number; y: number } => ({ x: x + along.x * forward - along.y * aside, y: y + along.y * forward + along.x * aside });
+  context.fillStyle = color;
+  for (const aside of [-18, 0, 18]) {
+    path(context, [at(14, aside), at(70, aside)], false);
+    context.stroke();
+    path(context, [at(76, aside), at(68, aside - 4), at(68, aside + 4)], true);
+    context.fill();
+  }
 }
 
 function drawBox(context: Context, id: string, color: string, width: number): void {
