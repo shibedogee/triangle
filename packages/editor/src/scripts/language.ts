@@ -5,7 +5,7 @@ import { kindOf } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project, toast } from '../state.ts';
 import type { ExposedField } from './build.ts';
-import { elementsByName, type Named, namedIn } from './names.ts';
+import { type Named, namedIn, namesFile } from './names.ts';
 import type { Answer, Asked, Problem } from './protocol.ts';
 
 let worker: Worker | null = null;
@@ -45,20 +45,12 @@ let started: Promise<void> | null = null;
 
 const NAMES = 'triangle-names.d.ts';
 
-/** Names that scripts use in quotes. The types of Incline then know them, and find those that are misspelled. */
+/** The names of the project as it is now. Reads the scenes that have changed since the last time. */
 function namesOf(open: OpenProject, scenes: Map<string, readonly Named[]>): string {
-  const file = open.settings.value.peek();
-  const { actions = {} } = file.input ?? {};
-  const kinds: Record<string, string[]> = {
-    buttons: Object.keys(actions).filter((name) => actions[name]!.kind === 'button'), axes: Object.keys(actions).filter((name) => actions[name]!.kind === 'axis'),
-    layers: (file.layers ?? []).map(({ name }) => name), buses: [...new Set(['Music', 'SFX', 'Master', ...Object.keys(file.audio?.buses ?? {})])],
-    assets: open.paths.peek().filter((path) => ['texture', 'sound', 'prefab', 'scene', 'font', 'bitmapFont', 'shader', 'json', 'text'].includes(kindOf(path))),
-  };
-  const lines = Object.entries(kinds).filter(([kind, names]) => names.length > 0 && kind !== 'buses').map(([kind, names]) => `    ${kind}: ${names.map((name) => JSON.stringify(name)).join(' | ')};`);
+  const paths = open.paths.peek();
   for (const path of [...scenes.keys()]) if (!open.has(path)) scenes.delete(path);
-  for (const path of open.paths.peek()) if (['scene', 'prefab'].includes(kindOf(path)) && !scenes.has(path)) scenes.set(path, namedIn(open.text(path) ?? ''));
-  const elements = [...elementsByName(scenes)].map(([name, types]) => `    ${JSON.stringify(name)}: ${types.map((type) => `import('incline').${type}`).join(' | ')};`);
-  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n  interface ProjectElements {\n${elements.join('\n')}\n  }\n}\n`;
+  for (const path of paths) if (['scene', 'prefab'].includes(kindOf(path)) && !scenes.has(path)) scenes.set(path, namedIn(open.text(path) ?? ''));
+  return namesFile(open.settings.value.peek(), paths, scenes);
 }
 
 /** Sends what has changed since the last time, and then looks through all scripts. */
