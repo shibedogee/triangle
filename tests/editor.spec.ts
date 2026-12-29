@@ -282,6 +282,29 @@ test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
   await expect(page.locator('.mono', { hasText: 'amount: f32, // = 0.9 [0, 1]' }).first()).toBeVisible();
 });
 
+test('the shader preview goes on after its picture is copied, and comes back after switching', async ({ page }) => {
+  // Firefox forgets the settings of a WebGPU canvas when its picture is handed over. Chrome keeps them.
+  await page.addInitScript(() => {
+    const { transferToImageBitmap } = OffscreenCanvas.prototype;
+    OffscreenCanvas.prototype.transferToImageBitmap = function () {
+      const picture = transferToImageBitmap.call(this);
+      (this.getContext('webgpu') as GPUCanvasContext | null)?.unconfigure();
+      return picture;
+    };
+  });
+  await create(page, 'Empty');
+  await tab(page, 'Shaders');
+  await page.getByRole('button', { name: 'Dissolve' }).click();
+  await page.keyboard.press('Enter');
+  const painted = (name: string): Promise<number> => page.getByRole('img', { name }).first().evaluate((canvas) => {
+    const { width, height } = canvas as HTMLCanvasElement;
+    return (canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height).data.filter((value, index) => index % 4 === 3 && value > 0).length;
+  });
+  await expect(async () => expect(await painted('Preview on WebGPU')).toBeGreaterThan(1000)).toPass();
+  for (const name of ['WebGL2', 'Both', 'WebGPU', 'Both']) await page.getByRole('button', { name, exact: true }).click();
+  for (const name of ['Preview on WebGPU', 'Preview on WebGL2']) await expect(async () => expect(await painted(name)).toBeGreaterThan(1000)).toPass({ timeout: 5000 });
+});
+
 test('the page that the editor exports runs', async ({ page, context }) => {
   await create(page, 'Platformer');
   await page.getByRole('button', { name: 'Export', exact: true }).click();

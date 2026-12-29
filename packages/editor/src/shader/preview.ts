@@ -122,7 +122,6 @@ export async function createGpuPreview(): Promise<Preview | null> {
   const context = canvas.getContext('webgpu');
   if (context === null) return null;
   const format = navigator.gpu.getPreferredCanvasFormat();
-  context.configure({ device, format, alphaMode: 'premultiplied' });
   const buffer = (data: Float32Array<ArrayBuffer>, usage: number): GPUBuffer => { const made = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST }); device.queue.writeBuffer(made, 0, data); return made; };
   const corners = buffer(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), GPUBufferUsage.VERTEX);
   const pass = buffer(new Float32Array(12), GPUBufferUsage.UNIFORM);
@@ -178,6 +177,8 @@ export async function createGpuPreview(): Promise<Preview | null> {
       if (pipeline === null || now === null || groups.length === 0) return;
       device.queue.writeBuffer(pass, 0, passOf(size[0], size[1], meter, time));
       device.queue.writeBuffer(own!, 0, fill(now, values, time));
+      // Each time, since Firefox forgets this when the picture is handed over below.
+      context.configure({ device, format, alphaMode: 'premultiplied' });
       const encoder = device.createCommandEncoder();
       const run = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
       run.setPipeline(pipeline);

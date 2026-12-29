@@ -63,7 +63,8 @@ zip out and in, a folder (the browser's private one stood in for a real one), dr
 renaming in scripts, hot reload, and WebGPU as the renderer of the scene and of Play.
 
 Tried in Firefox 162 on Linux, with WebGL2: make a project, move, save, play, the console, script mistakes, a
-shader graph, export, and the Physics, Audio and Assets sheets. That machine has no WebGPU for Firefox.
+shader graph, export, and the Physics, Audio and Assets sheets. The shader preview was also
+tried there on WebGPU with a software driver, and in Firefox 146.0.1.
 
 The developer used it in Firefox on WebGPU, with a real graphics card, and exported a game with it.
 
