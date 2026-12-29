@@ -1,0 +1,176 @@
+import { readFile, stat } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { extname, join, normalize } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+
+/** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
+const dist = join(import.meta.dirname, '../packages/editor/dist');
+const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm' };
+let server: Server;
+let address = '';
+
+test.beforeAll(async () => {
+  server = createServer(async ({ url = '' }, response) => {
+    const path = join(dist, normalize(decodeURIComponent(url).replace(/^\/tools\/triangle\//, '/').replace(/\?.*$/, '').replace(/\/$/, '/index.html')));
+    const body = (await stat(path).catch(() => null))?.isFile() ? await readFile(path) : null;
+    response.writeHead(body === null ? 404 : 200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream' }).end(body);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  address = `http://127.0.0.1:${(server.address() as AddressInfo).port}/tools/triangle/`;
+});
+test.afterAll(() => server.close());
+
+let problems: string[] = [];
+test.beforeEach(async ({ page }) => {
+  problems = [];
+  page.on('pageerror', (error) => problems.push(error.message));
+  page.on('console', (entry) => {
+    const expected = /AudioContext was not allowed to start|GL Driver Message|fonts\.g|Failed to load resource: net|willReadFrequently/.test(entry.text());
+    if (['error', 'warning'].includes(entry.type()) && !expected) problems.push(entry.text());
+  });
+  // The fonts come from elsewhere, and the editor works without them.
+  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
+});
+test.afterEach(() => expect(problems).toEqual([]));
+
+async function create(page: Page, template: string, renderer = 'webgl2'): Promise<void> {
+  await page.goto(address);
+  await page.getByRole('radio', { name: template }).click();
+  await page.getByLabel('Graphics').selectOption(renderer);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByRole('button', { name: 'WebGL2' }).or(page.getByText(renderer === 'webgpu' ? 'WebGPU' : 'WebGL2', { exact: true }))).toBeVisible();
+}
+
+const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w| \\d)`) }).first();
+const tab = (page: Page, name: string) => page.locator('.tabs').getByText(name, { exact: true }).click();
+const run = async (page: Page, line: string): Promise<string> => {
+  const field = page.getByLabel('Run a line of JavaScript');
+  await field.fill(line);
+  await field.press('Enter');
+  const answer = page.locator('.console .line').filter({ hasText: /←/ }).last();
+  await expect(answer).toBeVisible();
+  await page.waitForTimeout(50);
+  return (await answer.innerText()).replace(/^[\s\S]*← ?/, '').trim();
+};
+
+/** Finds an entry of the list that is open. */
+async function pick(page: Page, words: string): Promise<void> {
+  const list = page.locator('.palette');
+  await list.locator('input').fill(words);
+  await list.locator('input').press('Enter');
+  await expect(list).toBeHidden();
+}
+
+test('a scene can be changed, undone, saved and opened again', async ({ page }) => {
+  await create(page, 'Top-down');
+  await item(page, 'Player').click();
+  const x = page.getByLabel('Position X').first();
+  await expect(x).toHaveValue('0 m');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(x).toHaveValue('2 m');
+  await page.keyboard.press('Control+z');
+  await expect(x).toHaveValue('0 m');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(x).toHaveValue('2 m');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /My game In this browser/ }).click();
+  await item(page, 'Player').click();
+  await expect(x).toHaveValue('2 m');
+});
+
+test('the game plays in the page, and takes over a changed script', async ({ page }) => {
+  await create(page, 'Top-down');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Player").speed')).toBe('6');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  const code = page.locator('.cm-content');
+  await expect(code).toContainText('speed = 6');
+  // Only what was typed changes, so the player keeps its place.
+  await code.locator('.cm-line', { hasText: 'speed = 6' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('9');
+  await page.keyboard.press('Control+s');
+  await tab(page, 'Scene');
+  await expect(async () => expect(await run(page, 'new (scene.find("Player").constructor)().speed')).toBe('9')).toPass();
+  await page.locator('.tool').getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+});
+
+test('mistakes in scripts are found while typing', async ({ page }) => {
+  await create(page, 'Top-down');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type("Input.axis('jump_x');");
+  await expect(page.locator('.console .line.error')).toContainText('"jump_x"');
+});
+
+test('tiles that are painted are solid in the game', async ({ page }) => {
+  await create(page, 'Top-down');
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Tile map');
+  await page.getByRole('button', { name: 'New map from an image' }).click();
+  await pick(page, 'wall');
+  await page.locator('canvas[style*=crosshair]').click({ position: { x: 10, y: 10 } });
+  await page.getByText('Solid', { exact: true }).click();
+  const view = page.getByLabel('Scene view');
+  const { width, height } = (await view.boundingBox())!;
+  await view.hover({ position: { x: width / 2 - 60, y: height / 2 - 60 } });
+  await page.mouse.down();
+  await view.hover({ position: { x: width / 2 + 60, y: height / 2 - 60 } });
+  await page.mouse.up();
+  // The change of the tileset must not leave the map without its tiles.
+  await expect(page.getByText(/can't be used/)).toHaveCount(0);
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(Number(await run(page, 'scene.find("Tilemap").tilemap.area.width'))).toBeGreaterThan(5);
+  expect(await run(page, 'scene.physics.raycast(0, 0, 0, -11)?.other.name')).toBe('"Tilemap"');
+});
+
+test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
+  await create(page, 'Empty');
+  await tab(page, 'Shaders');
+  await page.getByRole('button', { name: 'Dissolve' }).click();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-node]')).toHaveCount(12);
+  await page.getByRole('button', { name: 'Moving' }).click();
+  const pixels = (name: string) => page.getByRole('img', { name: `Preview on ${name}` }).evaluate((canvas) => { const { width, height } = canvas as HTMLCanvasElement; return [...(canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height).data]; });
+  await expect(async () => {
+    const [a, b] = [await pixels('WebGPU'), await pixels('WebGL2')];
+    expect(new Set(a).size).toBeGreaterThan(50);
+    expect(a.filter((value, index) => Math.abs(value - b[index]!) > 8).length / a.length).toBeLessThan(0.01);
+  }).toPass();
+  // A property that is changed goes into the file, where the engine finds it.
+  await page.getByLabel('amount', { exact: true }).fill('0.9');
+  await expect(page.locator('.mono', { hasText: 'amount: f32, // = 0.9 [0, 1]' }).first()).toBeVisible();
+});
+
+test('the page that the editor exports runs', async ({ page, context }) => {
+  await create(page, 'Platformer');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByLabel('Kind of export').selectOption('html');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
+  expect(download.suggestedFilename()).toBe('my-game.html');
+  const path = test.info().outputPath('game.html');
+  await download.saveAs(path);
+  // The licenses have to go with it.
+  expect((await readFile(path, 'utf8')).includes('Erin Catto')).toBe(true);
+  const game = await context.newPage();
+  const failures: string[] = [];
+  game.on('pageerror', (error) => failures.push(error.message));
+  await game.goto(`file://${path}`);
+  await expect(game.locator('canvas')).toBeVisible();
+  await expect(async () => expect(new Set(await game.screenshot()).size).toBeGreaterThan(200)).toPass();
+  expect(failures).toEqual([]);
+});

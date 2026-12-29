@@ -56,6 +56,8 @@ function namesOf(open: OpenProject): string {
 
 /** Sends what has changed since the last time, and then looks through all scripts. */
 export async function followScripts(open: OpenProject, signalEnd: AbortSignal): Promise<void> {
+  let isSendable = (): void => {};
+  sendable = new Promise((resolve) => { isSendable = resolve; });
   await start();
   if (signalEnd.aborted) return;
   await askWorker('clear');
@@ -73,6 +75,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
     for (const [path, text] of Object.entries(changed)) text === null ? sent.delete(path) : sent.set(path, text);
     await askWorker('update', changed);
   };
+  isSendable();
   const lookThrough = async (): Promise<void> => {
     if (isBusy) { again = true; return; }
     isBusy = true;
@@ -107,10 +110,12 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
 }
 
 let sendNow: () => Promise<void> = async () => {};
+/** Whether `sendNow` belongs to the project that is open. Before that, the worker doesn't know its scripts. */
+let sendable: Promise<void> = Promise.resolve();
 
 /** Asks about a script as it is at this moment. */
 export async function askNow<K extends keyof Asked>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
-  await started;
+  await sendable;
   await sendNow();
   return askWorker(what, ...input);
 }

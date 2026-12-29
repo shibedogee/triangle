@@ -282,6 +282,15 @@ export class Assets {
     return loaded.value;
   }
 
+  /** Whether a file and everything that it uses are loaded. Something it uses may have been released. */
+  hasAll(name: string, seen = new Set<string>()): boolean {
+    const path = this.resolve(name);
+    if (seen.has(path)) return true;
+    seen.add(path);
+    const loaded = this.#loaded.get(path);
+    return loaded !== undefined && [...(loaded.needs?.keys() ?? [])].every((each) => this.hasAll(each, seen));
+  }
+
   has(name: string): boolean {
     return this.#loaded.has(this.resolve(name));
   }

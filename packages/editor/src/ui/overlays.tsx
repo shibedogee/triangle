@@ -84,12 +84,13 @@ function DialogBox({ open }: { open: OpenDialog }) {
   const box = useRef<HTMLFormElement>(null);
   const problem = input?.check?.(value) ?? null;
   const main = buttons.find(({ kind }) => kind === 'primary');
-  useEffect(() => {
+  useLayoutEffect(() => {
     // Afterwards, one goes on where one was.
     const { activeElement: before } = document;
     return () => { if (before instanceof HTMLElement && before.isConnected && (document.activeElement === document.body || document.activeElement === null)) before.focus({ preventScroll: true }); };
   }, []);
-  useEffect(() => {
+  // Before the next key arrives, which would otherwise press the button behind the dialog again.
+  useLayoutEffect(() => {
     const field = box.current!.querySelector('input');
     if (field === null) return box.current!.querySelector<HTMLElement>('.cancel')!.focus();
     field.focus();
@@ -174,7 +175,7 @@ function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value
   const field = useRef<HTMLInputElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const found = list(text);
-  useEffect(() => field.current!.focus(), []);
+  useLayoutEffect(() => field.current!.focus(), []);
   useEffect(() => rows.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }), [at]);
   const close = (): void => void (picker.value = null);
   const choose = (choice: Choice | undefined): void => {

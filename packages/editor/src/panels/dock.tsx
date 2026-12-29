@@ -60,11 +60,13 @@ export function Console() {
       </div>
       <form style="flex: none; display: flex; border-top: 1px solid var(--line); align-items: center; padding: 0 10px; gap: 6px" onSubmit={(event) => {
         event.preventDefault();
-        if (text.trim() === '') return;
-        past.current.push(text);
+        // What is in the field now, which can be newer than what was drawn last.
+        const { value: line } = event.currentTarget.querySelector('input')!;
+        if (line.trim() === '') return;
+        past.current.push(line);
         at.current = past.current.length;
         isAtEnd.current = true;
-        evaluate(text, chosen.peek());
+        evaluate(line, chosen.peek());
         setText('');
       }}>
         <span class="mono" style="color: var(--accent)">›</span>

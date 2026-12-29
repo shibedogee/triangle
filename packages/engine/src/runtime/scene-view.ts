@@ -136,7 +136,8 @@ export class SceneView {
   forget(paths: Iterable<string>): void {
     const changed = [...paths];
     this.clear();
-    for (const path of changed) this.#failed.delete(path);
+    // A file can have failed because of another one that it uses.
+    this.#failed.clear();
     this.#assets.release(changed);
   }
 
@@ -185,7 +186,7 @@ export class SceneView {
     return [...wanted].filter((name) => {
       if (/\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)$/i.test(name) || this.#failed.has(name)) return false;
       try {
-        return !this.#assets.has(name);
+        return !this.#assets.hasAll(name);
       } catch (error) {
         this.#failed.set(name, messageOf(error));
         return false;

@@ -23,7 +23,7 @@ export function PlayScreen() {
   return (
     <>
       <div class="panel" style={`width: ${view.left.value}px`}>
-        <div class="head"><span class="grow">Running nodes</span><span style="color: var(--good)">● live</span></div>
+        <div class="head"><span class="grow">Running nodes</span>{game.value === null ? <span>starting…</span> : <span style="color: var(--good)">● live</span>}</div>
         <LiveTree />
         <Watches />
       </div>
@@ -176,7 +176,7 @@ function LiveInspector() {
   };
   return (
     <>
-      <div class="head"><span class="grow">Inspector</span><span style="color: var(--good)">● live</span></div>
+      <div class="head"><span class="grow">Inspector</span>{game.value === null ? <span>starting…</span> : <span style="color: var(--good)">● live</span>}</div>
       <div class="scroll">
         <div class="note">Edits made while playing are thrown away on Stop.{source !== null && <> <a onClick={keep}>Keep changes</a></>}</div>
         <Row label="Name"><b class="cut">{node.name}</b></Row>

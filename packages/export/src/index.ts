@@ -99,7 +99,9 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
       ...{ esbuild, engine, settings, projectFile, minify, scripts: scripts.code, files: gameFiles },
       icon: options.icon ?? null,
     });
-    const html = pageHtml({ title, background, icon: iconUrl, start: { code } });
+    // The one file often goes around alone, so it has the licenses in it too.
+    const comment = new TextDecoder().decode(notices).replaceAll('--', '- -');
+    const html = `${pageHtml({ title, background, icon: iconUrl, start: { code } }).trimEnd()}\n<!--\n${comment}\n-->\n`;
     return { ...done, files: new Map([['index.html', encode(html)], ['THIRD-PARTY-NOTICES.txt', notices]]) };
   }
 
