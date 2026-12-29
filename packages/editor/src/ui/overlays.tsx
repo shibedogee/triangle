@@ -3,12 +3,14 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
+import { brief, shortNames } from '../brief.ts';
 import { nameOf } from '../project/project.ts';
 import { openFile } from '../files.ts';
 import { attempt, commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
 import { Button } from './controls.tsx';
 import { Icon, iconOfFile } from './icon.tsx';
 import type { IconName } from './icons.ts';
+import { Long } from './long.tsx';
 
 export type MenuEntry =
   | { readonly label: string; readonly icon?: IconName | undefined; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
@@ -73,7 +75,7 @@ export function Menu() {
         <button key={index} type="button" {...(entry.checked === undefined ? { role: 'menuitem' } : { role: 'menuitemcheckbox', 'aria-checked': entry.checked })} class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
           {hasChecks && <span class="spot">{entry.checked && <Icon name="check" />}</span>}
           {hasIcons && <span class="spot">{entry.icon ? <Icon name={entry.icon} /> : entry.color && <span class="dot round" style={`background: ${entry.color}`} />}</span>}
-          <span class="grow">{entry.label}</span><span class="mono mut">{entry.key}</span>
+          <span class="grow">{shortNames(entry.label)}</span><span class="mono mut">{entry.key}</span>
         </button>
       ))}
     </div>
@@ -93,9 +95,9 @@ function DialogBox({ open }: { open: OpenDialog }) {
   const problem = input?.check?.(value) ?? null;
   const main = buttons.find(({ kind }) => kind === 'primary');
   return (
-    <Modal title={title} onClose={() => answer(null, value)} onSubmit={() => { if (main && problem === null) answer(main.value, value); }}
-      buttons={buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{each.label}</Button>)}>
-      {text && <span class="mut" style="white-space: pre-line">{text}</span>}
+    <Modal title={shortNames(title)} onClose={() => answer(null, value)} onSubmit={() => { if (main && problem === null) answer(main.value, value); }}
+      buttons={buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{shortNames(each.label)}</Button>)}>
+      {text && <span class="mut" style="white-space: pre-line"><Long text={text} /></span>}
       {input && <label style="display: grid; gap: 5px"><span class="mut">{input.label}</span><input type="text" class={`field ${problem ? 'bad' : ''}`} value={value} onInput={(event) => setValue(event.currentTarget.value)} />{problem ? <span style="color: var(--bad-text)">{problem}</span> : input.about && <span class="mut">{input.about(value)}</span>}</label>}
       {choices?.map((each) => (
         <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>
@@ -152,8 +154,8 @@ export function Toasts() {
       {toasts.value.map(({ id, kind, title, text, actions }) => (
         <div key={id} class="toast">
           <Icon name={icons[kind]} />
-          <span class="grow"><b>{title}</b>{text && <><br /><span class="mut">{text}</span></>}
-            {actions.length > 0 && <span class="ways">{actions.map(({ label, run }) => <button key={label} type="button" onClick={() => { dropToast(id); void attempt(`“${label}” didn’t work`, async () => run()); }}>{label}</button>)}</span>}</span>
+          <span class="grow"><b>{shortNames(title)}</b>{text && <><br /><span class="mut"><Long text={text} most={240} /></span></>}
+            {actions.length > 0 && <span class="ways">{actions.map(({ label, run }) => <button key={label} type="button" onClick={() => { dropToast(id); void attempt(`“${label}” didn’t work`, async () => run()); }}>{shortNames(label)}</button>)}</span>}</span>
           <button type="button" aria-label="Close" class="mut" onClick={() => dropToast(id)}><Icon name="close" /></button>
         </div>
       ))}
@@ -231,7 +233,7 @@ function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value
             <div key={index}>
               {each.group !== undefined && each.group !== found[index - 1]?.group && <div class="group">{each.group}</div>}
               <div class={`choice ${index === at ? 'selected' : ''}`} role="option" aria-selected={index === at} onPointerMove={() => setAt(index)} onClick={() => choose(each)}>
-                {hasIcons && <span class="spot">{each.icon && <Icon name={each.icon} />}</span>}<span>{each.label}</span><span class="grow mut cut">{each.about}</span><span class="mono mut">{each.key}</span>
+                {hasIcons && <span class="spot">{each.icon && <Icon name={each.icon} />}</span>}<span>{shortNames(each.label)}</span><span class="grow mut cut">{each.about && brief(each.about, 240)}</span><span class="mono mut">{each.key}</span>
               </div>
             </div>
           ))}

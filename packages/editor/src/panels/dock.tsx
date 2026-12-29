@@ -9,6 +9,7 @@ import { DOCK_HEIGHT, dockTab, view } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
+import { Long } from '../ui/long.tsx';
 import { useWays, Ways } from '../ui/ways.tsx';
 import { AnimationDock } from './animation.tsx';
 import { FileBrowser } from './files.tsx';
@@ -51,7 +52,7 @@ function LogEntry({ time, level, text, place, count, error = null, ways = [] }: 
   return (
     <div class={`line ${level}`}>
       <span class="mut">{time.toFixed(2)}</span>
-      <span class="grow">{text}{count > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{count}</span>}<Ways ways={[...ways, ...(error === null ? [] : help.filter(({ fixes }) => fixes || place === null))]} /></span>
+      <span class="grow"><Long text={text} />{count > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{count}</span>}<Ways ways={[...ways, ...(error === null ? [] : help.filter(({ fixes }) => fixes || place === null))]} /></span>
       {place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}
     </div>
   );
@@ -63,7 +64,7 @@ export function Console() {
   const past = useRef<string[]>([]);
   const at = useRef(0);
   const isAtEnd = useRef(true);
-  const shown = logs.value.filter(({ level, text: line }) => levels.value.has(level) && line.toLowerCase().includes(words.value.toLowerCase()));
+  const shown = logs.value.filter(({ level, text: line }) => levels.value.has(level) && (words.value === '' || line.toLowerCase().includes(words.value.toLowerCase())));
   useLayoutEffect(() => { if (isAtEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [shown.length, shown.at(-1)?.count]);
   const count = (level: LogLine['level']): number => logs.value.filter((each) => each.level === level).length;
   return (
@@ -74,7 +75,7 @@ export function Console() {
         <Button small icon="erase" onClick={() => { logs.value = []; }}>Clear</Button>
       </div>
       <div ref={list} class="scroll console" role="log" onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; isAtEnd.current = scrollHeight - scrollTop - clientHeight < 20; }}>
-        {problems.value.map((each, index) => <div key={`problem ${index}`} class="line error"><span class="mut">build</span><span class="grow">{each.message}</span>{each.path !== '' && <a onClick={() => goTo(each)}>{each.path}:{each.line}</a>}</div>)}
+        {problems.value.map((each, index) => <div key={`problem ${index}`} class="line error"><span class="mut">build</span><span class="grow"><Long text={each.message} /></span>{each.path !== '' && <a onClick={() => goTo(each)}>{each.path}:{each.line}</a>}</div>)}
         {shown.map((each) => <LogEntry key={each.id} {...each} />)}
         {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log or console.log shows up here, and so do errors.</div>}
       </div>

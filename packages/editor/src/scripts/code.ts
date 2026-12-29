@@ -7,6 +7,7 @@ import { type Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip } from '@codemirror/view';
+import { brief, shortNames } from '../brief.ts';
 import { coffeeScript } from './coffeescript.ts';
 import { API_COLORS, colors } from './colors.ts';
 import { askNow } from './language.ts';
@@ -45,7 +46,7 @@ const KINDS: Readonly<Record<string, string>> = { method: 'method', function: 'f
 function hint(signature: string, docs: string): HTMLElement {
   const element = document.createElement('div');
   element.className = 'cm-hint';
-  element.textContent = signature;
+  element.textContent = brief(signature);
   if (docs !== '') {
     const below = document.createElement('div');
     below.className = 'docs';
@@ -200,7 +201,7 @@ export function showProblems(view: EditorView, problems: readonly Problem[], onF
   const { length } = view.state.doc;
   view.dispatch(setDiagnostics(view.state, problems.map((problem): Diagnostic => {
     const { from, to, message, severity, code, fix } = problem;
-    return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message, severity, ...(code !== 0 && { source: `ts(${code})` }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: fix, apply: () => onFix(problem) }] }) };
+    return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message: brief(message), severity, ...(code !== 0 && { source: `ts(${code})` }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: shortNames(fix), apply: () => onFix(problem) }] }) };
   })));
 }
 

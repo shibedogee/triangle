@@ -1,5 +1,5 @@
 /** Each failure has a way out: something that solves it with one click, or else goes to where it is. */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { zip } from '../packages/export/src/zip.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { image } from './scene/scene.ts';
@@ -279,3 +279,58 @@ test('changes that can’t be saved are saved with the next click, or downloaded
   await expect(page.getByText('saved', { exact: true })).toBeVisible();
   onlyAbout(/disk is full/);
 });
+
+const HUGE = 'e'.repeat(388_360);
+
+test('a huge name and a huge text are shown short, and are there in full', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const text = 'A whole file was logged here by accident. '.repeat(1000).trim();
+  await open(page, {
+    'hero.js': `export default class Hero extends Node2D {\n  onReady() {\n    Debug.log('${text}');\n    Debug.log('Short');\n    this.${HUGE}();\n  }\n}\n`,
+    'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.js' } }),
+  });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  const [logged, , failed] = [0, 1, 2].map((index) => page.locator('.console .line').nth(index)) as [Locator, Locator, Locator];
+  await expect(failed).toContainText('is not a function');
+  await shot(page, 'long');
+  await expect(failed).toContainText(`${'e'.repeat(24)}…${'e'.repeat(12)} is not a function`);
+  expect((await logged.locator('.brief').textContent())!.length).toBeLessThan(402);
+  await expect(page.locator('.console .line', { hasText: 'Short' }).getByRole('button')).toHaveCount(0);
+
+  // Copied with the lines around it, it is there in full.
+  await page.locator('.console').evaluate((element) => getSelection()!.selectAllChildren(element));
+  await page.keyboard.press('Control+C');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain(text);
+  expect(copied).toContain(`this.${HUGE} is not a function`);
+  expect(copied).toContain('Short');
+  expect(copied).not.toContain('Show all');
+
+  await logged.getByRole('button', { name: 'Show all' }).click();
+  await expect(logged.locator('.whole')).toHaveText(text);
+  await logged.getByRole('button', { name: 'Show less' }).click();
+  await expect(logged.locator('.whole')).toHaveCount(0);
+  onlyAbout(/is not a function/);
+});
+
+for (const [ending, script] of [
+  ['js', `const ${HUGE} = null\nexport default class Hero extends Node2D {\n  onReady() { Debug.log(${HUGE}s); }\n}\n`],
+  ['ts', `const ${HUGE} = null\nexport default class Hero extends Node2D {\n  override onReady(): void { Debug.log(${HUGE}s); }\n}\n`],
+  ['coffee', `${HUGE} = null\nexport default class Hero extends Node2D\n  onReady: -> Debug.log ${HUGE}s\n`],
+] as const) {
+  // The name is written wrong where it is used, which takes the longest to look into.
+  test(`a script with a huge name can be opened and checked, in .${ending}`, async ({ page }) => {
+    await open(page, { [`hero.${ending}`]: script, 'scenes/main.scene': scene({ name: 'Hero', script: { file: `hero.${ending}` } }) });
+    await sheet(page, 'Script');
+    const line = page.locator('.console .line', { hasText: 'eee' }).first();
+    await expect(line).toBeVisible({ timeout: 15_000 });
+    await shot(page, `long-${ending}`);
+    expect((await line.textContent())!.length).toBeLessThan(700);
+    // The page still answers at once.
+    const start = Date.now();
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(Date.now() - start).toBeLessThan(1000);
+    onlyAbout(/is not defined/);
+  });
+}

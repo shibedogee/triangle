@@ -29,7 +29,9 @@ function explain(error: unknown): string {
       : `This game needs ${error.api === 'webgpu' ? 'WebGPU' : 'WebGL2'}, which doesn’t work in this browser.`;
     return `${reason} A newer browser may help, or turning on hardware acceleration in its settings.`;
   }
-  return `The game could not start. ${error instanceof Error ? error.message : String(error)}`;
+  const text = error instanceof Error ? error.message : String(error);
+  // The browser's console has all of it.
+  return `The game could not start. ${text.length > 600 ? `${text.slice(0, 500).toWellFormed()}…` : text}`;
 }
 
 /** Gives the canvas a size in the middle of the page. 0 lets it fill the page, as the HTML says. */

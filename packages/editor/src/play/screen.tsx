@@ -11,6 +11,7 @@ import { editDef, kept, project, scene, scenePath, toast, view, workspace } from
 import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
+import { Long } from '../ui/long.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
 import { Problem, solving, useWays, Ways } from '../ui/ways.tsx';
 import { round } from '../scene/stage.ts';
@@ -102,7 +103,7 @@ function Failure({ error, place, missing }: NonNullable<typeof failure.value>) {
   const ways = troubles.length > 1 || missing !== null ? [] : solving(own, startOver);
   return (
     <>
-      <div class="troubles">{troubles.map((each, index) => (troubles.length === 1 ? <span key={index}>{each.message}</span> : <Problem key={index} {...each} onSolved={startOver} />))}</div>
+      <div class="troubles">{troubles.map((each, index) => (troubles.length === 1 ? <span key={index}><Long text={each.message} /></span> : <Problem key={index} {...each} onSolved={startOver} />))}</div>
       <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
         {missing !== null && <Button kind="primary" icon="fix" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}
         <Ways ways={ways} large />

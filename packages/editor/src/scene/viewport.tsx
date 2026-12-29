@@ -6,10 +6,12 @@ import { addFiles, filesOfDrop, openFile } from '../files.ts';
 import { AUTOMATIC, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
 import { findNode } from '../project/nodes.ts';
+import { brief } from '../brief.ts';
 import type { Trouble } from '../remedies.ts';
 import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, scene, scenePath, sceneProblem, select, selection, view as settings } from '../state.ts';
 import { Button, NumberField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
+import { Long } from '../ui/long.tsx';
 import { forCommand, openMenu, pick } from '../ui/overlays.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
 import { useWays, Ways } from '../ui/ways.tsx';
@@ -204,7 +206,7 @@ function Problems() {
   if (error.value !== null) {
     const { message, missing } = error.value;
     return (
-      <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{message}</span>
+      <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span><Long text={message} /></span>
         {missing === null
           ? <><span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span><Button kind="primary" icon="restart" onClick={() => { attempts.value += 1; }}>Try again</Button></>
           : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" icon="fix" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
@@ -220,7 +222,7 @@ function Problems() {
   const choose = (): void => pick('Problems in the scene', problems.map(({ message, about: { node } }) => ({ label: nameOfNode(node.id), about: message, key: `${node.id} ${node.part}`, icon: 'error', run: () => showPart(node.id, node.part) })));
   return (
     <div class="badge problems" role="alert" onPointerDown={(event) => event.stopPropagation()} onDblClick={(event) => event.stopPropagation()}>
-      <button type="button" title={`Show ${nameOfNode(first.about.node.id)}`} onClick={() => showPart(first.about.node.id, first.about.node.part)}>{first.message}</button>
+      <button type="button" title={`Show ${nameOfNode(first.about.node.id)}`} onClick={() => showPart(first.about.node.id, first.about.node.part)}>{brief(first.message, 240)}</button>
       <SceneWays {...first} more={problems.length > 1 ? [{ label: `${problems.length - 1} more…`, run: choose }] : []} />
     </div>
   );
@@ -237,7 +239,7 @@ function SceneWays({ more, ...trouble }: Trouble & { more: readonly Action[] }) 
 /** For a scene file that is no JSON, or has something in it that no scene has. */
 function Unreadable({ error }: { error: Error }) {
   const ways = useWays({ error, about: {} });
-  return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>This scene can’t be read</b><span>{messageOf(error)}</span><div style="display: flex; gap: 8px"><Ways ways={ways} large /></div></div>;
+  return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>This scene can’t be read</b><span><Long text={messageOf(error)} /></span><div style="display: flex; gap: 8px"><Ways ways={ways} large /></div></div>;
 }
 
 export function openNodeMenu(at: { readonly clientX: number; readonly clientY: number }): void {

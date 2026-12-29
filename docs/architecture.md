@@ -438,6 +438,9 @@ where it is. This holds for new messages too, and the types ask for it where the
 - `toast` doesn't compile for a failure without an action, and `attempt` offers "Try again" where nothing better is known.
   An error that knows what helps in its own case is a `SolvableError`.
 - `ui/ways.tsx` shows all of it: in messages, the console, the inspector, the scene, Export, and where a game doesn't start.
+- Names and messages can have any length, and only what is shown of them is limited (`src/brief.ts`). `Long` in `ui/long.tsx`
+  shortens names of more than 60 letters in the middle, cuts a message after about 400, and has "Show all" for the rest.
+  Copied from there, a message is whole again. New places that show a message or a name use one of the two.
 - What a message leads to is unfolded, scrolled to and lit up (`revealed`, `revealedSetting` and `revealedText` in `state.ts`).
 
 ### The list of projects can be read by older editors

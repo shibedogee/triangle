@@ -4,6 +4,7 @@ import type { EditorState } from '@codemirror/state';
 import { keymap } from '@codemirror/view';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isScript } from '@triangle/scripts';
+import { shortNames } from '../brief.ts';
 import { beforeSave, newScript } from '../files.ts';
 import { fileMenu } from '../panels/files.tsx';
 import { Console } from '../panels/dock.tsx';
@@ -13,6 +14,7 @@ import { folderOf, nameOf } from '../project/project.ts';
 import { type Action, beforeClose, addCommands, askName, attempt, editEverywhere, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
+import { Long } from '../ui/long.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
 import { codeState, EditorView, showNames, showProblems } from './code.ts';
@@ -346,11 +348,11 @@ function Below({ path }: { path: string | null }) {
       {tab.value === 'Console' && <Console />}
       {tab.value === 'Problems' && (
         <div class="scroll console">
-          {buildProblems.value.map((each, index) => <div key={`build ${index}`} class="line error"><span>build</span><span class="grow">{each.message}</span>{each.path !== '' && <a onClick={() => { batch(() => { openScript.value = each.path; wanted.value = each; }); }}>{each.path}:{each.line}:{each.column}</a>}</div>)}
+          {buildProblems.value.map((each, index) => <div key={`build ${index}`} class="line error"><span>build</span><span class="grow"><Long text={each.message} /></span>{each.path !== '' && <a onClick={() => { batch(() => { openScript.value = each.path; wanted.value = each; }); }}>{each.path}:{each.line}:{each.column}</a>}</div>)}
           {all.toSorted((a, b) => STRENGTHS.indexOf(a.severity) - STRENGTHS.indexOf(b.severity)).map((each, index) => {
             const place = lineOf(each.path, each.from);
-            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow">{each.message}</span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
-              ? <Button small flat icon="fix" onClick={() => void fixNow(each.path, each)}>{each.fix}</Button>
+            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow"><Long text={each.message} /></span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
+              ? <Button small flat icon="fix" onClick={() => void fixNow(each.path, each)}>{shortNames(each.fix)}</Button>
               : each.fixable && each.path === path && <Button small flat icon="fix" onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
           })}
           {all.length + buildProblems.value.length === 0 && isReady.value && <div class="line mut">No problems found.</div>}
@@ -359,7 +361,7 @@ function Below({ path }: { path: string | null }) {
       {tab.value === 'Find' && (
         <>
           <div class="row" style="flex: none; padding: 5px 10px"><input id="find-in-files" class="field" type="search" placeholder="Find in scripts and shaders" aria-label="Find in files" value={query.value} onInput={(event) => { query.value = event.currentTarget.value; }} />{query.value.length < 2 && found.value !== null && <span class="mut">{found.value.title}</span>}</div>
-          <div class="scroll console">{list.map((each, index) => <div key={index} class="line"><a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...lineOf(each.path, each.from) }; })}>{each.path}:{each.line}</a><span class="grow">{each.text}</span></div>)}</div>
+          <div class="scroll console">{list.map((each, index) => <div key={index} class="line"><a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...lineOf(each.path, each.from) }; })}>{each.path}:{each.line}</a><span class="grow"><Long text={each.text} /></span></div>)}</div>
         </>
       )}
     </div>

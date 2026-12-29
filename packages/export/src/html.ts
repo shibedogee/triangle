@@ -41,7 +41,7 @@ export function pageHtml({ title, background, icon, start }: PageTexts): string 
       html, body { height: 100%; margin: 0; overflow: hidden; background: ${background}; }
       canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
       progress { position: fixed; inset: 0; margin: auto; width: min(60vw, 320px); height: 8px; accent-color: #ffb224; }
-      #message { position: fixed; inset: 0; margin: auto; width: min(90vw, 480px); height: fit-content; padding: 20px; background: #2a181b; color: #ffd9d9; border-radius: 8px; font: 16px/1.4 system-ui, sans-serif; }
+      #message { position: fixed; inset: 0; margin: auto; width: min(90vw, 480px); height: fit-content; max-height: 80vh; overflow: auto; overflow-wrap: anywhere; padding: 20px; box-sizing: border-box; background: #2a181b; color: #ffd9d9; border-radius: 8px; font: 16px/1.4 system-ui, sans-serif; }
       #message button { display: block; margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 6px; background: #ffb224; color: #12141a; font: inherit; cursor: pointer; }
     </style>
   </head>

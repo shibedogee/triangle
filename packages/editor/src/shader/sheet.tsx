@@ -11,6 +11,7 @@ import { type Doc, nameOf } from '../project/project.ts';
 import { attempt, confirm, kept, messageOf, openShader, project, toast, view } from '../state.ts';
 import { Button, Check, ColorField, Empty, NumberField, Row, Select, show, Split, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
+import { Long } from '../ui/long.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
 import { goTo, wanted } from '../scripts/goto.ts';
@@ -408,8 +409,8 @@ function Code({ graph, built }: { graph: Graph | null; built: Built }) {
       </div>
       {tab === 'problems' ? (
         <div class="scroll console">
-          {built.error !== null && <div class="line error"><span>error</span><span class="grow">{built.error.message}</span>{built.error.line !== null && <a onClick={() => showMistake(built.error!.line!)}>Show</a>}</div>}
-          {warnings.map(({ id, message }) => <div key={id} class="line warn"><span>warning</span><span class="grow">{message}</span><a onClick={() => { chosen.value = id; }}>Show</a></div>)}
+          {built.error !== null && <div class="line error"><span>error</span><span class="grow"><Long text={built.error.message} /></span>{built.error.line !== null && <a onClick={() => showMistake(built.error!.line!)}>Show</a>}</div>}
+          {warnings.map(({ id, message }) => <div key={id} class="line warn"><span>warning</span><span class="grow"><Long text={message} /></span><a onClick={() => { chosen.value = id; }}>Show</a></div>)}
           {count === 0 && <div class="line mut">No problems. The shader builds for WebGPU and WebGL2.</div>}
         </div>
       ) : (
@@ -538,7 +539,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
           <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{each === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>{isMissing ? <span class="mut" style={`width: ${side}px; text-align: center`}>not in this browser</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${each === 'webgpu' ? 'WebGPU' : 'WebGL2'}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
         ); })}
       </div>
-      {failed !== null && <div class="note bad">{failed} <a onClick={() => setAttempts((count) => count + 1)}>Try again</a></div>}
+      {failed !== null && <div class="note bad"><Long text={failed} /> <a onClick={() => setAttempts((count) => count + 1)}>Try again</a></div>}
       <div class="row" style="padding-top: 8px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} small on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
       <Row label="Show on"><Select label="Picture" value={picturePath} options={[{ value: '', label: 'Sample' }, ...pictures.map((each) => ({ value: each, label: nameOf(each) }))]} onChange={(value) => { pictureOf.value = value; }} /></Row>
       <Row label="Behind it"><Check value={isChecked.value} onChange={(value) => { isChecked.value = value; }}>Checker</Check></Row>

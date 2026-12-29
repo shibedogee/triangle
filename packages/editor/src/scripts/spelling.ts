@@ -15,11 +15,15 @@ export function distance(a: string, b: string): number {
   return last[b.length]!;
 }
 
+/** Comparing longer names takes long, and nobody misspells those. */
+const LONGEST = 100;
+
 /** The name that someone probably meant. */
 export function meant(name: string, names: readonly string[]): string | null {
+  if (name.length > LONGEST) return null;
   const plain = name.toLowerCase();
   const most = name.length < 3 ? 0 : Math.max(1, Math.floor(name.length * 0.35));
-  const near = names.map((each) => {
+  const near = names.filter((each) => each.length <= LONGEST).map((each) => {
     const other = each.toLowerCase();
     const far = distance(plain, other);
     return { each, far: other.startsWith(plain) && (plain.length > 2 || far < 2) ? Math.min(far, most) : far };
@@ -29,7 +33,7 @@ export function meant(name: string, names: readonly string[]): string | null {
 
 /** Whether a longer name has just one slip in it. Fields can have any name, so `player` isn't one of `layer`, and `later` isn't either. */
 export function isSlip(name: string, other: string): boolean {
-  if (name[0] !== other[0] || name.startsWith(other) || other.startsWith(name) || distance(name, other) !== 1) return false;
+  if (name.length > LONGEST || name[0] !== other[0] || name.startsWith(other) || other.startsWith(name) || distance(name, other) !== 1) return false;
   const isOneLetter = name.length === other.length && [...name].filter((letter, index) => letter !== other[index]).length === 1;
   return name.length > (isOneLetter ? 6 : 4);
 }

@@ -22,6 +22,7 @@ import { remediesOf } from './remedies.ts';
 import { attempt, commands, handleKey, messageOf, project, runCommand, scenePath, selection, SHEET_ICONS, TABS, view, workspace } from './state.ts';
 import { Button, Split } from './ui/controls.tsx';
 import { Icon, Logo } from './ui/icon.tsx';
+import { Long } from './ui/long.tsx';
 import { Dialog, forCommand, Menu, type MenuEntry, menuOwner, openMenu, Picker, Toasts } from './ui/overlays.tsx';
 import { Ways } from './ui/ways.tsx';
 import { sheets } from './sheets.ts';
@@ -68,7 +69,7 @@ class Boundary extends Component<{ children: ComponentChildren }, { error: unkno
     const { error } = this.state;
     if (error === null) return this.props.children;
     return (
-      <div class="empty" style="flex: 1; background: var(--well)"><b>This part of the editor has stopped</b><span>{messageOf(error)}</span>
+      <div class="empty" style="flex: 1; background: var(--well)"><b>This part of the editor has stopped</b><span><Long text={messageOf(error)} /></span>
         <div style="display: flex; gap: 8px"><Ways ways={[...remediesOf(error), { label: 'Show it again', icon: 'restart', run: () => this.setState({ error: null }) }, { label: 'Download the project', icon: 'download', run: () => runCommand('file.download') }]} large /></div>
       </div>
     );
