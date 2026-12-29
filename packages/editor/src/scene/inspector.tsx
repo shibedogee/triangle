@@ -53,6 +53,7 @@ export function Inspector() {
           <KeyMark id={id} property="visible" />
           <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title="Off: its scripts and body rest">Enabled</Check>
           <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
+          <Check value={(def.drawsAsOne ?? inherited.drawsAsOne) === true} onChange={(value) => setKey(id, 'drawsAsOne', value || (inherited.drawsAsOne === true ? false : undefined))} title="For a character that is made of parts. Nothing else is drawn between it and the nodes below it, and the scene shows its bones">Draw as one</Check>
         </div>
         <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} />
         {names.map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
@@ -165,6 +166,7 @@ function TimelineTools({ id, timeline, isOwn, prefab }: { id: string; timeline: 
   return (
     <>
       <Row label="Starts with"><Select label="Starts with" value={timeline.autoplay ?? ''} options={[{ value: '', label: 'none' }, ...names]} onChange={(name) => setPartKey(id, 'timeline', 'autoplay', name === '' ? undefined : name)} /></Row>
+      <Row label="Fade" title="How long one animation takes to go over to the next, such as from walking to standing"><NumberField label="Fade" unit="s" step={0.05} min={0} value={timeline.fade ?? 0} onChange={(value, dragging) => setPartKey(id, 'timeline', 'fade', value === null || value === 0 ? undefined : value, dragging ? 'timeline.fade' : null)} /></Row>
       {isOwn
         ? <div class="row" style="flex-wrap: wrap">{names.map((name) => <button key={name} type="button" class={`chip ${animation.value === animations.value[name] && animationName.value === name ? 'on' : ''}`} onClick={() => open(name)}>{name}</button>)}<Button small onClick={openTimeline}>Open the timeline</Button></div>
         : prefab !== undefined && <div class="note">Its animations are in the prefab. <a onClick={() => openFile(prefab)}>Open it</a></div>}

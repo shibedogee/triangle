@@ -7,9 +7,10 @@ import { active, dockTab, duplicateSelected, editNodes, project, scene, select, 
 import { bodyMatrix } from './overlay.ts';
 import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { addPoint, pathHandles } from './path-tool.ts';
+import { poseHandles, settled, startPosing } from './pose-tool.ts';
 import { startPainting } from './tiles.ts';
 
-export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path';
+export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path' | 'pose';
 export type Shape = NonNullable<NodeDef['body']>['shapes'][number];
 
 export const tool: Signal<Tool> = signal('select');
@@ -22,7 +23,7 @@ export const band: Signal<{ readonly from: Point; readonly to: Point } | null> =
 export const shapeIndex = signal(0);
 
 /** Called with each new place of the mouse, in meters and on the screen. */
-type Drag = (world: Point, event: PointerEvent, screen: Point) => void;
+export type Drag = (world: Point, event: PointerEvent, screen: Point) => void;
 
 export interface Handle {
   readonly kind: 'x' | 'y' | 'move' | 'turn' | 'corner' | 'edge' | 'point' | 'bend';
@@ -88,14 +89,14 @@ function startTurning(from: Point): Drag {
   const { tx, ty } = stage.matrixOf(active.peek()!.id);
   const start = Math.atan2(from.y - ty, from.x - tx);
   project.peek()!.history.seal();
+  let by = 0;
   return (to, event) => {
-    const by = Math.atan2(to.y - ty, to.x - tx) - start;
+    by += turnBetween(start + by, Math.atan2(to.y - ty, to.x - tx));
     editNodes('Rotate', (all) => turned.reduce((result, { id, def }) => {
       const { a, b, c, d } = stage.parentMatrixOf(id);
       let angle = (def.rotation ?? 0) + (a * d - b * c < 0 ? -by : by);
       if (isSnapping(event)) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
-      angle = round(Math.atan2(Math.sin(angle), Math.cos(angle)), 5);
-      return setDef(result, id, (each) => withKey(each, 'rotation', angle === 0 ? undefined : angle));
+      return setDef(result, id, (each) => withKey(each, 'rotation', settled(angle)));
     }, all), 'rotate');
   };
 }
@@ -283,7 +284,7 @@ const distance = (one: Point, other: Point): number => Math.hypot(one.x - other.
 export function handleAt(screen: Point): Handle | null {
   let ring: Handle | null = null;
   // Small ones lie over large ones.
-  for (const handle of [...pathHandles(), ...shapeHandles(), ...handlesOf()].reverse()) {
+  for (const handle of [...pathHandles(), ...shapeHandles(), ...poseHandles(), ...handlesOf()].reverse()) {
     const from = stage.toScreen(handle.at);
     if (handle.to === undefined || handle.kind === 'bend' ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
     if (handle.kind === 'turn' && Math.abs(distance(from, screen) - 46) < 6) ring = handle;
@@ -309,8 +310,9 @@ export function press(screen: Point, event: PointerEvent): Gesture {
   if (under.length === 0) return startBand(screen, add);
   if (own === undefined) select([under[0]!], add);
   else if (add) return { move: () => {}, end: (moved) => { if (!moved) select([own], true); } };
-  if (event.altKey) duplicateSelected();
-  const drag = startMoving(world);
+  const posing = tool.peek() === 'pose' ? startPosing(own ?? under[0]!, world, true) : null;
+  if (event.altKey && posing === null) duplicateSelected();
+  const drag = posing ?? startMoving(world);
   let isMoving = false;
   return {
     move: (to, next, at) => {

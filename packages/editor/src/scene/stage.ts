@@ -6,6 +6,7 @@ import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
+import { bonesAt } from './pose-tool.ts';
 import { curveOf } from './path-tool.ts';
 
 export interface Point { readonly x: number; readonly y: number }
@@ -107,7 +108,7 @@ class Stage {
         this.#show(view);
       }),
       effect(() => {
-        void [selection.value, settings.grid.value, settings.colliders.value, settings.lights.value, this.locked.value];
+        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, this.locked.value];
         view.lights = settings.lights.value;
         this.draw();
       }),
@@ -297,7 +298,7 @@ class Stage {
       const spot = this.toScreen(apply(at, near.x, near.y));
       return Math.hypot(spot.x - screen.x, spot.y - screen.y) < 6;
     }).map(({ node }) => node.id);
-    return [...marks, ...lines, ...view.pick(x, y, this.frame)].filter((id) => !this.isLocked(id));
+    return [...new Set([...bonesAt(screen), ...marks, ...lines, ...view.pick(x, y, this.frame)])].filter((id) => !this.isLocked(id));
   }
 
   isLocked(id: string): boolean {

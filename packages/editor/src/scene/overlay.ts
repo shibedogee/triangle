@@ -4,6 +4,7 @@ import type { NodeDef } from 'triangle/files';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
+import { boneLines, poseHandles, shownCharacters } from './pose-tool.ts';
 import { expandedDef } from './prefabs.ts';
 import { marked, type Point, stage } from './stage.ts';
 import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
@@ -16,6 +17,7 @@ const BODY = '#5bd68a';
 const CAMERA = '#b79cff';
 const PIVOT = '#ffb224';
 const LINE = '#ff9ec4';
+const BONE = '#f1f3f8';
 
 const path = (context: Context, points: readonly Point[], closed: boolean): void => {
   context.beginPath();
@@ -199,6 +201,31 @@ function drawRays(context: Context, x: number, y: number, facing: number, color:
   }
 }
 
+/** Each bone is wide at its joint and thin at the end. */
+function drawBones(context: Context, character: EditNode): void {
+  const chosen = selection.peek();
+  for (const { id, from, to } of boneLines(character)) {
+    const isChosen = chosen.includes(id);
+    context.strokeStyle = context.fillStyle = isChosen ? SELECT : BONE;
+    context.lineWidth = 1.2;
+    if (to !== null) {
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const [x, y] = [(to.x - from.x) / (length || 1), (to.y - from.y) / (length || 1)];
+      const [wide, along] = [Math.min(length * 0.12, 6), Math.min(length * 0.2, 12)];
+      const knee = { x: from.x + x * along, y: from.y + y * along };
+      path(context, [from, { x: knee.x - y * wide, y: knee.y + x * wide }, to, { x: knee.x + y * wide, y: knee.y - x * wide }], true);
+      context.globalAlpha = isChosen ? 0.45 : 0.25;
+      context.fill();
+      context.globalAlpha = 0.9;
+      context.stroke();
+    }
+    context.globalAlpha = 1;
+    context.beginPath();
+    context.arc(from.x, from.y, 3.5, 0, 2 * Math.PI);
+    context.fill();
+  }
+}
+
 function drawBox(context: Context, id: string, color: string, width: number): void {
   const box = stage.boxOf(id);
   if (box === null) return;
@@ -209,7 +236,7 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
 }
 
 function drawHandles(context: Context): void {
-  for (const { kind, at, to, on } of [...handlesOf(), ...shapeHandles(), ...pathHandles()]) {
+  for (const { kind, at, to, on } of [...handlesOf(), ...poseHandles(), ...shapeHandles(), ...pathHandles()]) {
     const { x, y } = stage.toScreen(at);
     context.lineWidth = 1.5;
     if (kind === 'x' || kind === 'y') {
@@ -260,6 +287,7 @@ export function drawOverlay(context: Context, width: number, height: number): vo
   for (const { node } of walk(model.nodes)) if (node.def.camera !== undefined) drawCamera(context, node);
   for (const { node } of walk(model.nodes)) if (node.def.path !== undefined) drawPath(context, node);
   for (const node of marked(model.nodes)) drawMark(context, node);
+  shownCharacters().forEach((character) => drawBones(context, character));
   const over = hovered.peek();
   if (over !== null && !selection.peek().includes(over)) drawBox(context, over, 'rgb(76 201 240 / .55)', 1);
   for (const id of selection.peek()) {

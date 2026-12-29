@@ -8,14 +8,19 @@ import { active, addNode, attempt, editDef, project, scene, scenePath, select, s
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { pointIndex } from './path-tool.ts';
+import { shownCharacters } from './pose-tool.ts';
 import { type Point, round, stage } from './stage.ts';
 import { animationName, isRecording, isShown, time } from './timeline.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
 import { changeCorner, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
 
 const TOOLS: readonly (readonly [Tool, string, string])[] = [
-  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'],
+  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'], ['pose', 'Pose', 'T'],
 ];
+const TIPS: Partial<Readonly<Record<Tool, string>>> = {
+  scale: 'Alt+drag a side to skew',
+  pose: 'Drag a hand or foot and the limb follows. Shift keeps its direction, and Alt bends the limb the other way',
+};
 /** What is dragged from the file browser or the tree. */
 export const DRAG_FILE = 'application/x-triangle-file';
 
@@ -24,7 +29,7 @@ export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
   return (
     <div class="tool" role="toolbar" aria-label="Scene tools">
       <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
-      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${name === 'scale' ? '. Alt+drag a side to skew' : ''}`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
+      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
       <span class="grow" />
       <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
       <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
@@ -32,6 +37,7 @@ export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
       <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
       <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>
       <Check value={settings.colliders.value} onChange={(value) => { settings.colliders.value = value; }} title="Alt+C">Colliders</Check>
+      <Check value={settings.bones.value} onChange={(value) => { settings.bones.value = value; }} title="The bones of the selected character (Alt+B)">Bones</Check>
       <Check value={settings.lights.value} onChange={(value) => { settings.lights.value = value; }} title="Shows the scene with its lights">Lights</Check>
     </div>
   );
@@ -153,6 +159,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
+      {tool.value === 'pose' && scene.value !== null && shownCharacters().length === 0 && <span class="badge" style="left: 10px; top: 10px">There is no character here. Turn on “Draw as one” for the node that holds its parts.</span>}
     </div>
   );
 }
