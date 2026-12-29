@@ -1,4 +1,4 @@
-import { Audio, Node2D } from 'incline';
+import { Audio, Events, Node2D, type RegionEvent } from 'incline';
 import { expect, test } from 'vitest';
 import type { AudioOptions } from '../../src/audio/types.ts';
 import { AudioEmitter } from '../../src/runtime/audio-emitter.ts';
@@ -56,7 +56,7 @@ test('a node plays its sound where it is, until it is gone', async () => {
   const { game } = await startTestGame({
     nodes: [
       { name: 'Fire', position: [5, 0], audio: { clip: 'fire.wav', loop: true, autoplay: true, volume: 0.5, maxDistance: 9 } },
-      { name: 'Radio', audio: { clip: 'song.mp3', spatial: false, bus: 'Music' } },
+      { name: 'Radio', audio: { clip: 'song.mp3', spatial: false, bus: 'Music', region: 'verse' } },
     ],
     files: { 'sounds/fire.wav': '', 'song.mp3': '' },
     project: { files: ['sounds/fire.wav', 'song.mp3'] },
@@ -80,7 +80,7 @@ test('a node plays its sound where it is, until it is gone', async () => {
 
   expect(radio.audio).toBeInstanceOf(AudioEmitter);
   radio.audio.play();
-  expect(audio.voices.at(-1)!.options).toEqual({ bus: 'Music', loop: false, pitch: 1, volume: 1 });
+  expect(audio.voices.at(-1)!.options).toEqual({ bus: 'Music', loop: false, pitch: 1, region: 'verse', volume: 1 });
   radio.removeComponent('audio');
   expect(audio.voices.at(-1)!.playing).toBe(false);
   game.destroy();
@@ -137,4 +137,34 @@ test.each([
   [{ buses: { SFX: { volume: 2 } } }, 'audio.buses.SFX.volume must be a number from 0 to 1'],
 ])('mistakes in the mixer are found: %o', (audio, message) => {
   expect(() => readProject(projectFile({ audio: audio as object }))).toThrow(message);
+});
+
+test('regions of the project are checked, and mistakes say where they are', () => {
+  const read = (region: object) => readProject(projectFile({ audio: { clips: { 'song.ogg': { regions: { chorus: region } } } } } as object)).audio.clips['song.ogg']!.regions;
+  expect(read({ from: 0, to: 2.5, event: 'chorus', color: '#FFB224' })).toEqual({ chorus: { from: 0, to: 2.5, event: 'chorus', color: '#FFB224' } });
+  expect(() => read({ from: 3, to: 2 })).toThrow('audio.clips.song.ogg.regions.chorus.to is 2, but the region begins at 3');
+  expect(() => read({ from: -1, to: 2 })).toThrow('regions.chorus.from must be 0 or more');
+  expect(() => read({ from: 1 })).toThrow('regions.chorus');
+  expect(() => read({ from: 1, to: 2, colour: 'red' })).toThrow('colour');
+});
+
+test('the event of a region reaches scripts with what plays, a voice or a song', async () => {
+  const audio = new FakeAudio();
+  const { game } = await startTestGame({ nodes: [{ name: 'Stage' }], platform: { createAudio: async () => audio } });
+  const told: RegionEvent[] = [];
+  Events.on('boss', (event: RegionEvent) => told.push(event));
+  const voice = Audio.play('a.wav', { region: 'chorus' });
+  const song = Audio.playSynced(['a.wav', 'b.wav']);
+  const passing = { event: 'boss', region: 'chorus', clip: 'a.wav' };
+  audio.passing = [{ ...passing, entered: true, sound: voice }, { ...passing, entered: true, sound: audio.songs[0]! }, { ...passing, entered: false, sound: voice }];
+  game.advance(1 / 60);
+  expect(told).toEqual([{ region: 'chorus', clip: 'a.wav', entered: true, sound: voice }, { region: 'chorus', clip: 'a.wav', entered: true, sound: song }, { region: 'chorus', clip: 'a.wav', entered: false, sound: voice }]);
+  expect([told[0]!.sound, told[1]!.sound].map((sound, index) => sound === [voice, song][index])).toEqual([true, true]);
+  // What a game that starts over has stopped tells nobody in the new one.
+  audio.passing = [{ ...passing, entered: false, sound: voice }];
+  await game.restart();
+  Events.on('boss', (event: RegionEvent) => told.push(event));
+  game.advance(1 / 60);
+  expect(told).toHaveLength(3);
+  game.destroy();
 });

@@ -8,7 +8,10 @@ import type { EffectState } from './effects.worklet.ts';
 import { HeardClock } from './heard-clock.ts';
 import { insertOnMaster, openMaster } from './master.ts';
 import { SilentAudio } from './silent-audio.ts';
-import { PlayingTracks, type TrackParts } from './synced.ts';
+import { findRegion, hasRegions, marksOf, RegionWatch } from './regions.ts';
+import { ClipSource, RegionSource, type Source } from './source.ts';
+import type { Section } from './playhead.ts';
+import { PlayingTracks, type TrackParts, type TracksOptions } from './synced.ts';
 import { TempoMap, tempoOf } from './tempo.ts';
 import type {
   AudioOptions,
@@ -19,18 +22,27 @@ import type {
   MixerDef,
   MusicOptions,
   PlayOptions,
+  RegionPassed,
+  RegionSpan,
   SoundPlace,
   SyncedOptions,
   SyncedTrackDef,
   SyncedTracks,
   Voice,
 } from './types.ts';
-import { hear, PlayingVoice } from './voice.ts';
+import { hear, leastOf, PlayingVoice } from './voice.ts';
 
 /** What a player does that makes browsers allow sound. */
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'keydown'] as const;
 
 const DEFAULT_VOICES = 16;
+/**
+ * A single sound is there this many seconds after it was asked for. Nothing has to be in step with it, so it needn't wait
+ * longer. What Firefox is asked for begins 19 to 40 ms later, and then its end would be cut off. It is the
+ * one that tells of no base latency, and has to wait as long as songs do.
+ */
+const VOICE_LEAD = 0.01;
+const voiceLead = ({ baseLatency }: AudioContext): { readonly lead?: number } => (baseLatency > 0 ? { lead: VOICE_LEAD } : {});
 
 const ignore = (): void => {};
 
@@ -148,6 +160,15 @@ interface Leaving {
   readonly fade: number;
 }
 
+/** A sound whose clips have regions with events. */
+interface Watched {
+  readonly tracks: PlayingTracks;
+  readonly sound: Voice | SyncedTracks;
+  readonly watch: RegionWatch;
+  /** What it went through before this moment has been told. */
+  told: number;
+}
+
 /** zvuk loads, plays and mixes. No object of it gets out of this folder. */
 class ZvukAudio implements AudioSystem {
   readonly master: MasterBus;
@@ -162,6 +183,9 @@ class ZvukAudio implements AudioSystem {
   /** Those that `pauseAll` has paused. */
   readonly #held = new Set<PlayingVoice | PlayingTracks>();
   readonly #songs = new Set<PlayingTracks>();
+  /** What plays the voices whose clips have regions. zvuk knows nothing of them. */
+  readonly #sectioned = new Map<PlayingVoice, PlayingTracks>();
+  readonly #watched = new Set<Watched>();
   readonly #clock = new HeardClock();
   /** The time of the frame that runs now, so that everything in it is at the same place of a song. */
   #frame = 0;
@@ -233,7 +257,7 @@ class ZvukAudio implements AudioSystem {
   }
 
   playMusic(clip: string | null, options: MusicOptions = {}): Voice | null {
-    const { fade = 1, volume = 1, loop = true, when = 'now' } = options;
+    const { fade = 1, volume = 1, loop = true, when = 'now', region } = options;
     // Music that waits for a beat of the one before it has not been heard yet.
     const heard = this.#leaving?.voice ?? this.#music;
     if (this.#music !== heard) this.#music?.stop(0);
@@ -242,11 +266,13 @@ class ZvukAudio implements AudioSystem {
     this.#leaving =
       delay === 0 || heard === null ? null : { voice: heard, at: this.#context.currentTime + delay, fade };
     this.#music =
-      clip === null ? null : this.#start(clip, { bus: 'Music', volume, loop, fadeIn: fade, delay }, true);
+      clip === null
+        ? null
+        : this.#start(clip, { bus: 'Music', volume, loop, fadeIn: fade, delay, ...(region !== undefined && { region }) }, true);
     return this.#music;
   }
 
-  playSynced(tracks: readonly (string | SyncedTrackDef)[], options: SyncedOptions = {}): SyncedTracks {
+  playSynced(tracks: readonly (string | SyncedTrackDef)[], { region, ...options }: SyncedOptions = {}): SyncedTracks {
     if (tracks.length === 0) throw new Error('playSynced needs at least one clip');
     const parts = tracks.map((each): TrackParts => {
       const def = typeof each === 'string' ? { clip: each } : each;
@@ -256,9 +282,38 @@ class ZvukAudio implements AudioSystem {
       this.#checkClip(clip);
       return { clip, name, bus, input, volume, pan, muted, load: () => (this.#sounds.has(clip) ? this.#sounds.buffer(clip) : null) };
     });
-    const song = new PlayingTracks(this.#context, () => this.heardAt(this.#frame), parts, options);
+    const song = this.#open(parts, region, options);
     this.#songs.add(song);
+    this.#watch(song, song);
     return song;
+  }
+
+  #open(parts: readonly TrackParts[], region: string | RegionSpan | undefined, options: TracksOptions): PlayingTracks {
+    const clips = parts.map(({ clip }) => clip);
+    const find = (region: string | RegionSpan): Section => findRegion(region, clips, this.#mixer);
+    const section = region === undefined ? undefined : find(region);
+    return new PlayingTracks(this.#context, () => this.heard, find, parts, { ...options, section });
+  }
+
+  /** Tells of the regions that a sound comes to, if any of them has an event. */
+  #watch(tracks: PlayingTracks, sound: Voice | SyncedTracks): void {
+    const marks = marksOf(tracks.tracks.map(({ clip }) => clip), this.#mixer, this.#context.sampleRate);
+    if (marks.length > 0) this.#watched.add({ tracks, sound, watch: new RegionWatch(marks), told: -Infinity });
+  }
+
+  passed(): readonly RegionPassed[] {
+    const { heard } = this;
+    return [...this.#watched].flatMap((each) => {
+      const { tracks, sound, watch, told } = each;
+      const passed = watch.go(tracks.steps(told, heard));
+      // The clock may be put back a little when the sound has stumbled. Nothing is told twice then.
+      each.told = Math.max(told, heard);
+      if (!tracks.playing) {
+        passed.push(...watch.end());
+        this.#watched.delete(each);
+      }
+      return passed.map(({ mark: { event, region, clip }, entered }) => ({ event, region, clip, entered, sound }));
+    });
   }
 
   get time(): number {
@@ -274,10 +329,15 @@ class ZvukAudio implements AudioSystem {
     return this.#clock.at(ms) - LIMITER_DELAY / this.#context.sampleRate - this.offset;
   }
 
+  get heard(): number {
+    return this.heardAt(this.#frame);
+  }
+
   beginFrame(ms: number): void {
     this.#frame = ms;
     if (this.#context.state === 'running') this.#clock.read(this.#context, performance.now());
     else this.#clock.stop(ms);
+    for (const tracks of this.#sectioned.values()) tracks.update();
     for (const song of this.#songs) {
       song.update();
       if (song.over) this.#songs.delete(song);
@@ -296,60 +356,88 @@ class ZvukAudio implements AudioSystem {
     if (!this.#sounds.has(clip)) this.#warnOnce(clip, `There is no sound "${clip}" under audio.clips in the project`);
   }
 
+  /** The beats of a clip, for something that waits for one of them. */
+  #beatsOf(clip: string, when: 'beat' | 'bar'): TempoMap | null {
+    const tempo = tempoOf(this.#mixer.clips[clip] ?? {});
+    if (tempo !== null) return new TempoMap(tempo);
+    this.#warnOnce(
+      `${clip}: bpm`,
+      `What comes after "${clip}" can't wait for a ${when}, because audio.clips in the project doesn't say its bpm`,
+    );
+    return null;
+  }
+
   #untilBeat(music: PlayingVoice, when: 'beat' | 'bar'): number {
-    const tempo = tempoOf(this.#mixer.clips[music.clip] ?? {});
-    if (tempo === null) {
-      this.#warnOnce(
-        `${music.clip}: bpm`,
-        `The music after "${music.clip}" can't wait for a ${when}, because audio.clips in the project doesn't say its bpm`,
-      );
-      return 0;
-    }
-    const map = new TempoMap(tempo);
-    return music.secondsUntil((time) => map.timeOfNext(when, time));
+    const beats = this.#beatsOf(music.clip, when);
+    return beats === null ? 0 : music.secondsUntil((time) => beats.timeOfNext(when, time));
+  }
+
+  /**
+   * Whether one more sound can play on a bus. If it is full, a less important one ends. zvuk takes care of that by
+   * itself, except for the sounds that it doesn't play.
+   */
+  #makeRoom(bus: Bus, priority: number): boolean {
+    const others = [...this.#voices].filter((voice) => voice.bus === bus && voice.playing);
+    if (others.length < bus.maxVoices) return true;
+    const least = leastOf(others, priority);
+    least?.stop(0);
+    return least !== null;
   }
 
   /** `waits` is whether it starts later if there can be no sound now, or else is left out. */
   #start(clip: string, options: PlayOptions, waits: boolean): PlayingVoice {
-    const { pan = 0, loop = false, fadeIn = 0, delay = 0, priority = 0, vary, at } = options;
+    const { pan = 0, loop = false, fadeIn = 0, delay = 0, priority = 0, vary, at, region } = options;
     const { minDistance = 2, maxDistance = 20 } = options;
-    const name = options.bus ?? this.#mixer.clips[clip]?.bus ?? 'SFX';
-    // Also when it can't be heard, so that a wrong name is found.
-    const bus = this.#busOf(name);
+    const def = this.#mixer.clips[clip];
+    // Wrong names are found also when it can't be heard.
+    const bus = this.#busOf(options.bus ?? def?.bus ?? 'SFX');
+    if (region !== undefined) findRegion(region, [clip], this.#mixer);
     const sound = this.#sounds.get(clip);
     this.#checkClip(clip);
 
     const duration = sound?.duration ?? 0;
-    const from = Math.min(Math.max(options.from ?? 0, 0), duration);
     const volume = Math.min(Math.max(varied(options.volume ?? 1, vary?.volume), 0), 1);
     const pitch = Math.max(varied(options.pitch ?? 1, vary?.pitch), 0.01);
     const reach = at === undefined ? null : { at, minDistance, maxDistance };
     const heard = reach === null ? { gain: 1, pan } : hear(reach, this.#ear);
-    const canStart = waits || this.#context.state === 'running';
     const now = (): number => this.#context.currentTime;
     const startsAt = Math.max(options.when ?? 0, now()) + Math.max(delay, 0);
-    const source =
-      sound === undefined || !canStart
-        ? null
-        : sound.play({
-            bus: name,
-            volume: volume * heard.gain,
-            ...{ pitch, loop, fadeIn, priority },
-            at: startsAt,
+
+    let source: Source | null = null;
+    let tracks: PlayingTracks | null = null;
+    if (sound !== undefined && (waits || this.#context.state === 'running')) {
+      const isSectioned = region !== undefined || hasRegions(def);
+      const isShared = isSectioned || [...this.#sectioned.keys()].some((voice) => voice.bus === bus);
+      if (!isShared || this.#makeRoom(bus, priority)) {
+        if (isSectioned) {
+          const { input } = this.#engine.bus(bus.name);
+          const track = { clip, name: clip, bus, input, volume: heard.gain, pan: heard.pan, muted: false, load: () => this.#sounds.buffer(clip) };
+          const from = options.from === undefined ? {} : { from: Math.max(options.from, 0) };
+          tracks = this.#open([track], region, { ...{ volume, loop, fadeIn }, speed: pitch, when: startsAt, ...voiceLead(this.#context), ...from });
+          source = new RegionSource(tracks, { tempo: (when) => this.#beatsOf(clip, when), now });
+        } else {
+          const from = Math.min(Math.max(options.from ?? 0, 0), duration);
+          const voice = sound.play({
+            ...{ bus: bus.name, volume: volume * heard.gain, pitch, loop, fadeIn, priority, at: startsAt },
             offset: from,
             spatializer: { pan: heard.pan },
           });
-    const voice = new PlayingVoice({
-      ...{ clip, bus, duration, loop, source, volume, pitch, reach, heard, from, startsAt, now },
-      fadedAt: startsAt + fadeIn,
-    });
-    if (source !== null) {
-      this.#voices.add(voice);
-      void source.ended.then(() => {
-        this.#voices.delete(voice);
-        this.#held.delete(voice);
-      });
+          source = new ClipSource(voice, { loop, duration, pitch, from, at: startsAt, now });
+        }
+      }
     }
+    const voice = new PlayingVoice({ ...{ clip, bus, duration, source, volume, pitch, priority, reach, heard, now }, fadedAt: startsAt + fadeIn });
+    if (source === null) return voice;
+    this.#voices.add(voice);
+    if (tracks !== null) {
+      this.#sectioned.set(voice, tracks);
+      this.#watch(tracks, voice);
+    }
+    void source.ended.then(() => {
+      this.#voices.delete(voice);
+      this.#sectioned.delete(voice);
+      this.#held.delete(voice);
+    });
     return voice;
   }
 

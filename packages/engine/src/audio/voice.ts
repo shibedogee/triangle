@@ -1,6 +1,6 @@
-import type { Voice as ZvukVoice } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
-import type { Bus, SoundPlace, Voice } from './types.ts';
+import type { Source } from './source.ts';
+import type { Bus, GoToOptions, RegionSpan, SoundPlace, Voice } from './types.ts';
 
 /** Seconds in which a sound follows its place. Without them, moving would crackle. */
 const GLIDE = 0.05;
@@ -34,19 +34,16 @@ export interface VoiceParts {
   readonly clip: string;
   readonly bus: Bus;
   readonly duration: number;
-  readonly loop: boolean;
   /** Null for a sound that doesn't play. */
-  readonly source: ZvukVoice | null;
+  readonly source: Source | null;
   readonly volume: number;
   readonly pitch: number;
+  /** When a bus is full, higher ones push out lower ones. */
+  readonly priority: number;
   /** Null for a sound that isn't in the world. */
   readonly reach: Reach | null;
   readonly heard: Heard;
-  /** Seconds into the clip where it starts. */
-  readonly from: number;
-  /** When it starts, in seconds on the clock of `now`. */
-  readonly startsAt: number;
-  /** Until then the volume is on its way. */
+  /** Until then the volume is on its way, in seconds on the clock of `now`. */
   readonly fadedAt: number;
   readonly now: () => number;
 }
@@ -55,8 +52,8 @@ export class PlayingVoice implements Voice {
   readonly clip: string;
   readonly bus: Bus;
   readonly duration: number;
-  readonly #loop: boolean;
-  readonly #source: ZvukVoice | null;
+  readonly priority: number;
+  readonly #source: Source | null;
   readonly #reach: Reach | null;
   readonly #now: () => number;
   #volume: number;
@@ -64,14 +61,12 @@ export class PlayingVoice implements Voice {
   #heard: Heard;
   #fadedAt: number;
   #stopped = false;
-  /** Where in the clip it was, and when. From there on it has gone on with the same pitch. */
-  #mark: { readonly time: number; readonly at: number };
 
   constructor(parts: VoiceParts) {
     this.clip = parts.clip;
     this.bus = parts.bus;
     this.duration = parts.duration;
-    this.#loop = parts.loop;
+    this.priority = parts.priority;
     this.#source = parts.source;
     this.#volume = parts.volume;
     this.#pitch = parts.pitch;
@@ -79,35 +74,30 @@ export class PlayingVoice implements Voice {
     this.#heard = parts.heard;
     this.#fadedAt = parts.fadedAt;
     this.#now = parts.now;
-    this.#mark = { time: parts.from, at: parts.startsAt };
   }
 
   get playing(): boolean {
-    return this.#source !== null && !this.#stopped && !this.#source.isDone;
-  }
-
-  /** False while it waits for its start. */
-  get started(): boolean {
-    return this.#now() >= this.#mark.at;
+    return this.#source !== null && !this.#stopped && !this.#source.over;
   }
 
   get time(): number {
-    if (this.#source === null) return 0;
-    const { time, at } = this.#mark;
-    const passed = this.paused ? time : time + Math.max(this.#now() - at, 0) * this.#pitch;
-    return this.#loop && this.duration > 0 ? passed % this.duration : Math.min(passed, this.duration);
+    return this.#source?.time ?? 0;
+  }
+
+  get region(): string | null {
+    return this.#source?.region ?? null;
+  }
+
+  goTo(region: string | RegionSpan, options?: GoToOptions): void {
+    if (this.playing) this.#source!.goTo(region, options);
   }
 
   get paused(): boolean {
-    return this.#source?.isPaused ?? false;
+    return this.#source?.paused ?? false;
   }
 
   set paused(paused: boolean) {
-    if (paused === this.paused) return;
-    const time = this.time;
-    if (paused) this.#source?.pause();
-    else this.#source?.resume();
-    this.#mark = { time, at: this.#now() };
+    if (this.#source !== null && paused !== this.paused) this.#source.paused = paused;
   }
 
   get volume(): number {
@@ -123,9 +113,8 @@ export class PlayingVoice implements Voice {
   }
 
   set pitch(pitch: number) {
-    this.#mark = { time: this.time, at: Math.max(this.#now(), this.#mark.at) };
     this.#pitch = Math.max(pitch, 0.01);
-    this.#source?.setPlaybackRate(this.#pitch);
+    this.#source?.setPitch(this.#pitch);
   }
 
   get pan(): number {
@@ -134,33 +123,27 @@ export class PlayingVoice implements Voice {
 
   set pan(pan: number) {
     this.#heard = { gain: this.#heard.gain, pan };
-    this.#source?.spatializer?.setPan(pan);
+    this.#source?.setPan(pan);
   }
 
   get finished(): Promise<void> {
     return this.#source?.ended ?? Promise.resolve();
   }
 
-  /**
-   * How many seconds to wait until the sound comes to the next of some places in its clip, such as the beats.
-   * `placeAfter` says which one comes after a time. A sound that repeats begins again with the first.
-   */
+  /** How many seconds to wait until the sound comes to the next of some places in its clip. `Source` has more about it. */
   secondsUntil(placeAfter: (time: number) => number): number {
-    const { time } = this;
-    const next = placeAfter(time);
-    const wraps = this.#loop && next >= this.duration;
-    return ((wraps ? this.duration + placeAfter(-Infinity) : next) - time) / this.#pitch;
+    return this.#source?.secondsUntil(placeAfter) ?? 0;
   }
 
   fadeTo(volume: number, seconds: number): void {
     this.#volume = clamp(volume, 0, 1);
     this.#fadedAt = this.#now() + seconds;
-    void this.#source?.fade({ to: this.#volume * this.#heard.gain, duration: seconds });
+    this.#source?.fade(this.#volume, this.#heard.gain, seconds);
   }
 
   stop(fadeSeconds?: number): void {
     this.#stopped = true;
-    this.#source?.stop(fadeSeconds === undefined ? {} : { fade: fadeSeconds });
+    this.#source?.stop(fadeSeconds);
   }
 
   /** Makes a sound in the world louder or quieter as it and the ear move. */
@@ -173,7 +156,13 @@ export class PlayingVoice implements Voice {
     const heard = hear(reach, ear);
     if (Math.abs(heard.gain - gain) + Math.abs(heard.pan - pan) < 0.005) return;
     this.#heard = heard;
-    this.#source?.spatializer?.setPan(heard.pan);
-    void this.#source?.fade({ to: this.#volume * heard.gain, duration: GLIDE });
+    this.#source?.setPan(heard.pan);
+    this.#source?.fade(this.#volume, heard.gain, GLIDE);
   }
+}
+
+/** Which of the voices on a bus has to go for one more: the least important, or else the oldest. Null if all count more. */
+export function leastOf(voices: readonly PlayingVoice[], priority: number): PlayingVoice | null {
+  const least = voices.toSorted((one, other) => one.priority - other.priority)[0];
+  return least === undefined || least.priority > priority ? null : least;
 }

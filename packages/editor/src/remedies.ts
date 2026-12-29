@@ -156,7 +156,8 @@ function forShader(open: OpenProject, { path, line, column, api }: Mistake & { r
 // Names that nothing has
 
 /** The changes to a file that solve a wrong name in it. */
-function inData(open: OpenProject, spot: Spot, { kind, name, known }: Unknown): Remedy[] {
+function inData(open: OpenProject, spot: Spot, unknown: Unknown): Remedy[] {
+  const { kind, name, known } = unknown;
   const { steps, whole } = spot;
   const last = steps.at(-1);
   if (kind === 'key' || kind === 'field') {
@@ -173,7 +174,7 @@ function inData(open: OpenProject, spot: Spot, { kind, name, known }: Unknown): 
   const instead = (to: string) => (each: unknown): unknown => changeAt(each, steps, (value) => withName(withName(value, name, to), `camera:${name}`, `camera:${to}`));
   const choices = kind === 'file' ? known.slice(0, 2) : near === null ? [] : [near];
   const found = choices.filter((to) => instead(to)(whole) !== whole).map((to) => fix(open, kind === 'file' ? `Use ${to}` : `Change it to “${to}”`, `Changed “${name}” to “${to}”`, () => spot.change(`Change ${name} to ${to}`, instead(to))));
-  return [...found, ...additions(open, kind, name), ...(found.length > 0 ? [] : takeOut(open, spot))];
+  return [...found, ...additions(open, unknown), ...(found.length > 0 ? [] : takeOut(open, spot))];
 }
 
 function withName(value: unknown, from: string, to: string): unknown {
@@ -199,7 +200,7 @@ function takeOut(open: OpenProject, spot: Spot, leaf = false): Remedy[] {
 }
 
 /** Adds to the project what a script or a node asks for. */
-function additions(open: OpenProject, kind: Unknown['kind'], name: string, line = ''): Remedy[] {
+function additions(open: OpenProject, { kind, name, file: owner }: Unknown, line = ''): Remedy[] {
   const { settings, history } = open;
   const file = settings.value.peek();
   switch (kind) {
@@ -216,6 +217,8 @@ function additions(open: OpenProject, kind: Unknown['kind'], name: string, line 
         showSetting('Input actions');
       },
     }];
+    // Only someone who hears the sound can say where it is.
+    case 'region': return owner === undefined || !open.has(owner) ? [] : [{ label: `Mark “${name}” in ${nameOf(owner)}`, run: () => openFile(owner) }];
     default: return [];
   }
 }
@@ -241,13 +244,14 @@ function addPart(open: OpenProject, name: string, node: string): Remedy[] {
 }
 
 /** Changes a wrong name in the code of a script. */
-function inScript(open: OpenProject, place: ScriptPlace, { kind, name, known, node }: Unknown): Remedy[] {
+function inScript(open: OpenProject, place: ScriptPlace, unknown: Unknown): Remedy[] {
+  const { kind, name, known, node } = unknown;
   if (kind === 'part') return node === undefined ? [] : addPart(open, name, node);
   const text = open.text(place.path) ?? '';
   const lines = text.split('\n');
   const line = lines[place.line - 1] ?? '';
   const near = kind === 'file' ? (known[0] ?? null) : meant(name, known);
-  const more = additions(open, kind, name, line);
+  const more = additions(open, unknown, line);
   if (near === null) return more;
   const before = lines.slice(0, place.line - 1).join('\n').length + (place.line > 1 ? 1 : 0);
   const word = escaped(name);

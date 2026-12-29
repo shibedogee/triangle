@@ -33,7 +33,8 @@ export const Audio = api({
     if (tracks.length === 0) throw new Error('Audio.playSynced needs at least one clip');
     const defs = tracks.map((each) => (typeof each === 'string' ? { clip: pathOf(each) } : { ...each, clip: pathOf(each.clip) }));
     const tempos = defs.map(({ clip }) => tempoOf(project.audio.clips[clip] ?? {}));
-    return songs.add(new Song(audio, audio.playSynced(defs, options), tempo ?? tempos.find((each) => each !== null) ?? null));
+    const synced = audio.playSynced(defs, options);
+    return songs.add(new Song(audio, synced, tempo ?? tempos.find((each) => each !== null) ?? null), synced);
   },
   get time(): number {
     return audio().time;

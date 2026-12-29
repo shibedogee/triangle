@@ -6,6 +6,7 @@ import { sample, samplePicture } from '../packages/importers/test/ldtk-sample.ts
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { PNG } from './render/png.ts';
 import { image } from './scene/scene.ts';
+import { toWav } from '../packages/editor/src/project/wav.ts';
 
 let editor: BuiltEditor;
 let address = '';
@@ -848,6 +849,8 @@ test('Little Buddy is picked up and thrown in the game, and gets up again', asyn
   const number = async (line: string): Promise<number> => Number(await run(page, line));
   const isLimp = (): Promise<string> => run(page, `${buddy}.find("ArmL").body.enabled`);
   expect(await isLimp()).toBe('false');
+  // He stays where he is until the mouse is there.
+  await run(page, `${buddy}.speed = 0`);
   const { x, y, width, height } = (await page.locator('canvas:visible').first().boundingBox())!;
   const at = (to: number, down: number) => [x + width / 2 + (to * width) / 40, y + height / 2 + (down * width) / 40] as const;
   await page.mouse.move(...at(await number(`${buddy}.position.x`), await number(`${buddy}.position.y`)));
@@ -861,10 +864,10 @@ test('Little Buddy is picked up and thrown in the game, and gets up again', asyn
   await expect(async () => {
     expect(await isLimp()).toBe('false');
     expect(await number(`${buddy}.rotation`)).toBeCloseTo(0, 2);
+    expect(await number(`${buddy}.position.y`)).toBeCloseTo(7.1, 0);
   }).toPass({ timeout: 15_000 });
   const place = await number(`${buddy}.position.x`);
   expect(Math.abs(place)).toBeLessThan(18.5);
-  expect(await number(`${buddy}.position.y`)).toBeCloseTo(7.1, 0);
 });
 
 /** Drops files onto a part of the page, as if they came from the desktop. */
@@ -1782,14 +1785,14 @@ test('the tempo of a song and its changes are set in the Audio sheet, and can be
   await expect(second).toBeHidden();
   await page.getByText('Hear beats').click();
   await page.getByRole('button', { name: 'Preview' }).click();
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   // The beats play on SFX, and the band on Music. Each is so short that every picture has to be looked at.
   await page.waitForFunction(() => {
     const strip = [...document.querySelectorAll('.card')].find((each) => each.textContent!.startsWith('SFX'))!;
     return [...strip.querySelectorAll<HTMLElement>('span span')].some(({ style }) => parseFloat(style.height) > 1);
   });
   await page.screenshot({ path: 'test-results/pictures/editor-tempo.png' });
-  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   // Without a tempo there is nothing to change.
   await page.getByLabel('Beats per minute', { exact: true }).fill('');
   await page.keyboard.press('Enter');
@@ -1803,12 +1806,12 @@ test('the line of a clip is dragged and clicked along the sound, also while it i
   await page.locator('.item').filter({ hasText: 'band.wav' }).first().click();
   const line = page.getByRole('slider', { name: 'Place in band.wav' });
   const wave = page.getByRole('img', { name: 'The sound wave of band.wav' });
-  const pause = page.getByRole('button', { name: 'Pause' });
+  const pause = page.getByRole('button', { name: 'Pause', exact: true });
   const now = async (): Promise<number> => Number(await line.getAttribute('aria-valuenow'));
   const length = Number(await line.getAttribute('aria-valuemax'));
   const { x, y, width, height } = (await wave.boundingBox())!;
-  /** The mouse at a part of the length: over the ruler, or in the sound wave. */
-  const to = (part: number, isOnRuler = false, steps = 1) => page.mouse.move(x + part * width, isOnRuler ? y - 12 : y + height / 2, { steps });
+  /** The mouse at a part of the length: over the ruler above the regions, or in the sound wave. */
+  const to = (part: number, isOnRuler = false, steps = 1) => page.mouse.move(x + part * width, isOnRuler ? y - 36 : y + height / 2, { steps });
   const loudness = () => page.locator('.card').filter({ hasText: 'Music' }).first().locator('span span').last().evaluate((each) => parseFloat((each as HTMLElement).style.height));
   expect(await now()).toBe(0);
 
@@ -1879,13 +1882,260 @@ test('the line of a clip is dragged and clicked along the sound, also while it i
   await expect(pause).toBeVisible();
 });
 
+/** A sound of 8 s: silence for the first second, then a tone of 100 Hz that gets louder at 5 s. */
+const song = (): Uint8Array => {
+  const rate = 48_000;
+  return toWav([Float32Array.from({ length: rate * 8 }, (_, index) => (index < rate ? 0 : index < rate * 5 ? 0.1 : 0.5) * Math.sin((2 * Math.PI * 100 * index) / rate))], rate);
+};
+
+/** What the project file says once it is saved. */
+const savedProject = (page: Page): Promise<any> => page.evaluate(async () => {
+  const promised = <T>(request: IDBRequest<T>): Promise<T> => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error!); });
+  const files = (await promised(indexedDB.open('triangle-editor'))).transaction('files').objectStore('files');
+  const key = (await promised(files.getAllKeys())).find((each) => (each as string[])[1] === 'project.triangle')!;
+  return JSON.parse(new TextDecoder().decode(await promised(files.get(key)))) as unknown;
+});
+
+test('regions are marked above a sound wave, named, moved, given an event and played', async ({ page }) => {
+  await create(page, 'Empty');
+  await drop(page.getByLabel('Scene view'), { 'song.wav': song() });
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
+  const lane = page.getByRole('group', { name: 'Regions of song.wav' });
+  const region = (name: string) => lane.getByRole('button', { name: new RegExp(`^Region ${name}, `) });
+  const line = page.getByRole('slider', { name: 'Place in song.wav' });
+  const now = async (): Promise<number> => Number(await line.getAttribute('aria-valuenow'));
+  await expect(lane).toContainText('Drag here to mark a region');
+  await expect(line).toHaveAttribute('aria-valuemax', '8');
+  const { x, width } = (await lane.boundingBox())!;
+  /** Drags in the lane, from one second to another. */
+  const dragTo = async (from: number, to: number, { row = 0, key = 'Alt' }: { row?: number; key?: string | null } = {}): Promise<void> => {
+    const { y } = (await lane.boundingBox())!;
+    const at = (time: number, steps = 1) => page.mouse.move(x + (time / 8) * width, y + 11 + row * 20, { steps });
+    if (key !== null) await page.keyboard.down(key);
+    await at(from);
+    await page.mouse.down();
+    await at(to, 6);
+    await page.mouse.up();
+    if (key !== null) await page.keyboard.up(key);
+  };
+
+  // A new one can be named at once.
+  await dragTo(2, 4);
+  await expect(region('Region 1')).toBeVisible();
+  const name = page.getByLabel('Name of the region');
+  await expect(name).toBeFocused();
+  await page.keyboard.type('verse');
+  await page.keyboard.press('Enter');
+  await expect(region('verse')).toHaveAttribute('aria-pressed', 'true');
+
+  // Another one from a part of the wave, which overlaps and so gets a row of its own.
+  const wave = (await page.getByRole('img', { name: 'The sound wave of song.wav' }).boundingBox())!;
+  await page.mouse.move(x + width * (3 / 8), wave.y + 90);
+  await page.mouse.down();
+  await page.mouse.move(x + width * (6 / 8), wave.y + 90, { steps: 4 });
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Mark region' }).click();
+  await expect(name).toBeFocused();
+  await page.keyboard.type('chorus');
+  await page.keyboard.press('Enter');
+  expect((await region('chorus').boundingBox())!.y).toBeGreaterThan((await region('verse').boundingBox())!.y + 15);
+  await expect(page.getByText('dB louder when it repeats')).toBeHidden();
+  await expect(page.getByText('Gets 14 dB quieter when it repeats.')).toBeVisible();
+
+  // Names are used once.
+  await name.fill('verse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('This sound has a region “verse” already')).toBeVisible();
+  await expect(region('chorus')).toBeVisible();
+
+  // An end is dragged, and goes to the end of the other one. In one step back it is where it was.
+  await dragTo(6 - 0.02, 4 + 0.04, { row: 1, key: null });
+  await expect(page.getByLabel('End of the region')).toHaveValue('4 s');
+  await page.keyboard.press('Control+z');
+  await expect(region('chorus')).toHaveAccessibleName(/to 6\.0\d seconds/);
+  await page.keyboard.press('Control+y');
+  await expect(region('chorus')).toHaveAccessibleName(/to 4\.00 seconds/);
+  // All of it is dragged, but not beyond the end.
+  await dragTo(3.5, 7.9, { row: 1 });
+  await expect(region('chorus')).toHaveAccessibleName(/^Region chorus, from 7\.0\d to 8\.00 seconds$/);
+  await region('chorus').focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(region('chorus')).toHaveAccessibleName(/^Region chorus, from 6\.9\d to 7\.90 seconds$/);
+
+  await page.getByLabel('Event of the region').fill('chorus!');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText("Events.on('chorus!', …)")).toBeVisible();
+  await page.getByLabel('Color of the region').first().fill('#ff0000');
+  await page.screenshot({ path: 'test-results/pictures/editor-regions.png' });
+  await page.keyboard.press('Control+s');
+  await expect(async () => {
+    const [clip] = Object.values<any>((await savedProject(page)).audio.clips);
+    expect(clip.regions).toEqual({
+      verse: { from: expect.closeTo(2, 1), to: expect.closeTo(4, 1), color: '#FFB224' },
+      chorus: { from: expect.closeTo(6.93, 1), to: 7.9, color: '#FF0000', event: 'chorus!' },
+    });
+  }).toPass({ timeout: 5000 });
+
+  // It plays from its start to its end, and then stands at its start.
+  await region('chorus').dblclick();
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  await expect(async () => expect(await now()).toBeGreaterThan(7.2)).toPass({ intervals: [20] });
+  await expect(region('chorus')).toHaveClass(/\bon\b/);
+  await expect(page.getByRole('button', { name: 'Preview' })).toBeVisible();
+  expect(await now()).toBeCloseTo(6.93, 1);
+  // It repeats, also after its end was moved while it played.
+  await page.getByText('Loop', { exact: true }).click();
+  await page.getByRole('button', { name: 'Play the region verse', exact: true }).click();
+  await expect(async () => expect(await now()).toBeGreaterThan(3.5)).toPass({ intervals: [20] });
+  await expect(async () => expect(await now()).toBeLessThan(3)).toPass({ intervals: [20] });
+  await dragTo(4 - 0.02, 2.5);
+  const places: number[] = [];
+  await expect(async () => { places.push(await now()); expect(places.length).toBeGreaterThan(30); }).toPass({ intervals: [40] });
+  expect(Math.max(...places.slice(10))).toBeLessThan(2.6);
+  expect(Math.min(...places.slice(10))).toBeGreaterThan(1.9);
+  await page.getByRole('button', { name: 'Pause the region verse', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Preview' })).toBeVisible();
+
+  await region('chorus').click();
+  await page.keyboard.press('Delete');
+  await expect(region('chorus')).toBeHidden();
+});
+
+test('a region that would click or pause when it repeats says so, and is put right with one click', async ({ page }) => {
+  await create(page, 'Empty');
+  await drop(page.getByLabel('Scene view'), { 'song.wav': song() });
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
+  await page.getByRole('button', { name: 'Region', exact: true }).click();
+  const set = async (label: string, value: string): Promise<void> => {
+    const field = page.getByLabel(label);
+    await field.click();
+    await page.waitForTimeout(50);
+    await page.keyboard.type(value);
+    await page.keyboard.press('Enter');
+  };
+  // It was made at the line, which is in the silence at the start.
+  await expect(page.getByLabel('End of the region')).toHaveValue('2 s');
+  await expect(page.getByText('Has a pause of 1.00 s when it repeats.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cut off the silence' }).click();
+  await expect(page.getByText('Has a pause')).toBeHidden();
+  await expect(page.getByLabel('Start of the region')).toHaveValue(/^(1|0\.99\d*) s$/);
+  // A quarter of a wave too long.
+  await set('End of the region', '3.0025');
+  await set('Start of the region', '2');
+  await expect(page.getByText('Clicks when it repeats.')).toBeVisible();
+  await page.getByRole('button', { name: /^Move the end by −2\.5 ms$/ }).click();
+  await expect(page.getByText('Repeats without a jump.')).toBeVisible();
+  await expect(page.getByLabel('End of the region')).toHaveValue('3 s');
+  // It is heard from a second before its end on.
+  await page.getByRole('button', { name: 'Hear it' }).click();
+  await expect(page.getByLabel('Loop')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Pause the region Region 1', exact: true })).toBeVisible();
+});
+
+test('regions stay on what they mark when a sound is trimmed, and nodes that play one go on with its new name', async ({ page }) => {
+  await create(page, 'Empty');
+  await drop(page.getByLabel('Scene view'), { 'song.wav': song() });
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
+  const wave = page.getByRole('img', { name: 'The sound wave of song.wav' });
+  const { x, y, width } = (await wave.boundingBox())!;
+  const mark = async (from: number, to: number): Promise<void> => {
+    await page.mouse.move(x + (from / 8) * width, y + 90);
+    await page.mouse.down();
+    await page.mouse.move(x + (to / 8) * width, y + 90, { steps: 4 });
+    await page.mouse.up();
+  };
+  await mark(3, 4);
+  await page.keyboard.press('m');
+  await page.keyboard.type('verse');
+  await page.keyboard.press('Enter');
+
+  // A node that plays just this region.
+  await tab(page, 'Scene');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Control+Shift+A');
+  await page.locator('.palette').getByRole('option', { name: /^Audio emitter/ }).click();
+  await pick(page, 'song.wav');
+  await page.getByLabel('Region', { exact: true }).selectOption('verse');
+
+  await tab(page, 'Audio');
+  await page.getByRole('button', { name: /^Region verse, / }).click();
+  await page.getByLabel('Name of the region').fill('chorus');
+  await page.keyboard.press('Enter');
+  await tab(page, 'Scene');
+  await expect(page.getByLabel('Region', { exact: true })).toHaveValue('chorus');
+  await tab(page, 'Audio');
+
+  await mark(2, 6);
+  await page.getByRole('button', { name: 'Trim to selection' }).click();
+  await page.locator('.dialog').getByRole('button', { name: 'Trim' }).click();
+  await expect(page.getByRole('button', { name: /^Region chorus, from 1\.0\d to 2\.0\d seconds$/ })).toBeVisible();
+});
+
+test('a sound that takes long to load plays once, however often Preview is clicked', async ({ page }) => {
+  // Reading a sound for playing takes a second, and what plays is counted.
+  await page.addInitScript(() => {
+    const { decodeAudioData } = BaseAudioContext.prototype;
+    BaseAudioContext.prototype.decodeAudioData = async function (this: BaseAudioContext, ...given) {
+      if (this instanceof AudioContext) await new Promise((resolve) => setTimeout(resolve, 1000));
+      return decodeAudioData.apply(this, given);
+    } as typeof decodeAudioData;
+    const sounding = new Set<AudioBufferSourceNode>();
+    Object.assign(window, { sounding: () => sounding.size });
+    const { start, stop } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...given) {
+      if ((this.buffer?.duration ?? 0) > 0.5) { sounding.add(this); this.addEventListener('ended', () => sounding.delete(this)); }
+      start.apply(this, given);
+    };
+    AudioBufferSourceNode.prototype.stop = function (...given) { stop.apply(this, given); };
+  });
+  const sounding = (): Promise<number> => page.evaluate(() => (window as unknown as { sounding(): number }).sounding());
+  await create(page, 'Empty');
+  await drop(page.getByLabel('Scene view'), { 'song.wav': song() });
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
+  const [preview, pause] = [page.getByRole('button', { name: 'Preview' }), page.getByRole('button', { name: 'Pause', exact: true })];
+  const line = page.getByRole('slider', { name: 'Place in song.wav' });
+  await expect(line).toHaveAttribute('aria-valuemax', '8');
+  await page.getByText('Loop', { exact: true }).click();
+
+  // A second click while it loads takes the first one back, and nothing plays.
+  await preview.click();
+  await pause.click();
+  await page.waitForTimeout(1600);
+  expect(await sounding()).toBe(0);
+  await expect(preview).toBeVisible();
+  // It is loaded now, so another file is needed to try more clicks, also in the list of clips.
+  await page.reload();
+  await page.getByRole('button', { name: /^Empty In this browser/ }).click();
+  await tab(page, 'Audio');
+  await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
+  await expect(line).toHaveAttribute('aria-valuemax', '8');
+  await page.getByText('Loop', { exact: true }).click();
+  await preview.click();
+  await pause.click();
+  await preview.click();
+  await page.getByRole('button', { name: 'Pause song.wav', exact: true }).click();
+  await page.getByRole('button', { name: 'Play song.wav', exact: true }).click();
+  await expect(async () => expect(await sounding()).toBe(1)).toPass();
+  await page.waitForTimeout(1200);
+  expect(await sounding()).toBe(1);
+  // Pause ends it for good, though it repeats.
+  await pause.click();
+  await expect(async () => expect(await sounding()).toBe(0)).toPass();
+  await page.waitForTimeout(500);
+  expect(await sounding()).toBe(0);
+});
+
 test('a sound that was trimmed is heard as it is now', async ({ page }) => {
   await create(page, 'Rhythm');
   await tab(page, 'Audio');
   await page.locator('.item').filter({ hasText: 'band.wav' }).first().click();
   const line = page.getByRole('slider', { name: 'Place in band.wav' });
   await page.getByRole('button', { name: 'Preview' }).click();
-  await page.getByRole('button', { name: 'Pause' }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const { x, y, width } = (await page.getByRole('img', { name: 'The sound wave of band.wav' }).boundingBox())!;
   await page.mouse.move(x + width * 0.5, y + 60);
   await page.mouse.down();
@@ -1897,6 +2147,6 @@ test('a sound that was trimmed is heard as it is now', async ({ page }) => {
   await expect(line).toHaveAttribute('aria-valuenow', '0');
   await page.getByRole('button', { name: 'Preview' }).click();
   // The old one would go on for a minute.
-  await expect(page.getByRole('button', { name: 'Pause' })).toBeHidden({ timeout: 5000 });
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeHidden({ timeout: 5000 });
   await expect(line).toHaveAttribute('aria-valuenow', '0');
 });

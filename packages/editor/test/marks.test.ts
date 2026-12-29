@@ -17,6 +17,7 @@ const axis = { kind: 'axis', negative: [{ key: 'KeyA' }], positive: [{ key: 'Key
 const PROJECT = {
   input: { actions: { left: button('ArrowLeft'), right: button('ArrowRight'), jump: button('Space'), lane_1: button('Digit1'), lane_2: button('Digit2'), move_x: axis, move_y: axis } },
   layers: [{ name: 'Back', z: -1 }, { name: 'Main', z: 0 }, { name: 'Front', z: 1 }],
+  audio: { clips: { 'sounds/music.ogg': { regions: { verse: { from: 0, to: 4 }, chorus: { from: 4, to: 8, event: 'loud' } } } } },
 } as unknown as ProjectFile;
 const nodesWith = (file: string): NodeDef[] => [
   { name: 'Player', script: { file: 'scripts/player.js' }, children: [{ name: 'Coins', type: 'Label' }, { name: 'Mute', type: 'Button' }] },
@@ -127,6 +128,8 @@ describeFine('names that can only be right have no mark', [
   ["const options = { ease: 'quadOut', duration: 1 };\nthis.tween(this.position, { x: 1 }, options)", "options = { ease: 'quadOut', duration: 1 }\n@tween @position, { x: 1 }, options"],
   ["const modes = ['add', 'normal'];\nthis.sprite.blend = modes[0]", "modes = ['add', 'normal']\n@sprite.blend = modes[0]"],
   ["this.layer = ['Back', 'Front'][this.worth]", "@layer = ['Back', 'Front'][@worth]"],
+  ["Audio.play('sounds/music.ogg', { region: ['verse', 'chorus'][this.worth] }).goTo({ from: 1, to: 2 }, { when: 'end' })", "Audio.play('sounds/music.ogg', region: ['verse', 'chorus'][@worth]).goTo { from: 1, to: 2 }, when: 'end'"],
+  ["Events.on('loud', ({ region, entered }) => { this.visible = entered && region === 'chorus'; });\nEvents.emit('loud', 5)", "Events.on 'loud', ({ region, entered }) => @visible = entered and region is 'chorus'\nEvents.emit 'loud', 5"],
   ["Audio.play('sounds/coin.wav');\nAudio.play('coin.wav');\nAudio.play('res://sounds/coin.wav')", "Audio.play 'sounds/coin.wav'\nAudio.play 'coin.wav'\nAudio.play 'res://sounds/coin.wav'"],
 ]);
 
@@ -147,6 +150,8 @@ describeWrong('names that look wrong have a warning, and the one that was probab
   ["const options = { ease: 'quadOot', duration: 1 };\nthis.tween(this.position, { x: 1 }, options)", "options = { ease: 'quadOot', duration: 1 }\n@tween @position, { x: 1 }, options", 'options', /'quadOot'.* Did you mean 'quadOut'\?/],
   ["Audio.play('sounds/coim.wav')", "Audio.play 'sounds/coim.wav'", "'sounds/coim.wav'", /no file 'sounds\/coim\.wav'.* Did you mean 'sounds\/coin\.wav'\?/],
   ["Audio.play('coim')", "Audio.play 'coim'", "'coim'", /no file 'coim'.* Did you mean 'sounds\/coin\.wav'\?/],
+  ["Audio.play('sounds/music.ogg', { region: 'chrous' })", "Audio.play 'sounds/music.ogg', region: 'chrous'", 'region', /Did you mean 'chorus'\?/],
+  ["this.own(Audio.play('sounds/music.ogg')).goTo('vers')", "@own(Audio.play 'sounds/music.ogg').goTo 'vers'", "'vers'", /Did you mean 'verse'\?/],
   ["this.scene.find('Playr')", "@scene.find 'Playr'", "'Playr'", /No scene has a node 'Playr'\. Did you mean 'Player'\?/],
   ["this.find('Player/coins')", "@find 'Player/coins'", "'Player/coins'", /No scene has a node 'coins'\. Did you mean 'Coins'\?/],
   ["this.tween(this.scale, { x: 2 }, { reepat: 1 })", "@tween @scale, { x: 2 }, reepat: 1", 'reepat', /'reepat'.* Did you mean 'repeat'\?/],

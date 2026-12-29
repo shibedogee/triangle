@@ -257,7 +257,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
   const own = (def[name] ?? {}) as Readonly<Record<string, unknown>>;
   const from = (inherited[name] ?? {}) as Readonly<Record<string, unknown>>;
   const whole = { ...from, ...own };
-  const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : name === 'camera' ? undefined : (whole.texture as string | undefined);
+  const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : name === 'camera' ? undefined : name === 'audio' ? (whole.clip as string | undefined) : (whole.texture as string | undefined);
   const problem = troubleOf(id, name);
   const set = (key: string, value: unknown, drag: string | null): void => {
     // What a mesh is made from and the mesh change together.

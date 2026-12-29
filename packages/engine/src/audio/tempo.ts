@@ -1,5 +1,5 @@
 /** Counts the beats of a song whose tempo can change. */
-import type { ClipDef, TempoChange } from './types.ts';
+import type { ClipDef, RegionStart, TempoChange } from './types.ts';
 
 /** How fast a song is. */
 export interface Tempo {
@@ -22,6 +22,14 @@ export function tempoOf({ bpm, beatsPerBar, firstBeat, tempoChanges }: ClipDef):
     ...(firstBeat !== undefined && { firstBeat }),
     ...(tempoChanges !== undefined && { changes: tempoChanges }),
   };
+}
+
+/** Where to leave what plays, if it would be at a place now. Undefined is at once. The end is as far as it goes. */
+export function leaveAt(when: RegionStart, find: (when: 'beat' | 'bar') => TempoMap | null): ((place: number) => number) | undefined {
+  if (when === 'now') return undefined;
+  if (when === 'end') return () => Infinity;
+  const tempo = find(when);
+  return tempo === null ? undefined : (place) => tempo.timeOfNext(when, place);
 }
 
 /** A part of the song with one tempo. */

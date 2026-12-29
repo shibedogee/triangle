@@ -621,7 +621,7 @@ function partOf<K extends PartName>(node: SceneNode, name: K): Parts[K] {
   }
   throw new NameError(
     `"${node.name}" has no ${name}. Add one to the node in the scene, or check has('${name}') first`,
-    'part', name, [], node.name,
+    'part', name, [], { node: node.name },
   );
 }
 

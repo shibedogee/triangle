@@ -1,5 +1,5 @@
-import type { AudioSystem, PlayOptions, SyncedOptions, SyncedTrack, SyncedTracks, Voice } from '../audio/types.ts';
-import { type Tempo, TempoMap } from '../audio/tempo.ts';
+import type { AudioSystem, GoToOptions, PlayOptions, RegionEvent as Passed, RegionSpan, SyncedOptions, SyncedTrack, SyncedTracks, Voice } from '../audio/types.ts';
+import { leaveAt, type Tempo, TempoMap } from '../audio/tempo.ts';
 import { NameError } from '../errors.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
@@ -9,6 +9,9 @@ export interface SongOptions extends SyncedOptions {
   /** Default that of the first clip that has one in the project. */
   readonly tempo?: Tempo;
 }
+
+/** What the event of a region tells. */
+export interface RegionEvent extends Passed<Voice | Song> {}
 
 /** How to play a sound at a place of a song. */
 export type SongSoundOptions = Omit<PlayOptions, 'at' | 'delay' | 'when'>;
@@ -42,8 +45,8 @@ export class Song {
   readonly #beats = new Map<number, Signal<number>>();
   readonly #bars = new Signal<number>();
   readonly #cues = new Set<Cue>();
-  /** Beats before this place have been told. */
-  #told: number;
+  /** Beats that were heard before this moment have been told. */
+  #told = -Infinity;
   /** Counts how often it went to another place. */
   #jumps = 0;
 
@@ -51,7 +54,6 @@ export class Song {
     this.#audio = audio;
     this.#tracks = tracks;
     this.#tempo = tempo && new TempoMap(tempo);
-    this.#told = tracks.time;
   }
 
   get tracks(): readonly SyncedTrack[] {
@@ -91,7 +93,6 @@ export class Song {
 
   set time(time: number) {
     this.#tracks.time = time;
-    this.#told = this.#tracks.time;
     this.#jumps += 1;
     this.#moved();
   }
@@ -120,6 +121,16 @@ export class Song {
 
   set loop(loop: boolean) {
     this.#tracks.loop = loop;
+    this.#moved();
+  }
+
+  get region(): string | null {
+    return this.#tracks.region;
+  }
+
+  /** Goes on with another region of its clips. */
+  goTo(region: string | RegionSpan, { when = 'now', loop }: GoToOptions = {}): void {
+    this.#tracks.goTo(region, { ...(loop !== undefined && { loop }), leaveAt: leaveAt(when, () => this.#counted()) });
     this.#moved();
   }
 
@@ -197,16 +208,14 @@ export class Song {
   }
 
   #tellBeats(): void {
-    const { time, duration } = this;
-    const from = this.#told;
-    const isRound = this.loop && from - time > duration / 2;
+    const told = this.#told;
+    const { heard } = this.#audio;
     // The clock may be put back a little when the sound has stumbled. Nothing is told twice then.
-    if (time <= from && !isRound) return;
-    this.#told = time;
+    if (heard <= told) return;
+    this.#told = heard;
     if (this.#tempo === null) return;
     const jumps = this.#jumps;
-    const marks = isRound ? [...this.#marks(from, duration), ...this.#marks(0, time)] : this.#marks(from, time);
-    for (const { tell } of marks) {
+    for (const { tell } of this.#tracks.steps(told, heard).flatMap(({ from, to }) => this.#marks(from, to))) {
       tell();
       if (this.#jumps !== jumps) return;
     }
@@ -271,10 +280,18 @@ export class Song {
 /** The songs of one game. */
 export class SongList {
   readonly #songs = new Set<Song>();
+  readonly #byTracks = new WeakMap<object, Song>();
 
-  add(song: Song): Song {
+  /** `tracks` are those that the song plays. */
+  add(song: Song, tracks: SyncedTracks): Song {
     this.#songs.add(song);
+    this.#byTracks.set(tracks, song);
     return song;
+  }
+
+  /** What scripts know as the player of these tracks. A single sound is that itself. */
+  playerOf(sound: Voice | SyncedTracks): Voice | Song {
+    return this.#byTracks.get(sound) ?? (sound as Voice);
   }
 
   update(): void {

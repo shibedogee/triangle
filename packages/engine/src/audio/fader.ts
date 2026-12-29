@@ -27,10 +27,11 @@ export class Fader {
     return from + (this.#goal - from) * (Math.max(time - start, 0) / (end - start));
   }
 
-  fadeTo(goal: number, seconds = 0): void {
+  /** `at` is the moment in which it begins to change, if that is still to come. */
+  fadeTo(goal: number, seconds = 0, at = 0): void {
     const { gain, context } = this.node;
     const now = context.currentTime;
-    const start = now + SOON;
+    const start = Math.max(now + SOON, at);
     const end = start + Math.max(seconds, SMOOTH);
     const from = this.#at(start);
     gain.cancelScheduledValues(now);

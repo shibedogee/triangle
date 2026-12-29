@@ -3,10 +3,11 @@ import { effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { type BusDef, type ClipDef, EFFECT_SETTINGS, type EffectDef, type MasterDef, type TempoChange } from 'triangle/editor';
 import { addFiles, chooseFiles, listClip } from '../files.ts';
-import { beat, busesOf, closeSound, forgetLine, heard, holdLine, isOn, isOutdated, mixerOf, moveLine, placeOf, playClip, playing, tempoMapOf, toggleClip, whileOpen, withBeats } from '../play/clips.ts';
+import { beat, busesOf, closeSound, followRegion, forgetLine, heard, holdLine, isOn, isOutdated, mixerOf, moveLine, placeOf, playClip, playing, tempoMapOf, toggleClip, whileOpen, withBeats } from '../play/clips.ts';
 import { game } from '../play/play.ts';
 import { withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
+import { COLORS, colorOf, regionsIn, withRegions } from '../project/regions.ts';
 import { toWav } from '../project/wav.ts';
 import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
 import { Button, Check, NumberField, Row, Select, Split, useSize } from '../ui/controls.tsx';
@@ -16,11 +17,11 @@ import { rulerTimes } from '../ui/ruler.ts';
 import { press } from '../ui/ways.tsx';
 import { replaceFile } from '../remedies.ts';
 import { fileMenu } from './files.tsx';
+import { chosenOf, looping, mark, RegionLane, RegionSettings, useSound } from './regions.tsx';
 
 type EffectKind = EffectDef['kind'];
 const KINDS: Readonly<Record<EffectKind, string>> = { lowPass: 'Low-pass', highPass: 'High-pass', reverb: 'Reverb', delay: 'Delay', compressor: 'Compressor', limiter: 'Limiter' };
 const UNITS: Readonly<Record<string, string>> = { cutoff: 'Hz', time: 's', threshold: 'dB', ceiling: 'dB', ratio: ': 1' };
-const COLORS = ['#FFB224', '#B79CFF', '#4CC9F0', '#7BC96F', '#E97B5A', '#C9CEDA'];
 
 const chosenBus = signal('SFX');
 const soloed = signal<string | null>(null);
@@ -38,7 +39,9 @@ export function AudioSheet() {
       const now = playing.peek();
       if (now === null) return;
       setTimeout(() => {
-        if (playing.peek()?.voice === now.voice && isOutdated(now)) void playClip(now.path, true, placeOf(now.path));
+        if (playing.peek()?.voice !== now.voice) return;
+        if (isOutdated(now)) void playClip(now.path, now.voice.loop, placeOf(now.path), now.region?.name);
+        else followRegion(now);
       }, 250);
     });
     return () => { end(); closeSound(); };
@@ -70,7 +73,7 @@ export function AudioSheet() {
         <div class="scroll" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer) void addFiles([...event.dataTransfer.files]); }}>
           {clips.map((path) => (
             <div key={path} class={`item ${path === file ? 'selected' : ''} ${listed[path] === undefined ? 'off' : ''}`} role="button" tabIndex={0} title={listed[path] === undefined ? 'The project file doesn’t list this sound, so games can’t play it' : path} onClick={() => { chosenFile.value = path; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, path); }}>
-              <button type="button" class="caret" style="width: 16px" aria-label={`Play ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; void attempt('Could not play it', () => toggleClip(path)); }}><Icon name={isOn(path) ? 'pause' : 'play'} /></button>
+              <button type="button" class="caret" style="width: 16px" aria-label={`${isOn(path) ? 'Pause' : 'Play'} ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; void attempt('Could not play it', () => toggleClip(path, path === file && looping.peek())); }}><Icon name={isOn(path) ? 'pause' : 'play'} /></button>
               <span class="grow cut">{nameOf(path)}</span>{listed[path] === undefined ? <Button small flat onClick={(event) => { event.stopPropagation(); listClip(path); }}>Add</Button> : <span class="mut">{listed[path]!.bus ?? 'SFX'}</span>}
             </div>
           ))}
@@ -79,7 +82,7 @@ export function AudioSheet() {
       </div>
       <Split size={view.left} side="left" />
       <div class="main">
-        {file !== null && <Clip key={file} path={file} def={listed[file] ?? {}} />}
+        {file !== null && <Clip key={file} path={file} def={listed[file] ?? {}} onChange={setClip} />}
         <div class="tool"><Icon name="bus" /><b>Mixer</b><span class="grow" />
           <Button small icon="add" onClick={() => void askName('New bus', 'Name', 'Ambience', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : Object.hasOwn(buses, text.trim()) || text.trim() === 'Master' ? 'There is one with this name' : null)).then((name) => { if (name === null) return; setBus(name, {}, `Add ${name}`); chosenBus.value = name; })}>Bus</Button></div>
         <div style="flex: 1; overflow: auto; background: var(--app); padding: 14px; display: flex; gap: 10px; align-items: stretch; min-height: 300px">
@@ -97,6 +100,7 @@ export function AudioSheet() {
               <Row label="Bus"><Select label="Bus of the clip" value={listed[file]!.bus ?? 'SFX'} options={Object.keys(buses).filter((name) => name !== 'Master')} onChange={(name) => setClip(withKey(listed[file]!, 'bus', name === 'SFX' ? undefined : name))} /></Row>
               <Row label="Beats a minute" title="For music, so that it can change on a beat"><NumberField label="Beats per minute" step={1} min={1} placeholder="none" value={listed[file]!.bpm} onChange={(value, dragging) => setClip(withKey(value === null ? withKey(listed[file]!, 'tempoChanges', undefined) : listed[file]!, 'bpm', value ?? undefined), dragging ? 'bpm' : null)} /></Row>
               {listed[file]!.bpm !== undefined && <><Row label="Beats a bar"><NumberField label="Beats per bar" step={1} min={1} value={listed[file]!.beatsPerBar ?? 4} onChange={(value) => setClip(withKey(listed[file]!, 'beatsPerBar', value === null || value === 4 ? undefined : Math.round(value)))} /></Row><Row label="First beat"><NumberField label="First beat" unit="s" step={0.01} min={0} value={listed[file]!.firstBeat ?? 0} onChange={(value, dragging) => setClip(withKey(listed[file]!, 'firstBeat', value || undefined), dragging ? 'firstBeat' : null)} /></Row><TempoChanges def={listed[file]!} onChange={setClip} /></>}
+              <RegionSettings path={file} def={listed[file]!} onChange={setClip} />
             </>
           )}
           <div class="row mut" style="padding-top: 12px">Browsers allow no sound before the first click or key press. The game waits for it by itself.</div>
@@ -266,11 +270,10 @@ const CLICK = 3;
 /** Where keys move the line to, in parts of the clip. */
 const KEYS: Readonly<Record<string, number>> = { ArrowLeft: -0.01, ArrowRight: 0.01, PageDown: -0.1, PageUp: 0.1, Home: -1, End: 1 };
 
-function Clip({ path, def }: { path: string; def: ClipDef }) {
+function Clip({ path, def, onChange }: { path: string; def: ClipDef; onChange: (next: ClipDef, key?: string | null) => void }) {
   const [buffer, setBuffer] = useState<AudioBuffer | null>(null);
   const [failed, setFailed] = useState(false);
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
-  const [isLooping, setLooping] = useState(false);
   const [width, setWidth] = useState(0);
   const area = useSize(setWidth);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -286,7 +289,8 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
     new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.slice().buffer).then((next) => { if (!isOver) setBuffer(next); }, () => { if (!isOver) setFailed(true); });
     return () => { isOver = true; };
   }, [bytes]);
-  useEffect(() => () => drag.current?.letGo?.(false), []);
+  useEffect(() => () => { drag.current?.letGo?.(false); looping.value = false; }, []);
+  useSound(path, buffer);
   useEffect(() => {
     const element = canvas.current;
     if (element === null || buffer === null) return;
@@ -314,15 +318,24 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
       lines((def.tempoChanges ?? []).map((each) => each.time ?? map.timeOf(each.beat)), '#4CC9F0', 2);
     }
   });
+  const chosen = chosenOf(path, def);
+  const shown = chosen === null || buffer === null ? null : def.regions![chosen]!;
   const inside = (time: number): number => Math.min(Math.max(time, 0), duration);
   const place = (event: PointerEvent): number => { const { left, width } = area.current!.getBoundingClientRect(); return inside(((event.clientX - left) / width) * duration); };
-  const toggle = (): void => void attempt('Could not play it', () => toggleClip(path, isLooping));
-  const change = async (what: string, edit: (channels: Float32Array<ArrayBuffer>[]) => Float32Array<ArrayBuffer>[]): Promise<void> => {
+  const toggle = (): void => void attempt('Could not play it', () => toggleClip(path, looping.peek()));
+  const markRange = (): void => { mark({ path, def, onChange }, range!); setRange(null); };
+  /** `kept` is the part of the clip that is left. */
+  const change = async (what: string, edit: (channels: Float32Array<ArrayBuffer>[]) => Float32Array<ArrayBuffer>[], kept = { from: 0, to: duration }): Promise<void> => {
     const wav = path.replace(/\.\w+$/, '.wav');
     if (!(await confirm(`${what} ${nameOf(path)}?`, wav === path ? 'This writes the file anew. It can’t be undone.' : `The result is written to ${wav}, which is larger. ${nameOf(path)} stays as it is.`, what))) return;
     const channels = edit(Array.from({ length: buffer!.numberOfChannels }, (_, index) => buffer!.getChannelData(index).slice()));
     await open.write(wav, toWav(channels, buffer!.sampleRate));
     listClip(wav);
+    if (def.regions !== undefined) {
+      const { audio } = open.settings.value.peek();
+      const next = withRegions(audio!.clips![wav]!, regionsIn(def.regions, kept));
+      open.history.change(open.settings, `${what} ${nameOf(path)}`, { ...open.settings.value.peek(), audio: { ...audio, clips: { ...audio!.clips, [wav]: next } } });
+    }
     chosenFile.value = wav;
     setRange(null);
     forgetLine();
@@ -333,9 +346,9 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
         <b class="cut">{nameOf(path)}</b>{buffer && <><ClipTime path={path} duration={duration} /><span class="mono mut cut" style="flex: 0 1 auto">· {buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · {((bytes?.length ?? 0) / 1024).toFixed(0)} KB</span></>}
         <span class="grow" />
         {isOn(path) ? <Button small icon="pause" title="The line stays where it is (Space)" onClick={toggle}>Pause</Button> : <Button small kind="primary" icon="play" title="Plays from the line on (Space)" onClick={toggle}>Preview</Button>}
-        <Check value={isLooping} onChange={(next) => { setLooping(next); if (playing.peek()?.path === path) playing.peek()!.voice.loop = next; }}>Loop</Check>
+        <Check value={looping.value} onChange={(next) => { looping.value = next; if (playing.peek()?.path === path) playing.peek()!.voice.loop = next; }}>Loop</Check>
         {def.bpm !== undefined && <Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check>}
-        <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
+        <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))), range!)}>Trim to selection</Button>
         <Button small icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
       </div>
       {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound. <a onClick={() => void press(replaceFile(path))}>Choose another file…</a></div> : (
@@ -359,19 +372,26 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
             else if ((now.isPart ||= Math.abs(event.clientX - now.x) > CLICK)) setRange(at === now.at ? null : { from: Math.min(now.at, at), to: Math.max(now.at, at) });
           }}
           onPointerUp={() => { const now = drag.current; if (now !== null && now.letGo === null && !now.isPart) moveLine(path, now.at); }}
-          onLostPointerCapture={() => { drag.current?.letGo?.(isLooping || placeOf(path) < duration); drag.current = null; }}
+          onLostPointerCapture={() => { drag.current?.letGo?.(looping.peek() || placeOf(path) < duration); drag.current = null; }}
           onKeyDown={(event) => {
             const part = KEYS[event.key];
-            if (buffer === null || event.ctrlKey || event.metaKey || event.altKey || (event.key !== ' ' && part === undefined)) return;
+            const isMark = event.key.toLowerCase() === 'm' && range !== null;
+            if (buffer === null || event.ctrlKey || event.metaKey || event.altKey || (event.key !== ' ' && part === undefined && !isMark)) return;
             event.preventDefault();
             event.stopPropagation();
-            if (part === undefined) toggle();
+            if (isMark) markRange();
+            else if (part === undefined) toggle();
             else moveLine(path, inside(placeOf(path) + part * (event.shiftKey ? 10 : 1) * duration));
           }}
         >
           <div ref={area}>
             {buffer ? <ClipRuler path={path} duration={duration} width={width} /> : <div class="ruler" />}
-            <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} />
+            <RegionLane path={path} def={def} onChange={onChange} duration={duration} width={width} />
+            <div class="picture">
+              <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} />
+              {shown !== null && <span class="tint" style={`--of: ${colorOf(def.regions!, chosen!)}; left: ${(shown.from / duration) * 100}%; width: ${((shown.to - shown.from) / duration) * 100}%`} />}
+              {range !== null && <span class="pick" style={`left: clamp(62px, ${((range.from + range.to) / 2 / duration) * 100}%, calc(100% - 62px))`}><Button small kind="primary" icon="add" title="Gives this part a name, so that scripts can play it (M)" onPointerDown={(event) => event.stopPropagation()} onClick={markRange}>Mark region</Button></span>}
+            </div>
             {buffer && <ClipLine path={path} duration={duration} />}
           </div>
         </div>

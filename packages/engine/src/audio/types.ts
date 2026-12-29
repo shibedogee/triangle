@@ -1,10 +1,28 @@
 /** The contract between the sound and the rest of the engine. */
 import type { Vec2 } from '../math.ts';
+import type { Step } from './playhead.ts';
 
 /** Something in the world that a sound can follow. Nodes fit. */
 export interface SoundPlace {
   readonly alive: boolean;
   readonly worldPosition: Readonly<Vec2>;
+}
+
+/** A part of a clip, in seconds from its start. */
+export interface RegionSpan {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** When a sound goes to another region: at once, on its next beat or bar, or at the end of what it plays now. */
+export type RegionStart = 'now' | 'beat' | 'bar' | 'end';
+
+/** How to go to another region. */
+export interface GoToOptions {
+  /** Default `now`. For `beat` and `bar`, the clip needs a tempo. */
+  readonly when?: RegionStart;
+  /** Whether the region repeats. Default as before. */
+  readonly loop?: boolean;
 }
 
 /** How to play a sound. */
@@ -19,13 +37,15 @@ export interface PlayOptions {
   readonly pan?: number;
   /** Repeat until stopped. Default false. */
   readonly loop?: boolean;
+  /** Plays only this region of the clip, or this part of it. `loop` repeats it. */
+  readonly region?: string | RegionSpan;
   /** Seconds to go from silence to `volume`. Default 0. */
   readonly fadeIn?: number;
   /** Seconds to wait first. Default 0. */
   readonly delay?: number;
   /** The exact moment to start at, in seconds on the clock of `time`. If it is over, it starts at once. */
   readonly when?: number;
-  /** Seconds into the clip to start from. Default 0. */
+  /** Seconds into the clip to start from. Default 0, or where the region begins. */
   readonly from?: number;
   /** Changes volume and pitch by up to this much at random, so that steps don't sound the same. */
   readonly vary?: { readonly volume?: number; readonly pitch?: number };
@@ -51,6 +71,10 @@ export interface Voice {
   readonly time: number;
   /** Length of the clip in seconds. */
   readonly duration: number;
+  /** The region that it plays, or null if it plays all of the clip or a part without a name. */
+  readonly region: string | null;
+  /** Goes on with another region of the clip. */
+  goTo(region: string | RegionSpan, options?: GoToOptions): void;
   /** While true, it stands still. */
   paused: boolean;
   /** 0 to 1. */
@@ -91,11 +115,13 @@ export interface SyncedOptions {
   readonly speed?: number;
   /** Repeat until stopped. A shorter track waits for the longest one. Default false. */
   readonly loop?: boolean;
+  /** Plays only this region of the first clip that has it, or this part of the song. `loop` repeats it. */
+  readonly region?: string | RegionSpan;
   /** Seconds to go from silence to `volume`. Default 0. */
   readonly fadeIn?: number;
   /** Seconds of silence first, in which the time counts up to the start. Default 0. */
   readonly delay?: number;
-  /** Seconds into the song to start from. Default 0. */
+  /** Seconds into the song to start from. Default 0, or where the region begins. */
   readonly from?: number;
   /** Waits until `paused` is set to false. Default false. */
   readonly paused?: boolean;
@@ -114,6 +140,14 @@ export interface SyncedTrack {
   pan: number;
   /** Goes to another volume within this many seconds. */
   fadeTo(volume: number, seconds: number): void;
+}
+
+/** How tracks go to another region. */
+export interface LeaveOptions {
+  /** Default as before. */
+  readonly loop?: boolean;
+  /** Where to leave, if the song would be at a place now. Default at once. The end of what plays is as far as it goes. */
+  readonly leaveAt?: ((place: number) => number) | undefined;
 }
 
 /** Clips that play as one, to the exact sample. */
@@ -139,6 +173,29 @@ export interface SyncedTracks {
   placeAt(at: number): number;
   /** The moment in which it comes to a place, on the clock of the sound. Null if it doesn't for now. */
   whenAt(place: number): number | null;
+  /** The places that it goes through between two moments of the clock of the sound, in their order. */
+  steps(after: number, until: number): readonly Step[];
+  /** The region that is heard, or null if it plays everything or a part without a name. */
+  readonly region: string | null;
+  /** Goes on with another region of its clips. */
+  goTo(region: string | RegionSpan, options?: LeaveOptions): void;
+}
+
+/** What the event of a region tells: that a sound has come into the region, or has left it. */
+export interface RegionEvent<Sound> {
+  /** The name of the region. */
+  readonly region: string;
+  /** The clip that has it. */
+  readonly clip: string;
+  /** True when the sound comes into the region, false when it leaves it or ends. */
+  readonly entered: boolean;
+  /** What plays the clip. */
+  readonly sound: Sound;
+}
+
+/** The same with the name of the event. */
+export interface RegionPassed extends RegionEvent<Voice | SyncedTracks> {
+  readonly event: string;
 }
 
 /** An effect on a bus. Its settings can be changed at any time. */
@@ -208,6 +265,8 @@ export interface MusicOptions {
   readonly volume?: number;
   /** Default true. */
   readonly loop?: boolean;
+  /** Plays only this region of the clip, or this part of it. */
+  readonly region?: string | RegionSpan;
   /**
    * When to change: at once, or on the next beat or bar of the old music, whose `bpm` has to be in
    * the project. Default `now`.
@@ -265,6 +324,10 @@ export interface AudioSystem extends AudioPlayer {
   beginFrame(ms: number): void;
   /** The moment, on the clock of the sound, that the player hears at a time of `performance.now()`. */
   heardAt(ms: number): number;
+  /** The one that is heard in this frame. */
+  readonly heard: number;
+  /** The regions with an event that the player has heard begin or end since the last call, in their order. */
+  passed(): readonly RegionPassed[];
   /** Call once per frame. `camera` is where the world is heard from, unless there is a listener. */
   update(camera: Readonly<Vec2>): void;
   /** Holds everything where it is until `resume`. */
@@ -316,6 +379,14 @@ export type TempoChange = (
   readonly beatsPerBar?: number;
 };
 
+/** A part of a clip that has a name. */
+export interface RegionDef extends RegionSpan {
+  /** What it is called in `Events` when a sound comes into it or leaves it. */
+  readonly event?: string;
+  /** For the editor, such as "#FFB224". */
+  readonly color?: string;
+}
+
 export interface ClipDef {
   /** The bus that it plays on. Default "SFX". */
   readonly bus?: string;
@@ -327,6 +398,8 @@ export interface ClipDef {
   readonly firstBeat?: number;
   /** Where the music gets faster or slower, in the order of the clip. */
   readonly tempoChanges?: readonly TempoChange[];
+  /** Parts of the clip by name. They can overlap. */
+  readonly regions?: Readonly<Record<string, RegionDef>>;
 }
 
 export interface MixerDef {

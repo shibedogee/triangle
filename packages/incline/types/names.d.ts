@@ -47,6 +47,8 @@ export type LayerName = Known<'layers'>;
 export type CategoryName = Known<'categories'>;
 /** A bus of the audio mixer. */
 export type BusName = Known<'buses'>;
+/** A region of a sound from the Audio sheet. */
+export type RegionName = Known<'regions'>;
 /** A tag. Scripts can also use tags that the project settings don't list. */
 export type TagName = Suggested<'tags'>;
 /**

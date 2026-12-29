@@ -3,7 +3,7 @@
 /** What a name should have stood for. */
 export type Named =
   | 'key' | 'value' | 'field' | 'action' | 'animation' | 'bus' | 'camera' | 'class' | 'easing' | 'effect'
-  | 'file' | 'layer' | 'node' | 'part' | 'setting' | 'slice' | 'state' | 'terrain' | 'track';
+  | 'file' | 'layer' | 'node' | 'part' | 'region' | 'setting' | 'slice' | 'state' | 'terrain' | 'track';
 
 /** A name that stands for nothing, and those that would have. With it, a tool can offer the one that was meant. */
 export interface Unknown {
@@ -12,15 +12,17 @@ export interface Unknown {
   readonly known: readonly string[];
   /** The node that should have it, for its parts. */
   readonly node?: string;
+  /** The file that should have it, for the regions of a clip. */
+  readonly file?: string;
 }
 
 /** Thrown for a name that a script or a file uses and that nothing has. */
 export class NameError extends Error {
   readonly unknown: Unknown;
 
-  constructor(message: string, kind: Named, name: string, known: Iterable<string>, node?: string) {
+  constructor(message: string, kind: Named, name: string, known: Iterable<string>, owner: Pick<Unknown, 'node' | 'file'> = {}) {
     super(message);
-    this.unknown = { kind, name, known: [...known], ...(node !== undefined && { node }) };
+    this.unknown = { kind, name, known: [...known], ...owner };
   }
 }
 

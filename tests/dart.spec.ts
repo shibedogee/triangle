@@ -4,6 +4,7 @@ import { expect, type Page, test } from '@playwright/test';
 import type { Game } from '../packages/engine/src/runtime/game.ts';
 import type { Node2D } from '../packages/engine/src/runtime/node.ts';
 import { zip } from '../packages/export/src/zip.ts';
+import { toWav } from '../packages/editor/src/project/wav.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 
 let editor: BuiltEditor;
@@ -21,11 +22,12 @@ test.afterEach(() => expect(problems).toEqual([]));
 const bytes = (value: object | string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(typeof value === 'string' ? value : JSON.stringify(value));
 
 /** Opens a project whose nodes each have one of the scripts. */
-async function open(page: Page, scripts: Readonly<Record<string, string>>, nodes: readonly object[]): Promise<void> {
+async function open(page: Page, scripts: Readonly<Record<string, string>>, nodes: readonly object[], settings: object = {}, files: Readonly<Record<string, Uint8Array<ArrayBuffer>>> = {}): Promise<void> {
   const project = await zip(new Map(Object.entries({
-    'project.triangle': bytes({ format: 1, name: 'Dart', version: '1.0', startScene: 'main.scene', display: { width: 1280, height: 720 }, rendering: { renderer: 'webgl2' } }),
+    'project.triangle': bytes({ format: 1, name: 'Dart', version: '1.0', startScene: 'main.scene', display: { width: 1280, height: 720 }, rendering: { renderer: 'webgl2' }, ...settings }),
     'main.scene': bytes({ format: 1, name: 'Main', nodes: [{ name: 'MainCamera', camera: {} }, ...nodes] }),
     ...Object.fromEntries(Object.entries(scripts).map(([path, text]) => [`scripts/${path}`, bytes(text)])),
+    ...files,
   })));
   await page.goto(address);
   const chooser = page.waitForEvent('filechooser');
@@ -139,6 +141,26 @@ test('the page that the editor exports runs its scripts in Dart, and has the lic
   expect(failures).toEqual([]);
 });
 
+test('sounds are played by their regions in all four languages, and the event of a region is heard', async ({ page }) => {
+  const sample = (ending: string): Promise<string> => readFile(new URL(`../packages/incline/samples/music.${ending}`, import.meta.url), 'utf8');
+  const typed = await sample('ts');
+  const scripts = { 'a.ts': typed, 'b.js': typed.replace('private music!: Voice', 'music = null').replace('override ', '').replace(')!.', ').'), 'c.coffee': await sample('coffee'), 'd.dart': await sample('dart') };
+  const audio = { clips: { 'theme.wav': { bpm: 240, regions: { calm: { from: 0, to: 1 }, fight: { from: 1, to: 2 }, drums: { from: 1, to: 2, event: 'drums' }, fanfare: { from: 2, to: 2.5 } } } } };
+  const theme = toWav([Float32Array.from({ length: 48_000 * 3 }, (_, index) => 0.1 * Math.sin(index / 20))], 48_000);
+  const names = Object.keys(scripts).map((path) => path.split('.')[1]!);
+  await open(page, Object.fromEntries(Object.entries(scripts).map(([path, text]) => [path, text.replace('theme.ogg', 'theme.wav')])),
+    Object.keys(scripts).map((path, index) => ({ name: names[index], script: { file: `scripts/${path}` }, children: [{ name: 'Lights', visible: false }] })), { audio }, { 'theme.wav': theme });
+  await play(page);
+  // What was called happens at the next bar, or at the end of a region.
+  const heard = (): Promise<string> => run(page, `${JSON.stringify(names)}.map((name) => scene.find(name)).map((node) => [node.music.playing && node.music.region, node.find('Lights').visible].join()).join(' ')`);
+  const all = (text: string): string => JSON.stringify(names.map(() => text).join(' '));
+  await expect(async () => expect(await heard()).toBe(all('calm,false'))).toPass({ timeout: 5000 });
+  await run(page, `${JSON.stringify(names)}.map((name) => scene.find(name).fight()).length`);
+  await expect(async () => expect(await heard()).toBe(all('fight,true'))).toPass({ timeout: 5000 });
+  await run(page, `${JSON.stringify(names)}.map((name) => scene.find(name).win()).length`);
+  await expect(async () => expect(await heard()).toBe(all('false,false'))).toPass({ timeout: 5000 });
+});
+
 test('mistakes in Dart are shown at their place, before and while the game runs', async ({ page }) => {
   await open(page, { 'orbit.dart': ORBIT.replace('rotation +=', "if (hits == 9) throw StateError('Too much');\n    rotation +="), 'right.dart': 'class Right extends Node2D {\n  @override\n  void onReady() {\n    ;\n  }\n}\n' }, [node('Moon', 'orbit.dart')]);
   await play(page);
@@ -172,7 +194,8 @@ test('mistakes in Dart are shown at their place, before and while the game runs'
 });
 
 test('the script editor knows Dart', async ({ page }) => {
-  await open(page, { 'orbit.dart': ORBIT, 'hunter.ts': HUNTER, 'comet.ts': 'export class Comet extends Node2D {\n  /** How long its tail is. */\n  tail = 1;\n}\n' }, [node('Moon', 'orbit.dart'), node('Hunter', 'hunter.ts')]);
+  await open(page, { 'orbit.dart': ORBIT, 'hunter.ts': HUNTER, 'comet.ts': 'export class Comet extends Node2D {\n  /** How long its tail is. */\n  tail = 1;\n}\n' }, [node('Moon', 'orbit.dart'), node('Hunter', 'hunter.ts')],
+    { audio: { clips: { 'a.ogg': { regions: { verse: { from: 0, to: 4 }, chorus: { from: 4, to: 8 } } } } } }, { 'a.ogg': new Uint8Array(1) });
   await tab(page, 'Script');
   await file(page, 'orbit.dart');
   // Colors: of the grammar first, then those of Incline's names.
@@ -201,7 +224,23 @@ test('the script editor knows Dart', async ({ page }) => {
   await page.keyboard.press('Escape');
   await cursorAfter(page, "find('", '');
   await page.keyboard.type('Moon');
-  await cursorAfter(page, "find('Moon')", ';\n    speed  =');
+  // Also in what a call can be told by name.
+  await cursorAfter(page, "find('Moon')", ";\n    final song = Audio.play('a.ogg', loop: true, region: );");
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type("'");
+  await expect(list.getByRole('option')).toHaveText([/chorus/, /verse/]);
+  await page.keyboard.type('v');
+  await expect(list.getByRole('option')).toHaveText([/verse/]);
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => code(page)).toContain("region: 'verse');");
+  await cursorAfter(page, "region: 'verse');", '\n    song.goTo()');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.type("'c");
+  await expect(list.getByRole('option')).toHaveText([/chorus/]);
+  await page.keyboard.press('Escape');
+  await cursorAfter(page, "song.goTo('c')", ';\n    speed  =');
   // A class in another language comes with its import, and with its own members.
   await page.keyboard.type('Come');
   await list.getByRole('option').filter({ hasText: 'Comet' }).first().click();

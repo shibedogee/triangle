@@ -130,7 +130,11 @@ abstract class SceneNode extends Scripted {
 
   _SceneNodeJs get _sceneNode => _SceneNodeJs._(js);
 
-  /// Called once, when all nodes of the scene exist. Nodes below this one come first.
+  /// Called once, when all nodes of the scene exist. Nodes below this one come first. What the scene
+  /// uses is loaded by then, so `await Assets.load(…)` is only for files that a script picks itself.
+  ///
+  /// It can be `async`, as all hooks can, but the game doesn't wait for it: `onUpdate` begins with the
+  /// next frame, also while `onReady` still waits for something.
   void onReady() => inherited('onReady');
 
   /// Called before each picture. `dt` is the time since the last one, in seconds.
@@ -4636,6 +4640,23 @@ extension type Agent._(JSObject _) implements JSObject {
   external JSFunction _onArrive(JSFunction listener);
 }
 
+/// A part of a clip without a name, in seconds from the start of the clip.
+extension type RegionSpan._(JSObject _) implements JSObject {
+  /// Makes one.
+  factory RegionSpan({required num from, required num to}) {
+    final it = JSObject();
+    it['from'] = from.toJS;
+    it['to'] = to.toJS;
+    return RegionSpan._(it);
+  }
+
+  /// Where it begins.
+  external double get from;
+
+  /// Where it ends.
+  external double get to;
+}
+
 /// A sound that is playing.
 extension type Voice._(JSObject _) implements JSObject {
   /// The clip that it plays.
@@ -4652,6 +4673,21 @@ extension type Voice._(JSObject _) implements JSObject {
 
   /// Length of the clip in seconds.
   external double get duration;
+
+  /// The region that is heard, or null if all of the clip plays, or a part without a name.
+  external String? get region;
+
+  /// Goes on with another region of the clip, or a part such as `{ from: 2, to: 3.5 }`. That works for clips that have
+  /// regions, and for sounds that were started with one.
+  ///
+  /// - [when]: Default `now`. For `beat` and `bar`, the clip needs a tempo in the Audio sheet.
+  /// - [loop]: Whether the new region repeats. Default as the sound did before.
+  void goTo(Object? region, {RegionStart? when, bool? loop}) {
+    final it = JSObject();
+    if (when != null) it['when'] = when.name.toJS;
+    if (loop != null) it['loop'] = loop.toJS;
+    _goTo(toAny(region), it);
+  }
 
   /// While true, it stands still.
   external bool get paused;
@@ -4678,6 +4714,8 @@ extension type Voice._(JSObject _) implements JSObject {
   /// Done when it ends or is stopped.
   Future<void> get finished => _finished.toDart;
 
+  @JS('goTo')
+  external void _goTo(JSAny? region, [JSObject settings]);
   @JS('finished')
   external JSPromise get _finished;
 }
@@ -4921,6 +4959,20 @@ extension type Song._(JSObject _) implements JSObject {
   external bool get loop;
   external set loop(bool value);
 
+  /// The region that is heard, or null if all of the song plays, or a part without a name.
+  external String? get region;
+
+  /// Goes on with another region of its clips, or a part such as `{ from: 2, to: 30 }`. All tracks go along.
+  ///
+  /// - [when]: Default `now`. For `beat` and `bar`, the clip needs a tempo in the Audio sheet.
+  /// - [loop]: Whether the new region repeats. Default as the sound did before.
+  void goTo(Object? region, {RegionStart? when, bool? loop}) {
+    final it = JSObject();
+    if (when != null) it['when'] = when.name.toJS;
+    if (loop != null) it['loop'] = loop.toJS;
+    _goTo(toAny(region), it);
+  }
+
   /// 0 to 1, for all tracks.
   external double get volume;
   external set volume(num value);
@@ -4979,6 +5031,8 @@ extension type Song._(JSObject _) implements JSObject {
   external JSPromise get _loaded;
   @JS('finished')
   external JSPromise get _finished;
+  @JS('goTo')
+  external void _goTo(JSAny? region, [JSObject settings]);
   @JS('onBeat')
   external JSFunction _onBeat(JSFunction listener, [num every]);
   @JS('onBar')
@@ -5001,22 +5055,24 @@ extension type AudioApi._(JSObject _) implements JSObject {
   /// - [pitch]: 2 is an octave higher and twice as fast. Default 1.
   /// - [pan]: -1 is left, 1 is right. Default 0. It isn't used together with `at`.
   /// - [loop]: Repeat until stopped. Default false.
+  /// - [region]: Plays only this region of the clip, or a part such as `{ from: 2, to: 3.5 }`. `loop` repeats just that.
   /// - [fadeIn]: Seconds to go from silence to `volume`. Default 0.
   /// - [delay]: Seconds to wait first. Default 0.
   /// - [when]: The exact moment to start at, in seconds as `Audio.time` counts them, such as `Audio.time + 0.5`. If it is over, the sound starts at once. For a place in a song there is `song.playAt`.
-  /// - [from]: Seconds into the clip to start from. Default 0.
+  /// - [from]: Seconds into the clip to start from. Default 0, or where the region begins.
   /// - [vary]: Changes volume and pitch by up to this much at random, so that steps don't sound the same.
   /// - [priority]: When a bus is full, higher ones push out lower ones, and the oldest of equal ones. Default 0.
   /// - [at]: Plays it at a place in the world, or at a node and follows it. Far away it is quieter.
   /// - [minDistance]: Up to this many meters away it has its full volume. Default 2.
   /// - [maxDistance]: From this many meters on it can't be heard. Default 20.
-  Voice play(String clip, {String? bus, num? volume, num? pitch, num? pan, bool? loop, num? fadeIn, num? delay, num? when, num? from, Vary? vary, num? priority, Object? at, num? minDistance, num? maxDistance}) {
+  Voice play(String clip, {String? bus, num? volume, num? pitch, num? pan, bool? loop, Object? region, num? fadeIn, num? delay, num? when, num? from, Vary? vary, num? priority, Object? at, num? minDistance, num? maxDistance}) {
     final it = JSObject();
     if (bus != null) it['bus'] = bus.toJS;
     if (volume != null) it['volume'] = volume.toJS;
     if (pitch != null) it['pitch'] = pitch.toJS;
     if (pan != null) it['pan'] = pan.toJS;
     if (loop != null) it['loop'] = loop.toJS;
+    if (region != null) it['region'] = toAny(region);
     if (fadeIn != null) it['fadeIn'] = fadeIn.toJS;
     if (delay != null) it['delay'] = delay.toJS;
     if (when != null) it['when'] = when.toJS;
@@ -5037,12 +5093,14 @@ extension type AudioApi._(JSObject _) implements JSObject {
   /// - [fade]: Seconds in which the old music fades out and the new one in. Default 1.
   /// - [volume]: 0 to 1. Default 1.
   /// - [loop]: Default true.
+  /// - [region]: Plays only this region of the clip, or a part such as `{ from: 2, to: 30 }`.
   /// - [when]: When to change: at once, or on the next beat or bar of the old music. For that, the project says how fast that music is: `"bpm": 120` at its clip. Default `now`.
-  Voice? playMusic(String? clip, {num? fade, num? volume, bool? loop, MusicStart? when}) {
+  Voice? playMusic(String? clip, {num? fade, num? volume, bool? loop, Object? region, MusicStart? when}) {
     final it = JSObject();
     if (fade != null) it['fade'] = fade.toJS;
     if (volume != null) it['volume'] = volume.toJS;
     if (loop != null) it['loop'] = loop.toJS;
+    if (region != null) it['region'] = toAny(region);
     if (when != null) it['when'] = when.name.toJS;
     return _playMusic(clip, it);
   }
@@ -5054,17 +5112,19 @@ extension type AudioApi._(JSObject _) implements JSObject {
   /// - [volume]: 0 to 1. Default 1.
   /// - [speed]: 2 is twice as fast and an octave higher. From 0.1 to 8. Default 1.
   /// - [loop]: Repeat until stopped. A shorter track waits for the longest one. Default false.
+  /// - [region]: Plays only this region, or a part such as `{ from: 2, to: 30 }`. `loop` repeats just that. The first of the clips that has a region of this name says where it is, and all tracks go along.
   /// - [fadeIn]: Seconds to go from silence to `volume`. Default 0.
   /// - [delay]: Seconds of silence first, in which `time` counts up to 0. For a "3, 2, 1". Default 0.
-  /// - [from]: Seconds into the song to start from. Default 0.
+  /// - [from]: Seconds into the song to start from. Default 0, or where the region begins.
   /// - [paused]: Waits until `paused` is set to false. Default false.
   /// - [tempo]: Default the one that the project gives the first clip that has one.
-  Song playSynced(List<Object> tracks, {String? bus, num? volume, num? speed, bool? loop, num? fadeIn, num? delay, num? from, bool? paused, Tempo? tempo}) {
+  Song playSynced(List<Object> tracks, {String? bus, num? volume, num? speed, bool? loop, Object? region, num? fadeIn, num? delay, num? from, bool? paused, Tempo? tempo}) {
     final it = JSObject();
     if (bus != null) it['bus'] = bus.toJS;
     if (volume != null) it['volume'] = volume.toJS;
     if (speed != null) it['speed'] = speed.toJS;
     if (loop != null) it['loop'] = loop.toJS;
+    if (region != null) it['region'] = toAny(region);
     if (fadeIn != null) it['fadeIn'] = fadeIn.toJS;
     if (delay != null) it['delay'] = delay.toJS;
     if (from != null) it['from'] = from.toJS;
@@ -5133,6 +5193,7 @@ final class AudioEmitterDef extends PartDef<AudioEmitter> {
   /// What the sound at a node is made from.
   ///
   /// - [clip]: The sound.
+  /// - [region]: Plays only this region of it.
   /// - [bus]: Default the one that the project gives the clip, or else "SFX".
   /// - [volume]: 0 to 1. Default 1.
   /// - [pitch]: Default 1.
@@ -5141,9 +5202,10 @@ final class AudioEmitterDef extends PartDef<AudioEmitter> {
   /// - [spatial]: Gets quieter with distance. Default true.
   /// - [minDistance]: Up to this many meters away it has its full volume. Default 2.
   /// - [maxDistance]: From this many meters on it can't be heard. Default 20.
-  AudioEmitterDef({required String clip, String? bus, num? volume, num? pitch, bool? loop, bool? autoplay, bool? spatial, num? minDistance, num? maxDistance}) : super(ComponentName.audio, JSObject()) {
+  AudioEmitterDef({required String clip, String? region, String? bus, num? volume, num? pitch, bool? loop, bool? autoplay, bool? spatial, num? minDistance, num? maxDistance}) : super(ComponentName.audio, JSObject()) {
     final it = js;
     it['clip'] = clip.toJS;
+    if (region != null) it['region'] = region.toJS;
     if (bus != null) it['bus'] = bus.toJS;
     if (volume != null) it['volume'] = volume.toJS;
     if (pitch != null) it['pitch'] = pitch.toJS;
@@ -5160,6 +5222,10 @@ extension type AudioEmitter._(JSObject _) implements JSObject {
   /// What the next `play()` plays.
   external String get clip;
   external set clip(String value);
+
+  /// Which region of it the next `play()` plays. Null is all of the clip.
+  external String? get region;
+  external set region(String? value);
 
   /// 0 to 1.
   external double get volume;
@@ -6805,6 +6871,10 @@ enum ParticleSpace { world, node }
 
 /// The words for `pointerKind`.
 enum PointerKind { mouse, touch, pen }
+
+/// When a sound goes to another region: at once, on its next beat or bar, or at the end of the region that plays now. The end
+/// joins the two to the sample, so nothing is heard of it.
+enum RegionStart { now, beat, bar, end }
 
 /// The words for `screenOrientation`.
 enum ScreenOrientation { landscape, portrait }

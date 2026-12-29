@@ -134,7 +134,7 @@ export interface FieldProps {
   /** What a prefab says, or else the engine. */
   readonly first?: unknown;
   readonly onChange: SetValue;
-  /** The image that parts, animations and edges are about. */
+  /** The image that parts, animations and edges are about, or the sound that has the regions. */
   readonly sheet?: string | undefined;
   /** What stands behind the field, such as the button for a key of the timeline. */
   readonly mark?: ComponentChildren;
@@ -225,6 +225,11 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
       </div>);
     }
     case 'bus': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional([...new Set(['Music', 'SFX', ...Object.keys(project.value!.settings.value.value.audio?.buses ?? {})])], 'as the clip')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
+    case 'region': {
+      const known = Object.keys(project.value!.settings.value.value.audio?.clips?.[sheet ?? '']?.regions ?? {});
+      const name = shown as string | undefined;
+      return row(<Select label={label} value={name ?? ''} options={[...optional(known, 'all of it'), ...(name === undefined || known.includes(name) ? [] : [{ value: name, label: `${name} (not there)` }])]} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
+    }
     case 'animation': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional(Object.keys(sheetOf(sheet).animations ?? {}), 'none')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'slice': {
       const slices = Object.keys(sheetOf(sheet).slices ?? {});

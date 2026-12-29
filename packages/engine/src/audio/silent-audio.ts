@@ -1,5 +1,6 @@
 import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
 import { CEILING } from './effects.ts';
+import { findRegion } from './regions.ts';
 import type { AudioSystem, Bus, BusDef, MasterBus, MixerDef, MusicOptions, PlayOptions, SoundPlace, SyncedOptions, SyncedTrackDef, SyncedTracks, Voice } from './types.ts';
 import { PlayingVoice } from './voice.ts';
 
@@ -11,6 +12,7 @@ export class SilentAudio implements AudioSystem {
   listener: SoundPlace | null = null;
   readonly time = 0;
   readonly latency = 0;
+  readonly heard = 0;
   offset = 0;
   readonly #mixer: MixerDef;
   readonly #buses: ReadonlyMap<string, Bus>;
@@ -28,16 +30,15 @@ export class SilentAudio implements AudioSystem {
   }
 
   play(clip: string, options: PlayOptions = {}): Voice {
-    const { loop = false, volume = 1, pitch = 1, pan = 0 } = options;
+    const { volume = 1, pitch = 1, pan = 0, priority = 0, region } = options;
+    if (region !== undefined) findRegion(region, [clip], this.#mixer);
     return new PlayingVoice({
-      ...{ clip, loop, volume, pitch },
+      ...{ clip, volume, pitch, priority },
       bus: this.bus(options.bus ?? this.#mixer.clips[clip]?.bus ?? 'SFX'),
       duration: 0,
       source: null,
       reach: null,
       heard: { gain: 1, pan },
-      from: 0,
-      startsAt: 0,
       fadedAt: 0,
       now: () => 0,
     });
@@ -47,8 +48,8 @@ export class SilentAudio implements AudioSystem {
     this.play(clip);
   }
 
-  playMusic(clip: string | null, { volume = 1 }: MusicOptions = {}): Voice | null {
-    return clip === null ? null : this.play(clip, { bus: 'Music', volume });
+  playMusic(clip: string | null, { volume = 1, region }: MusicOptions = {}): Voice | null {
+    return clip === null ? null : this.play(clip, { bus: 'Music', volume, ...(region !== undefined && { region }) });
   }
 
   /** A song that is over at once, as every sound here is. */
@@ -65,6 +66,10 @@ export class SilentAudio implements AudioSystem {
 
   heardAt(): number {
     return 0;
+  }
+
+  passed(): readonly [] {
+    return [];
   }
 
   beginFrame(): void {}
@@ -93,6 +98,9 @@ function silentTracks(tracks: SyncedTracks['tracks'], { paused = false, speed = 
     stop: () => {},
     placeAt: () => song.time,
     whenAt: () => null,
+    steps: () => [],
+    region: null,
+    goTo: () => {},
   };
   return song;
 }

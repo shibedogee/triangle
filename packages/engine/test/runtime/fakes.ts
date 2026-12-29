@@ -1,5 +1,7 @@
 import { MixerBus, MixerMaster } from '../../src/audio/bus.ts';
-import type { AudioSystem, Bus, PlayOptions, SoundPlace, SyncedOptions, SyncedTrackDef, SyncedTracks, Voice } from '../../src/audio/types.ts';
+import { Playhead, type Section, type Step } from '../../src/audio/playhead.ts';
+import { findRegion } from '../../src/audio/regions.ts';
+import type { AudioSystem, Bus, LeaveOptions, MixerDef, PlayOptions, RegionPassed, RegionSpan, SoundPlace, SyncedOptions, SyncedTrackDef, SyncedTracks, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
   CameraView,
@@ -298,21 +300,23 @@ export class FakeTracks implements SyncedTracks {
   readonly loaded = Promise.resolve();
   readonly finished = Promise.resolve();
   readonly #audio: FakeAudio;
-  duration = 8;
+  readonly #head = new Playhead();
+  readonly duration = 8;
   playing = true;
-  paused = false;
   speed = 1;
-  loop: boolean;
   volume = 1;
-  /** Place minus time of the sound that is heard. */
-  #lead = 0;
+  #paused = false;
 
   constructor(audio: FakeAudio, tracks: SyncedTracks['tracks'], options: SyncedOptions) {
     this.#audio = audio;
     this.tracks = tracks;
     this.options = options;
-    this.loop = options.loop ?? false;
-    this.time = -(options.delay ?? 0);
+    const section = this.#find(options.region ?? { from: 0, to: this.duration });
+    this.#head.jump(audio.heard, 1, { place: section.from - (options.delay ?? 0), section, repeats: options.loop ?? false, first: section.from });
+  }
+
+  #find(region: string | RegionSpan): Section {
+    return findRegion(region, this.tracks.map(({ clip }) => clip), { clips: this.#audio.clips, buses: {} });
   }
 
   get time(): number {
@@ -320,17 +324,47 @@ export class FakeTracks implements SyncedTracks {
   }
 
   set time(time: number) {
-    this.#lead = time - this.#audio.heard;
+    this.#head.jump(this.#audio.heard, this.#paused ? 0 : 1, { ...this.#head.stateAt(this.#audio.heard), place: time });
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  set paused(paused: boolean) {
+    this.#paused = paused;
+    this.time = this.time;
+  }
+
+  get loop(): boolean {
+    return this.#head.stateAt(this.#audio.heard).repeats;
+  }
+
+  set loop(loop: boolean) {
+    this.#head.change(this.#audio.heard, { repeats: loop });
+  }
+
+  get region(): string | null {
+    return this.#head.stateAt(this.#audio.heard).section.name;
+  }
+
+  /** At once, or at the end of what plays now. */
+  goTo(region: string | RegionSpan, { loop = this.loop, leaveAt }: LeaveOptions = {}): void {
+    const { place, section } = this.#head.stateAt(this.#audio.heard);
+    const leave = leaveAt === undefined ? place : Math.min(leaveAt(place), section.to);
+    this.#head.goTo(this.#audio.heard + leave - place, this.#find(region), loop);
+  }
+
+  steps(after: number, until: number): readonly Step[] {
+    return this.#head.steps(after, until);
   }
 
   placeAt(at: number): number {
-    const place = at + this.#lead;
-    return this.loop && place >= this.duration ? place % this.duration : Math.min(place, this.duration);
+    return this.#head.at(at);
   }
 
   whenAt(place: number): number | null {
-    const when = place - this.#lead;
-    return this.paused || when < this.#audio.time ? null : when;
+    return this.#head.whenAt(place, this.#audio.time);
   }
 
   fadeTo(volume: number): void {
@@ -353,6 +387,10 @@ export class FakeAudio implements AudioSystem {
   ear = { x: NaN, y: NaN };
   readonly voices: FakeVoice[] = [];
   readonly songs: FakeTracks[] = [];
+  /** The clips of the project, for tests that name regions. */
+  clips: MixerDef['clips'] = {};
+  /** What the next frame hears of regions with events. */
+  passing: RegionPassed[] = [];
   readonly latency = 1;
   offset = 0;
   /** The moment that is heard now, on the clock of the sound. */
@@ -378,6 +416,8 @@ export class FakeAudio implements AudioSystem {
       ...{ clip, options },
       bus: this.bus(options.bus ?? 'SFX'),
       ...{ playing: true, paused: false, time: 0, duration: 1 },
+      region: typeof options.region === 'string' ? options.region : null,
+      goTo: () => {},
       ...{ volume: options.volume ?? 1, pitch: options.pitch ?? 1, pan: 0 },
       finished: Promise.resolve(),
       fadeTo: () => {},
@@ -400,6 +440,10 @@ export class FakeAudio implements AudioSystem {
 
   beginFrame(ms: number): void {
     this.frame = ms;
+  }
+
+  passed(): readonly RegionPassed[] {
+    return this.passing.splice(0);
   }
 
   playSynced(tracks: readonly (string | SyncedTrackDef)[], options: SyncedOptions = {}): SyncedTracks {

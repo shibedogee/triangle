@@ -1,7 +1,47 @@
-import type { AssetPath, BusName } from './names.js';
+import type { AssetPath, BusName, RegionName } from './names.js';
 import type { Node2D } from './node.js';
 import type { Point } from './math.js';
 import type { Unsubscribe } from './events.js';
+
+/** A part of a clip without a name, in seconds from the start of the clip. */
+export interface RegionSpan {
+  /** Where it begins. */
+  readonly from: number;
+  /** Where it ends. */
+  readonly to: number;
+}
+
+/**
+ * When a sound goes to another region: at once, on its next beat or bar, or at the end of the region that plays now. The end
+ * joins the two to the sample, so nothing is heard of it.
+ */
+export type RegionStart = 'now' | 'beat' | 'bar' | 'end';
+
+/** How to go to another region. */
+export interface GoToOptions {
+  /** Default `now`. For `beat` and `bar`, the clip needs a tempo in the Audio sheet. */
+  readonly when?: RegionStart;
+  /** Whether the new region repeats. Default as the sound did before. */
+  readonly loop?: boolean;
+}
+
+/**
+ * What the event of a region tells. The Audio sheet gives a region its event, and scripts listen with
+ * `Events.on('boss-music', ({ region, entered }) => …)`.
+ *
+ * It is told in the frame in which the player hears the sound come into the region or leave it. A sound also leaves its
+ * regions when it ends, is stopped or goes elsewhere. One that repeats in its region doesn't leave it each time.
+ */
+export interface RegionEvent {
+  /** The name of the region. */
+  readonly region: string;
+  /** The clip that has it. */
+  readonly clip: AssetPath;
+  /** True when the sound comes into the region, false when it leaves it. */
+  readonly entered: boolean;
+  /** What plays the clip: a `Voice`, or a `Song` for clips of `Audio.playSynced`. */
+  readonly sound: Voice | Song;
+}
 
 /** How to play a sound. */
 export interface PlayOptions {
@@ -15,6 +55,8 @@ export interface PlayOptions {
   readonly pan?: number;
   /** Repeat until stopped. Default false. */
   readonly loop?: boolean;
+  /** Plays only this region of the clip, or a part such as `{ from: 2, to: 3.5 }`. `loop` repeats just that. */
+  readonly region?: RegionName | RegionSpan;
   /** Seconds to go from silence to `volume`. Default 0. */
   readonly fadeIn?: number;
   /** Seconds to wait first. Default 0. */
@@ -24,7 +66,7 @@ export interface PlayOptions {
    * over, the sound starts at once. For a place in a song there is `song.playAt`.
    */
   readonly when?: number;
-  /** Seconds into the clip to start from. Default 0. */
+  /** Seconds into the clip to start from. Default 0, or where the region begins. */
   readonly from?: number;
   /** Changes volume and pitch by up to this much at random, so that steps don't sound the same. */
   readonly vary?: { readonly volume?: number; readonly pitch?: number };
@@ -50,6 +92,13 @@ export interface Voice {
   readonly time: number;
   /** Length of the clip in seconds. */
   readonly duration: number;
+  /** The region that is heard, or null if all of the clip plays, or a part without a name. */
+  readonly region: string | null;
+  /**
+   * Goes on with another region of the clip, or a part such as `{ from: 2, to: 3.5 }`. That works for clips that have
+   * regions, and for sounds that were started with one.
+   */
+  goTo(region: RegionName | RegionSpan, options?: GoToOptions): void;
   /** While true, it stands still. */
   paused: boolean;
   /** 0 to 1. */
@@ -129,6 +178,8 @@ export interface MusicOptions {
   readonly volume?: number;
   /** Default true. */
   readonly loop?: boolean;
+  /** Plays only this region of the clip, or a part such as `{ from: 2, to: 30 }`. */
+  readonly region?: RegionName | RegionSpan;
   /**
    * When to change: at once, or on the next beat or bar of the old music. For that, the project says
    * how fast that music is: `"bpm": 120` at its clip. Default `now`.
@@ -185,11 +236,16 @@ export interface SongOptions {
   readonly speed?: number;
   /** Repeat until stopped. A shorter track waits for the longest one. Default false. */
   readonly loop?: boolean;
+  /**
+   * Plays only this region, or a part such as `{ from: 2, to: 30 }`. `loop` repeats just that. The first of the clips that has a
+   * region of this name says where it is, and all tracks go along.
+   */
+  readonly region?: RegionName | RegionSpan;
   /** Seconds to go from silence to `volume`. Default 0. */
   readonly fadeIn?: number;
   /** Seconds of silence first, in which `time` counts up to 0. For a "3, 2, 1". Default 0. */
   readonly delay?: number;
-  /** Seconds into the song to start from. Default 0. */
+  /** Seconds into the song to start from. Default 0, or where the region begins. */
   readonly from?: number;
   /** Waits until `paused` is set to false. Default false. */
   readonly paused?: boolean;
@@ -246,6 +302,10 @@ export interface Song {
   speed: number;
   /** Whether it begins again at its end. */
   loop: boolean;
+  /** The region that is heard, or null if all of the song plays, or a part without a name. */
+  readonly region: string | null;
+  /** Goes on with another region of its clips, or a part such as `{ from: 2, to: 30 }`. All tracks go along. */
+  goTo(region: RegionName | RegionSpan, options?: GoToOptions): void;
   /** 0 to 1, for all tracks. */
   volume: number;
   /** Goes to another volume within this many seconds. */
@@ -335,6 +395,8 @@ export declare const Audio: {
 export interface AudioEmitterDef {
   /** The sound. */
   readonly clip: AssetPath;
+  /** Plays only this region of it. */
+  readonly region?: RegionName;
   /** Default the one that the project gives the clip, or else "SFX". */
   readonly bus?: BusName;
   /** 0 to 1. Default 1. */
@@ -357,6 +419,8 @@ export interface AudioEmitterDef {
 export interface AudioEmitter {
   /** What the next `play()` plays. */
   clip: AssetPath;
+  /** Which region of it the next `play()` plays. Null is all of the clip. */
+  region: RegionName | null;
   /** 0 to 1. */
   volume: number;
   /** 2 is an octave higher and twice as fast. */

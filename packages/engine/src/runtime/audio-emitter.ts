@@ -7,6 +7,8 @@ import type { PartHooks } from './parts.ts';
 export interface AudioEmitterDef {
   /** The sound. */
   readonly clip: string;
+  /** Plays only this region of it. */
+  readonly region?: string;
   /** Default the one of the clip in the project, or else `SFX`. */
   readonly bus?: string;
   /** 0 to 1. Default 1. */
@@ -27,6 +29,7 @@ export interface AudioEmitterDef {
 
 export const checkEmitter = object<AudioEmitterDef>({
   clip: text,
+  region: optional(text),
   bus: optional(text),
   volume: optional(fraction),
   pitch: optional(positive),
@@ -41,6 +44,8 @@ export const checkEmitter = object<AudioEmitterDef>({
 export class AudioEmitter implements PartHooks {
   /** What the next `play()` plays. */
   clip: string;
+  /** Which region of it. Null is all of the clip. */
+  region: string | null;
   /** Whether the next `play()` repeats it until it is stopped. */
   loop: boolean;
   readonly #owner: NodeState;
@@ -53,6 +58,7 @@ export class AudioEmitter implements PartHooks {
     this.#owner = owner;
     this.#def = def;
     this.clip = def.clip;
+    this.region = def.region ?? null;
     this.loop = def.loop ?? false;
     this.#volume = def.volume ?? 1;
     this.#pitch = def.pitch ?? 1;
@@ -87,6 +93,7 @@ export class AudioEmitter implements PartHooks {
     const { bus, spatial = true, minDistance, maxDistance } = this.#def;
     this.#voice = Audio.play(this.clip, {
       ...{ volume: this.#volume, pitch: this.#pitch, loop: this.loop },
+      ...(this.region !== null && { region: this.region }),
       ...(bus !== undefined && { bus }),
       ...(spatial && { at: this.#owner.node2D }),
       ...(minDistance !== undefined && { minDistance }),

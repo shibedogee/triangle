@@ -1,4 +1,4 @@
-/** What a project's scripts may name in quotes: its input actions, layers, files, elements of the user interface and nodes with scripts. */
+/** What a project's scripts may name in quotes: its input actions, layers, files, regions of sounds, elements of the user interface and nodes with scripts. */
 import { pathOfTexture } from '../project/live-textures.ts';
 import { isAsset } from './asset-kinds.ts';
 import { isUiType, type NodeDef, type ProjectFile, type SceneFile, type UiType } from 'triangle/files';
@@ -40,18 +40,21 @@ export function nodesByName(files: ReadonlyMap<string, readonly Named[]>): Reado
 }
 
 /** A file of types with the names of a project. The types of Incline then know them, and find those that are misspelled. */
-export function namesFile({ input, layers = [] }: ProjectFile, paths: readonly string[], scenes: ReadonlyMap<string, readonly Named[]>): string {
+export function namesFile({ input, layers = [], audio }: ProjectFile, paths: readonly string[], scenes: ReadonlyMap<string, readonly Named[]>): string {
   const actions = Object.entries(input?.actions ?? {});
   const cameras = new Set([...scenes.values()].flat().flatMap(([, , , more]) => (more?.texture === undefined ? [] : [pathOfTexture(more.texture)])));
+  const regions = Object.values(audio?.clips ?? {}).flatMap((clip) => Object.entries(clip.regions ?? {}));
   const kinds: Record<string, readonly string[]> = {
     buttons: actions.filter(([, { kind }]) => kind === 'button').map(([name]) => name), axes: actions.filter(([, { kind }]) => kind === 'axis').map(([name]) => name),
     layers: layers.map(({ name }) => name),
     assets: [...paths.filter(isAsset), ...cameras],
     nodes: [...new Set([...scenes.values()].flat().map(([name]) => name))],
+    regions: [...new Set(regions.map(([name]) => name))],
   };
   const lines = Object.entries(kinds).filter(([, names]) => names.length > 0).map(([kind, names]) => `    ${kind}: ${names.map((name) => JSON.stringify(name)).join(' | ')};`);
   // A node with a script is an instance of the script's class.
   const typeOf = (type: string): string => (isUiType(type) ? `import('incline').${type}` : `import(${JSON.stringify(`./${type}`)}).default`);
   const nodes = [...nodesByName(scenes)].filter(([, types]) => types.every((type) => isUiType(type) || paths.includes(type))).map(([name, types]) => `    ${JSON.stringify(name)}: ${types.map(typeOf).join(' | ')};`);
-  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n  interface ProjectNodes {\n${nodes.join('\n')}\n  }\n}\n`;
+  const events = [...new Set(regions.flatMap(([, { event }]) => event ?? []))].map((name) => `    ${JSON.stringify(name)}: import('incline').RegionEvent;`);
+  return `export {};\ndeclare module 'incline' {\n  interface ProjectNames {\n${lines.join('\n')}\n  }\n  interface ProjectNodes {\n${nodes.join('\n')}\n  }\n  interface GameEvents {\n${events.join('\n')}\n  }\n}\n`;
 }

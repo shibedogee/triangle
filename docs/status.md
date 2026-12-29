@@ -8,7 +8,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
-| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard. Without Web Audio the game is silent. |
+| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard, regions of clips that are played by name and follow each other on the exact sample, with events. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, pixel art that is drawn on whole pixels and scaled by whole numbers, cameras that draw on textures, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript, CoffeeScript and Dart of a game, with esbuild and the compilers of CoffeeScript and Dart. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
@@ -44,7 +44,7 @@ Triangle is under MIT-0 (`LICENSE`).
   drives the built editor: change, undo, save and open again; a new script in each language; scripts in each language without an import, the log for one that imports anyway, completion of every name in an empty script, and `**` comments as tooltips in the inspector; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
-  that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; the "Rhythm" template played by a script that presses at the exact moments, the timing test with one that taps 120 ms late, and the tempo changes of a clip; files of Aseprite and LDtk that are
+  that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; the "Rhythm" template played by a script that presses at the exact moments, the timing test with one that taps 120 ms late, and the tempo changes of a clip; regions of a sound that are marked, moved, renamed, trimmed along and repeated, and a sound that is clicked several times while it still loads; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
@@ -86,7 +86,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
-- Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
+- Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, and text. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
@@ -212,7 +212,7 @@ Known gaps of Dart:
 - One script in Dart with an error stops the build of all scripts, so the game goes on with what was built before.
 - Other languages don't see functions, values, classes that aren't nodes, and named parameters of scripts in Dart.
 - A class in Dart can't extend one in JavaScript, TypeScript or CoffeeScript that itself extends one in Dart.
-- What the script editor marks for misspelled names of nodes, actions and files (`marks.ts`) isn't there for Dart, whose server doesn't know them.
+- What the script editor marks for misspelled names of nodes, actions and files (`marks.ts`) isn't there for Dart, whose server doesn't know them. That also goes for regions of sounds.
 - Never tried: Safari, and the copy of the editor on claude.ai.
 
 Known gaps of the Projects page:
@@ -268,6 +268,15 @@ Known gaps of songs:
   again after a change.
 - `speed` changes the pitch too.
 - The clips are loaded as a whole and unpacked, about 20 MB of memory for a minute in stereo.
+
+Known gaps of regions:
+
+- A region is a time in the clip. If the file is exchanged for another, or changed outside of the editor, it stays at that time.
+- Whether a region repeats without a jump is judged by three things: the wave around the seam, silence, and how loud it is before and after. A melody
+  that breaks off isn't noticed. "Hear it" plays the seam.
+- Renaming a region changes the audio emitters in all scenes and prefabs. Scripts aren't looked through, but the script editor marks the
+  old name in them, except in Dart.
+- Sounds of clips with regions are played by our own code in place of zvuk (`source.ts`), and all of the clip is unpacked for that.
 
 Known gaps of timelines and paths:
 

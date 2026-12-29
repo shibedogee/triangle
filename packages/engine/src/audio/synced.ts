@@ -1,12 +1,20 @@
 import { Fader, SMOOTH, SOON } from './fader.ts';
-import { Playhead } from './playhead.ts';
-import type { Bus, SyncedOptions, SyncedTrack, SyncedTracks } from './types.ts';
+import { distance, Playhead, type Section, type Step, WHOLE } from './playhead.ts';
+import { atSample } from './regions.ts';
+import type { Bus, LeaveOptions, RegionSpan, SyncedOptions, SyncedTrack, SyncedTracks } from './types.ts';
 
 /**
  * Seconds between asking for something and the moment it counts from. All tracks have to know of it by
  * then, or some would be late.
  */
 const LEAD = 0.06;
+/**
+ * Seconds in which a part of a clip begins and ends when it plays alone. Its sound is cut somewhere, which would click. This is
+ * too short to take something off a drum.
+ */
+const EDGE = 0.002;
+/** Seconds for which it is known where the song was. */
+const MEMORY = 5;
 /** Browsers change the speed of a sound only at every 128th sample. */
 const BLOCK = 128;
 const SPEEDS = [0.1, 8] as const;
@@ -106,11 +114,38 @@ class Track implements SyncedTrack {
 interface Piece {
   readonly source: AudioBufferSourceNode;
   readonly gain: GainNode;
+  readonly start: number;
+  /** When it was told to stop. Infinity if it wasn't, and goes on or ends with its clip. */
+  end: number;
+}
+
+/** Where it goes next. */
+interface Next {
+  readonly section: Section;
+  readonly repeats: boolean;
+  /** The place at which it leaves. The end of the section that plays is as far as it can be. */
+  readonly leave: number;
+  /** Whether the two sections go over into each other for a moment, because the first is left in the middle. */
+  readonly isSmooth: boolean;
+  /** The moment in which it leaves, once the sound knows. */
+  when: number | null;
+}
+
+/** How to play tracks, with what only the mixer itself says. */
+export interface TracksOptions extends Omit<SyncedOptions, 'region'> {
+  readonly section?: Section | undefined;
+  /** Not before this moment on the clock of the sound. */
+  readonly when?: number;
+  /** Seconds between asking for something and the moment that it counts from. */
+  readonly lead?: number;
 }
 
 /**
  * Clips that play as one. All of them get each command for the same sample of the browser's sound, some
  * 60 ms ahead, and none is ever moved alone. So there is nothing that could drift apart.
+ *
+ * They play as a whole, or a section of them. Going from one section to the next at its end is planned to the sample
+ * too, so nothing is heard of it.
  */
 export class PlayingTracks implements SyncedTracks {
   readonly tracks: readonly Track[];
@@ -119,33 +154,38 @@ export class PlayingTracks implements SyncedTracks {
   readonly #context: BaseAudioContext;
   /** The moment that is heard, on the clock of the sound. */
   readonly #heard: () => number;
+  /** Finds a region of the clips. */
+  readonly #find: (region: string | RegionSpan) => Section;
+  readonly #lead: number;
   readonly #head = new Playhead();
-  readonly #fadeIn: number;
+  /** Until the song has begun. */
+  #fadeIn: number;
   #finish: () => void = () => {};
-  #pieces: readonly Piece[] = [];
+  #pieces: Piece[] = [];
   #state: 'loading' | 'ready' | 'ending' | 'over' = 'loading';
+  #next: Next | null = null;
   #paused: boolean;
-  #loop: boolean;
   #speed: number;
   #volume: number;
   /** Samples of the longest track. */
   #length = 0;
-  /** Nothing is heard before this place. */
-  #first: number;
+  #notBefore: number;
   /** While it fades out for good: until when. */
   #endsAt = Infinity;
 
-  constructor(context: BaseAudioContext, heard: () => number, parts: readonly TrackParts[], options: SyncedOptions) {
-    const { volume = 1, speed = 1, loop = false, fadeIn = 0, delay = 0, from = 0, paused = false } = options;
+  constructor(context: BaseAudioContext, heard: () => number, find: (region: string | RegionSpan) => Section, parts: readonly TrackParts[], options: TracksOptions) {
+    const { volume = 1, speed = 1, loop = false, fadeIn = 0, delay = 0, section = WHOLE, paused = false, when = 0, lead = LEAD } = options;
     this.#context = context;
     this.#heard = heard;
+    this.#find = find;
+    this.#lead = lead;
     this.#paused = paused;
-    this.#loop = loop;
     this.#speed = readSpeed(speed);
     this.#volume = between(checkNumber(volume, 'volume'), 0, 1);
     this.#fadeIn = fadeIn;
-    this.#first = Math.max(checkNumber(from, 'from'), 0);
-    this.#head.stand(this.#first - Math.max(checkNumber(delay, 'delay'), 0));
+    this.#notBefore = when;
+    const first = Math.max(checkNumber(options.from ?? 0, 'from'), section.from);
+    this.#head.stand({ place: first - Math.max(checkNumber(delay, 'delay'), 0), section, repeats: loop, first });
     this.tracks = parts.map((each) => new Track(context, each, fadeIn > 0 ? 0 : this.#volume));
     this.finished = new Promise((resolve) => (this.#finish = resolve));
 
@@ -161,10 +201,12 @@ export class PlayingTracks implements SyncedTracks {
     this.#state = 'ready';
     this.tracks.forEach((track, index) => (track.buffer = buffers[index]!));
     this.#length = Math.max(...buffers.map((buffer) => buffer?.length ?? 0), 0);
-    if (this.#length === 0) return this.#end();
-    if (this.#loop) this.#head.repeat(this.duration, 0);
+    const { section, ...state } = this.#head.stateAt(0);
+    const fitted = this.#fit(section);
+    if (fitted === null) return this.#end();
+    this.#head.stand({ ...state, section: fitted });
+    if (this.#next !== null) this.#next = this.#fitted(this.#next);
     if (!this.#paused) this.#go();
-    if (this.#fadeIn > 0) for (const { whole } of this.tracks) whole.fadeTo(this.#volume, this.#fadeIn + LEAD);
   }
 
   /** Seconds of the longest track. 0 until all are loaded. */
@@ -186,59 +228,130 @@ export class PlayingTracks implements SyncedTracks {
     return exactSpeed(this.#speed, this.#context.sampleRate);
   }
 
+  #whole(seconds: number): number {
+    return atSample(seconds, this.#context.sampleRate);
+  }
+
+  /** As much of a section as there is, or null if there is nothing of it. */
+  #fit({ name, from, to }: Section): Section | null {
+    const fitted = { name, from: Math.max(this.#whole(from), 0), to: to < this.duration ? this.#whole(to) : this.duration };
+    if (fitted.from < fitted.to) return fitted;
+    if (this.#length > 0) console.warn(`There is nothing of "${this.tracks[0]!.clip}" from ${from} to ${to} seconds${name === null ? '' : `, where its region "${name}" is`}`);
+    return null;
+  }
+
+  #fitted(next: Next): Next | null {
+    const section = this.#fit(next.section);
+    return section && { ...next, section };
+  }
+
   /** The start of a block that is far enough ahead. */
   #soon(): number {
     const { currentTime, sampleRate } = this.#context;
-    return (Math.ceil(((currentTime + LEAD) * sampleRate) / BLOCK) * BLOCK) / sampleRate;
+    return (Math.ceil(((currentTime + this.#lead) * sampleRate) / BLOCK) * BLOCK) / sampleRate;
   }
 
   /** Goes on from where it stands. */
   #go(): void {
-    const at = this.#soon();
-    const place = this.#head.at(at);
-    this.#head.jump(at, place, this.#pace);
-    this.#begin(at, place);
+    const at = Math.max(this.#soon(), this.#whole(this.#notBefore));
+    this.#notBefore = 0;
+    this.#head.jump(at, this.#pace, this.#head.stateAt(at));
+    this.#begin(at);
   }
 
-  /** Plays all tracks from `place` on, at the moment `at`. */
-  #begin(at: number, place: number): void {
-    const { sampleRate } = this.#context;
-    const from = Math.max(place, this.#first);
+  /** Plays all tracks from where the song is at the moment `at`. */
+  #begin(at: number): void {
+    const { place, section, repeats, first } = this.#head.stateAt(at);
+    const from = Math.max(place, first);
     const start = at + (from - place) / this.#pace;
-    this.#pieces = this.tracks.flatMap((track) => {
-      const buffer = this.#loop ? track.filled(this.#length) : track.buffer;
-      if (buffer === null || from >= buffer.duration) return [];
-      const source = new AudioBufferSourceNode(this.#context, { buffer, loop: this.#loop, playbackRate: this.#pace });
+    this.#pieces = this.#play(start, from, section, repeats, from > section.from ? SMOOTH : from > 0 ? EDGE : 0);
+    if (this.#fadeIn > 0) for (const { whole } of this.tracks) whole.fadeTo(this.#volume, this.#fadeIn, start);
+    this.#fadeIn = 0;
+    this.#plan(at);
+  }
+
+  /** Plays a section from a place in it. `fade` is how many seconds it takes to be there. */
+  #play(start: number, from: number, section: Section, repeats: boolean, fade: number): Piece[] {
+    const { sampleRate } = this.#context;
+    const at = this.#whole(start);
+    const isWhole = section.to === this.duration;
+    // What is left out after the end would click.
+    const end = repeats || isWhole ? Infinity : this.#whole(start + (section.to - from) / this.#pace);
+    return this.tracks.flatMap((track): Piece[] => {
+      const buffer = repeats ? track.filled(Math.round(section.to * sampleRate)) : track.buffer;
+      if (buffer === null || from >= buffer.duration || at >= end) return [];
+      const source = new AudioBufferSourceNode(this.#context, { buffer, loop: repeats, loopStart: section.from, loopEnd: section.to, playbackRate: this.#pace });
       // In Firefox a trace of a sound with another speed comes before its start.
-      const gain = new GainNode(this.#context, { gain: from > 0 ? 0 : 1 });
-      if (from > 0) {
-        gain.gain.setValueAtTime(0, start);
-        gain.gain.linearRampToValueAtTime(1, start + SMOOTH);
-      }
+      const gain = new GainNode(this.#context, { gain: from > 0 || fade > 0 ? 0 : 1 });
+      gain.gain.setValueAtTime(fade > 0 ? 0 : 1, at);
+      if (fade > 0) gain.gain.linearRampToValueAtTime(1, at + fade);
       source.connect(gain).connect(track.input);
-      // Whole samples, so that the browser doesn't have to work out what is between them.
-      source.start(Math.round(start * sampleRate) / sampleRate, Math.round(from * sampleRate) / sampleRate);
+      source.start(at, this.#whole(from));
+      if (end < Infinity) {
+        if (end - at > fade + EDGE) {
+          gain.gain.setValueAtTime(1, end - EDGE);
+          gain.gain.linearRampToValueAtTime(0, end);
+        }
+        source.stop(end);
+      }
       source.onended = () => gain.disconnect();
-      return [{ source, gain }];
+      return [{ source, gain, start: at, end }];
     });
+  }
+
+  /** Tells the sound where it goes next, and when. `at` is a moment from which on the sound can still be changed. */
+  #plan(at: number): void {
+    const next = this.#next;
+    if (next === null || (next.when !== null && next.when <= at)) return;
+    const { place, section, repeats } = this.#head.stateAt(at);
+    const leave = Math.min(next.leave, section.to);
+    const ahead = leave === section.to ? leave - place : (distance(place, leave, section, repeats) ?? 0);
+    const when = Math.max(this.#whole(at + Math.max(ahead, 0) / this.#pace), at);
+    this.#head.dropAfter(at);
+    this.#head.goTo(when, next.section, next.repeats);
+    next.when = when;
+    for (const piece of this.#pieces) if (piece.end > at) this.#finishPiece(piece, when, next.isSmooth);
+    this.#pieces = [...this.#pieces, ...this.#play(when, next.section.from, next.section, next.repeats, next.isSmooth ? SMOOTH : 0)];
+  }
+
+  /** Ends one piece at the moment `at`, or a bit later if it goes over into the next one. */
+  #finishPiece(piece: Piece, at: number, isSmooth: boolean): void {
+    const { source, gain, start } = piece;
+    // One that hasn't begun is never heard.
+    if (start >= at) {
+      gain.disconnect();
+      source.stop();
+      return;
+    }
+    // It may have been told to end at its own end.
+    const now = Math.max(this.#context.currentTime, start + SMOOTH);
+    if (now < at) gain.gain.cancelScheduledValues(now);
+    if (isSmooth) {
+      gain.gain.cancelScheduledValues(at);
+      gain.gain.setValueAtTime(1, at);
+      gain.gain.linearRampToValueAtTime(0, at + SMOOTH);
+    }
+    piece.end = at + (isSmooth ? SMOOTH : 0);
+    source.stop(piece.end);
   }
 
   /** Ends what plays now, from `at` on. */
   #cut(at: number): void {
-    for (const { source, gain } of this.#pieces) {
-      gain.gain.cancelScheduledValues(at);
-      gain.gain.setValueAtTime(1, at);
-      gain.gain.linearRampToValueAtTime(0, at + SMOOTH);
-      source.stop(at + SMOOTH);
-    }
+    for (const piece of this.#pieces) if (piece.end > at) this.#finishPiece(piece, at, true);
     this.#pieces = [];
   }
 
   /** What is played after a change that the sound can't make while it runs. */
-  #again(): void {
-    const at = this.#soon();
+  #again(at: number): void {
     this.#cut(at);
-    this.#begin(at, this.#head.at(at));
+    this.#begin(at);
+  }
+
+  /** Stands still where the player hears it now, or at another place in the same section. */
+  #stand(place?: number): void {
+    const state = this.#head.stateAt(this.#heard());
+    if (this.#next !== null) this.#next.when = null;
+    this.#head.stand(place === undefined ? state : { ...state, place, first: state.section.from });
   }
 
   /** Seconds since the start of the song, as the player hears it. Setting it goes there. */
@@ -249,9 +362,8 @@ export class PlayingTracks implements SyncedTracks {
   set time(time: number) {
     checkNumber(time, 'time');
     if (!this.playing) return;
-    this.#first = 0;
-    const end = this.#state === 'loading' ? Infinity : this.duration;
-    this.#head.stand(this.#loop && time >= end ? time % end : Math.min(time, end));
+    const { section: { from, to }, repeats } = this.#head.stateAt(this.#heard());
+    this.#stand(repeats && time >= to ? from + ((time - from) % (to - from)) : Math.min(time, to));
     if (!this.#runs) return;
     this.#cut(this.#soon());
     this.#go();
@@ -259,13 +371,53 @@ export class PlayingTracks implements SyncedTracks {
 
   /** Where the song is at a moment of the clock of the sound. */
   placeAt(at: number): number {
-    const place = this.#head.at(at);
-    return this.#loop || this.#state === 'loading' ? place : Math.min(place, this.duration);
+    return this.#head.at(at);
   }
 
   /** The moment, on the clock of the sound, in which it comes to a place. Null if it doesn't for now. */
   whenAt(place: number): number | null {
     return this.#runs ? this.#head.whenAt(place, this.#context.currentTime) : null;
+  }
+
+  /**
+   * How many seconds it takes until it comes to the next of some places, such as the beats. `placeAfter` says which one
+   * comes after a place. What repeats begins again with its first.
+   */
+  secondsUntil(placeAfter: (place: number) => number): number {
+    const { place, section: { from, to }, repeats } = this.#head.stateAt(this.#context.currentTime);
+    const next = placeAfter(place);
+    // One that is exactly where it begins counts too.
+    const ahead = repeats && next >= to ? to - place + placeAfter(from - 0.01) - from : next - place;
+    return ahead / this.#pace;
+  }
+
+  steps(after: number, until: number): readonly Step[] {
+    return this.#head.steps(after, until);
+  }
+
+  get region(): string | null {
+    return this.#head.stateAt(this.#heard()).section.name;
+  }
+
+  goTo(region: string | RegionSpan, { loop = this.loop, leaveAt }: LeaveOptions = {}): void {
+    const section = this.#find(region);
+    if (!this.playing) return;
+    const isNow = leaveAt === undefined;
+    const at = this.#runs ? this.#soon() : 0;
+    const { place, section: present } = this.#runs ? this.#head.stateAt(at) : this.#head.stateAt(this.#heard());
+    const leave = isNow ? place : leaveAt(place);
+    const next: Next = { section, repeats: loop, leave, isSmooth: leave < present.to, when: null };
+    this.#next = this.#state === 'loading' ? next : this.#fitted(next);
+    if (this.#next === null) return;
+    if (this.#runs) {
+      // What was planned before is off.
+      for (const piece of this.#pieces) if (piece.start > at) this.#finishPiece(piece, at, false);
+      this.#pieces = this.#pieces.filter((piece) => piece.start <= at);
+      this.#plan(at);
+    } else if (isNow) {
+      this.#head.stand({ place: this.#next.section.from, section: this.#next.section, repeats: loop, first: this.#next.section.from });
+      this.#next = null;
+    }
   }
 
   get paused(): boolean {
@@ -274,13 +426,12 @@ export class PlayingTracks implements SyncedTracks {
 
   set paused(paused: boolean) {
     if (paused === this.#paused) return;
-    // It stops where the player hears it stop, so it goes on from there too.
-    const place = this.time;
     this.#paused = paused;
     if (this.#state !== 'ready') return;
     if (paused) {
       this.#cut(this.#context.currentTime + SOON);
-      this.#head.stand(place);
+      // It stops where the player hears it stop, so it goes on from there too.
+      this.#stand();
     } else {
       this.#go();
     }
@@ -297,13 +448,12 @@ export class PlayingTracks implements SyncedTracks {
     this.#speed = next;
     if (!this.#runs) return;
     const at = this.#soon();
-    const place = this.#head.at(at);
-    this.#head.setSpeed(at, this.#pace);
-    // Tracks that haven't begun yet begin at another moment now. And Firefox clicks when it has to begin to
+    const { place, first } = this.#head.stateAt(at);
+    this.#head.change(at, { speed: this.#pace });
+    // What begins or ends at a moment does so at another one now. And Firefox clicks when it has to begin to
     // convert a sound that it has only copied so far, which a short fade hides.
-    if (place < this.#first || was === 1) {
-      this.#cut(at);
-      this.#begin(at, place);
+    if (place < first || was === 1 || this.#next !== null || this.#pieces.some(({ end }) => end < Infinity)) {
+      this.#again(at);
       return;
     }
     // Half a sample sooner, or rounding could put it off by a whole block.
@@ -312,15 +462,19 @@ export class PlayingTracks implements SyncedTracks {
   }
 
   get loop(): boolean {
-    return this.#loop;
+    return this.#head.stateAt(this.#heard()).repeats;
   }
 
   set loop(loop: boolean) {
-    if (loop === this.#loop) return;
-    this.#loop = loop;
-    if (this.#state !== 'ready') return;
-    this.#head.repeat(loop ? this.duration : null, this.#heard());
-    if (this.#runs) this.#again();
+    if (loop === this.loop && this.#next === null) return;
+    if (this.#next !== null) this.#next = { ...this.#next, repeats: loop };
+    if (!this.#runs) {
+      this.#head.stand({ ...this.#head.stateAt(this.#heard()), repeats: loop });
+      return;
+    }
+    const at = this.#soon();
+    this.#head.change(at, { repeats: loop });
+    this.#again(at);
   }
 
   get volume(): number {
@@ -333,29 +487,36 @@ export class PlayingTracks implements SyncedTracks {
 
   fadeTo(volume: number, seconds: number): void {
     this.#volume = between(checkNumber(volume, 'volume'), 0, 1);
-    for (const { whole } of this.tracks) whole.fadeTo(this.#volume, seconds);
+    // One that still has to fade in does that to this volume.
+    if (this.#fadeIn === 0) for (const { whole } of this.tracks) whole.fadeTo(this.#volume, seconds);
   }
 
   stop(fadeSeconds = 0): void {
     if (!this.playing) return;
-    const place = this.time;
-    if (!this.#runs) this.#end();
-    else {
-      this.#state = 'ending';
-      this.#endsAt = this.#context.currentTime + SOON + Math.max(fadeSeconds, SMOOTH);
-      for (const { whole } of this.tracks) whole.fadeTo(0, fadeSeconds);
-      for (const { source } of this.#pieces) source.stop(this.#endsAt);
+    if (!this.#runs) {
+      this.#stand();
+      this.#end();
+      return;
     }
-    this.#head.stand(place);
+    this.#stand();
+    this.#state = 'ending';
+    const { currentTime } = this.#context;
+    this.#endsAt = currentTime + SOON + Math.max(fadeSeconds, SMOOTH);
+    for (const { whole } of this.tracks) whole.fadeTo(0, fadeSeconds);
+    for (const { source, end } of this.#pieces) if (end > this.#endsAt) source.stop(this.#endsAt);
   }
 
   /** Call in each frame. */
   update(): void {
     const heard = this.#heard();
-    // A press of a key can be asked for a while later.
-    this.#head.forget(heard - 1);
+    // What has passed can be asked for a while later.
+    this.#head.forget(heard - MEMORY);
     if (this.#state === 'ending' && this.#context.currentTime >= this.#endsAt) this.#end();
-    if (this.#runs && !this.#loop && this.#head.at(heard) >= this.duration) this.#end();
+    if (!this.#runs) return;
+    if (this.#next !== null && this.#next.when !== null && heard >= this.#next.when) this.#next = null;
+    this.#pieces = this.#pieces.filter(({ end }) => end > heard);
+    const { place, section, repeats } = this.#head.stateAt(heard);
+    if (this.#next === null && !repeats && place >= section.to) this.#end();
   }
 
   #end(): void {

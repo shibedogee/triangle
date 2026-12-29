@@ -132,6 +132,24 @@ and has one maintainer, so its version is pinned and none of its objects leave `
 - `Input.events` keeps each press with the time of the browser's event. Browsers have no events for gamepads, so those
   are read every 4 ms between frames once a script asks for events.
 
+### Regions are played like songs
+
+A region is a part of a clip with a name, a color and maybe an event, in the project file (`audio.clips[…].regions`). The idea is FerretEngine's.
+The code is our own.
+
+- zvuk can only repeat all of a clip, and goes to another place with a gap. So sounds of clips that have regions are played by the sources
+  that play songs (`source.ts` says which of the two plays a sound). To scripts both are a `Voice`.
+- A `Playhead` is a list of sections, each with a start on the audio clock, a place in the clip and an end or a loop. "Go on with that region at the
+  end of this one" adds a section, and the sources of both are handed to the browser ahead for the same sample. So
+  a frame that is late can't make a gap. `tests/audio/synced.ts` records it: no sample is missing or there twice.
+- In the middle of a region (`now`, `beat`, `bar`), the two go over into each other within 8 ms, so that it doesn't click.
+- Events come from the same sections and the clock of what is heard (`RegionWatch` in `regions.ts`), once in each frame. A short
+  region that is over within one frame still gives both events.
+- Firefox 146 starts a sound 19 to 40 ms after the time it is asked for if that time is too near, and leaves out what it missed at the end.
+  It tells no base latency, so where that is 0, sounds get the lead that songs have (0.06 s in place of 0.01 s). Recorded in Chrome 159 and
+  Firefox 146.0.1, regions then begin, repeat and end on the sample.
+- Whether a region repeats without a jump is worked out in the editor (`src/project/seam.ts`), from the unpacked clip.
+
 ### Scripts are node classes
 
 As in the editor design: a script file's default export is a class that extends `Node2D`, and the
