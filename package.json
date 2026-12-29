@@ -23,6 +23,7 @@
     "shaders": "npm run library -w @triangle/shaders",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc -p packages/incline && node packages/incline/test/check-agreement.ts",
     "test": "vitest run",
+    "test:host": "npm run --silent engine && packages/host/test.sh",
     "test:browser": "npm run editor:build && playwright test",
     "check": "npm run typecheck && npm test && npm run build && npm run test:browser"
   },

@@ -1,4 +1,7 @@
-import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import * as esbuild from 'esbuild';
 import { openFolder } from '../packages/export/src/folder.ts';
@@ -8,16 +11,19 @@ import { collectProblems } from './render/page.ts';
 const root = join(import.meta.dirname, '..');
 const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm' };
 
-/** Serves an exported game under `/site/`, or under `/site/game/` with a page beside it. */
-async function serve(page: Page, html: string | null, options: Partial<ExportOptions> = {}): Promise<string[]> {
-  const problems = collectProblems(page);
-  const { files } = await exportGame({
+const exportHosted = (options: Partial<ExportOptions> = {}) =>
+  exportGame({
     esbuild,
     source: openFolder(join(root, 'games/hosted')),
     engine: openFolder(join(root, 'packages/export/dist')),
     renderer: 'webgl2',
     ...options,
   });
+
+/** Serves an exported game under `/site/`, or under `/site/game/` with a page beside it. */
+async function serve(page: Page, html: string | null, options: Partial<ExportOptions> = {}): Promise<string[]> {
+  const problems = collectProblems(page);
+  const { files } = await exportHosted(options);
   await page.route('http://127.0.0.1:4173/site/**', (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/site/'.length));
     if (path === '' && html !== null) return route.fulfill({ body: html, contentType: 'text/html' });
@@ -143,4 +149,36 @@ test('a page whose program is not there says so', async ({ page }) => {
   await page.routeWebSocket('ws://127.0.0.1:4173/talk', (socket) => void socket.close());
   await page.goto('/site/index.html?host=ws://evil.test/');
   await expect(page.getByRole('alert')).toContainText('must be on 127.0.0.1');
+});
+
+test('the example program in Python runs a game', async ({ page, playwright }, info) => {
+  const problems = collectProblems(page);
+  const folder = info.outputPath('game');
+  for (const [path, body] of (await exportHosted()).files) {
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), body);
+  }
+  const script = join(root, 'packages/host/examples/python/browser_host.py');
+  const program = spawn('python3', [script, folder, '--port', '0', '--no-browser'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const said: string[] = [];
+    createInterface(program.stdout).on('line', (line) => said.push(line));
+    await expect.poll(() => said[0]).toMatch(/^http:/);
+    const address = said[0]!;
+
+    await page.goto(address);
+    await expect.poll(() => said.filter((line) => line.startsWith('hit: ')).length).toBeGreaterThan(1);
+    expect(said).toContainEqual("Hosted is loaded: {'version': '1.0', 'renderer': 'webgl2'}");
+    expect(said).toContainEqual("hello: {'player': 'Python', 'connected': True}");
+    expect(problems).toEqual([]);
+
+    const socket = { 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', Upgrade: 'websocket', Connection: 'Upgrade' };
+    const stranger = await playwright.request.newContext({ baseURL: address });
+    expect((await stranger.get('/host', { headers: { ...socket, Origin: 'http://evil.test' } })).status()).toBe(403);
+    expect((await stranger.get('/index.html', { headers: { Host: 'evil.test' } })).status()).toBe(403);
+    expect((await stranger.get('/index.html')).status()).toBe(200);
+    await stranger.dispose();
+  } finally {
+    program.kill();
+  }
 });
