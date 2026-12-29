@@ -138,3 +138,9 @@ test.each(holders)('the engine can animate all that the editor offers for $about
   expect(errors.map(({ message }) => message)).toEqual([]);
   expect(game.scene.find<incline.SceneNode>('A')!.timeline.playing).toBe(true);
 });
+
+test('the draw order between two keys is whole in the scene view too, as in the game', () => {
+  const z = animatable({ name: 'A' }, 'z')!;
+  expect(z.field.label).toBe('Draw order');
+  expect([0.4, 1.5, 40_000].map((value) => writeValue(z, { name: 'A' }, value).z ?? 0)).toEqual([0, 2, 32_767]);
+});

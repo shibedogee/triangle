@@ -2,6 +2,7 @@
 export { LoadError, NameError, type Unknown } from './errors.ts';
 export { FileError, Place } from './runtime/files/check.ts';
 export { alwaysShown, type AspectRules, CROP_LIMIT, fitPicture, type FittedPicture, MOST_CROP, type PictureSize, pictureOn } from './runtime/aspect.ts';
+export { asDrawOrder, DRAW_ORDERS } from './runtime/draw-order.ts';
 export { type CameraTextureDef, isLiveTexture, liveTextureName, MOST_LIVE_PIXELS } from './runtime/live-texture.ts';
 export { type FileContent, type FileKind, FileNames, kindOf, readFile, type Uses } from './runtime/files/files.ts';
 export { type Project, type ProjectFile, readProject } from './runtime/files/project-file.ts';

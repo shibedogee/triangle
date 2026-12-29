@@ -1,6 +1,7 @@
 import { NameError } from '../errors.ts';
 import type { Vec2 } from '../math.ts';
 import { compose, poseToLocal } from './affine.ts';
+import { asDrawOrder } from './draw-order.ts';
 import { EffectList } from './effects.ts';
 import type { Exposed } from './expose.ts';
 import { Place } from './files/check.ts';
@@ -201,13 +202,15 @@ export abstract class SceneNode {
   /**
    * Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
    * At equal z, a node is drawn after its parent and its earlier siblings.
+   *
+   * It is always a whole number from -32768 to 32767. Others are rounded, and stop at these limits.
    */
   get z(): number {
     return this.#state.z;
   }
 
   set z(z: number) {
-    this.#state.z = z;
+    this.#state.z = asDrawOrder(z);
   }
 
   /** False stops `onUpdate`, `onFixedUpdate`, timers and tweens here and below. It stays visible. */

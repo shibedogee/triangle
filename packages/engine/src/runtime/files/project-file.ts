@@ -2,6 +2,7 @@ import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
+import { asDrawOrder } from '../draw-order.ts';
 import { tempoOf, TempoMap } from '../../audio/tempo.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
@@ -39,7 +40,7 @@ export type InputAction = ButtonActionDef | AxisActionDef;
 
 export interface LayerDef {
   readonly name: string;
-  /** Nodes on a layer start at this z. Higher is drawn later. */
+  /** Nodes on a layer start at this z. Higher is drawn later. It is rounded, as that of a node. */
   readonly z: number;
   /** `y` draws nodes that are lower on the screen later, for games seen from above. Default `z`. */
   readonly sortBy?: 'z' | 'y';
@@ -307,7 +308,7 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
   const layers = new Map<string, Required<Omit<LayerDef, 'name'>>>();
   for (const [index, { name, z, sortBy = 'z' }] of (project.layers ?? []).entries()) {
     if (layers.has(name)) at.key('layers').index(index).key('name').fail(`"${name}" is used twice`);
-    layers.set(name, { z, sortBy });
+    layers.set(name, { z: asDrawOrder(z), sortBy });
   }
   return {
     name,

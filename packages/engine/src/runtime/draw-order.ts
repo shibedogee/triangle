@@ -1,6 +1,15 @@
-/** Which of two nodes is drawn later. The draw list makes the order, and clicks and the editor need the same. */
+/** What a draw order can be, and which of two nodes is drawn later. The draw list makes the order, and clicks and the editor need the same. */
 import type { LayerState } from './graphics.ts';
 import type { NodeState } from './node-state.ts';
+
+/** The lowest and the highest draw order that a node or a layer can have, as in 16 bits. The sum with those above it can be more. */
+export const DRAW_ORDERS = { min: -32_768, max: 32_767 } as const;
+
+/** What becomes of any number as the `z` of a node or a layer: a whole one, up to the limits. What is no number is 0. */
+export function asDrawOrder(z: number): number {
+  // Also makes 0 out of -0.
+  return Math.min(Math.max(Math.round(z), DRAW_ORDERS.min), DRAW_ORDERS.max) || 0;
+}
 
 /** The place of a node, or of a group that it is in, among the others around it. */
 interface Rung {

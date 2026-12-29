@@ -1,7 +1,7 @@
 /** The project settings, which are all in project.triangle. */
 import { useEffect, useState } from 'preact/hooks';
 import { nameOfBinding } from 'triangle/editor';
-import type { ProjectFile } from 'triangle/files';
+import { asDrawOrder, type ProjectFile } from 'triangle/files';
 import { withKey, withLayer } from '../project/nodes.ts';
 import { rulesOf } from '../project/aspect.ts';
 import { AUTOMATIC } from '../project/graphics.ts';
@@ -10,7 +10,7 @@ import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
 import { switchGraphics } from '../shader/switching.ts';
 import { askName, attempt, editEverywhere, project, revealedSetting, toast } from '../state.ts';
-import { Button, Check, ColorField, Line, NumberField, Select, showBriefly, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, Line, NumberField, OrderField, Select, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { openMenu } from '../ui/overlays.tsx';
@@ -173,8 +173,8 @@ function LayerList() {
   };
   return (
     <>
-      <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small icon="add" onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }]); })}>Layer</Button></div>
-      <span class="mut">Nodes on a layer with a higher z are drawn over those on lower ones.</span>
+      <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small icon="add" onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: asDrawOrder(Math.max(0, ...layers.map(({ z }) => z)) + 10) }]); })}>Layer</Button></div>
+      <span class="mut">Nodes on a layer with a higher draw order are drawn over those on lower ones. Scripts call it z.</span>
       {layers.map((layer, index) => (
         <div key={index} style="display: flex; gap: 8px; align-items: center; max-width: 560px">
           <TextField label="Name of the layer" value={layer.name} onChange={(value) => {
@@ -182,8 +182,8 @@ function LayerList() {
             if (name === '' || layers.some((each) => each.name === name)) return;
             editEverywhere('Rename layer', (def) => withLayer(def, layer.name, name), () => set('Rename layer', layers.with(index, { ...layer, name })));
           }} />
-          <span style="width: 90px"><NumberField label="Z of the layer" step={1} value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
-          <span style="width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'Ordered by z' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>
+          <span style="flex: none; width: 90px"><OrderField label="Draw order of the layer" value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
+          <span style="flex: none; width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'By draw order' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>
           <Button small flat icon="close" title="Take it out" onClick={() => remove(layer.name, index)} />
         </div>
       ))}

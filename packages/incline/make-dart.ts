@@ -53,7 +53,7 @@ Pointer.id Pointer.button Gamepad.index Gamepad.axis(index) Gamepad.down(button)
 Graphics.createCameraTexture(width) Graphics.createCameraTexture(height) CameraTextureDef.width CameraTextureDef.height ParticlesDef.burst ParticlesDef.max Particles.count Particles.burst(count) Contact.shape Contact.otherShape RayHit.shape
 Cell.column Cell.row Tile.id TilePlacement.turns Tilemap.get(column) Tilemap.get(row) Tilemap.set(column) Tilemap.set(row) Tilemap.set(tile) Tilemap.fill(tile) Tilemap.centerOf(column) Tilemap.centerOf(row) Tilemap.neighbors(column) Tilemap.neighbors(row)
 Tilemap.forEach(column) Tilemap.forEach(row) Tilemap.onChange(column) Tilemap.onChange(row) Time.frame NavMap.changes RouteMap.changes BakedMesh.polygons UiSettings.columns UiSettings.maxLength Grid.columns TextInput.maxLength
-RandomSource.int RandomSource.int(min) RandomSource.int(max) NoiseOptions.octaves NodePoolOptions.size NodePoolOptions.max NodePool.used NodePool.free`.split(/\s+/));
+SceneNode.z NodeDef.z Layer.z RandomSource.int RandomSource.int(min) RandomSource.int(max) NoiseOptions.octaves NodePoolOptions.size NodePoolOptions.max NodePool.used NodePool.free`.split(/\s+/));
 
 /** Lists of words without a name of their own in `types`, by where they are. */
 const NAMED: Readonly<Record<string, string>> = {

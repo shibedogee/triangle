@@ -189,8 +189,10 @@ abstract class SceneNode extends Scripted {
 
   /// Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
   /// At equal z, a node is drawn after its parent and its earlier siblings.
-  double get z => _sceneNode._z;
-  set z(num value) => _sceneNode._z = value;
+  ///
+  /// It is always a whole number from -32768 to 32767. Others are rounded, and stop at these limits.
+  int get z => _sceneNode._z;
+  set z(int value) => _sceneNode._z = value;
 
   /// False stops `onUpdate`, `onFixedUpdate`, timers and tweens here and below. It stays visible.
   bool get enabled => _sceneNode._enabled;
@@ -310,9 +312,9 @@ extension type _SceneNodeJs._(JSObject _) implements JSObject {
   @JS('opacity')
   external set _opacity(num value);
   @JS('z')
-  external double get _z;
+  external int get _z;
   @JS('z')
-  external set _z(num value);
+  external set _z(int value);
   @JS('enabled')
   external bool get _enabled;
   @JS('enabled')
@@ -2584,8 +2586,8 @@ extension type Layer._(JSObject _) implements JSObject {
   /// The layer's name.
   external String get name;
 
-  /// Nodes on the layer start at this z.
-  external double get z;
+  /// Nodes on the layer start at this z, which is a whole number like theirs.
+  external int get z;
 
   /// Hides everything on the layer.
   external bool get visible;

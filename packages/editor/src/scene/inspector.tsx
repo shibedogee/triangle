@@ -11,7 +11,7 @@ import { changeBase, type Trouble, troublesOf } from '../remedies.ts';
 import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, view } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { withDocs } from '../scripts/language.ts';
-import { Button, Check, ColorField, NumberField, Row, Select, showBriefly, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, NumberField, OrderField, Row, Select, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
@@ -71,8 +71,10 @@ function Everything({ node }: { node: EditNode }) {
         {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
         {element === null && <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />}
         {element === null && <Holder node={node} />}
-        <Row label="Z, opacity" changed={def.z !== undefined || def.opacity !== undefined} mark={<><KeyMark id={id} property="z" /><KeyMark id={id} property="opacity" /></>}>
-          <NumberField label="Z" step={1} value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === 0 ? undefined : value, dragging ? 'z' : null)} />
+        <Row label="Draw order" title="Nodes with a higher one are drawn over those with a lower one. It counts from that of the parent, or of the node’s own layer. Scripts call it z" changed={def.z !== undefined} mark={<KeyMark id={id} property="z" />}>
+          <OrderField label="Draw order" value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === (inherited.z ?? 0) ? undefined : value, dragging ? 'z' : null)} />
+        </Row>
+        <Row label="Opacity" changed={def.opacity !== undefined} mark={<KeyMark id={id} property="opacity" />}>
           <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
         </Row>
         <Row label="Tags"><TextField label="Tags" placeholder="enemy, boss" value={(def.tags ?? inherited.tags ?? []).join(', ')} onChange={(text) => { const tags = text.split(',').map((each) => each.trim()).filter(Boolean); setKey(id, 'tags', tags.length === 0 ? undefined : [...new Set(tags)]); }} /></Row>

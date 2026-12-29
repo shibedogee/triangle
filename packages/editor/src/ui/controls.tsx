@@ -2,6 +2,7 @@
 import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Signal } from '@preact/signals';
+import { DRAW_ORDERS } from 'triangle/files';
 import { Icon } from './icon.tsx';
 import type { IconName } from './icons.ts';
 
@@ -53,17 +54,19 @@ interface NumberProps {
   readonly step?: number | undefined;
   readonly min?: number | undefined;
   readonly max?: number | undefined;
+  /** Rounds everything, and has no steps below 1. */
+  readonly whole?: boolean | undefined;
   readonly placeholder?: string;
   readonly changed?: boolean;
   readonly disabled?: boolean;
 }
 
 /** Drag sideways to change it, with Shift for ten times as much and Alt for a tenth. It also does sums. */
-export function NumberField({ value, onChange, label, unit, step = 0.1, min = -Infinity, max = Infinity, placeholder, changed, disabled }: NumberProps) {
+export function NumberField({ value, onChange, label, unit, step = 0.1, min = -Infinity, max = Infinity, whole = false, placeholder, changed, disabled }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
   const field = useRef<HTMLInputElement>(null);
-  const limit = (each: number): number => Math.min(Math.max(each, min), max);
+  const limit = (each: number): number => Math.min(Math.max(whole ? Math.round(each) + 0 : each, min), max);
   const finish = (text: string): void => {
     setDraft(null);
     if (text.trim() === '') return onChange(null, false);
@@ -83,7 +86,7 @@ export function NumberField({ value, onChange, label, unit, step = 0.1, min = -I
         else if (event.key === 'Escape') { setDraft(null); requestAnimationFrame(() => field.current?.blur()); event.stopPropagation(); }
         else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
           event.preventDefault();
-          const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === 'ArrowUp' ? 1 : -1);
+          const by = step * (event.shiftKey ? 10 : event.altKey && !whole ? 0.1 : 1) * (event.key === 'ArrowUp' ? 1 : -1);
           const next = limit((calculate(event.currentTarget.value) ?? value ?? 0) + by);
           setDraft(show(next, 6));
           onChange(next, true);
@@ -112,6 +115,9 @@ export function NumberField({ value, onChange, label, unit, step = 0.1, min = -I
     />
   );
 }
+
+/** What is drawn over what, of a node or a layer. Scripts call it `z`. */
+export const OrderField = (props: Pick<NumberProps, 'value' | 'onChange' | 'label' | 'changed'>) => <NumberField whole step={1} {...DRAW_ORDERS} {...props} />;
 
 interface TextProps {
   readonly value: string;

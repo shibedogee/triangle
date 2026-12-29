@@ -8,7 +8,7 @@ import { type LiveTexture, liveTexturesOf, pathOfTexture } from '../project/live
 import { isEqual, nearName, pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { active, openScene, project, scene, scenePath, select } from '../state.ts';
-import { Button, Check, ColorField, NumberField, type Option, Row, Select, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, NumberField, type Option, OrderField, Row, Select, TextField } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { pick } from '../ui/overlays.tsx';
 import { Thumb } from '../panels/files.tsx';
@@ -161,6 +161,7 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
         {min !== undefined && max !== undefined && <input type="range" class="grow" aria-label={`${label}, slider`} min={toShown(min, unit)} max={toShown(max, unit)} step={step ?? 0.01} value={(shown as number | undefined) ?? min} onInput={(event) => onChange(event.currentTarget.valueAsNumber, key)} />}
         <span style={min !== undefined && max !== undefined ? 'width: 64px' : 'flex: 1; min-width: 0'}><NumberField label={label} changed={changed} value={shown === undefined ? undefined : toShown(shown as number, unit)} unit={unit} min={min} max={max} step={step ?? (unit === '°' ? 1 : 0.1)} placeholder="auto" onChange={(next, dragging) => onChange(next === null ? undefined : fromShown(next, unit), dragging ? key : null)} /></span>
       </>);
+    case 'order': return row(<OrderField label={label} changed={changed} value={shown as number | undefined} onChange={(next, dragging) => onChange(next ?? undefined, dragging ? key : null)} />);
     case 'pair': return row(<Numbers value={pairOf(value)} first={pairOf(first)} labels={['X', 'Y']} field={field} onChange={onChange} />);
     case 'rect': {
       const rect = shown as { x: number; y: number; width: number; height: number } | undefined;

@@ -246,6 +246,20 @@ The developer wanted "UI Elements to be their own objects instead of components 
 - CoffeeScript sets the fields of a class body on the class. The engine's properties notice that no node is
   there yet, keep the value in the class, and `runtime/script-fields.ts` gives it to each node.
 
+### The draw order is a whole number
+
+The developer wanted it as "a forced integer (round off any decimal points) in what would normally be an i16 range".
+`asDrawOrder` in `runtime/draw-order.ts` does that, and the only two ways in go through it: `node.z`, which scripts, scenes,
+tweens and timelines set, and the layers in `readProject`.
+
+- Files with other numbers are no mistake: they are rounded, as in scripts. The editor writes only whole ones.
+- What is drawn is sorted by the sum of a node, those above it and its layer. The sum has no limit, or else nodes near the
+  limit would lose their order.
+- A tween or a timeline keeps its own fraction and only the node rounds, so slow changes arrive.
+- Projects with fractions are converted by the editor when it opens them (`project/convert-draw-order.ts`). It multiplies all draw
+  orders of the project by the same number, so the picture stays as it was. If a script sets `z`, that wouldn't fit any more, so they
+  are rounded instead, and the console lists them.
+
 ### A picture keeps its shape, or takes that of the screen
 
 The developer wanted "Forced and Adaptive", with a crop limit. `runtime/aspect.ts` has all of the arithmetic, and the

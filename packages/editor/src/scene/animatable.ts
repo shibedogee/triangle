@@ -1,5 +1,5 @@
 /** The settings of a node that a timeline can change, by the names that scripts have for them. */
-import { isUiType, type NodeDef } from 'triangle/files';
+import { asDrawOrder, isUiType, type NodeDef } from 'triangle/files';
 import type { TimelineValue } from 'triangle/editor';
 import { ELEMENT_PLACE, ELEMENTS, type Field, type PartName, PARTS, partsOf } from '../parts.ts';
 import { isEqual, withKey } from '../project/nodes.ts';
@@ -22,7 +22,7 @@ const OWN: readonly Field[] = [
   { key: 'skew', label: 'Skew', kind: 'number', unit: '°', default: 0, step: 1 },
   { key: 'opacity', label: 'Opacity', kind: 'number', default: 1, min: 0, max: 1, step: 0.05 },
   { key: 'visible', label: 'Visible', kind: 'boolean', default: true },
-  { key: 'z', label: 'Z', kind: 'number', default: 0, step: 1 },
+  { key: 'z', label: 'Draw order', kind: 'order', default: 0 },
 ];
 
 /** Of the settings of a part, those that a running game can change under the same name. */
@@ -99,9 +99,9 @@ const put = (def: NodeDef, part: PartName | null, key: string, value: unknown): 
 
 /** The description with another value. */
 export function writeValue(target: Animatable, def: NodeDef, value: TimelineValue, inherited: Partial<NodeDef> = {}): NodeDef {
-  const { part, key, index } = target;
-  // Between two keys there are halves, but no half letters.
-  const fine = key === 'visibleLetters' ? Math.max(Math.floor(value as number), 0) : value;
+  const { property, part, key, index } = target;
+  // Between two keys there are halves, but no half letters and no half draw orders.
+  const fine = key === 'visibleLetters' ? Math.max(Math.floor(value as number), 0) : property === 'z' ? asDrawOrder(value as number) : value;
   if (isEqual(readValue(target, def, inherited), fine)) return def;
   if (index === undefined) return put(def, part, key, fine);
   const both = [...((holderOf(def, part)[key] ?? holderOf(inherited, part)[key] ?? [0, 0]) as readonly number[])];

@@ -4,6 +4,7 @@
  */
 import { signal, type Signal } from '@preact/signals';
 import { apply, invert } from 'triangle/editor';
+import { asDrawOrder } from 'triangle/files';
 import { changeNode, type EditNode, findNode, findParent, withKey } from '../project/nodes.ts';
 import { active, editDef, editNodes, poser, project, relocated, scene, select, toast, view as settings } from '../state.ts';
 import { canBePart, canHold, canMoveJoint, characterFor, jointFor, layerOf, moveJoint } from './attach.ts';
@@ -225,7 +226,7 @@ export function attach(id: string, holder: string): void {
     const joint = newJoint(part, holder);
     editNodes(`Attach ${part.def.name}`, (all) => {
       let result = relocated(all, [findNode(all, id)!], holder, Infinity);
-      result = changeNode(result, id, (node) => ({ ...node, def: withKey(withKey(asPart(node), 'layer', undefined), 'z', z === 0 ? undefined : round(z)) }));
+      result = changeNode(result, id, (node) => ({ ...node, def: withKey(withKey(asPart(node), 'layer', undefined), 'z', z === 0 ? undefined : asDrawOrder(z)) }));
       result = changeNode(result, character.id, (node) => ({ ...node, def: (node.def.drawsAsOne ?? inheritedDef(node).drawsAsOne) === true ? node.def : withKey(node.def, 'drawsAsOne', true) }));
       return joint === null ? result : moveJoint(result, id, joint.box, joint.to, joint.position);
     });
@@ -270,7 +271,7 @@ export function takeOff(id: string): void {
     const siblings = parent?.children ?? nodes;
     // Its layer was that of the character.
     const layer = findNode(nodes, id)!.def.layer ?? (isTop ? undefined : character.def.layer);
-    const z = round(depthOf(id) - (layer === undefined && parent !== null ? depthOf(parent.id) : 0));
+    const z = asDrawOrder(depthOf(id) - (layer === undefined && parent !== null ? depthOf(parent.id) : 0));
     editNodes(`Take ${findNode(nodes, id)!.def.name} off`, (all) => {
       const result = relocated(all, [findNode(all, id)!], parent?.id ?? null, isTop ? Infinity : siblings.findIndex((node) => node.id === character.id) + 1);
       return changeNode(changeNode(result, id, (node) => ({ ...node, def: withKey(withKey(node.def, 'layer', layer), 'z', z === 0 ? undefined : z) })),

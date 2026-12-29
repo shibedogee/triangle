@@ -283,7 +283,7 @@ export interface Parallax {
 export interface Layer {
   /** The layer's name. */
   readonly name: LayerName;
-  /** Nodes on the layer start at this z. */
+  /** Nodes on the layer start at this z, which is a whole number like theirs. */
   readonly z: number;
   /** Hides everything on the layer. */
   visible: boolean;

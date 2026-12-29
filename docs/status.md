@@ -144,7 +144,8 @@ the same picture on WebGPU and archived the other, then to "WebGPU only", and ba
 
 A project from before v1.0, in which elements were a part of other nodes, is converted when it is opened
 (`src/project/convert.ts`): scenes, prefabs, timelines and scripts. Tried with projects made for the tests, not with a
-large one of someone else.
+large one of someone else. So is one whose draw orders have fractions (`src/project/convert-draw-order.ts`): they are whole
+numbers from -32768 to 32767 now, called "Draw order" in the editor and `z` in scripts (`tests/draw-order.spec.ts`).
 
 The Projects page (`src/launcher`) shows the eight projects that were edited last, and the others under "See all", with a
 search and sorting. Several can be chosen to rename them by a pattern, sort them into categories with colors, or delete them. Deleted

@@ -48,6 +48,7 @@ export interface NodeDef extends Partial<Readonly<Omit<PartDefs, 'text'>>>, Omit
   readonly skew?: number;
   /** A layer of the project. The node's z starts at that of the layer, not of the parent. */
   readonly layer?: string;
+  /** The draw order: a whole number from -32768 to 32767. Others are rounded, and stop at these limits. */
   readonly z?: number;
   readonly visible?: boolean;
   /** 0 to 1, for the node and all below it. */

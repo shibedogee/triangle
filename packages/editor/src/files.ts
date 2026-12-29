@@ -5,7 +5,7 @@ import { kindOf, type ProjectFile, readProject } from 'triangle/files';
 import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
 import { finishPicture } from './launcher/pictures.ts';
-import { convertFiles, type Left } from './project/convert.ts';
+import { convertFiles, type Left, type Update } from './project/convert.ts';
 import { formatJson } from './project/format.ts';
 import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { useInstead } from './project/instead.ts';
@@ -25,10 +25,16 @@ import { goTo } from './scripts/goto.ts';
 import { isArchived, shaderOf } from './shader/by-hand.ts';
 import { SAMPLES, writeGraph } from './shader/graph.ts';
 
-/** Converts a project of an older version, and keeps a copy of how it was. Returns what someone has to look at. */
-async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<string, Bytes>): Promise<readonly Left[] | null> {
-  const { changed, left } = convertFiles(files);
-  if (changed.size === 0) return left.length > 0 ? left : null;
+interface Updated {
+  readonly about: readonly Update[];
+  /** What someone has to look at. */
+  readonly left: readonly Left[];
+}
+
+/** Converts a project of an older version, and keeps a copy of how it was. */
+async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<string, Bytes>): Promise<Updated | null> {
+  const { changed, left, about } = convertFiles(files);
+  if (changed.size === 0) return left.length > 0 ? { about, left } : null;
   const database = await openDatabase();
   if (!info.isOld) {
     const id = crypto.randomUUID();
@@ -38,7 +44,7 @@ async function bringUpToDate(info: ProjectInfo, store: FileStore, files: Map<str
   }
   await store.writeAll(changed);
   for (const [path, data] of changed) files.set(path, data);
-  return left;
+  return { about, left };
 }
 
 function readName(files: ReadonlyMap<string, Bytes>): string | null {
@@ -50,9 +56,13 @@ function readName(files: ReadonlyMap<string, Bytes>): string | null {
 }
 
 /** Says what the update has done, and lists in the console what is still to do. */
-function tellOfUpdate(left: readonly Left[], isOld: boolean): void {
+function tellOfUpdate({ about, left }: Updated, isOld: boolean): void {
   const copy = isOld ? '' : ' The project as it was is in the list of projects, with “(before the update)” after its name.';
-  const how = 'Buttons, labels and the like are nodes of their own now, no longer parts of other nodes. Scenes, prefabs and scripts were changed to fit.';
+  const how = [
+    ...(about.includes('elements') ? ['Buttons, labels and the like are nodes of their own now, no longer parts of other nodes. Scenes, prefabs and scripts were changed to fit.'] : []),
+    ...(about.includes('grown orders') ? ['Draw orders are whole numbers now. Those of the project were all multiplied by the same number, so it looks as before.'] : []),
+    ...(about.includes('rounded orders') ? ['Draw orders are whole numbers now, so those with fractions were rounded.'] : []),
+  ].join(' ');
   if (left.length === 0) return toast('good', 'This project was updated', how + copy);
   const [{ path: at, line: from }] = left as readonly [Left];
   for (const { path, line, text } of left) log('warn', `Still to update${line > 0 ? '' : ` in ${path}`}: ${text}`, line > 0 ? { path, line, column: 1 } : null);
@@ -97,7 +107,7 @@ async function show(given: ProjectInfo, store: FileStore): Promise<void> {
   const info = (await database.projects()).find(({ id }) => id === given.id) ?? given;
   const files = await store.readAll();
   checkSettings(files, given, store);
-  const left = await bringUpToDate(info, store, files);
+  const updated = await bringUpToDate(info, store, files);
   const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
   await database.putProject({ ...info, name: settings.name, opened: Date.now(), renderer: settings.rendering?.renderer ?? 'auto' });
@@ -115,7 +125,7 @@ async function show(given: ProjectInfo, store: FileStore): Promise<void> {
     workspace.value = 'Scene';
     project.value = opened;
   });
-  if (left !== null) tellOfUpdate(left, info.isOld ?? false);
+  if (updated !== null) tellOfUpdate(updated, info.isOld ?? false);
 }
 
 export const storeOf = async ({ id, folder }: ProjectInfo): Promise<FileStore> => (folder === undefined ? (await openDatabase()).files(id) : folderStore(folder));

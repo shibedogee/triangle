@@ -8,7 +8,7 @@ export type PartName =
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
-  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges' | 'layers';
+  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges' | 'layers' | 'order';
 
 export interface Field {
   readonly key: string;

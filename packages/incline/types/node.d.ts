@@ -194,6 +194,8 @@ export declare abstract class SceneNode {
   /**
    * Higher is drawn later. It is added to the z of the parent, or to that of the node's own layer.
    * At equal z, a node is drawn after its parent and its earlier siblings.
+   *
+   * It is always a whole number from -32768 to 32767. Others are rounded, and stop at these limits.
    */
   z: number;
   // ---- What it does ----

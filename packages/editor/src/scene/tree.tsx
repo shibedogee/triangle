@@ -178,7 +178,7 @@ function Layers() {
         const [isHidden, isLocked] = [stage.hiddenLayers.value.has(name), stage.locked.value.has(`layer ${name}`)];
         return (
           <div key={name} class={`item ${isHidden ? 'off' : ''}`}>
-            <span class="grow cut">{name}</span><span class="mut mono small">{counts.get(name) ?? 0} · z {z}</span>
+            <span class="grow cut">{name}</span><span class="mut mono small" title="How many nodes are on it, and its draw order">{counts.get(name) ?? 0} · order {z}</span>
             <button type="button" class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock'} onClick={() => { stage.locked.value = toggled(stage.locked.value, `layer ${name}`); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
             <button type="button" class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide in the editor'} onClick={() => { stage.hiddenLayers.value = toggled(stage.hiddenLayers.value, name); }}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button>
           </div>

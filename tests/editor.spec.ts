@@ -783,7 +783,7 @@ test('loose pictures become a character by dragging one onto the other, and come
   await expect(field('Name')).toHaveValue('Hand');
   await expect(field('Attached to')).toHaveText('Arm');
   // It stays behind the arm.
-  await expect(field('Z')).toHaveValue('-1');
+  await expect(field('Draw order')).toHaveValue('-1');
   await move([-1.7, 0], [0.5, 0.5]);
   await expect(field('Name')).toHaveValue('Arm');
   await expect(field('Attached to')).toHaveText('Body');

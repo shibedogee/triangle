@@ -742,6 +742,9 @@ This is the same in all four languages.
 - `onReady`, `onUpdate`, `onClick` and the like on a script are methods to write. `thing.onX(listener)` on
   anything else adds a listener and returns a function that removes it.
 - `this.own(…)` ends a listener, tween or voice together with the node.
+- `z` is the draw order, "Draw order" in the inspector: higher is drawn later, so in front. It is a whole number from
+  -32768 to 32767. Any other number is rounded and stops at these limits, also from a tween or a timeline, so
+  `this.z += 0.4` changes nothing. The sum of a node with those above it and its layer has no limit.
 - `find` returns null if there is nothing. A part such as `this.sprite` throws if it is missing,
   and `this.has('sprite')` checks.
 - Calls take x and y as two numbers. Options take `{ x, y }` or `[x, y]`.
@@ -851,7 +854,7 @@ What is different from TypeScript:
 | `tween(this, { rotation: 0 }, { duration: 1 })` | the same | `tween(this, {'rotation': 0}, duration: 1)` |
 | Waiting | `await this.wait(1)` in an `async` method | `await wait(1);` in a method with `async` behind its `()` |
 | `this` | has to be written | Can be left out. |
-| Numbers | one kind | `int` and `double`. Incline takes both. What it gives is a `double`, but for what is counted. |
+| Numbers | one kind | `int` and `double`. Incline takes both. What it gives is a `double`, but for what is counted. `z` is an `int`, so `z = 2.5` is an error there, and is written `z = 2.5.round()`. |
 | `console.log`, `Debug.log` | the same | `print` and `Debug.log` |
 
 Scripts in other languages:
@@ -929,6 +932,10 @@ Changed before v1.0:
 - `Audio.master` can have effects. Before, `addEffect` threw an error there. What the project file says about the bus
   "Master" now counts for it, and `Audio.bus('Master')` is the same as `Audio.master`. No sound can play on it
   directly. This is the same in TypeScript, JavaScript and CoffeeScript.
+
+- `z`, the draw order of nodes and layers, is a whole number from -32768 to 32767. It could be any number. The editor
+  converts projects with fractions when it opens them. In TypeScript, JavaScript and CoffeeScript, any other number is
+  rounded. In Dart it is an `int`.
 
 New:
 

@@ -5,7 +5,7 @@
 import { batch } from '@preact/signals';
 import { ExportError } from '@triangle/export';
 import { SCRIPT_ENDINGS, ScriptBuildError } from '@triangle/scripts';
-import { FileError, isUiType, kindOf, LoadError, NameError, Place, type ProjectFile, type Unknown } from 'triangle/files';
+import { asDrawOrder, FileError, isUiType, kindOf, LoadError, NameError, Place, type ProjectFile, type Unknown } from 'triangle/files';
 import { bytesOf, chooseFiles, listClip, openFile } from './files.ts';
 import { PARTS, type PartName } from './parts.ts';
 import { changeNode, findNode, walk } from './project/nodes.ts';
@@ -205,7 +205,7 @@ function additions(open: OpenProject, kind: Unknown['kind'], name: string, line 
   switch (kind) {
     case 'layer': {
       const layers = file.layers ?? [];
-      return [fix(open, `Add the layer “${name}”`, `The project has the layer “${name}” now`, () => history.change(settings, 'Add layer', { ...file, layers: [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }] }))];
+      return [fix(open, `Add the layer “${name}”`, `The project has the layer “${name}” now`, () => history.change(settings, 'Add layer', { ...file, layers: [...layers, { name, z: asDrawOrder(Math.max(0, ...layers.map(({ z }) => z)) + 10) }] }))];
     }
     case 'bus': return [fix(open, `Add the bus “${name}”`, `The mixer has the bus “${name}” now`, () => history.change(settings, 'Add bus', { ...file, audio: { ...file.audio, buses: { ...file.audio?.buses, [name]: {} } } }))];
     case 'action': return [{

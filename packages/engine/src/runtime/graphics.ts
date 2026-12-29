@@ -9,7 +9,7 @@ import { api, current } from './running.ts';
 /** A drawing layer from the project settings. */
 export class LayerState {
   readonly name: string;
-  /** Nodes on the layer start at this z. */
+  /** Nodes on the layer start at this z, which is a whole number like theirs. */
   readonly z: number;
   /** Hides everything on the layer. */
   visible = true;

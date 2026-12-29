@@ -1,11 +1,13 @@
 /**
  * Brings projects from before v1.0 up to date. There, an element of the user interface was a part
- * called `ui` of another node. Now it is a node of its own, and its script extends its class.
+ * called `ui` of another node. Now it is a node of its own, and its script extends its class. Draw orders are
+ * converted in convert-draw-order.ts.
  */
 import { hasSetting, kindOf, type NodeDef, type UiSettings, type UiType } from 'triangle/files';
+import { convertDrawOrders } from './convert-draw-order.ts';
 import { convertScript, type Found, type Left, type ScriptUse } from './convert-script.ts';
 import { formatJson } from './format.ts';
-import { decode, encode } from './project.ts';
+import { decode, encode, PROJECT_FILE } from './project.ts';
 import type { Bytes } from './store.ts';
 
 export type { Left } from './convert-script.ts';
@@ -184,14 +186,21 @@ class Conversion {
   }
 }
 
-/** `files` are the texts of all scenes, prefabs and scripts. What needs no change isn't in the result. */
-/** The same with the files as they are kept. `changed` are those that are new. */
-export function convertFiles(files: ReadonlyMap<string, Bytes>): { readonly changed: ReadonlyMap<string, Bytes>; readonly left: readonly Left[] } {
-  const texts = new Map([...files].filter(([path]) => ['scene', 'prefab', 'script'].includes(kindOf(path))).map(([path, data]) => [path, decode(data)]));
-  const { files: changed, left } = convertProject(texts);
-  return { changed: new Map([...changed].map(([path, text]) => [path, encode(text)])), left };
+/** What was brought up to date. Draw orders have either all grown by one factor, or were rounded. */
+export type Update = 'elements' | 'grown orders' | 'rounded orders';
+
+/** Converts all that is old, in the files as they are kept. `changed` are those that are new, and `about` says why. */
+export function convertFiles(files: ReadonlyMap<string, Bytes>): { readonly changed: ReadonlyMap<string, Bytes>; readonly left: readonly Left[]; readonly about: readonly Update[] } {
+  const texts = new Map([...files].filter(([path]) => path === PROJECT_FILE || ['scene', 'prefab', 'script'].includes(kindOf(path))).map(([path, data]) => [path, decode(data)]));
+  const elements = convertProject(texts);
+  const orders = convertDrawOrders(new Map([...texts, ...elements.files]));
+  const about: Update[] = [];
+  if (elements.files.size + elements.left.length > 0) about.push('elements');
+  if (orders.files.size > 0) about.push(orders.left.length > 0 ? 'rounded orders' : 'grown orders');
+  return { changed: new Map([...elements.files, ...orders.files].map(([path, text]) => [path, encode(text)])), left: [...elements.left, ...orders.left], about };
 }
 
+/** `files` are the texts of all scenes, prefabs and scripts. What needs no change isn't in the result. */
 export function convertProject(files: ReadonlyMap<string, string>): Converted {
   const none = { files: new Map(), left: [] };
   const scenes = [...files].filter(([path]) => ['scene', 'prefab'].includes(kindOf(path)));
