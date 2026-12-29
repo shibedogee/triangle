@@ -13,6 +13,8 @@ function differing(one: readonly number[], other: readonly number[]): number {
 }
 
 test('particles that the graphics card moves look like the others, on both graphics APIs', async ({ page }) => {
+  // Software WebGPU takes 20 seconds for this, and longer beside other tests.
+  test.slow();
   const problems = collectProblems(page);
   const all = [];
   mkdirSync('test-results/pictures', { recursive: true });
