@@ -75,7 +75,7 @@ export function FileBrowser({ kinds }: { kinds?: readonly string[] }) {
             <span class="thumb" style="width: 100%"><Thumb path={path} /></span><span class="cut" style="font-size: 11px; width: 100%">{nameOf(path)}</span>
           </button>
         ))}
-        {shown.length === 0 && <span class="mut">{all.length === 0 ? 'Drop images, sounds and fonts here.' : 'No file fits.'}</span>}
+        {shown.length === 0 && <span class="mut">{all.length === 0 ? 'Drop images, sounds, fonts and Aseprite files here.' : 'No file fits.'}</span>}
       </div>
     </div>
   );

@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { expect, type Locator, test, type Page } from '@playwright/test';
+import { AsepriteFile, createPixels } from 'aseprite-io';
 
 /** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
 const dist = join(import.meta.dirname, '../packages/editor/dist');
@@ -357,6 +358,47 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   await expect(page.getByText('● live')).toBeVisible();
   await expect(async () => expect(await run(page, 'scene.find("Text").position.x')).toBe('4')).toPass();
   expect(await run(page, 'scene.find("Text").timeline.names.join()')).toBe('"go"');
+});
+
+/** Drops files onto a part of the page, as if they came from the desktop. */
+async function drop(target: Locator, files: Readonly<Record<string, Uint8Array>>): Promise<void> {
+  const data = await target.page().evaluateHandle((all) => {
+    const transfer = new DataTransfer();
+    for (const [name, bytes] of all) transfer.items.add(new File([new Uint8Array(bytes)], name));
+    return transfer;
+  }, Object.entries(files).map(([name, bytes]) => [name, [...bytes]] as const));
+  await target.dispatchEvent('drop', { dataTransfer: data });
+}
+
+/** A file of Aseprite with two pictures of 32 by 32 pixels in these colors, and a tag for each of them. */
+function twoColors(...colors: readonly (readonly [number, number, number])[]): Uint8Array {
+  const file = new AsepriteFile(32, 32, 'rgba');
+  const layer = file.addLayer('Body');
+  colors.forEach((color, frame) => {
+    file.addFrame(100);
+    file.setCel(layer, frame, createPixels(Array.from({ length: 32 * 32 }, () => [...color, 255]).flat(), 32, 32, 'rgba'));
+    file.addTag(['idle', 'walk'][frame]!, frame, frame);
+  });
+  return file.write();
+}
+
+test('a file of Aseprite becomes an animated sprite, and can be imported again', async ({ page }) => {
+  await create(page, 'Empty');
+  await drop(page.getByLabel('Scene view'), { 'red hero.aseprite': twoColors([255, 0, 0], [0, 255, 0]) });
+  await expect(page.getByText('Imported red hero.aseprite')).toBeVisible();
+  await expect(item(page, 'RedHero')).toBeVisible();
+  await expect(page.getByLabel('Starts with')).toHaveValue('idle');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("RedHero").animator.names.join()')).toBe('"idle,walk"');
+  expect(await run(page, 'scene.find("RedHero").sprite.width')).toBe('1');
+  await page.keyboard.press('F5');
+  // The second time, it asks first.
+  await page.getByRole('tab', { name: 'Assets' }).last().click();
+  await drop(page.getByRole('listbox', { name: 'Files' }), { 'red hero.aseprite': twoColors([0, 0, 255], [0, 255, 0]) });
+  await page.getByRole('dialog').getByRole('button', { name: 'Import' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByText('Imported red hero.aseprite')).toHaveCount(2);
 });
 
 test('a normal map and the height of a light are set in the inspector, and the light uses them', async ({ page }) => {

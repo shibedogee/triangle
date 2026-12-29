@@ -66,11 +66,14 @@ export interface Edges {
 export interface SpriteDef {
   /** Path of the image. */
   readonly texture: AssetPath;
-  /** The part of the image to show: pixels, or the name of a slice. Default all of it. */
+  /**
+   * The part of the image to show: pixels, or the name of a slice. Default all of it. The slices are in
+   * the `.sheet` file beside the image. One can have edges and an anchor, for example from Aseprite.
+   */
   readonly frame?: Frame | string;
   /** Width and height in meters. By default the size in pixels / `pixelsPerMeter`. */
   readonly size?: readonly [width: number, height: number];
-  /** The point of the image that sits at the node, 0 to 1. Default [0.5, 0.5]. */
+  /** The point of the image that sits at the node, 0 to 1. By default the one of the slice, or [0.5, 0.5]. */
   readonly anchor?: readonly [x: number, y: number];
   /** Default false. */
   readonly flipX?: boolean;
@@ -84,7 +87,7 @@ export interface SpriteDef {
   readonly blend?: BlendMode;
   /** Default `stretch`. */
   readonly fit?: SpriteFit;
-  /** The corners for `nineSlice` and `nineTile`. */
+  /** The corners for `nineSlice` and `nineTile`. By default those of the slice. */
   readonly edges?: Edges;
   /**
    * An image whose colors say which way the surface faces, for lights: red is right, green is up and
@@ -100,7 +103,7 @@ export interface Sprite extends Drawn {
   texture: Texture;
   /**
    * The part to show, or null for all of it. It can be set to the name of a slice from the asset
-   * editor. An `Animator` changes it.
+   * editor. An `Animator` changes it. That leaves `edges` and `anchor` as they are.
    */
   get frame(): Frame | null;
   set frame(frame: Frame | string | null);

@@ -31,6 +31,24 @@ async function start(animations: Record<string, AnimationDef> = {}, more: Partia
   return { ...test, sprite, animator, pass, x: () => [sprite.frame?.x, sprite.frame?.y] };
 }
 
+test('a part of an image can have edges and an anchor, which sprites take over', async () => {
+  const edges = { left: 1, top: 2, right: 1, bottom: 0 };
+  const files = { 'hero.sheet': JSON.stringify({ ...sheet, slices: { wave: { ...sheet.slices.wave, edges, anchor: [0.5, 1] } } }) };
+  const wave = { texture: 'hero.png', frame: 'wave' };
+  const own = { left: 0, top: 0, right: 0, bottom: 0 };
+  const { game } = await startTestGame({
+    project: { files: ['hero.png', 'hero.sheet'] },
+    images,
+    files,
+    nodes: [{ name: 'A', sprite: wave }, { name: 'B', sprite: { ...wave, edges: own, anchor: [0, 0] } }, { name: 'C', sprite: { texture: 'hero.png' } }],
+  });
+  const settings = ['A', 'B', 'C'].map((name) => {
+    const { sprite } = game.scene.find(name)!;
+    return [sprite.edges, sprite.anchor.x, sprite.anchor.y];
+  });
+  expect(settings).toEqual([[edges, 0.5, 1], [own, 0, 0], [null, 0.5, 0.5]]);
+});
+
 describe('animations', () => {
   test('come from the file beside the image and go around', async () => {
     const { animator, pass, x } = await start();

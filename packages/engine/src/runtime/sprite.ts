@@ -3,25 +3,19 @@ import type { BlendMode, Frame, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import type { Assets } from './assets.ts';
 import type { DrawList } from './draw-list.ts';
-import { boolean, color, fraction, notNegative, object, oneOf, optional, pair, parseColor, type Place, positive, text } from './files/check.ts';
-import { checkFrame, findPicture, type SheetFile } from './files/sheet-file.ts';
+import { boolean, color, fraction, object, oneOf, optional, pair, parseColor, type Place, positive, text } from './files/check.ts';
+import { checkEdges, checkFrame, type Edges, findPicture, type SheetFile } from './files/sheet-file.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, Visual } from './parts.ts';
 import { MeshBuilder } from './quads.ts';
+
+export type { Edges };
 
 /**
  * How an image fills a size that isn't its own. `nineSlice` keeps the corners and stretches the
  * rest, and `nineTile` repeats it.
  */
 export type SpriteFit = 'stretch' | 'tile' | 'nineSlice' | 'nineTile';
-
-/** Pixels at each side of an image. */
-export interface Edges {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
 
 export interface SpriteDef {
   /** Path of the image. */
@@ -64,7 +58,7 @@ export const checkSprite = object<SpriteDef>({
   alpha: optional(fraction),
   blend: optional(checkBlend),
   fit: optional(oneOf('stretch', 'tile', 'nineSlice', 'nineTile')),
-  edges: optional(object<Edges>({ left: notNegative, top: notNegative, right: notNegative, bottom: notNegative })),
+  edges: optional(checkEdges),
   normalMap: optional(text),
 });
 
@@ -250,14 +244,16 @@ export function makeSprite(def: SpriteDef, _owner: NodeState, at: Place, { asset
   sprite.sheet = assets.sheetOf(def.texture);
   sprite.frame = frame ?? null;
   if (def.size) [sprite.width, sprite.height] = def.size;
-  if (def.anchor) [sprite.anchor.x, sprite.anchor.y] = def.anchor;
+  const slice = typeof frame === 'string' ? sprite.sheet?.slices?.[frame] : undefined;
+  const anchor = def.anchor ?? slice?.anchor;
+  if (anchor) [sprite.anchor.x, sprite.anchor.y] = anchor;
   sprite.flipX = def.flipX ?? false;
   sprite.flipY = def.flipY ?? false;
   sprite.tint = parseColor(def.tint ?? '#ffffff');
   sprite.alpha = def.alpha ?? 1;
   sprite.blend = def.blend ?? 'normal';
   sprite.fit = def.fit ?? 'stretch';
-  sprite.edges = def.edges ?? null;
+  sprite.edges = def.edges ?? slice?.edges ?? null;
   sprite.normalMap = def.normalMap === undefined ? null : assets.texture(def.normalMap);
   return sprite;
 }
