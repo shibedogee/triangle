@@ -221,6 +221,49 @@ test('tiles that are painted are solid in the game', async ({ page }) => {
   expect(await run(page, 'scene.physics.raycast(0, 0, 0, -11)?.other.name')).toBe('"Tilemap"');
 });
 
+test('a normal map and the height of a light are set in the inspector, and the light uses them', async ({ page }) => {
+  await create(page, 'Lights');
+  await item(page, 'Lamp').click();
+  const height = page.getByLabel('Height', { exact: true });
+  await expect(height).toHaveValue('2 m');
+  await height.focus();
+  await expect(height).toHaveValue('2');
+  await height.fill('3');
+  await height.press('Enter');
+  await expect(height).toHaveValue('3 m');
+  /** The brightness of the scene to the left and to the right of the middle of the stone. */
+  const sides = async (): Promise<number[]> => {
+    const { width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+    const picture = await page.getByLabel('Scene view').screenshot();
+    return page.evaluate(async ({ png, width, height }) => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)]));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      return [-20, 20].map((x) => context.getImageData((width / 2 + x) * (bitmap.width / width), height / 2, 1, 1).data[0]!);
+    }, { png: [...picture], width, height });
+  };
+  await item(page, 'Stone').click();
+  const map = page.getByRole('button', { name: 'Normal map', exact: true });
+  await expect(map).toContainText('stone_n.png');
+  // The lamp is on the left.
+  await expect(async () => { const [left, right] = await sides(); expect(left).toBeGreaterThan(right! + 20); }).toPass();
+  await page.locator('.row', { has: map }).getByTitle('Take it out').click();
+  await expect(map).toContainText('choose');
+  await expect(async () => { const [left, right] = await sides(); expect(left).toBeLessThan(right! + 20); }).toPass();
+  await map.click();
+  await pick(page, 'stone_n');
+  await expect(map).toContainText('stone_n.png');
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'lamp.ts' }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  await tab(page, 'Scene');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Lamp").light.height')).toBe('3');
+  expect(await run(page, 'scene.find("Stone").sprite.normalMap.width')).toBe('128');
+});
+
 test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
   await create(page, 'Empty');
   await tab(page, 'Shaders');

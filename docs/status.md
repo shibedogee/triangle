@@ -6,7 +6,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | Part | State |
 |---|---|
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
-| `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights, 14 effects, shaders of the game, picture effects, one view per camera. |
+| `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
@@ -34,7 +34,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; a shader graph on both renderers; the exported page.
+  in scripts; painted tiles that are solid; normal maps and the height of a light in the inspector; a shader graph on both renderers; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
@@ -79,7 +79,8 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
   Chrome and Firefox by loading, leaving and closing the page right after a change.
 
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
-needed, since every new script can be in any of the three. The templates start with TypeScript.
+needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
+template shows normal maps: its lamp follows the pointer, and the wheel changes its height.
 
 The copy to try is private. To make it anew, run
 `npm run editor:build` and then `/mnt/project-files/editor-online/make.mjs`, which adds what claude.ai's
@@ -100,9 +101,8 @@ What the editor builds on:
 
 Known gaps in the engine:
 
-- `Sprite.normalMap` and `Light.height` are kept, but lights don't use them yet. Light works out how
-  far it gets on the CPU and draws that as a mesh, so normal maps need a second picture of the
-  normals and a shader for lights.
+- Only sprites have normal maps. Tilesets have no place for one in their file yet, though the renderer
+  could draw it. A shader of the project that moves a picture doesn't move its normals.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
 - The hosted game is the first version. It wasn't published again after the engine grew.
