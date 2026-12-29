@@ -1719,9 +1719,11 @@ test('the tempo of a song and its changes are set in the Audio sheet, and can be
   await page.getByText('Hear beats').click();
   await page.getByRole('button', { name: '▶ Preview' }).click();
   await expect(page.getByRole('button', { name: '■ Stop' })).toBeVisible();
-  // The beats play on SFX, and the band on Music.
-  const level = (name: string) => page.locator('.card').filter({ hasText: name }).locator('span span').last();
-  await expect(async () => expect(await level('SFX').getAttribute('style')).toMatch(/height: [1-9]/)).toPass();
+  // The beats play on SFX, and the band on Music. Each is so short that every picture has to be looked at.
+  await page.waitForFunction(() => {
+    const strip = [...document.querySelectorAll('.card')].find((each) => each.textContent!.startsWith('SFX'))!;
+    return [...strip.querySelectorAll<HTMLElement>('span span')].some(({ style }) => parseFloat(style.height) > 1);
+  });
   await page.screenshot({ path: 'test-results/pictures/editor-tempo.png' });
   await page.getByRole('button', { name: '■ Stop' }).click();
   // Without a tempo there is nothing to change.
