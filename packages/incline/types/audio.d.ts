@@ -108,6 +108,14 @@ export interface Bus {
   removeEffect(effect: AudioEffect): void;
 }
 
+/** The bus that all others lead to. A limiter at its end keeps loud sounds from crackling. */
+export interface MasterBus extends Bus {
+  /** The limiter doesn't let the game get louder than this, in decibels from -40 to 0. Default -1. */
+  ceiling: number;
+  /** By how many decibels the limiter turns the sound down now. 0 while there is no need to. */
+  readonly reduction: number;
+}
+
 /** How to change the music. */
 export interface MusicOptions {
   /** Seconds in which the old music fades out and the new one in. Default 1. */
@@ -145,10 +153,10 @@ export declare const Audio: {
   stopAll(bus?: BusName): void;
   /** What is playing now. */
   readonly playing: readonly Voice[];
-  /** A bus of the mixer. Throws if there is none with this name. */
+  /** A bus of the mixer, or the master as "Master". Throws if there is none with this name. */
   bus(name: BusName): Bus;
-  /** Everything goes through this one. Its only effect is a limiter, and it has no `maxVoices`. */
-  readonly master: Bus;
+  /** Everything goes through this one. No sound plays on it directly, so it has no `maxVoices`. */
+  readonly master: MasterBus;
   /** Whose place counts for sounds in the world. Null is the camera. */
   listener: Node2D | null;
   /** Whether the browser allows sound yet. */

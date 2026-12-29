@@ -293,6 +293,7 @@ Only types, for TypeScript and for comments:
 - `AudioEffect`: An effect on a bus.
 - `AudioEffectKind`: The kinds of effect.
 - `Bus`: A channel of the mixer.
+- `MasterBus`: The bus that all others lead to.
 - `MusicOptions`: How to change the music.
 - `AudioEmitterDef`: What the sound at a node is made from.
 - `AudioEmitter`: A sound at the place of its node.

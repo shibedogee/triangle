@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
@@ -20,18 +22,27 @@ const exportHosted = (options: Partial<ExportOptions> = {}) =>
     ...options,
   });
 
-/** Serves an exported game under `/site/`, or under `/site/game/` with a page beside it. */
-async function serve(page: Page, html: string | null, options: Partial<ExportOptions> = {}): Promise<string[]> {
+let server: Server | undefined;
+test.afterEach(() => {
+  server?.close();
+  server?.closeAllConnections();
+});
+
+/**
+ * Serves an exported game under `/site/`, or under `/site/game/` with a page beside it. It is a real
+ * server, since `page.route` doesn't see the files that the audio thread loads.
+ */
+async function serve(page: Page, html: string | null, options: Partial<ExportOptions> = {}): Promise<{ problems: string[]; site: string }> {
   const problems = collectProblems(page);
   const { files } = await exportHosted(options);
-  await page.route('http://127.0.0.1:4173/site/**', (route) => {
-    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/site/'.length));
-    if (path === '' && html !== null) return route.fulfill({ body: html, contentType: 'text/html' });
-    const body = files.get(html === null ? path : path.replace(/^game\//, ''));
-    if (body === undefined) return route.fulfill({ status: 404 });
-    return route.fulfill({ body: Buffer.from(body), contentType: TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'text/html' });
+  server = createServer(({ url = '' }, response) => {
+    const path = decodeURIComponent(new URL(url, 'http://site').pathname.slice('/site/'.length));
+    const body = path === '' && html !== null ? html : files.get(html === null ? path : path.replace(/^game\//, ''));
+    const type = TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'text/html';
+    response.writeHead(body === undefined ? 404 : 200, { 'content-type': type }).end(body);
   });
-  return problems;
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+  return { problems, site: `http://127.0.0.1:${(server.address() as AddressInfo).port}/site` };
 }
 
 interface Embedded {
@@ -45,7 +56,7 @@ declare global {
 }
 
 test('a web page has a game as a part of it', async ({ page }) => {
-  const problems = await serve(
+  const { problems, site } = await serve(
     page,
     `<!doctype html><p>Above</p><div id="box" style="width: 400px"></div><button>Beside</button>
     <script type="module">
@@ -58,7 +69,7 @@ test('a web page has a game as a part of it', async ({ page }) => {
       window.embedded = { game, heard };
     </script>`,
   );
-  await page.goto('/site/');
+  await page.goto(`${site}/`);
   await page.waitForFunction(() => window.embedded?.heard.some(([name]) => name === 'hit'));
   const canvas = page.locator('#box canvas');
   expect(await canvas.boundingBox()).toMatchObject({ width: 400, height: 225 });
@@ -110,14 +121,14 @@ function answer(socket: WebSocketRoute, load: object) {
 
 for (const shape of ['folder', 'html'] as const) {
   test(`a program controls the game in a browser over a WebSocket, as ${shape}`, async ({ page }) => {
-    const problems = await serve(page, null, { shape });
+    const { problems, site } = await serve(page, null, { shape });
     let socket!: WebSocketRoute;
     let program!: ReturnType<typeof answer>;
-    await page.routeWebSocket('ws://127.0.0.1:4173/talk', (route) => {
+    await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/talk$/, (route) => {
       socket = route;
       program = answer(route, { state: { player: 'Grace' }, paused: true });
     });
-    await page.goto('/site/index.html?host=/talk');
+    await page.goto(`${site}/index.html?host=/talk`);
 
     await expect.poll(() => program.of('loaded')).toHaveLength(1);
     expect(program.heard[0]).toEqual({ type: 'ready', data: { protocol: 1 } });
@@ -145,9 +156,9 @@ for (const shape of ['folder', 'html'] as const) {
 }
 
 test('a page whose program is not there says so', async ({ page }) => {
-  await serve(page, null);
-  await page.routeWebSocket('ws://127.0.0.1:4173/talk', (socket) => void socket.close());
-  await page.goto('/site/index.html?host=ws://evil.test/');
+  const { site } = await serve(page, null);
+  await page.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/talk$/, (socket) => void socket.close());
+  await page.goto(`${site}/index.html?host=ws://evil.test/`);
   await expect(page.getByRole('alert')).toContainText('must be on 127.0.0.1');
 });
 

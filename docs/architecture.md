@@ -100,6 +100,13 @@ and has one maintainer, so its version is pinned and none of its objects leave `
 - Reverb, echo and ducking are ours (`effects.ts`) and run on the browser's audio thread
   (`effects.worklet.ts`). zvuk has no echo, and its own ducking sticks while the game's thread is
   busy.
+- The last thing before the speakers is our own limiter (`master.ts`), which can't be taken out. Its ceiling
+  is `audio.buses.Master.ceiling` in the project file, -1 dB by default. zvuk's own is the browser's compressor. In
+  recordings of 6 to 12 loud sounds at once, up to 1.2 dB too much got through in Chrome, and 0.8 dB in Firefox.
+  What is above 0 dB is cut off, and crackles. It stays only as the fallback for pages without AudioWorklet, such as those
+  on plain http.
+- "Master" in the project file is what all buses lead to, and no bus itself. Its effects come before its volume, as on
+  the buses, and the limiter after it. For that, `master.ts` uses the one private field of zvuk that we touch.
 - Sound starts with the first click or key press, because browsers demand it. Music and loops wait
   for that, other sounds are left out.
 - A sound that fails to load gives a warning in the console, and the game goes on without it.

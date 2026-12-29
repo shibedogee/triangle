@@ -41,7 +41,7 @@ writes `names.md` again. The samples are checked by `packages/editor/test/shippe
 | Paths | `path` | `Path`, `Follower` |
 | Tile maps | `tilemap` | `Tilemap` |
 | Finding a way | `navigation` | `NavMesh`, `NavGrid`, `NavPoints`, `RouteMap`, `Agent`, `Navigation` |
-| Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` |
+| Sound | `audio` | `Audio`, `Voice`, `Bus`, `MasterBus`, `AudioEmitter` |
 | User interface | `ui` | `Button`, `Label`, `Picture`, `Panel`, `Row`, `Column`, `Grid`, `ScrollArea`, `Toggle`, `Slider`, `ProgressBar`, `TextInput`, `Ui` |
 | Files | `assets` | `Assets` |
 | Saved games | `save` | `Save`, `Settings` |
@@ -551,9 +551,14 @@ Changed before v1.0:
   it still has to be. This is the same in TypeScript, JavaScript and CoffeeScript.
 - An occluder on a node without a body or solid tiles casts a shadow of its sprite. Before, it cast none.
   This is the same in TypeScript, JavaScript and CoffeeScript.
+- `Audio.master` can have effects. Before, `addEffect` threw an error there. What the project file says about the bus
+  "Master" now counts for it, and `Audio.bus('Master')` is the same as `Audio.master`. No sound can play on it
+  directly. This is the same in TypeScript, JavaScript and CoffeeScript.
 
 New:
 
+- `Audio.master.ceiling`, how loud the game can get, and `Audio.master.reduction`, how much the limiter takes off now.
+  The same in all three languages.
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
   with values from there.
 - Nodes in files: `enabled`, `runsWhenPaused`, `skew`, `drawsAsOne`.

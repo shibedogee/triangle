@@ -121,7 +121,7 @@ describe('project files', () => {
       files: [],
       text: { font: 'sans-serif' },
       startScene: 'scenes/test.scene',
-      audio: { clips: {}, buses: { Music: {}, SFX: {} } },
+      audio: { clips: {}, buses: { Music: {}, SFX: {} }, master: {} },
       display: { width: 1280, height: 720, background: 0, aspect: 'forced', cropLimit: 0.07, beyondLimit: 'black' },
       rendering: { renderer: 'auto', textureFilter: 'nearest' },
       world: { pixelsPerMeter: 32, gravity: [0, 9.81], subSteps: 4 },

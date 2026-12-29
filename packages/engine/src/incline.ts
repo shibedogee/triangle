@@ -2,7 +2,7 @@
 import type * as physics from './physics/types.ts';
 import type { Node2D } from './runtime/node.ts';
 
-export type { AudioEffect, AudioEffectKind, Bus, MusicOptions, Voice } from './audio/types.ts';
+export type { AudioEffect, AudioEffectKind, Bus, MasterBus, MusicOptions, Voice } from './audio/types.ts';
 export { Color } from './color.ts';
 export { type Ease, type EaseName, Easing } from './easing.ts';
 export { Calc, type Point, type Ramp, Rect, Vec2 } from './math.ts';

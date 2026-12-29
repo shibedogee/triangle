@@ -8,7 +8,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
-| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
+| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
@@ -70,7 +70,7 @@ All 13 sheets of the design are there. Tried in Chrome:
   inspector with the fields of scripts, play in the page, look at and change running nodes.
 - Script: completion, help, errors, outline, formatting and exposed fields, in all three languages. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
-- Audio: clips, playing through the mixer of the project, meters. Assets: files, slicing, details.
+- Audio: clips, playing through the mixer of the project, meters, which show the running game too. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
@@ -124,7 +124,7 @@ A new project doesn't ask for a script language, which the design still shows. T
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
-shadows, and the tiles cast them. The ball has no occluder on purpose: with one, the whole wall gets dark while the lamp is over it. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws
@@ -228,6 +228,7 @@ Known gaps in the engine:
 | Report on JavaScript modules to reuse | a private page |
 | Script editor and language support: findings and working probes | `/mnt/project-files/editor` |
 | Audio check: libraries, measurements, all effects | `/mnt/project-files/audio/js-mixer/README.md` |
+| Loud sounds before and after our limiter, as sound files | `/mnt/project-files/audio/loud-sounds/` |
 | Speed of scripts and engines, why JavaScript | `/mnt/project-files/benchmarks` |
 
 Rules for third-party code: MIT, Apache-2.0 or more permissive, no fees. PixiJS's dependencies are

@@ -1,4 +1,4 @@
-import type { AudioPlayer, Bus, MusicOptions, PlayOptions as MixerPlayOptions, Voice } from '../audio/types.ts';
+import type { AudioPlayer, Bus, MasterBus, MusicOptions, PlayOptions as MixerPlayOptions, Voice } from '../audio/types.ts';
 import { type Point, toVec2 } from '../math.ts';
 import { Node2D } from './node.ts';
 import { api, current } from './running.ts';
@@ -40,7 +40,7 @@ export const Audio = api({
   get playing(): readonly Voice[] {
     return audio().playing;
   },
-  get master(): Bus {
+  get master(): MasterBus {
     return audio().master;
   },
   get listener(): Node2D | null {

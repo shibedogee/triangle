@@ -1,12 +1,12 @@
 import { expect, test, vi } from 'vitest';
-import { type Channel, MixerBus } from '../../src/audio/bus.ts';
+import { type Channel, MixerBus, MixerMaster } from '../../src/audio/bus.ts';
 import { SilentAudio } from '../../src/audio/silent-audio.ts';
 
 const createChannel = () => ({
   ...{ volume: 1, muted: false, maxVoices: 16 },
   fadeTo: vi.fn(),
   meter: () => 0.5,
-  setEffects: vi.fn<NonNullable<Channel['setEffects']>>(),
+  setEffects: vi.fn<Channel['setEffects']>(),
 });
 
 test('effects can be added, changed, turned off and taken away, and are told once', async () => {
@@ -41,16 +41,28 @@ test('mistakes with effects and limits are found', () => {
   const delay = bus.addEffect('delay');
   expect(() => (delay.time = NaN)).toThrow('The time of an effect must be a number, not NaN');
   expect(() => (bus.maxVoices = 0)).toThrow('at least 1 sound');
-  const master = new MixerBus('Master', { ...createChannel(), setEffects: null });
-  expect(() => master.addEffect('reverb')).toThrow("Master can't have effects beside its limiter");
+});
+
+test('the master has effects like any bus, and a ceiling that stays in range', () => {
+  const channel = { ...createChannel(), ceiling: -1, reduction: () => 2.5 };
+  const master = new MixerMaster(channel, [{ kind: 'lowPass' }]);
+  expect(master).toMatchObject({ name: 'Master', ceiling: -1, reduction: 2.5, effects: [{ kind: 'lowPass' }] });
+  master.ceiling = -6;
+  expect(channel.ceiling).toBe(-6);
+  master.ceiling = 3;
+  expect(channel.ceiling).toBe(0);
+  expect(() => (master.ceiling = NaN)).toThrow('The ceiling must be a number, not NaN');
 });
 
 test('a browser without sound only leaves the sound out', () => {
-  const audio = new SilentAudio({ clips: {}, buses: { Music: {}, SFX: { volume: 0.5 } } });
+  const audio = new SilentAudio({ clips: {}, buses: { Music: {}, SFX: { volume: 0.5 } }, master: { volume: 0.8 } });
   const voice = audio.play('a.wav', { volume: 0.7 });
   voice.volume = 0.2;
   voice.stop(1);
   expect([voice.playing, voice.time, voice.volume, voice.bus.volume]).toEqual([false, 0, 0.2, 0.5]);
   expect(audio.playMusic('b.mp3')!.bus.name).toBe('Music');
+  expect(audio.bus('Master')).toBe(audio.master);
+  audio.master.fadeTo(0.1, 1);
+  expect([audio.master.volume, audio.master.ceiling]).toEqual([0.1, -1]);
   expect(() => audio.play('a.wav', { bus: 'Sfx' })).toThrow('There is no bus "Sfx"');
 });
