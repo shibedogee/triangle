@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { extname, join, normalize } from 'node:path';
 import { expect, type Locator, test, type Page } from '@playwright/test';
 import { AsepriteFile, createPixels } from 'aseprite-io';
+import { sample, samplePicture } from '../packages/importers/test/ldtk-sample.ts';
 
 /** The editor as it is built, on a plain web server, in a folder. `npm run editor:build` makes it. */
 const dist = join(import.meta.dirname, '../packages/editor/dist');
@@ -399,6 +400,47 @@ test('a file of Aseprite becomes an animated sprite, and can be imported again',
   await page.getByRole('dialog').getByRole('button', { name: 'Import' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByText('Imported red hero.aseprite')).toHaveCount(2);
+});
+
+test('levels of LDtk become a scene that can be played, and keep what is added when they come again', async ({ page }) => {
+  await create(page, 'Empty');
+  const ldtk = (project: object) => new TextEncoder().encode(JSON.stringify(project));
+  await drop(page.getByLabel('Scene view'), { 'cave.ldtk': ldtk(sample()) });
+  // The image isn't there, so it asks for it.
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('art/cave.png');
+  const chooser = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: 'Choose files…' }).click();
+  await (await chooser).setFiles({ name: 'cave.png', mimeType: 'image/png', buffer: Buffer.from(await samplePicture()) });
+  await expect(dialog.getByLabel('Walls: stone')).toHaveValue('solid');
+  await dialog.getByLabel('Walls: ledge').selectOption('One-way platform');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByText('Imported cave.ldtk')).toBeVisible();
+  // The new scene is open, with both levels.
+  await expect(item(page, 'Start')).toBeVisible();
+  await expect(item(page, 'Next')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  const walls = 'scene.find("Start/Walls").tilemap';
+  expect(await run(page, `[${walls}.get(0, 3).solid, ${walls}.get(1, 1).oneWay, ${walls}.get(0, 3).properties.name].join()`)).toBe('"true,true,stone"');
+  expect(await run(page, 'scene.physics.raycast(2, 0.5, 0, 2)?.other.name')).toBe('"Walls"');
+  expect(await run(page, 'scene.find(scene.find("Lift").properties.next).parent.parent.name')).toBe('"Next"');
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  // A node of one's own, and then the file again with a level elsewhere. The image is known now.
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Text');
+  const again = sample();
+  again.levels[1]!.worldX = 256;
+  await drop(page.getByLabel('Scene view'), { 'cave.ldtk': ldtk(again) });
+  await expect(dialog).toContainText('Import cave.ldtk again?');
+  await expect(dialog.getByLabel('Walls: ledge')).toHaveValue('oneWay');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(page.getByText('Imported cave.ldtk')).toHaveCount(2);
+  await expect(item(page, 'Text')).toBeVisible();
+  await item(page, 'Next').click();
+  await expect(page.getByLabel('Position X').first()).toHaveValue('8 m');
 });
 
 test('a normal map and the height of a light are set in the inspector, and the light uses them', async ({ page }) => {

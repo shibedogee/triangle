@@ -79,7 +79,9 @@ export function Dialog() {
 }
 
 function DialogBox({ open }: { open: OpenDialog }) {
-  const { title, text, input, choices, buttons, answer } = open;
+  const { title, text, input, choices, picks, buttons } = open;
+  const [picked, setPicked] = useState(picks?.items.map((each) => each.value) ?? []);
+  const answer = (button: string | null, value: string): void => open.answer(button, value, picked);
   const [value, setValue] = useState(input?.value ?? choices?.[0]?.value ?? '');
   const box = useRef<HTMLFormElement>(null);
   const problem = input?.check?.(value) ?? null;
@@ -106,6 +108,13 @@ function DialogBox({ open }: { open: OpenDialog }) {
         {choices?.map((each) => (
           <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>
         ))}
+        {picks && <fieldset style="border: 0; padding: 0; margin: 0; display: grid; gap: 6px; max-height: 45vh; overflow: auto">
+          <legend class="mut" style="padding: 0 0 6px">{picks.title}</legend>
+          {picks.items.map(({ label, color }, index) => (
+            <label key={index} class="row" style="gap: 8px"><span style={`flex: none; width: 12px; height: 12px; border-radius: 3px; background: ${color}`} /><span class="grow cut">{label}</span>
+              <select class="field" style="width: 150px" value={picked[index]} onChange={(event) => setPicked(picked.with(index, event.currentTarget.value))}>{picks.options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+          ))}
+        </fieldset>}
         <div class="buttons">
           <Button class="button cancel" onClick={() => answer(null, value)}>Cancel</Button>
           {buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{each.label}</Button>)}

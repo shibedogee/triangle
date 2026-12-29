@@ -95,6 +95,23 @@ describe('saving', () => {
     expect(project.text('a.txt')).toBe('new');
   });
 
+  test('an open file that is replaced shows what is in it now', async () => {
+    const { project } = await open();
+    const doc = project.textDoc('a.txt');
+    project.history.change(doc, 'Write', 'two');
+    await project.writeAll(new Map([['a.txt', 'three'], ['c.txt', 'new']]));
+    expect(project.textDoc('a.txt')).toBe(doc);
+    expect([doc.value.value, doc.dirty.value, project.text('c.txt')]).toEqual(['three', false, 'new']);
+    project.history.undo();
+    expect(doc.value.value).toBe('three');
+    // One that can't be read any more is closed.
+    await project.write('b.json', '{}');
+    const broken = project.json('b.json');
+    await project.write('b.json', '{');
+    expect(broken.dirty.value).toBe(false);
+    expect(project.text('b.json')).toBe('{');
+  });
+
   test('undo goes back through what is saved already', async () => {
     const { store, project } = await open();
     const doc = project.textDoc('a.txt');

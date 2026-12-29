@@ -4,8 +4,10 @@ export interface Imported {
   readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer> | object>;
   /** The one to show afterwards. */
   readonly main: string;
-  /** What a person should know, such as what was left out. */
+  /** What was left out, and what looks different. */
   readonly notes: readonly string[];
+  /** What a person can do next. */
+  readonly tips?: readonly string[];
 }
 
 /** Gives a file that the project has already, so that what was done to it can be kept. */

@@ -102,13 +102,15 @@ export async function importFiles(files: readonly File[]): Promise<void> {
   if (files.length === 1 && first.name.endsWith('.zip')) return importProject(await unzip(await bytesOf(first)), first.name.replace(/\.zip$/, ''));
   const all = new Map<string, Bytes>();
   for (const file of files) {
-    const path = file.webkitRelativePath || pathsOfDropped.get(file) || file.name;
+    const path = pathOfFile(file);
     if (!isSkipped(path)) all.set(path, await bytesOf(file));
   }
   await importProject(all, 'Project');
 }
 
 const pathsOfDropped = new WeakMap<File, string>();
+/** With the folders that were dropped or chosen with it. */
+export const pathOfFile = (file: File): string => file.webkitRelativePath || pathsOfDropped.get(file) || file.name;
 
 /** All files that were dropped, also those in folders. */
 export async function filesOfDrop(data: DataTransfer): Promise<File[]> {
