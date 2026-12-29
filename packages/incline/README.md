@@ -266,6 +266,41 @@ In scene and prefab files, `type` says what a node is, and the settings have the
 
     { "name": "Start", "type": "Button", "anchor": "center", "width": 200, "text": "Start" }
 
+## The shape of the picture
+
+The project settings say what a game does on a screen of another shape than its resolution:
+
+- **Forced** keeps the shape, with black edges. `Display.width` and `height` are always those of the resolution.
+- **Adaptive** takes the shape of the screen, and shows about the same amount of the world on each. A wider
+  screen sees more at the sides and less above and below. No edge loses more than the crop limit. Past it
+  there are black edges, or with "Extend" more of the world.
+
+With Adaptive, `Display.width`, `Display.height` and `camera.view` depend on the player's screen, and change with
+the window or when a phone is turned. They are known in `onReady` already. Elements of the user interface
+hold on to the edges by themselves. A script that counts on the size asks for it when it needs it, or listens:
+
+    // TypeScript and JavaScript: a panel that covers half of the picture
+    export default class Side extends Panel {
+      onReady() {
+        this.own(Display.onResize(() => this.fit()));
+        this.fit();
+      }
+      fit() {
+        this.width = Display.width / 2;
+      }
+    }
+
+    # CoffeeScript
+    export default class Side extends Panel
+      onReady: ->
+        @own Display.onResize => @fit()
+        @fit()
+      fit: ->
+        @width = Display.width / 2
+
+The calls are the same in all three. CoffeeScript needs the fat arrow `=>`, or the listener doesn't know
+`@fit`. In TypeScript `override` can stand before `onReady`. Scripts can't change the project's settings.
+
 ## Rules that hold everywhere
 
 - The world is in meters, x to the right and y down. Angles are radians, clockwise. Time is in

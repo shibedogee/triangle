@@ -351,10 +351,18 @@ function smooth(value: number, from: number, to: number, dt: number, smoothing: 
   return to - lag + (value - from + lag) * Math.exp(-dt / smoothing);
 }
 
-export function lensOf({ project }: Pick<NodeContext, 'project'>): Lens {
+/** It changes with the size of the picture. */
+export function lensOf({ project, picture }: Pick<NodeContext, 'project' | 'picture'>): Lens {
   const { pixelsPerMeter } = project.world;
-  const { width, height } = project.display;
-  return { width: width / pixelsPerMeter, height: height / pixelsPerMeter, pixelsPerMeter };
+  return {
+    pixelsPerMeter,
+    get width() {
+      return picture.width / pixelsPerMeter;
+    },
+    get height() {
+      return picture.height / pixelsPerMeter;
+    },
+  };
 }
 
 export function makeCamera(def: CameraDef, owner: NodeState, _at: Place, context: NodeContext): Camera {

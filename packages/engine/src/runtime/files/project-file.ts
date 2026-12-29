@@ -1,6 +1,7 @@
 import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
+import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
   arrayOf,
@@ -62,6 +63,22 @@ export interface ProjectFile {
     readonly height?: number;
     /** `#RRGGBB`. Default black. */
     readonly background?: string;
+    /**
+     * `forced` keeps the shape of the resolution on every screen, with black edges beside it.
+     * `adaptive` takes the shape of the screen, and shows about the same amount of the world on each.
+     * Default `forced`.
+     */
+    readonly aspect?: AspectRules['aspect'];
+    /**
+     * With `adaptive`: the part of the height that the top and bottom may each lose on a wider screen,
+     * and of the width at the sides on a narrower one. 0 to 0.25, default 0.07.
+     */
+    readonly cropLimit?: number;
+    /**
+     * With `adaptive`: `black` puts black edges beside the picture on screens that would need to lose
+     * more, and `extend` shows more of the world there. Default `black`.
+     */
+    readonly beyondLimit?: AspectRules['beyondLimit'];
   };
   readonly rendering?: {
     /** Default `auto`. */
@@ -101,9 +118,7 @@ export interface Project {
   readonly version: string;
   readonly id: string;
   readonly startScene: string;
-  readonly display: {
-    readonly width: number;
-    readonly height: number;
+  readonly display: AspectRules & {
     /** 0xRRGGBB. */
     readonly background: number;
   };
@@ -165,6 +180,9 @@ const checkProject = object<ProjectFile>({
       width: optional(positive),
       height: optional(positive),
       background: optional(color),
+      aspect: optional(oneOf('forced', 'adaptive')),
+      cropLimit: optional(between(0, MOST_CROP)),
+      beyondLimit: optional(oneOf('black', 'extend')),
     }),
   ),
   rendering: optional(
@@ -256,6 +274,9 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       width: display?.width ?? 1280,
       height: display?.height ?? 720,
       background: parseColor(display?.background ?? '#000000'),
+      aspect: display?.aspect ?? 'forced',
+      cropLimit: display?.cropLimit ?? CROP_LIMIT,
+      beyondLimit: display?.beyondLimit ?? 'black',
     },
     rendering: {
       renderer: rendering?.renderer ?? 'auto',

@@ -392,6 +392,8 @@ export interface TestSetup {
   platform?: Partial<Platform>;
   files?: Record<string, string>;
   running?: boolean;
+  /** How large the canvas is on the page when the game starts. Default 1280 x 720. */
+  box?: { width: number; height: number };
 }
 
 export function sceneFile(nodes: readonly NodeDef[]): SceneFile {
@@ -453,6 +455,7 @@ export function createPlatform(setup: TestSetup) {
 export async function startTestGame(setup: TestSetup = {}): Promise<TestGame> {
   const { clock, window, requests, renderers, worlds, platform } = createPlatform(setup);
   const canvas = new FakeCanvas();
+  if (setup.box !== undefined) canvas.css = setup.box;
   const errors: Error[] = [];
   const game = await launchGame(
     {

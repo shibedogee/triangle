@@ -6,7 +6,7 @@ import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts
 import { active, dockTab, duplicateSelected, editNodes, poser, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
-import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
+import { type Box, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { addPoint, pathHandles } from './path-tool.ts';
 import { boneHandles, settled, startLinking, startPosing } from './bone-tool.ts';
 import { charactersIn } from './bones.ts';
@@ -75,7 +75,7 @@ export function startMoving(from: Point, axis: 'x' | 'y' | null = null): Drag {
     return { node, x: tx, y: ty, inverse: invert(stage.parentMatrixOf(node.id)) };
   });
   const { tx, ty } = stage.matrixOf(lead.id);
-  const pixels = displayOf(project.peek()?.settings.value.peek()).width / stage.frame.width;
+  const pixels = stage.display.width / stage.frame.width;
   project.peek()!.history.seal();
   return (to, event) => {
     let [dx, dy] = [axis === 'y' ? 0 : to.x - from.x, axis === 'x' ? 0 : to.y - from.y];
@@ -373,7 +373,7 @@ const topLevel = (nodes: readonly EditNode[], isPrefab: boolean): readonly EditN
 /** Moves the selected nodes with the arrow keys. */
 export function nudge(x: number, y: number, far: boolean): void {
   if (selection.peek().length === 0) return;
-  const step = far ? 1 : settings.snap.peek() ? settings.snapSize.peek() : 1 / displayOf(project.peek()?.settings.value.peek()).perMeter;
+  const step = far ? 1 : settings.snap.peek() ? settings.snapSize.peek() : 1 / stage.display.perMeter;
   startMovingBy(x * step, y * step, far ? 10 : 1);
 }
 

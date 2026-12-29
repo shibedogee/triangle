@@ -1,3 +1,5 @@
+import { type AspectRules, type PictureSize, pictureOn } from './aspect.ts';
+
 /** What the size needs of the browser's `window`. */
 export interface SizeWindow extends EventTarget {
   readonly devicePixelRatio: number;
@@ -21,18 +23,19 @@ export function fitInside(
 }
 
 /**
- * Keeps the drawing buffer of a canvas as large as it is on the screen, in physical pixels. The
- * picture has the aspect ratio of the game, and `object-fit` centers it in the canvas's box, with
- * the canvas's CSS background beside it. A canvas without a CSS width gets that of the game.
- * Returns a function that stops it.
+ * Keeps the drawing buffer of a canvas as large as it is on the screen, in physical pixels, and tells
+ * how large the picture is in pixels of the game. Where it has another shape than the canvas's box,
+ * `object-fit` centers it there, with black edges beside it. A canvas without a CSS width gets that
+ * of the game. Returns a function that stops it.
  */
 export function followCanvasSize(
   canvas: HTMLCanvasElement,
-  game: { readonly width: number; readonly height: number },
+  game: AspectRules,
   window: SizeWindow,
-  resize: (width: number, height: number) => void,
+  resize: (width: number, height: number, picture: PictureSize) => void,
 ): () => void {
   canvas.style.objectFit = 'contain';
+  canvas.style.backgroundColor = 'black';
   canvas.style.aspectRatio = `${game.width} / ${game.height}`;
 
   let checked = false;
@@ -49,11 +52,12 @@ export function followCanvasSize(
         return;
       }
     }
-    const { width, height } = fitInside(boxWidth, boxHeight, game.width / game.height);
+    const picture = pictureOn(boxWidth / boxHeight, game);
+    const { width, height } = fitInside(boxWidth, boxHeight, picture.width / picture.height);
     if (width === lastWidth && height === lastHeight) return;
     lastWidth = width;
     lastHeight = height;
-    resize(width, height);
+    resize(width, height, picture);
   };
   const measure = (): void => {
     const ratio = window.devicePixelRatio;

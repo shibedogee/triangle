@@ -148,6 +148,19 @@ The developer wanted "UI Elements to be their own objects instead of components 
 - CoffeeScript sets the fields of a class body on the class. The engine's properties notice that no node is
   there yet, keep the value in the class, and `runtime/script-fields.ts` gives it to each node.
 
+### A picture keeps its shape, or takes that of the screen
+
+The developer wanted "Forced and Adaptive", with a crop limit. `runtime/aspect.ts` has all of the arithmetic, and the
+settings page, the scene view and the game use the same functions.
+
+- The project has no ratio of its own beside the resolution, so the two can't disagree. The editor finds the
+  ratio from the resolution, and changes both sides of it together. So older projects keep their shape.
+- `adaptive` keeps the area: on a screen that is k times as wide in shape, the picture is √k times as wide and 1/√k as high.
+  From the crop limit on, the shorter side stays, and the rest is black or shows more of the world.
+- The size of the picture is one object, which the camera, the input, the page and the user interface share. So a new
+  shape counts for all of them at once. `followCanvasSize` works it out before the first script runs.
+- The black edges are the background of the canvas, which `object-fit` leaves free. The game doesn't draw them.
+
 ### Shaders are written once, in WGSL
 
 The developer liked "writing WGSL and having it generate GLSL". naga does that while a game is built, for the

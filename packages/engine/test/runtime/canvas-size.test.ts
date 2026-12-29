@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { fitInside, followCanvasSize } from '../../src/runtime/canvas-size.ts';
 import { FakeCanvas, FakeWindow, startTestGame } from './fakes.ts';
 
-const game = { width: 1280, height: 720 };
+const game = { width: 1280, height: 720, aspect: 'forced', cropLimit: 0.07, beyondLimit: 'black' } as const;
 
 function follow(canvas: FakeCanvas, window = new FakeWindow()) {
   const sizes: [number, number][] = [];

@@ -2,6 +2,7 @@
 import { effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, cornersOf, createSceneView, invert, multiply, type NodeBox, type SceneView } from 'triangle/editor';
 import { isUiType, kindOf, type NodeDef, type ProjectFile } from 'triangle/files';
+import { displayOf, screenBox } from '../project/aspect.ts';
 import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '../project/nodes.ts';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
@@ -88,7 +89,8 @@ class Stage {
         void open.settings.value.value;
         const file = open.runnable();
         const key = relevant(file);
-        if (key === this.#shownProject) return;
+        // The size of the picture is given with each drawing.
+        if (key === this.#shownProject) return this.draw();
         this.#shownProject = key;
         try {
           view.useProject(file);
@@ -109,7 +111,7 @@ class Stage {
         this.#show(view);
       }),
       effect(() => {
-        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, this.locked.value];
+        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, settings.screen.value, this.locked.value];
         view.lights = settings.lights.value;
         this.draw();
       }),
@@ -165,6 +167,7 @@ class Stage {
     const view = this.view.peek();
     const context = this.#overlay?.getContext('2d');
     if (view === null || !context || this.#canvas === null) return;
+    view.picture = this.display;
     view.draw(this.#density, this.frame);
     context.setTransform(this.#density, 0, 0, this.#density, 0, 0);
     context.clearRect(0, 0, this.#width, this.#height);
@@ -205,7 +208,7 @@ class Stage {
     let box: Box | null = null;
     for (const id of chosen) box = unite(box, this.boundsOf(id));
     if (box === null && model.kind === 'prefab') for (const { node } of walk(model.nodes)) box = unite(box, this.boundsOf(node.id));
-    box ??= this.frame;
+    box ??= this.screenAround(this.frame);
     const [width, height] = [Math.max(box.width, 1), Math.max(box.height, 1)];
     const scale = Math.min((this.#width - 60) / width, (this.#height - 60) / height, 200);
     this.lookAt(box.x + box.width / 2, box.y + box.height / 2, Math.max(scale, 1));
@@ -223,16 +226,29 @@ class Stage {
 
   // Places
 
+  /** The picture of the game on the screen that is being tried, in pixels. */
+  get display(): ReturnType<typeof displayOf> {
+    return displayOf(project.peek()?.settings.value.peek(), settings.screen.peek());
+  }
+
   /** What the first camera of the scene shows. The user interface is drawn in it. */
   get frame(): Box {
     const model = scene.peek();
-    const { width, height, perMeter } = displayOf(project.peek()?.settings.value.peek());
+    const { width, height, perMeter } = this.display;
     for (const { node } of walk(model?.nodes ?? [])) if (node.def.camera !== undefined) return this.frameOf(node);
     return { x: -width / perMeter / 2, y: -height / perMeter / 2, width: width / perMeter, height: height / perMeter };
   }
 
+  /** The whole screen that is being tried around what a camera shows, with the black edges. */
+  screenAround({ x, y, width, height }: Box): Box {
+    const screen = screenBox(project.peek()?.settings.value.peek(), settings.screen.peek());
+    const meter = width / this.display.width;
+    const size = { width: screen.width * meter, height: screen.height * meter };
+    return { x: x + (width - size.width) / 2, y: y + (height - size.height) / 2, ...size };
+  }
+
   frameOf({ id, def }: EditNode): Box {
-    const { width, height, perMeter } = displayOf(project.peek()?.settings.value.peek());
+    const { width, height, perMeter } = this.display;
     const at = this.matrixOf(id);
     const zoom = (def.camera?.zoom ?? 1) * perMeter;
     const size = { width: width / zoom, height: height / zoom };
@@ -341,13 +357,9 @@ export function marked(nodes: readonly EditNode[]): EditNode[] {
     && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || def.path !== undefined || (def.script !== undefined && def.body === undefined)));
 }
 
-export function displayOf(file: ProjectFile | undefined): { width: number; height: number; perMeter: number } {
-  return { width: file?.display?.width ?? 1280, height: file?.display?.height ?? 720, perMeter: file?.world?.pixelsPerMeter ?? 32 };
-}
-
 /** The settings and files that change the picture. */
-function relevant({ display, layers, world, rendering, text, files }: ProjectFile): string {
-  return JSON.stringify([display, layers, world?.pixelsPerMeter, rendering, text, files?.filter((path) => kindOf(path) !== 'script')]);
+function relevant({ layers, world, rendering, text, files }: ProjectFile): string {
+  return JSON.stringify([layers, world?.pixelsPerMeter, rendering, text, files?.filter((path) => kindOf(path) !== 'script')]);
 }
 
 export function unite(one: Box | null, other: Box | null): Box | null {

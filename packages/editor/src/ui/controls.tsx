@@ -234,3 +234,8 @@ export function useSize(run: (width: number, height: number) => void) {
 export function Empty({ title, children }: { title: string; children?: ComponentChildren }) {
   return <div class="empty"><b>{title}</b>{children}</div>;
 }
+
+/** A setting on a page, with its name on the left and words about it below. */
+export const Line = ({ label, about, wide = false, children }: { label: string; about?: string; wide?: boolean; children: ComponentChildren }) => (
+  <div style={`display: grid; grid-template-columns: 190px minmax(0, ${wide ? 660 : 420}px); gap: 4px 16px; align-items: center; min-height: 30px`}><span class="mut">{label}</span><div style="display: flex; gap: 8px; align-items: center">{children}</div>{about && <><span /><span class="mut" style="margin-bottom: 4px">{about}</span></>}</div>
+);

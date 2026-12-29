@@ -3,13 +3,17 @@ import type { Unsubscribe } from './events.js';
 
 /** The game's picture on the page. */
 export declare const Display: {
-  /** Width of the picture in pixels of the game's resolution. */
+  /**
+   * Width of the picture in pixels of the game's resolution. With the aspect "Forced" in the project
+   * settings it is always that of the resolution. With "Adaptive" it depends on the player's screen,
+   * can be a fraction, and changes when the window does.
+   */
   readonly width: number;
-  /** Height of the picture in pixels of the game's resolution. */
+  /** Height of the picture in pixels of the game's resolution. It changes as `width` does. */
   readonly height: number;
   /** Pixels at each side that a notch or a rounded corner can cover. */
   readonly safeArea: Edges;
-  /** Called when `width`, `height` or `safeArea` change. */
+  /** Called when `width`, `height` or `safeArea` change, such as when a phone is turned. */
   onResize(listener: () => void): Unsubscribe;
   /** Whether the game fills the whole screen. */
   readonly fullscreen: boolean;
