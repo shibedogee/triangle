@@ -1,5 +1,6 @@
 import type { Rect } from '../math.ts';
 import { NavGrid, type NavSource } from './nav-grid.ts';
+import { NavPoints } from './nav-points.ts';
 import type { Node2D } from './node.ts';
 import type { ScenePhysics } from './physics.ts';
 import { current } from './running.ts';
@@ -110,4 +111,6 @@ export const Navigation = Object.freeze({
   },
   /** Makes a map from a tilemap. Solid tiles are in the way. It follows when tiles change. */
   fromTilemap: (tilemap: Tilemap): NavGrid => new NavGrid(fromTiles(tilemap)),
+  /** Makes an empty map for points of your own. */
+  createPoints: (): NavPoints => new NavPoints(),
 });
