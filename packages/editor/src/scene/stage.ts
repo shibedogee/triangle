@@ -8,6 +8,7 @@ import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
 import { bonesAt } from './bone-tool.ts';
+import { isOnArea } from './mesh-tool.ts';
 import { curveOf } from './path-tool.ts';
 import { elementOf, holderFor } from './prefabs.ts';
 
@@ -111,7 +112,7 @@ class Stage {
         this.#show(view);
       }),
       effect(() => {
-        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, settings.screen.value, this.locked.value];
+        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, settings.navigation.value, settings.screen.value, this.locked.value];
         view.lights = settings.lights.value;
         this.draw();
       }),
@@ -285,6 +286,10 @@ class Stage {
         const at = this.matrixOf(each.id);
         for (const { x, y } of curveOf(each.def.path).outline()) result = unite(result, { ...apply(at, x, y), width: 0, height: 0 });
       }
+      if (each.def.navmesh !== undefined) {
+        const at = this.matrixOf(each.id);
+        for (const corner of each.def.navmesh.area) result = unite(result, { ...apply(at, ...corner), width: 0, height: 0 });
+      }
       const box = this.boxOf(each.id);
       if (box === null) continue;
       for (const { x, y } of cornersOf(box.rect, box.at)) result = unite(result, { x, y, width: 0, height: 0 });
@@ -318,6 +323,7 @@ class Stage {
       const spot = this.toScreen(apply(at, near.x, near.y));
       return Math.hypot(spot.x - screen.x, spot.y - screen.y) < 6;
     }).map(({ node }) => node.id);
+    if (settings.navigation.peek()) for (const { node } of walk(model.nodes)) if (isOnArea(node, screen)) lines.push(node.id);
     const pictures = view.pick(x, y, this.frame);
     const clear = new Set(pictures.filter((id) => view.isClear(id, x, y, 3 / view.look.scale)));
     const seen = pictures.filter((id) => !clear.has(id));
@@ -354,7 +360,7 @@ class Stage {
 export function marked(nodes: readonly EditNode[]): EditNode[] {
   return [...walk(nodes)].map(({ node }) => node).filter(({ def }) =>
     def.prefab === undefined && def.sprite === undefined && def.text === undefined && !isUiType(def.type) && def.tilemap === undefined
-    && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || def.path !== undefined || (def.script !== undefined && def.body === undefined)));
+    && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || def.path !== undefined || def.navmesh !== undefined || (def.script !== undefined && def.body === undefined)));
 }
 
 /** The settings and files that change the picture. */

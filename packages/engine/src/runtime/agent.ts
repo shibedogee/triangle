@@ -55,9 +55,14 @@ export class Agent implements PartHooks {
   #path: Vec2[] = [];
   /** Where the part of the way began on which it is now. */
   #from: Vec2 = { x: 0, y: 0 };
+  /** Where the way ends. Null without a way. */
+  #end: Readonly<Vec2> | null = null;
   /** The state of the map in which the way was found. */
   #seen = -1;
   #sinceLook = 0;
+  /** Where it was some moments ago, to see whether it gets on. */
+  #was: Readonly<Vec2> = { x: 0, y: 0 };
+  #sinceWas = 0;
   /** Not all agents look for a new way in the same step. */
   readonly #late = ((count += 1) * 0.618) % 1;
   /** Tells whoever waits for `goTo`. */
@@ -109,6 +114,7 @@ export class Agent implements PartHooks {
     // The first point is where it stands.
     this.#from = path?.shift() ?? { x: at.x, y: at.y };
     this.#path = path ?? [];
+    this.#end = path?.at(-1) ?? null;
     return path !== null;
   }
 
@@ -133,8 +139,8 @@ export class Agent implements PartHooks {
   }
 
   /**
-   * Goes where these routes lead, like everyone else who shares them. When their goal moves, it goes
-   * on to there. Goes on until `stop`.
+   * Goes where these routes lead, like everyone else who shares them. When their goal moves, or it is
+   * pushed away from there, it sets out again. Goes on until `stop`.
    */
   follow(routes: RouteMap): void {
     this.stop();
@@ -178,6 +184,7 @@ export class Agent implements PartHooks {
     if (this.#path.length === 0) return;
     const at = this.#owner.node2D.worldPosition;
     const step = this.speed * dt;
+    this.#squeezePast(at, dt);
     while (this.#path.length > 1 && this.#hasPassed(at, this.#path[0]!, step)) this.#from = this.#path.shift()!;
     const next = this.#path[0]!;
     const distance = distanceTo(at, next);
@@ -191,6 +198,19 @@ export class Agent implements PartHooks {
     }
     const speed = Math.min(this.speed, distance / dt);
     this.#push(((next.x - at.x) / distance) * speed, ((next.y - at.y) / distance) * speed, dt);
+  }
+
+  /**
+   * Others can stand in the way of a point where the path turns, such as somebody who comes the other way
+   * and wants to be there too. When it no longer gets on, it turns before the point.
+   */
+  #squeezePast(at: Readonly<Vec2>, dt: number): void {
+    this.#sinceWas += dt;
+    if (this.#sinceWas < LOOK_AGAIN) return;
+    const isHeldUp = distanceTo(at, this.#was) < 0.1 * this.speed * this.#sinceWas;
+    this.#was = { x: at.x, y: at.y };
+    this.#sinceWas = 0;
+    if (isHeldUp && this.#path.length > 1 && distanceTo(at, this.#path[0]!) < 2 * ASTRAY) this.#from = this.#path.shift()!;
   }
 
   /** Points on the way are passed once they are nearer than a step, or beside it for one that was pushed. */
@@ -219,12 +239,14 @@ export class Agent implements PartHooks {
       return;
     }
     const changes = aim.kind === 'routes' ? aim.routes.changes : (this.#mapAt(at)?.changes ?? 0);
-    if (changes === this.#seen && !(this.moving && this.#isAstray(at))) return;
+    if (changes === this.#seen && !this.#isAstray(at)) return;
     // Without a way to its place it gives up. One that follows routes waits until there is one.
     if (!this.#look() && aim.kind === 'place') this.stop();
   }
 
+  /** Whether it was pushed off its way, or away from where that has led it. */
   #isAstray(at: Readonly<Vec2>): boolean {
+    if (!this.moving) return this.#end !== null && distanceTo(at, this.#end) > this.arriveDistance + ASTRAY;
     const [from, to] = [this.#from, this.#path[0]!];
     const [dx, dy] = [to.x - from.x, to.y - from.y];
     const along = Math.min(Math.max(((at.x - from.x) * dx + (at.y - from.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);

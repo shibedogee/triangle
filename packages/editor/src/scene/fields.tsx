@@ -176,10 +176,10 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
     case 'node': {
       const nodes = scene.value?.nodes ?? [];
       const own = active.value?.id;
-      const { part } = field;
-      const names = part === undefined || own === undefined
+      const { part, near } = field;
+      const names = !near || own === undefined
         ? [...walk(nodes)].map(({ node }) => pathOf(nodes, node.id))
-        : [...walk(nodes)].filter(({ node }) => node.def[part] !== undefined && node.id !== own).map(({ node }) => nearName(nodes, own, node.id));
+        : [...walk(nodes)].filter(({ node }) => (part === undefined || node.def[part] !== undefined) && node.id !== own).map(({ node }) => nearName(nodes, own, node.id));
       return row(<TextField label={label} list={names} placeholder={part === undefined ? 'none' : 'the one above'} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     }
     case 'layer': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional((project.value!.settings.value.value.layers ?? []).map(({ name }) => name), 'as the parent')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);

@@ -5,7 +5,7 @@ import { bakeMesh, type Walls } from './bake-mesh.ts';
 import { arrayOf, type Check, integer, notNegative, number, object, optional, pair, type Place, text } from './files/check.ts';
 import { MeshPaths, type MeshShape } from './mesh-paths.ts';
 import { type NavMap, type PathOptions, RouteMap, type Ways } from './nav-map.ts';
-import { collectWalls } from './nav-walls.ts';
+import { collectWalls, rectAround } from './nav-walls.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
 import { worldMatrix } from './transform.ts';
@@ -49,28 +49,20 @@ export const checkNavMesh = object<NavMeshDef>({
 
 export const CLEARANCE = 0.3;
 
-/** A short text that is another one if anything in the way is. */
+/** A short text that is another one if anything in the way is. The order of the walls doesn't count. */
 function keyOf(area: readonly Readonly<Vec2>[], { areas, lines }: Walls, clearance: number): string {
-  let hash = 0x811c9dc5;
-  const add = (value: number): void => {
-    hash = Math.imul(hash ^ (Math.round(value * 1000) | 0), 0x01000193);
-    hash ^= hash >>> 15;
-  };
-  const addAll = (points: readonly Readonly<Vec2>[]): void => {
-    add(points.length);
-    for (const { x, y } of points) {
-      add(x);
-      add(y);
+  const hashOf = (kind: number, points: readonly Readonly<Vec2>[]): number => {
+    let hash = 0x811c9dc5;
+    for (const value of [kind, points.length, ...points.flatMap(({ x, y }) => [x, y])]) {
+      hash = Math.imul(hash ^ Math.round(value * 1000), 0x01000193);
+      hash ^= hash >>> 15;
     }
+    return hash;
   };
-  add(clearance);
-  addAll(area);
-  for (const outlines of areas) outlines.forEach(addAll);
-  for (const { points, loop } of lines) {
-    add(loop ? 1 : 2);
-    addAll(points);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+  let sum = hashOf(clearance, area);
+  for (const outlines of areas) for (const points of outlines) sum = (sum + hashOf(1, points)) | 0;
+  for (const { points, loop } of lines) sum = (sum + hashOf(loop ? 2 : 3, points)) | 0;
+  return (sum >>> 0).toString(16).padStart(8, '0');
 }
 
 /**
@@ -128,8 +120,9 @@ export class NavMesh implements NavMap {
     const { at, scale } = this.#place();
     let root = this.#owner;
     while (root.parent !== null) root = root.parent;
-    const walls = collectWalls(root, inverseOf(at), this.blockedBy);
-    return { area: this.#area.map(([x, y]) => ({ x, y })), walls, clearance: this.clearance / scale };
+    const area = this.#area.map(([x, y]) => ({ x, y }));
+    const walls = collectWalls(root, inverseOf(at), rectAround(area), this.blockedBy);
+    return { area, walls, clearance: this.clearance / scale };
   }
 
   /** Makes the mesh again from the static bodies that are there now, such as after a wall has fallen. */
@@ -141,7 +134,7 @@ export class NavMesh implements NavMap {
     return { from: keyOf(area, walls, clearance), ...this.#shape };
   }
 
-  /** For the editor: what `from` of a mesh would be that is baked now. */
+  /** For the editor: the text that `from` would be if it was baked now. */
   get key(): string {
     const { area, walls, clearance } = this.#source();
     return keyOf(area, walls, clearance);

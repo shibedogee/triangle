@@ -32,6 +32,9 @@ test('names follow nodes that are renamed or moved', () => {
   const followers = (all: readonly EditNode[]): unknown[] => [...walk(all)].flatMap(({ node }) => node.def.follower?.path ?? node.def.camera?.follow ?? []);
   expect(followers(rename('Lift 2/Track', 'Rail'))).toEqual(['Track', 'Rail', 'Lift/Cart']);
   expect(followers(rename('Lift/Cart', 'Seat'))).toEqual(['Track', 'Track', 'Seat']);
+  const chased = [{ name: 'Player' }, { name: 'Ghost', agent: { chase: 'Player' } }].map(fromDef);
+  const renamed = keepNames(chased, changeNode(chased, chased[0]!.id, (node) => ({ ...node, def: { ...node.def, name: 'Hero' } })));
+  expect(renamed[1]!.def.agent).toEqual({ chase: 'Hero' });
   // What nothing names stays the same objects, so that it isn't drawn anew.
   expect(rename('Lift 2/Track', 'Rail')[0]).toBe(nodes[0]);
   const track = at(nodes, 'Lift/Track');

@@ -218,8 +218,8 @@ export interface Agent {
   /** Goes after a node, and looks for a new way as it moves. Goes on until `stop`, `goTo` or `follow`. */
   chase(target: Node2D): void;
   /**
-   * Goes where these routes lead, like everyone else who shares them. When their goals move, it goes on
-   * to there. Goes on until `stop`, `goTo` or `chase`.
+   * Goes where these routes lead, like everyone else who shares them. When their goals move, or it is
+   * pushed away from there, it sets out again. Goes on until `stop`, `goTo` or `chase`.
    */
   follow(routes: RouteMap): void;
   /** Stays where it is. */

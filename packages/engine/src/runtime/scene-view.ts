@@ -19,6 +19,7 @@ import type { NodeDef } from './files/scene-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
 import { collectLight, type Edge, LightingState } from './lighting.ts';
+import { type BakedMesh, NavMesh, type NavMeshDef } from './nav-mesh.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
@@ -106,6 +107,8 @@ export class SceneView {
   readonly #masks = new WeakMap<Texture, Mask | null>();
   /** Files that could not be loaded, with the reason. They are tried again once they change. */
   readonly #failed = new Map<string, string>();
+  /** Whether baked navigation meshes are out of date, by the id of their node. Empty after each change. */
+  readonly #staleMeshes = new Map<string, boolean>();
   #loading = 0;
 
   constructor(renderer: Renderer, sources: SceneViewSources, project: ProjectFile) {
@@ -219,6 +222,7 @@ export class SceneView {
   }
 
   #reconcile(): void {
+    this.#staleMeshes.clear();
     const seen = new Set<string>();
     this.#place(this.#root, this.#nodes, seen);
     for (const [id, { state }] of this.#shown) {
@@ -303,6 +307,8 @@ export class SceneView {
       node.enabled = all.enabled ?? true;
       return;
     }
+    // It is shown all the same, but a navigation mesh takes no notice of its body.
+    state.enabled = all.enabled ?? true;
     node.position.set(...(all.position ?? [0, 0]));
     node.drawsAsOne = all.drawsAsOne ?? false;
     const name = layer ?? (base as NodeDef).layer;
@@ -558,6 +564,24 @@ export class SceneView {
     sprite?.draw(list, IDENTITY, 0);
     tilemap?.draw(list, IDENTITY, 0);
     return findAreas(list.items, (texture) => this.#masks.get(texture) ?? null);
+  }
+
+  /** Makes a navigation mesh for a node from the bodies and tiles of the scene. Null if the node isn't shown. */
+  bakeMesh(id: string, { baked: _old, ...def }: NavMeshDef): BakedMesh | null {
+    const state = this.#shown.get(id)?.state;
+    return state === undefined ? null : new NavMesh(state, def).bake();
+  }
+
+  /** Whether the navigation mesh in the description of a node was baked from something else than what is there now. */
+  isMeshStale(id: string): boolean {
+    let isStale = this.#staleMeshes.get(id);
+    if (isStale === undefined) {
+      const { state, source } = this.#shown.get(id) ?? {};
+      const from = source?.def.navmesh?.baked?.from;
+      isStale = from !== undefined && state?.navmesh != null && state.navmesh.key !== from;
+      this.#staleMeshes.set(id, isStale);
+    }
+    return isStale;
   }
 
   /** Whether bodies collide with some of the tiles of a node. */

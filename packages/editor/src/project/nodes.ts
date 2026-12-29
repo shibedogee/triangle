@@ -101,7 +101,7 @@ export function nearName(nodes: readonly EditNode[], from: string, to: string): 
 /** Every name of another node in a description, given to `change`. `near` names go by `findNear`, others from the top. */
 function mapNames(def: NodeDef, change: (name: string, near: boolean) => string): NodeDef {
   let result = def;
-  const { camera, follower } = def;
+  const { camera, follower, agent } = def;
   if (camera?.follow !== undefined) {
     const follow = change(camera.follow, false);
     if (follow !== camera.follow) result = { ...result, camera: { ...camera, follow } };
@@ -109,6 +109,10 @@ function mapNames(def: NodeDef, change: (name: string, near: boolean) => string)
   if (follower?.path !== undefined) {
     const path = change(follower.path, true);
     if (path !== follower.path) result = { ...result, follower: { ...follower, path } };
+  }
+  if (agent?.chase !== undefined) {
+    const chase = change(agent.chase, true);
+    if (chase !== agent.chase) result = { ...result, agent: { ...agent, chase } };
   }
   const { timeline } = def;
   if (timeline?.animations !== undefined) {

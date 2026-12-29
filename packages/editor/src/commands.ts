@@ -10,12 +10,13 @@ import { elementOf, holderFor } from './scene/prefabs.ts';
 import { openTimeline, removeChosen } from './scene/timeline.ts';
 import { shapesFor } from './scene/fit.ts';
 import { pickPart } from './scene/inspector.tsx';
+import { bakeMeshes, newMesh } from './scene/mesh-tool.ts';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
 import { type BoneMode, chooseBones, nextBones, nudge, type Tool, tool } from './scene/tools.ts';
 import { renaming, setVisible, toggled } from './scene/tree.tsx';
 import {
-  active, addCommands, addNode, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, TABS, view, type Workspace, workspace,
+  active, addCommands, addNode, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, TABS, toast, view, type Workspace, workspace,
 } from './state.ts';
 import { type Choice, openPalette, pick } from './ui/overlays.tsx';
 import type { NodeDef, UiType } from 'triangle/files';
@@ -34,12 +35,19 @@ export function pickNode(): void {
   const below = active.peek();
   const look = stage.view.peek()?.look ?? { x: 0, y: 0 };
   const add = (def: NodeDef): void => {
+    const { x, y, width, height } = stage.frame;
     const isElement = elementOf({ def }) !== null;
     // Elements are on the screen, so they don't belong to a thing in the world. A plain node can hold them together.
     const inWorld = below !== null && elementOf(below) === null && (below.def.prefab !== undefined || partsOf(below.def).length > 0);
     const parent = isElement && inWorld ? null : holderFor(scene.peek()?.nodes ?? [], below?.id ?? null, { def });
-    const at = parent === null ? look : { x: 0, y: 0 };
-    const id = addNode({ ...def, ...(!isElement && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent);
+    // A mesh is for all that the camera shows.
+    const at = parent !== null ? { x: 0, y: 0 } : def.navmesh === undefined ? look : { x: x + width / 2, y: y + height / 2 };
+    const id = addNode({ ...def, ...(!isElement && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent, 'add');
+    if (def.navmesh !== undefined) {
+      editDef(id, 'Add', (each) => ({ ...each, navmesh: newMesh(id) }), 'add');
+      tool.value = 'select';
+    }
+    project.peek()?.history.seal();
     if (def.path !== undefined) batch(() => { tool.value = 'path'; pointIndex.value = 1; });
     if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: shapesFor('box', id) } })), 100));
   };
@@ -59,7 +67,7 @@ export function pickNode(): void {
     part('text'), part('camera'), part('tilemap'), part('particles'), part('light'), part('parallax'),
     { label: 'Wall', about: 'A body that never moves', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Wall', body: { type: 'static', ...box } }) },
     { label: 'Trigger area', about: 'Notices what comes in', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Trigger', body: { type: 'static', shapes: [{ ...box.shapes[0], trigger: true }] } }) },
-    part('mover'), part('path'),
+    part('mover'), part('path'), part('navmesh', { name: 'Navigation', navmesh: PARTS.navmesh.create() as NonNullable<NodeDef['navmesh']> }),
     { label: 'Audio emitter', about: PARTS.audio.about, color: PARTS.audio.color, group: 'Sound', run: withFile('Sound', ['sound'], (clip) => ({ name: 'Sound', audio: { clip } })) },
     ...ELEMENT_ORDER.map(element),
   ].toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
@@ -96,6 +104,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'view.fit', title: 'View: Show the selection, or everything', key: 'F', enabled: inScene, run: () => stage.fit() },
     { id: 'view.grid', title: 'View: Grid', key: 'G', enabled: inScene, run: () => { view.grid.value = !view.grid.value; } },
     { id: 'view.colliders', title: 'View: Colliders', key: 'Alt+C', enabled: inScene, run: () => { view.colliders.value = !view.colliders.value; } },
+    { id: 'view.navigation', title: 'View: Navigation meshes', key: 'Alt+N', enabled: inScene, run: () => { view.navigation.value = !view.navigation.value; } },
     { id: 'view.bones', title: 'View: Bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
     { id: 'view.snap', title: 'View: Snap to grid', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
     ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, key, enabled: inScene, run: () => { if (name === 'bones') nextBones(); else tool.value = name; } })),
@@ -106,6 +115,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'node.rename', title: 'Scene: Rename node', key: 'F2', enabled: hasNode, run: () => { renaming.value = active.peek()!.id; } },
     { id: 'node.hide', title: 'Scene: Show or hide', key: 'H', enabled: hasNode, run: () => setVisible(selection.peek(), active.peek()!.def.visible === false) },
     { id: 'node.lock', title: 'Scene: Lock or unlock', key: 'L', enabled: hasNode, run: () => { stage.locked.value = selection.peek().reduce(toggled, stage.locked.peek()); } },
+    { id: 'scene.bake', title: 'Scene: Bake navigation meshes', enabled: inScene, run: () => { const names = bakeMeshes(); toast(names.length === 0 ? 'info' : 'good', names.length === 0 ? 'There is no navigation mesh in this scene' : `Baked ${names.join(', ')}`); } },
     { id: 'node.prefab', title: 'Scene: Save as prefab…', enabled: hasNode, run: saveAsPrefab },
     ...([['ArrowLeft', -1, 0], ['ArrowRight', 1, 0], ['ArrowUp', 0, -1], ['ArrowDown', 0, 1]] as const).flatMap(([key, x, y]) => [
       { id: `node.${key}`, title: `Scene: Move ${key.slice(5).toLowerCase()}`, key, enabled: hasNode, run: () => nudge(x, y, false) }, { id: `node.far${key}`, title: `Scene: Move ${key.slice(5).toLowerCase()} by a meter`, key: `Shift+${key}`, enabled: hasNode, run: () => nudge(x, y, true) },

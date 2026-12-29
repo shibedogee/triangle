@@ -3,7 +3,7 @@ import { isUiType, type NodeDef, type UiType } from 'triangle/files';
 
 export type PartName =
   | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
-  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'agent' | 'path' | 'follower' | 'timeline';
+  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'navmesh' | 'agent' | 'path' | 'follower' | 'timeline';
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
@@ -22,6 +22,8 @@ export interface Field {
   readonly choices?: readonly string[];
   /** For `node`: only nodes with this part. */
   readonly part?: PartName;
+  /** For `node`: names as short as they can be from the node itself, as the engine looks near it first. */
+  readonly near?: boolean;
   /** Kinds of files, as `kindOf` names them. */
   readonly accept?: readonly string[];
   readonly tip?: string;
@@ -162,14 +164,21 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   follower: {
     label: 'Path follower', group: 'Logic', about: 'Goes along a path, as a guard or a lift does', color: '#FF9EC4', create: () => ({ loop: 'pingPong' }),
     fields: [
-      { key: 'path', label: 'Path', kind: 'node', part: 'path', tip: 'The node with the path. If empty, the one above' }, number('speed', 'Speed', 2, { unit: 'm/s', step: 0.1, tip: 'Below 0 it goes backwards' }),
+      { key: 'path', label: 'Path', kind: 'node', part: 'path', near: true, tip: 'The node with the path. If empty, the one above' }, number('speed', 'Speed', 2, { unit: 'm/s', step: 0.1, tip: 'Below 0 it goes backwards' }),
       number('progress', 'Start', 0, { min: 0, max: 1, step: 0.01, tip: 'From 0 to 1. In the scene, drag the node along the path' }), { key: 'loop', label: 'At the end', kind: 'loop', default: true },
       boolean('rotate', 'Turn along', false, { tip: 'Turns the node the way the path goes' }), boolean('active', 'Active', true),
     ],
   },
+  navmesh: {
+    label: 'Navigation mesh', group: 'Logic', about: 'The ground on which path finders look for their way', color: '#2DD4BF', create: () => ({ area: [[-5, -3], [5, -3], [5, 3], [-5, 3]] }),
+    fields: [
+      number('clearance', 'Clearance', 0.3, { unit: 'm', min: 0, step: 0.05, tip: 'How far ways stay away from walls. About half as much as the characters are wide' }),
+      { key: 'blockedBy', label: 'Blocked by', kind: 'categories', tip: 'Only static bodies and solid tiles are in the way' },
+    ],
+  },
   agent: {
-    label: 'Path finder', group: 'Logic', about: 'Finds its way to a place', color: '#B79CFF', create: () => ({}),
-    fields: [number('speed', 'Speed', 3, { unit: 'm/s', min: 0 }), number('arriveDistance', 'Arrives within', 0.1, { unit: 'm', min: 0, step: 0.05 })],
+    label: 'Path finder', group: 'Logic', about: 'Finds its way to a place, around walls', color: '#B79CFF', create: () => ({}),
+    fields: [{ key: 'chase', label: 'Chases', kind: 'node', near: true, tip: 'Goes after this node from the start. If it is empty, a script says where to go' }, number('speed', 'Speed', 3, { unit: 'm/s', min: 0 }), number('arriveDistance', 'Arrives within', 0.1, { unit: 'm', min: 0, step: 0.05 })],
   },
   audio: {
     label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', color: '#B79CFF', needs: ['sound'], create: (clip) => ({ clip }),
@@ -256,7 +265,7 @@ export function typeOf(def: NodeDef): { readonly label: string; readonly color: 
   if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
   if (isUiType(def.type)) return { label: ELEMENTS[def.type].label, color: ELEMENT_COLOR };
   const has = partsOf(def);
-  const order: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path', 'timeline'];
+  const order: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'navmesh', 'path', 'timeline'];
   const name = order.find((each) => has.includes(each));
   if (name !== undefined) return { label: name === 'body' ? 'Physics' : PARTS[name].label, color: PARTS[name].color };
   return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };

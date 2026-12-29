@@ -370,6 +370,93 @@ test('a path is drawn, a node follows it in the game, and leans after Alt+drag o
   await expect(async () => expect(await run(page, isOnPath)).toBe('true')).toPass();
 });
 
+test('a navigation mesh is baked around walls, and a node chases another one over it', async ({ page }) => {
+  await create(page, 'Empty');
+  const view = page.getByLabel('Scene view');
+  const add = async (words: string): Promise<void> => {
+    await view.focus();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Shift+A');
+    await pick(page, words);
+  };
+  const place = async (x: string, y: string): Promise<void> => {
+    for (const [label, value] of [['Position X', x], ['Position Y (down)', y]] as const) {
+      const field = page.getByLabel(label, { exact: true });
+      await field.focus();
+      await page.waitForTimeout(50);
+      await field.fill(value);
+      await field.press('Enter');
+    }
+  };
+  await add('Wall');
+  for (const [label, value] of [['Width', '1'], ['Height', '16']] as const) {
+    const field = page.getByLabel(label, { exact: true });
+    await field.focus();
+    await page.waitForTimeout(50);
+    await field.fill(value);
+    await field.press('Enter');
+  }
+  await place('0', '0');
+  await item(page, 'Main').first().click();
+  await add('Navigation mesh');
+  // The first one covers what the camera shows, and is there at once.
+  const mesh = page.locator('.row', { hasText: /^Mesh/ });
+  await expect(mesh).toContainText(/^Mesh[4-9] polygons/);
+  const stale = page.getByText('Walls have changed since it was baked');
+  await expect(stale).toBeHidden();
+  await page.screenshot({ path: 'test-results/pictures/editor-navigation.png' });
+  await item(page, 'Wall').click();
+  await place('0', '-4');
+  await item(page, 'Navigation').click();
+  await expect(stale).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-navigation-stale.png' });
+  await page.getByText('Bake it again').click();
+  await expect(stale).toBeHidden();
+  // Without room beside the wall, there is only one way around it. A larger clearance bakes it again.
+  const clearance = page.getByLabel('Clearance', { exact: true });
+  await clearance.focus();
+  await page.waitForTimeout(50);
+  await clearance.fill('0.5');
+  await clearance.press('Enter');
+  await expect(stale).toBeHidden();
+
+  await add('Text');
+  await place('-8', '-8');
+  await add('Text');
+  await place('8', '-8');
+  await addPart(page, 'Path finder');
+  await page.getByLabel('Chases', { exact: true }).fill('Text');
+  await page.getByLabel('Chases', { exact: true }).press('Enter');
+  // A wall that is moved after baking is seen when the game starts.
+  await item(page, 'Wall').click();
+  await place('0', '-3');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await expect(page.locator('.console')).toContainText('Baked the navigation mesh of Navigation again, because walls have changed');
+  await page.getByText('Ways', { exact: true }).click();
+  expect(await run(page, 'scene.find("Navigation").navmesh.findPath(8, -8, -8, -8).map(({ x, y }) => `${x} ${y}`).join()')).toBe('8 -8,1 5.5,-1 5.5,-8 -8');
+  await expect(async () => expect(await run(page, '((from, to) => Math.hypot(from.x - to.x, from.y - to.y) < 0.2)(scene.find("Text 2").position, scene.find("Text").position)')).toBe('true')).toPass({ timeout: 20_000 });
+});
+
+test('the Pathfinding template shows a crowd, a guard and a gate', async ({ page }) => {
+  await create(page, 'Pathfinding');
+  await item(page, 'Ground').click();
+  await expect(page.locator('.row', { hasText: /^Mesh/ })).toContainText('polygons');
+  await expect(page.getByText('Walls have changed since it was baked')).toBeHidden();
+  await page.screenshot({ path: 'test-results/pictures/editor-pathfinding.png' });
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.getByText('Ways', { exact: true }).click();
+  const game = page.getByLabel('The running game');
+  const { width, height } = (await game.boundingBox())!;
+  await game.click({ position: { x: width * 0.8, y: height * 0.7 } });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: 'test-results/pictures/play-pathfinding.png' });
+  const near = '((hero) => Math.hypot(hero.position.x - 12, hero.position.y - 4.5) < 0.5)(scene.find("Hero"))';
+  await expect(async () => expect(await run(page, near)).toBe('true')).toPass({ timeout: 25_000 });
+  await page.screenshot({ path: 'test-results/pictures/play-pathfinding-end.png' });
+});
+
 test('an animation is made in the scene and on the timeline, and the game plays it', async ({ page }) => {
   await create(page, 'Empty');
   const view = page.getByLabel('Scene view');

@@ -1,10 +1,12 @@
 import { type Point, toVec2, type Vec2 } from '../math.ts';
 import type { MeshDraw, View } from '../render/types.ts';
+import { apply } from './affine.ts';
 import { Drawing } from './drawing.ts';
 import { api, current } from './running.ts';
 import type { Unsubscribe } from './signal.ts';
 import type { Stage } from './stage.ts';
 import { TextBlock } from './text-block.ts';
+import { worldMatrix } from './transform.ts';
 
 /** Of the last frame, except `fps`, which is an average. Times are in milliseconds. */
 export interface GameStats {
@@ -50,6 +52,25 @@ const GREEN = 0x33ff66;
 const LINE = 1.5;
 const LETTERS = 14;
 
+/** The colors of navigation meshes and of the ways over them. */
+const MESH = 0x4cc9f0;
+const WAY = 0xffb224;
+
+function drawNavigation({ tree }: Stage, drawing: Drawing, lineWidth: number): void {
+  for (const state of tree.meshes) {
+    const at = worldMatrix(state);
+    for (const polygon of state.navmesh!.polygons) {
+      drawing.polygon(polygon.map(({ x, y }) => apply(at, x, y)), { fill: MESH, fillAlpha: 0.12, stroke: MESH, lineWidth: lineWidth / 2 });
+    }
+  }
+  for (const { agent, node2D } of tree.agents) {
+    if (!agent!.moving) continue;
+    drawing.line([node2D.worldPosition, ...agent!.path], { stroke: WAY, lineWidth });
+    const { x, y } = agent!.path.at(-1)!;
+    drawing.circle(x, y, 3 * lineWidth, { fill: WAY });
+  }
+}
+
 /** What `Debug` does for one game. */
 export class DebugTools {
   readonly enabled: boolean;
@@ -64,6 +85,7 @@ export class DebugTools {
     bodies: 0,
   };
   showColliders = false;
+  showNavigation = false;
   /** What is shown in the Watch panel, by its label. */
   readonly watched = new Map<string, () => unknown>();
   /** Milliseconds of the last frame by the label given to `measure`. */
@@ -96,10 +118,11 @@ export class DebugTools {
   view(stage: Stage, now: number, density: number): View | null {
     const texts = this.#write(stage, density);
     this.#labels = this.#labels.filter(({ until }) => until > now);
-    if (this.#marks.length === 0 && texts.length === 0 && !this.showColliders) return null;
+    if (this.#marks.length === 0 && texts.length === 0 && !this.showColliders && !this.showNavigation) return null;
     const { camera } = stage;
     const drawing = this.#drawing.clear();
     const lineWidth = LINE / camera.pixelsPerMeter;
+    if (this.showNavigation) drawNavigation(stage, drawing, lineWidth);
     if (this.showColliders) stage.world.draw(drawing, lineWidth);
     for (const { draw } of this.#marks) draw(drawing, lineWidth);
     this.#marks = this.#marks.filter(({ until }) => until > now);
@@ -186,6 +209,13 @@ export const Debug = api({
   },
   set showColliders(show: boolean) {
     debug().showColliders = debug().enabled && show;
+  },
+  /** Shows navigation meshes, and the ways that characters with an `agent` are going. */
+  get showNavigation(): boolean {
+    return debug().showNavigation;
+  },
+  set showNavigation(show: boolean) {
+    debug().showNavigation = debug().enabled && show;
   },
   /** What the last frame took. */
   get stats(): Readonly<GameStats> {

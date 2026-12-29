@@ -55,6 +55,11 @@ describe('a navigation mesh', () => {
     expect(navmesh.changes).not.toBe(before);
     expect(places(routes.pathFrom(2, 2))).toEqual([[2, 2], [3.5, 6.5], [6.5, 6.5], [8, 2]]);
     expect(routes.distanceFrom(8, 4)).toBeCloseTo(2);
+    // A body that is switched off is in nobody's way.
+    find('Wall').body.enabled = false;
+    navmesh.bake();
+    expect(places(navmesh.findPath(1, 1, 9, 1))).toEqual([[1, 1], [9, 1]]);
+    find('Wall').body.enabled = true;
     find('Wall').destroy();
     navmesh.clearance = 0;
     navmesh.bake();
@@ -156,6 +161,20 @@ describe('a character that finds its way', () => {
   });
 });
 
+test('two that meet head-on at a point of their ways get past each other', async () => {
+  const walker = (name: string, x: number): NodeDef => ({ name, position: [x, 0], agent: { speed: 4 }, body: { gravityScale: 0, fixedRotation: true, shapes: [{ kind: 'circle', radius: 0.3, friction: 0 }] } });
+  const { find, run } = await start(walker('Left', 0), walker('Right', 10));
+  const map = Navigation.createPoints();
+  for (const [id, x, y] of [['left', 0, 0], ['middle', 5, 0], ['right', 10, 0], ['up', 5, -5], ['down', 5, 5]] as const) map.add(id, x, y);
+  for (const id of ['left', 'right', 'up', 'down']) map.connect('middle', id);
+  const walkers = [find('Left'), find('Right')] as const;
+  for (const { agent } of walkers) agent.map = map;
+  void walkers[0].agent.goTo(5, 5);
+  void walkers[1].agent.goTo(5, -5);
+  run(6);
+  expect(walkers.map(({ position }) => Math.round(position.y) + 0)).toEqual([5, -5]);
+});
+
 test('a crowd follows shared routes to a goal that moves', async () => {
   const { find, run } = await start(
     ground(), wall('Wall', 5, 3, 2, 6),
@@ -175,9 +194,35 @@ test('a crowd follows shared routes to a goal that moves', async () => {
   run(3);
   expect(arrived).toBe(40);
   for (const { position } of flock) expect(position.y).toBeCloseTo(7, 0);
+  // One that is pushed away from the goal comes back, and one that is only shoved a little stays.
+  flock[2]!.setWorldPosition(3, 7);
+  flock[3]!.setWorldPosition(8, 6.6);
+  run(2);
+  expect(flock[2]!.position.x).toBeCloseTo(8, 0);
+  expect([flock[3]!.position.y, arrived]).toEqual([6.6, 41]);
   flock[0]!.agent.stop();
   routes.goals = [[8, 5]];
   run(1);
   expect(flock[0]!.position.y).toBeCloseTo(7, 0);
   expect(flock[1]!.position.y).toBeCloseTo(5, 0);
+});
+
+describe('Debug.showNavigation', () => {
+  test('draws the meshes and the ways of characters over the game', async () => {
+    const { game, renderer } = await startTestGame({
+      nodes: [ground(), { name: 'Guard', position: [1, 1], agent: { speed: 1 } }], platform: { createPhysicsWorld }, options: { debug: true },
+    });
+    /** How many corners the lines over the next picture have. */
+    const corners = () => {
+      game.advance(STEP);
+      const item = renderer.lastPicture!.views[1]?.items[0];
+      return item !== undefined && 'mesh' in item ? item.mesh.vertexCount : 0;
+    };
+    expect(corners()).toBe(0);
+    game.debug.showNavigation = true;
+    const mesh = corners();
+    expect(mesh).toBeGreaterThan(0);
+    void game.scene.find('Guard')!.agent.goTo(9, 7);
+    expect(corners()).toBeGreaterThan(mesh);
+  });
 });

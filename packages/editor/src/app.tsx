@@ -28,8 +28,8 @@ const line = null;
 const MENUS: Readonly<Record<string, () => readonly MenuEntry[]>> = {
   File: () => [forCommand('file.newScene'), forCommand('file.newScript'), forCommand('file.newShader'), line, forCommand('view.open'), forCommand('file.openFolder'), line, forCommand('file.save'), forCommand('file.download'), line, forCommand('file.close')],
   Edit: () => [forCommand('edit.undo'), forCommand('edit.redo'), line, forCommand('edit.cut'), forCommand('edit.copy'), forCommand('edit.paste'), forCommand('edit.duplicate'), forCommand('edit.delete'), line, forCommand('edit.selectAll'), line, forCommand('edit.settings')],
-  View: () => [forCommand('view.palette'), line, ...TABS.map((name) => forCommand(`view.${name}`)), line, forCommand('view.fit'), check('view.grid', view.grid.value), check('view.colliders', view.colliders.value), check('view.bones', view.bones.value), check('view.snap', view.snap.value), line, forCommand('view.dock'), forCommand('view.console')],
-  Scene: () => [forCommand('node.add'), forCommand('node.component'), forCommand('node.attach'), line, forCommand('node.rename'), forCommand('node.hide'), forCommand('node.lock'), forCommand('node.prefab')],
+  View: () => [forCommand('view.palette'), line, ...TABS.map((name) => forCommand(`view.${name}`)), line, forCommand('view.fit'), check('view.grid', view.grid.value), check('view.colliders', view.colliders.value), check('view.navigation', view.navigation.value), check('view.bones', view.bones.value), check('view.snap', view.snap.value), line, forCommand('view.dock'), forCommand('view.console')],
+  Scene: () => [forCommand('node.add'), forCommand('node.component'), forCommand('node.attach'), line, forCommand('node.rename'), forCommand('node.hide'), forCommand('node.lock'), forCommand('node.prefab'), line, forCommand('scene.bake')],
   Build: () => [forCommand('play.start'), forCommand('play.scene'), forCommand('play.pause'), forCommand('play.step'), forCommand('play.stop'), line, forCommand('build.export')],
   Help: () => [forCommand('help.shortcuts'), forCommand('help.credits')],
 };

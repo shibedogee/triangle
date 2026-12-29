@@ -37,6 +37,7 @@ export { effectModule } from './render/effects/module.ts';
 export { type BindingDef, nameOf as nameOfBinding } from './runtime/input/bindings.ts';
 export { apply } from './runtime/affine.ts';
 export { cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
+export type { BakedMesh } from './runtime/nav-mesh.ts';
 export type { Area } from './runtime/silhouette.ts';
 export { typeOfScript } from './runtime/ui/elements.ts';
 export * as incline from './incline.ts';
