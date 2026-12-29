@@ -11,6 +11,7 @@ import guardScript from './pathfinding/guard.coffee?raw';
 import heroScript from './pathfinding/hero.js?raw';
 import { CHICK, nodes as pathfindingRoom } from './pathfinding/scene.ts';
 import { encode, PROJECT_FILE } from './project.ts';
+import { rhythm } from './rhythm/index.ts';
 import type { Bytes } from './store.ts';
 
 export type Language = 'ts' | 'js' | 'coffee';
@@ -495,6 +496,14 @@ export const TEMPLATES: readonly Template[] = [
   {
     id: 'buddy', name: 'Little Buddy', about: 'A character made of parts, to pick up, swing and throw',
     make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: buddyRoom }, { 'scripts/buddy.ts': buddyScript, ...(await buddyPictures()) }),
+  },
+  {
+    id: 'rhythm', name: 'Rhythm', about: 'A song to sing along with, judged to the millisecond',
+    make: async (options) => {
+      const { pixelsPerMeter } = projectFile(options).world!;
+      const { scene, files: more, clips, actions } = await rhythm(options.height, pixelsPerMeter!);
+      return files(projectFile(options, { input: { actions }, audio: { clips } }), scene, more);
+    },
   },
   {
     id: 'fireworks', name: 'Fireworks', about: 'Thousands of particles, moved by the graphics card',

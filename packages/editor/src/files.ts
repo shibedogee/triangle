@@ -8,6 +8,7 @@ import { convertProject, type Left } from './project/convert.ts';
 import { formatJson } from './project/format.ts';
 import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
+import { timingTest } from './project/rhythm/index.ts';
 import { type Language, type NewProject, starterScript, type Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
 import { toDef } from './project/nodes.ts';
@@ -324,6 +325,27 @@ const freePath = (folder: string, name: string, ending: string): string => {
 export async function newScene(): Promise<void> {
   const path = await createFile('New scene', freePath('scenes/', 'level', 'scene'), formatJson({ format: 1, name: 'Level', nodes: [{ name: 'MainCamera', camera: {} }] }));
   if (path !== null) openScene(path);
+}
+
+/** Adds the scene in which players set the timing of their sound, and what it needs. */
+export async function newTimingTest(): Promise<void> {
+  const open = project.peek()!;
+  const scene = 'scenes/timing.scene';
+  if (!open.has(scene)) {
+    const { display: { height = 720 } = {}, world: { pixelsPerMeter = 32 } = {}, startScene } = open.settings.value.peek();
+    const { files, clips, actions } = await timingTest(height, pixelsPerMeter, startScene);
+    for (const [path, data] of Object.entries(files)) {
+      if (!open.has(path)) await open.write(path, data instanceof Uint8Array || typeof data === 'string' ? data : formatJson(data));
+    }
+    const file = open.settings.value.peek();
+    open.history.change(open.settings, 'Add the timing test', {
+      ...file,
+      input: { ...file.input, actions: { ...actions, ...file.input?.actions } },
+      audio: { ...file.audio, clips: { ...clips, ...file.audio?.clips } },
+    });
+    toast('good', 'The timing test is a scene now', `A button in your menu can open it with Scenes.load('${scene}'). Songs of Audio.playSynced count with what it finds out.`);
+  }
+  openScene(scene);
 }
 
 /** Makes a script and gives it to the node that is selected, if `attach` is set. */

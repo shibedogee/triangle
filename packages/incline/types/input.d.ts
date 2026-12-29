@@ -55,7 +55,7 @@ export interface Pointer {
   readonly button: number;
   /** False for a mouse that has left the picture. */
   readonly inside: boolean;
-  /** When it has moved or changed last, in seconds as `Time.clock` counts them. For `song.timeOf(pointer)`. */
+  /** When it went down or was let go last, in seconds as `Time.clock` counts them. For `song.timeOf(pointer)`. */
   readonly time: number;
 }
 

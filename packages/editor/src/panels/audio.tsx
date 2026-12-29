@@ -6,6 +6,7 @@ import { addFiles, chooseFiles, listClip } from '../files.ts';
 import { game, state } from '../play/play.ts';
 import { withKey } from '../project/nodes.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
+import { toWav } from '../project/wav.ts';
 import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
 import { Button, Check, NumberField, Row, Select, Split } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
@@ -403,18 +404,4 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
         onPointerMove={(event) => { if (from.current === null) return; const at = place(event); if (Math.abs(at - from.current) > 0.005) setRange({ from: Math.min(from.current, at), to: Math.max(from.current, at) }); }} onPointerUp={() => { from.current = null; }} />}
     </div>
   );
-}
-
-/** 16 bits a sample, which every browser reads. */
-export function toWav(channels: readonly Float32Array[], rate: number): Uint8Array<ArrayBuffer> {
-  const count = channels.length;
-  const length = channels[0]!.length;
-  const bytes = new Uint8Array(44 + length * count * 2);
-  const data = new DataView(bytes.buffer);
-  const text = (at: number, value: string): void => { for (let index = 0; index < value.length; index++) bytes[at + index] = value.charCodeAt(index); };
-  text(0, 'RIFF'); data.setUint32(4, 36 + length * count * 2, true); text(8, 'WAVEfmt ');
-  data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, count, true); data.setUint32(24, rate, true); data.setUint32(28, rate * count * 2, true); data.setUint16(32, count * 2, true); data.setUint16(34, 16, true);
-  text(36, 'data'); data.setUint32(40, length * count * 2, true);
-  for (let index = 0; index < length; index++) for (let channel = 0; channel < count; channel++) data.setInt16(44 + (index * count + channel) * 2, Math.round(Math.min(Math.max(channels[channel]![index]!, -1), 1) * 32_767), true);
-  return bytes;
 }

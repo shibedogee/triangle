@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
-import { addFiles, chooseFiles, deleteFile, download, filesOfDrop, newScene, newScript, newShader, openFile, renameFile } from '../files.ts';
+import { addFiles, chooseFiles, deleteFile, download, filesOfDrop, newScene, newScript, newShader, newTimingTest, openFile, renameFile } from '../files.ts';
 import { folderOf, nameOf } from '../project/project.ts';
 import { active, attempt, chosenFile, editDef, kept, project, toast } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
@@ -45,6 +45,7 @@ export function fileMenu(at: Element | { x: number; y: number }, path: string): 
 export const addMenu = (at: Element): void => openMenu(at, [
   { label: 'Import files…', key: 'also .aseprite, .ldtk', run: () => void attempt('Could not add the files', async () => addFiles(await chooseFiles())) }, null,
   { label: 'New scene…', run: () => void attempt('Could not make the scene', newScene) }, { label: 'New script…', run: () => void attempt('Could not make the script', () => newScript()) }, { label: 'New shader…', run: () => void attempt('Could not make the shader', newShader) },
+  { label: 'Timing test', key: 'for rhythm games', run: () => void attempt('Could not add the timing test', newTimingTest) },
 ]);
 
 /** Which files are shown, by the folder and the words that were typed. */
