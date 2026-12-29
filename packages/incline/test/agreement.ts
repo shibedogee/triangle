@@ -101,6 +101,7 @@ export interface Types {
   LightKind: Check<Same<Engine.LightKind, Defined.LightKind>>;
   LivePoint: Check<Has<Engine.LivePoint, Defined.LivePoint>>;
   LoadSceneOptions: Check<Same<Engine.LoadSceneOptions, Defined.LoadSceneOptions>>;
+  MasterBus: Check<Has<Engine.MasterBus, Defined.MasterBus>>;
   Mover: Check<Has<Engine.Mover, Defined.Mover, 'drawnAt'>>;
   MoverDef: Check<Same<Engine.MoverDef, Defined.MoverDef>>;
   MusicOptions: Check<Same<Engine.MusicOptions, Defined.MusicOptions>>;

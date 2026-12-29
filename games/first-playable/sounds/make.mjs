@@ -1,7 +1,7 @@
 // Makes the sounds of this game, all from scratch, so nobody else has rights to them.
 // Needs ffmpeg for the music: node games/first-playable/sounds/make.mjs
 import { execFileSync } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, rmSync, writeFileSync } from 'node:fs';
 
 const RATE = 44100;
 const TAU = 2 * Math.PI;
@@ -79,12 +79,17 @@ effect('knock.wav', 0.22, 0.7, (t) => {
   return ring + splinters() * 0.8 * Math.exp(-140 * t);
 });
 
-// E6 and then A6, which fit the music.
+/** From 0 to 1 within this many seconds, without a corner that could be heard. */
+const swell = (t, seconds) => 0.5 - 0.5 * Math.cos(Math.PI * Math.max(0, Math.min(1, t / seconds)));
+
+// E6 and then A6, which fit the music. One fades into the other, since a wave that jumps pops.
 effect('coin.wav', 0.5, 0.45, (t) => {
-  const note = (hz, start) =>
-    t < start ? 0 : (Math.sin(TAU * hz * t) + 0.3 * Math.sin(TAU * hz * 2 * t)) * Math.exp(-9 * (t - start));
-  return t < 0.08 ? note(1318.5, 0) : note(1760, 0.08);
+  const note = (hz, t) =>
+    (Math.sin(TAU * hz * t) + 0.3 * Math.sin(TAU * hz * 2 * t)) * Math.exp(-9 * t) * swell(t, 0.004);
+  return note(1318.5, t) * swell(0.086 - t, 0.008) + note(1760, t - 0.08);
 });
+// The lamps of the other example flash with the same sound.
+copyFileSync(at('coin.wav'), at('../../three-languages/sounds/ping.wav'));
 
 // The music: 8 bars of 4 beats. What rings on after the end goes to the start, so it has no seam.
 const BEAT = 60 / 96;

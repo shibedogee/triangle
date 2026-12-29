@@ -1,13 +1,17 @@
 import { createEngine, type Engine, type Sound } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
-import { type Channel, findBus, MixerBus } from './bus.ts';
+import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
+import { CEILING } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
 import type { EffectState } from './effects.worklet.ts';
+import { insertOnMaster, openMaster } from './master.ts';
 import { SilentAudio } from './silent-audio.ts';
 import type {
   AudioOptions,
   AudioSystem,
   Bus,
+  DuckDef,
+  MasterBus,
   MixerDef,
   MusicOptions,
   PlayOptions,
@@ -74,21 +78,31 @@ class Sounds {
   }
 }
 
-/** The effects and the ducking of one bus. They are put into zvuk's bus when the first is needed. */
+/** The effects and the ducking of one bus. They are put into zvuk when the first is needed. */
 class BusEffects {
   readonly #engine: Engine;
-  readonly #name: string;
-  readonly #duck: MixerDef['buses'][string]['duck'];
+  readonly #place: (insert: EffectsInsert) => void;
+  readonly #duck: DuckDef | undefined;
+  readonly #onError: (error: unknown) => void;
   #insert: Promise<EffectsInsert> | null = null;
   #latest: readonly EffectState[] = [];
 
-  constructor(engine: Engine, name: string, duck: MixerDef['buses'][string]['duck']) {
+  /** `place` puts them where the sound of the bus goes through. */
+  constructor(
+    engine: Engine,
+    place: (insert: EffectsInsert) => void,
+    onError: (error: unknown) => void,
+    duck?: DuckDef,
+  ) {
     this.#engine = engine;
-    this.#name = name;
+    this.#place = place;
+    this.#onError = onError;
     this.#duck = duck;
   }
 
-  async set(effects: readonly EffectState[]): Promise<void> {
+  readonly set = (effects: readonly EffectState[]): Promise<void> => this.#set(effects).catch(this.#onError);
+
+  async #set(effects: readonly EffectState[]): Promise<void> {
     this.#latest = effects;
     if (this.#insert !== null) {
       const insert = await this.#insert;
@@ -105,7 +119,7 @@ class BusEffects {
     await loadEffects(engine.context);
     const duck = this.#duck ?? null;
     const insert = new EffectsInsert(engine.context, { effects, duck }, duck && engine.bus(duck.by).output);
-    engine.bus(this.#name).addFx(insert);
+    this.#place(insert);
     return insert;
   }
 }
@@ -120,7 +134,7 @@ interface Leaving {
 
 /** zvuk loads, plays and mixes. No object of it gets out of this folder. */
 class ZvukAudio implements AudioSystem {
-  readonly master: Bus;
+  readonly master: MasterBus;
   listener: SoundPlace | null = null;
   readonly #engine: Engine;
   readonly #context: AudioContext;
@@ -139,37 +153,14 @@ class ZvukAudio implements AudioSystem {
   #unlocked = false;
   #paused = false;
 
-  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, Bus>) {
+  /** The master is among the buses too. */
+  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, Bus>, master: MasterBus) {
     this.#engine = engine;
     this.#context = engine.context;
     this.#mixer = mixer;
     this.#sounds = sounds;
     this.#buses = buses;
-    const { master } = engine;
-    this.master = new MixerBus('Master', {
-      get volume() {
-        return master.volume;
-      },
-      set volume(volume) {
-        master.volume = volume;
-      },
-      get muted() {
-        return master.muted;
-      },
-      set muted(muted) {
-        master.muted = muted;
-      },
-      get maxVoices() {
-        return Infinity;
-      },
-      set maxVoices(_count) {
-        throw new Error('The master has no limit for sounds. Set it on the buses');
-      },
-      fadeTo: (volume, seconds) => void master.fadeTo(volume, seconds),
-      // Unlike a bus, the master measures what comes in and not what goes out.
-      meter: () => master.meter().peak * (master.muted ? 0 : master.volume),
-      setEffects: null,
-    });
+    this.master = master;
     for (const gesture of GESTURES) window.addEventListener(gesture, this.#run, true);
     this.#context.addEventListener('statechange', this.#checkUnlocked);
     this.#checkUnlocked();
@@ -253,6 +244,7 @@ class ZvukAudio implements AudioSystem {
     const name = options.bus ?? this.#mixer.clips[clip]?.bus ?? 'SFX';
     // Also when it can't be heard, so that a wrong name is found.
     const bus = this.bus(name);
+    if (bus === this.master) throw new Error('No sound can play on the Master itself. Choose one of the buses');
     const sound = this.#sounds.get(clip);
     // One that failed to load has been reported.
     if (sound === undefined && !this.#sounds.has(clip)) {
@@ -302,7 +294,7 @@ class ZvukAudio implements AudioSystem {
   /** All that play, or those on one bus. */
   #on(bus: string | undefined): PlayingVoice[] {
     const only = bus === undefined ? null : this.bus(bus);
-    return [...this.#voices].filter((voice) => only === null || voice.bus === only);
+    return [...this.#voices].filter((voice) => only === null || only === this.master || voice.bus === only);
   }
 
   pauseAll(bus?: string): void {
@@ -352,7 +344,7 @@ class ZvukAudio implements AudioSystem {
   }
 }
 
-function openEngine({ buses }: MixerDef): Engine {
+function openEngine({ buses, master: { volume = 1, ceiling = CEILING } = {} }: MixerDef): Engine {
   const engine = createEngine({
     buses: Object.fromEntries(
       Object.entries(buses).map(([name, { volume = 1, maxVoices = DEFAULT_VOICES }]) => [
@@ -360,7 +352,7 @@ function openEngine({ buses }: MixerDef): Engine {
         { level: volume, concurrency: limitOf(maxVoices) },
       ]),
     ),
-    master: { limiter: { threshold: -1 } },
+    master: { volume, limiter: { threshold: ceiling } },
   });
   // zvuk opens the sound when it is first used. This is where it fails if there is none.
   void engine.context;
@@ -409,19 +401,23 @@ export async function createAudio({ mixer, loadFile }: AudioOptions): Promise<Au
   }
   let warned = false;
   const reportEffects = (error: unknown): void => {
-    if (!warned) console.warn(`The game plays without sound effects on its buses: ${messageOf(error)}`);
+    if (!warned) console.warn(`The game plays without effects on its buses, and loud sounds may crackle: ${messageOf(error)}`);
     warned = true;
   };
-  const buses = new Map<string, Bus>();
-  const opening: Promise<void>[] = [];
-  for (const [name, { effects = [], duck }] of Object.entries(mixer.buses)) {
-    const inserted = new BusEffects(engine, name, duck);
-    const change = (states: readonly EffectState[]) => void inserted.set(states).catch(reportEffects);
-    const bus = new MixerBus(name, channelOf(engine, name, change), effects);
-    buses.set(name, bus);
-    opening.push(inserted.set(bus.effectStates).catch(reportEffects));
-  }
   const sounds = new Sounds(engine, loadFile);
-  await Promise.all([...Object.keys(mixer.clips).map((path) => sounds.load(path)), ...opening]);
-  return new ZvukAudio(engine, mixer, sounds, buses);
+  const opening = Object.keys(mixer.clips).map((path) => sounds.load(path));
+  const buses = new Map<string, Bus>();
+  for (const [name, { effects, duck }] of Object.entries(mixer.buses)) {
+    const inserted = new BusEffects(engine, (insert) => engine.bus(name).addFx(insert), reportEffects, duck);
+    const bus = new MixerBus(name, channelOf(engine, name, inserted.set), effects);
+    buses.set(name, bus);
+    opening.push(inserted.set(bus.effectStates));
+  }
+  const { master: def = {} } = mixer;
+  const inserted = new BusEffects(engine, (insert) => insertOnMaster(engine, insert), reportEffects);
+  const master = new MixerMaster(await openMaster(engine, def, inserted.set, reportEffects), def.effects);
+  buses.set(master.name, master);
+  opening.push(inserted.set(master.effectStates));
+  await Promise.all(opening);
+  return new ZvukAudio(engine, mixer, sounds, buses, master);
 }

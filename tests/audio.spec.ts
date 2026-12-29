@@ -234,6 +234,68 @@ test('effects can be added, changed and taken away while a sound plays', async (
   expect(warnings).toEqual([]);
 });
 
+test('many loud sounds at once stay below the ceiling of the master', async ({ page }) => {
+  // What goes to the speakers is measured there, and not where the engine measures.
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+    Object.assign(AudioNode.prototype, {
+      connect(this: AudioNode, to: AudioNode, ...rest: []) {
+        if (to instanceof AudioDestinationNode) Object.assign(window, { last: this });
+        return connect.call(this, to, ...rest);
+      },
+    });
+  });
+  const warnings = await openQuietMixer(page);
+  const seen = await page.evaluate(async () => {
+    const { audio } = window;
+    const { master } = audio;
+    const { last } = window as unknown as { last: AudioNode };
+    const speakers = new AnalyserNode(last.context, { fftSize: 16_384 });
+    last.connect(speakers);
+    const samples = new Float32Array(speakers.fftSize);
+    /** The loudest sample of about a third of a second. */
+    const loudest = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      speakers.getFloatTimeDomainData(samples);
+      return samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+    };
+    void master.level;
+    const quiet = [await loudest(), master.reduction];
+    // Whole waves apart, so that they add up to more than four times of what speakers can play.
+    for (let i = 0; i < 12; i++) audio.play('long', { loop: true, delay: i / 48 });
+    const loud = [await loudest(), master.level, master.reduction];
+    master.ceiling = -12;
+    await loudest();
+    const lower = [await loudest(), master.level, master.reduction];
+    master.volume = 0.01;
+    await loudest();
+    const down = [await loudest(), master.reduction];
+    master.volume = 1;
+    master.addEffect('highPass', { cutoff: 20_000 });
+    await loudest();
+    const thin = await loudest();
+    audio.pauseAll('Master');
+    const paused = audio.playing.every((voice) => voice.paused);
+    return { quiet, loud, lower, down, thin, paused, same: audio.bus('Master') === master };
+  });
+  const [ceiling, low] = [10 ** (-1 / 20), 10 ** (-12 / 20)];
+  expect(seen.quiet[0]).toBeLessThan(1e-9);
+  expect(seen.quiet[1]).toBe(0);
+  expect(seen.loud[0]).toBeLessThanOrEqual(ceiling + 1e-6);
+  expect(seen.loud[0]).toBeGreaterThan(0.8);
+  expect(seen.loud[1]).toBeCloseTo(ceiling, 5);
+  expect(seen.loud[2]).toBeGreaterThan(10);
+  expect(seen.lower[0]).toBeCloseTo(low, 2);
+  expect(seen.lower[1]).toBeCloseTo(low, 5);
+  expect(seen.lower[2]).toBeCloseTo(seen.loud[2]! + 11, 0);
+  expect(seen.down[0]).toBeCloseTo(0.042, 2);
+  expect(seen.down[1]).toBe(0);
+  expect(seen.thin).toBeLessThan(0.05);
+  expect([seen.paused, seen.same]).toEqual([true, true]);
+  await expect(page.evaluate(() => void window.audio.play('long', { bus: 'Master' }))).rejects.toThrow('No sound can play on the Master itself');
+  expect(warnings).toEqual([]);
+});
+
 test('sounds start late, from a place in the clip, stand still and make room by priority', async ({ page }) => {
   await openQuietMixer(page);
   const seen = await page.evaluate(async () => {

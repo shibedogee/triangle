@@ -1,4 +1,4 @@
-import { MixerBus } from '../../src/audio/bus.ts';
+import { MixerBus, MixerMaster } from '../../src/audio/bus.ts';
 import type { AudioSystem, Bus, PlayOptions, SoundPlace, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
@@ -281,6 +281,8 @@ export interface FakeVoice extends Voice {
   playing: boolean;
 }
 
+const silent = () => ({ volume: 1, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => 0, setEffects: () => {} });
+
 /** Writes down what it is told, in words. */
 export class FakeAudio implements AudioSystem {
   readonly log: string[] = [];
@@ -291,15 +293,12 @@ export class FakeAudio implements AudioSystem {
   readonly voices: FakeVoice[] = [];
   readonly #buses = new Map<string, Bus>();
 
-  get master(): Bus {
-    return this.bus('Master');
-  }
+  readonly master = new MixerMaster({ ...silent(), ceiling: -1, reduction: () => 0 });
 
   bus(name: string): Bus {
     let bus = this.#buses.get(name);
     if (bus === undefined) {
-      const channel = { volume: 1, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => 0, setEffects: () => {} };
-      bus = new MixerBus(name, channel);
+      bus = new MixerBus(name, silent());
       this.#buses.set(name, bus);
     }
     return bus;

@@ -116,6 +116,14 @@ export interface Bus {
   removeEffect(effect: AudioEffect): void;
 }
 
+/** The bus that all others lead to. A limiter at its end keeps loud sounds from crackling. */
+export interface MasterBus extends Bus {
+  /** The limiter doesn't let the game get louder than this, in decibels from -40 to 0. Default -1. */
+  ceiling: number;
+  /** By how many decibels the limiter turns the sound down now. 0 while there is no need to. */
+  readonly reduction: number;
+}
+
 /** How to change the music. */
 export interface MusicOptions {
   /** Seconds in which the old music fades out and the new one in. Default 1. */
@@ -153,10 +161,10 @@ export interface AudioPlayer {
   stopAll(bus?: string): void;
   /** What is playing now. */
   readonly playing: readonly Voice[];
-  /** A bus of the mixer. Throws if there is none with this name. */
+  /** A bus of the mixer, or the master as "Master". Throws if there is none with this name. */
   bus(name: string): Bus;
   /** Everything goes through this one. */
-  readonly master: Bus;
+  readonly master: MasterBus;
   /** Whose place counts for sounds in the world. Null is the camera. */
   listener: SoundPlace | null;
   /** Whether the browser allows sound yet. */
@@ -204,6 +212,11 @@ export interface BusDef {
   readonly duck?: DuckDef;
 }
 
+export interface MasterDef extends Pick<BusDef, 'volume' | 'effects'> {
+  /** What the limiter at the end lets through at most, in decibels. Default -1. */
+  readonly ceiling?: number;
+}
+
 export interface ClipDef {
   /** The bus that it plays on. Default "SFX". */
   readonly bus?: string;
@@ -220,6 +233,7 @@ export interface MixerDef {
   readonly clips: Readonly<Record<string, ClipDef>>;
   /** Has at least "Music" and "SFX". */
   readonly buses: Readonly<Record<string, BusDef>>;
+  readonly master?: MasterDef;
 }
 
 export interface AudioOptions {

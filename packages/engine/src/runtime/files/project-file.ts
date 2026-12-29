@@ -1,5 +1,5 @@
 import { EFFECT_SETTINGS } from '../../audio/effects.ts';
-import type { BusDef, ClipDef, DuckDef, MixerDef } from '../../audio/types.ts';
+import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
@@ -104,8 +104,8 @@ export interface ProjectFile {
   readonly audio?: {
     /** The sounds of the game by path. Scripts can play only these. */
     readonly clips?: Readonly<Record<string, ClipDef>>;
-    /** The mixer. "Music" and "SFX" are always there. */
-    readonly buses?: Readonly<Record<string, BusDef>>;
+    /** The mixer. "Music" and "SFX" are always there. All lead to "Master", the only one with a `ceiling`. */
+    readonly buses?: Readonly<Record<string, BusDef & MasterDef>>;
   };
   readonly input?: {
     readonly actions?: Readonly<Record<string, InputAction>>;
@@ -148,8 +148,9 @@ const checkEffect = byKind(
   ),
 );
 
-const checkBus = object<BusDef>({
+const checkBus = object<BusDef & MasterDef>({
   volume: optional(fraction),
+  ceiling: optional(between(EFFECT_SETTINGS.limiter.ceiling![1], EFFECT_SETTINGS.limiter.ceiling![2])),
   maxVoices: optional(integer(1, Infinity)),
   effects: optional(arrayOf(checkEffect)),
   duck: optional(
@@ -232,7 +233,8 @@ const checkProject = object<ProjectFile>({
 /** Fills in the two buses that are always there, and checks the names of buses. */
 function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
   const clips = audio?.clips ?? {};
-  const buses: Readonly<Record<string, BusDef>> = { Music: {}, SFX: {}, ...audio?.buses };
+  const { Master: master = {}, ...others } = audio?.buses ?? {};
+  const buses: Readonly<Record<string, BusDef & MasterDef>> = { Music: {}, SFX: {}, ...others };
   const checkName = (name: string | undefined, place: Place): void => {
     if (name !== undefined && !Object.hasOwn(buses, name)) {
       place.fail(`is "${name}", but the buses are: ${Object.keys(buses).join(', ')}`);
@@ -241,7 +243,11 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
   for (const [path, { bus }] of Object.entries(clips)) {
     checkName(bus, at.key('clips').key(path).key('bus'));
   }
-  for (const [name, { duck }] of Object.entries(buses)) {
+  for (const key of ['maxVoices', 'duck'] as const) {
+    if (master[key] !== undefined) at.key('buses').key('Master').key(key).fail('is only for the buses that lead to it');
+  }
+  for (const [name, { duck, ceiling }] of Object.entries(buses)) {
+    if (ceiling !== undefined) at.key('buses').key(name).key('ceiling').fail('is only for "Master". Add a limiter to its effects');
     const place = at.key('buses').key(name).key('duck').key('by');
     checkName(duck?.by, place);
     // Sound that goes round in a circle is silent in browsers.
@@ -251,7 +257,7 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
       passed.add(by);
     }
   }
-  return { clips, buses };
+  return { clips, buses, master };
 }
 
 /** Checks a parsed project file and fills in the default values. `file` is for messages. */

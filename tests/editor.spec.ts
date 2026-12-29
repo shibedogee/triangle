@@ -1434,3 +1434,24 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   expect(await ratio()).toBeCloseTo(9 / 19.5, 1);
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-phone.png' });
 });
+
+test('the mixer sets the ceiling of the whole game, and lights up while the limiter works', async ({ page }) => {
+  await create(page, 'Platformer');
+  await tab(page, 'Audio');
+  await page.locator('.card').filter({ hasText: 'Master' }).click();
+  const limiter = page.getByRole('status', { name: 'Limiter' });
+  await expect(limiter).toHaveText('Limiter');
+  await page.getByRole('slider', { name: 'Limiter ceiling' }).fill('-30');
+  await page.getByRole('slider', { name: 'Volume of Master' }).fill('-6');
+  await page.getByRole('button', { name: 'Play coin.wav', exact: true }).click();
+  await expect(limiter).toHaveText(/^Limiter −\d+\.\d$/);
+  await expect(limiter).toHaveText('Limiter');
+
+  // While the game runs, the mixer shows what the game plays.
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, '[Audio.master.ceiling, Audio.master.volume]')).toBe('[-30, 0.5012]');
+  await tab(page, 'Audio');
+  await expect(limiter).toHaveText(/^Limiter −\d+\.\d$/);
+  await page.screenshot({ path: 'test-results/pictures/editor-mixer-limiter.png' });
+});

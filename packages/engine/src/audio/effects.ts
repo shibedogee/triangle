@@ -13,6 +13,9 @@ export interface Effect {
 
 type Settings = Readonly<Record<string, number>>;
 
+/** What a limiter lets through at most, in decibels, unless it is told otherwise. */
+export const CEILING = -1;
+
 /** What can be set for each kind of effect: the usual value, the least and the most. */
 export const EFFECT_SETTINGS: Readonly<
   Record<AudioEffectKind, Readonly<Record<string, readonly [usual: number, min: number, max: number]>>>
@@ -22,7 +25,7 @@ export const EFFECT_SETTINGS: Readonly<
   reverb: { size: [0.5, 0, 1], mix: [0.3, 0, 1] },
   delay: { time: [0.25, 0.001, 2], feedback: [0.35, 0, 1], mix: [0.3, 0, 1] },
   compressor: { threshold: [-18, -80, 0], ratio: [4, 1, 100] },
-  limiter: { ceiling: [-1, -40, 0] },
+  limiter: { ceiling: [CEILING, -40, 0] },
 };
 
 /** Fills in what is left out and keeps everything in range. */
@@ -222,7 +225,8 @@ class Filter implements Effect {
 /** The compressor and the limiter work out one volume for this many samples, and glide in between. */
 const PIECE = 32;
 
-const gainOf = (decibels: number): number => 10 ** (decibels / 20);
+/** What to multiply a sound by. */
+export const gainOf = (decibels: number): number => 10 ** (decibels / 20);
 
 /** The loudest of some samples. */
 function peakOf(left: Float32Array, right: Float32Array, from: number): number {

@@ -1,10 +1,11 @@
-import { findBus, MixerBus } from './bus.ts';
-import type { AudioSystem, Bus, MixerDef, MusicOptions, PlayOptions, SoundPlace, Voice } from './types.ts';
+import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
+import { CEILING } from './effects.ts';
+import type { AudioSystem, Bus, BusDef, MasterBus, MixerDef, MusicOptions, PlayOptions, SoundPlace, Voice } from './types.ts';
 import { PlayingVoice } from './voice.ts';
 
 /** For browsers without sound. Everything can be called and set, and nothing plays. */
 export class SilentAudio implements AudioSystem {
-  readonly master: Bus = silentBus('Master', {});
+  readonly master: MasterBus;
   readonly playing: readonly Voice[] = [];
   readonly unlocked = false;
   listener: SoundPlace | null = null;
@@ -13,7 +14,10 @@ export class SilentAudio implements AudioSystem {
 
   constructor(mixer: MixerDef) {
     this.#mixer = mixer;
-    this.#buses = new Map(Object.entries(mixer.buses).map(([name, def]) => [name, silentBus(name, def)]));
+    const { ceiling = CEILING, ...def } = mixer.master ?? {};
+    this.master = new MixerMaster(Object.assign(silentChannel(def), { ceiling, reduction: () => 0 }), def.effects);
+    const buses = Object.entries(mixer.buses).map(([name, def]) => new MixerBus(name, silentChannel(def), def.effects));
+    this.#buses = new Map([...buses, this.master].map((bus) => [bus.name, bus]));
   }
 
   bus(name: string): Bus {
@@ -60,7 +64,7 @@ export class SilentAudio implements AudioSystem {
   destroy(): void {}
 }
 
-function silentBus(name: string, { volume = 1, maxVoices = 16, effects }: MixerDef['buses'][string]): Bus {
+function silentChannel({ volume = 1, maxVoices = 16 }: BusDef): Channel {
   const channel = {
     ...{ volume, maxVoices },
     muted: false,
@@ -68,5 +72,5 @@ function silentBus(name: string, { volume = 1, maxVoices = 16, effects }: MixerD
     meter: () => 0,
     setEffects: () => {},
   };
-  return new MixerBus(name, channel, effects);
+  return channel;
 }

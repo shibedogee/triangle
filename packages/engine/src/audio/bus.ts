@@ -1,6 +1,6 @@
 import { EFFECT_SETTINGS, readSettings } from './effects.ts';
 import type { EffectState } from './effects.worklet.ts';
-import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef } from './types.ts';
+import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef, MasterBus } from './types.ts';
 
 /** What a bus does with the sound. */
 export interface Channel {
@@ -10,8 +10,14 @@ export interface Channel {
   fadeTo(volume: number, seconds: number): void;
   /** The highest sample of the last 20 ms. The first call only starts it, and gives 0. */
   meter(): number;
-  /** Called after an effect was added, changed or taken away. Null if it can have none. */
-  readonly setEffects: ((effects: readonly EffectState[]) => void) | null;
+  /** Called after an effect was added, changed or taken away. */
+  setEffects(effects: readonly EffectState[]): void;
+}
+
+export interface MasterChannel extends Channel {
+  ceiling: number;
+  /** By how many decibels the limiter turns the sound down. The first call only starts it, like `meter`. */
+  reduction(): number;
 }
 
 let lastId = 0;
@@ -116,9 +122,6 @@ export class MixerBus implements Bus {
     if (!Object.hasOwn(EFFECT_SETTINGS, kind)) {
       throw new Error(`There is no effect "${kind}". The kinds are: ${Object.keys(EFFECT_SETTINGS).join(', ')}`);
     }
-    if (this.#channel.setEffects === null) {
-      throw new Error(`${this.name} can't have effects beside its limiter. Add them to the buses`);
-    }
     const effect = new BusEffect({ ...settings, kind } as EffectDef, this.#changed);
     this.#effects = [...this.#effects, effect];
     this.#changed();
@@ -136,9 +139,32 @@ export class MixerBus implements Bus {
     this.#isTelling = true;
     queueMicrotask(() => {
       this.#isTelling = false;
-      this.#channel.setEffects?.(this.effectStates);
+      this.#channel.setEffects(this.effectStates);
     });
   };
+}
+
+export class MixerMaster extends MixerBus implements MasterBus {
+  readonly #channel: MasterChannel;
+
+  constructor(channel: MasterChannel, effects?: readonly EffectDef[]) {
+    super('Master', channel, effects);
+    this.#channel = channel;
+  }
+
+  get ceiling(): number {
+    return this.#channel.ceiling;
+  }
+
+  set ceiling(ceiling: number) {
+    if (!Number.isFinite(ceiling)) throw new TypeError(`The ceiling must be a number, not ${ceiling}`);
+    const [, min, max] = EFFECT_SETTINGS.limiter.ceiling!;
+    this.#channel.ceiling = Math.min(Math.max(ceiling, min), max);
+  }
+
+  get reduction(): number {
+    return this.#channel.reduction();
+  }
 }
 
 export function findBus(buses: ReadonlyMap<string, Bus>, name: string): Bus {
