@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
+import { AssetFiles as Assets } from '../../src/runtime/asset-files.ts';
 import { Node2D } from '../../src/runtime/node.ts';
 import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
 import { ScriptError } from '../../src/runtime/script-errors.ts';
@@ -262,7 +263,7 @@ describe('spawning', () => {
     const coin: NodeDef = { ...logger('Coin'), sprite: { texture: 'coin.png' } };
     await Promise.all([game.scene.preload(coin), game.scene.preload(coin)]);
     const node = game.scene.spawn(coin);
-    expect(node.sprite.texture).toBe(await game.scene.loadTexture('coin.png'));
+    expect(node.sprite.texture).toBe(Assets.texture('coin.png'));
     expect(log).toEqual(['ready Coin']);
     expect(requests.filter((url) => url.endsWith('coin.png'))).toHaveLength(1);
     await expect(game.scene.preload({ name: 'X', sprite: { texture: 'no.png' } })).rejects.toThrow(

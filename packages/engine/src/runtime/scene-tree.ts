@@ -179,6 +179,7 @@ export class SceneTree {
     const rotation = angleToWorld(parentMatrix(state), state.rotation);
     try {
       const body = this.#world.createBody(state.bodyDef, state.node, { x, y, rotation });
+      if (!state.isOn) body.enabled = false;
       this.#guardListeners(state, body);
       adoptBody(state, body);
     } catch (error) {

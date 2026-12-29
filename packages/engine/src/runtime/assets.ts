@@ -89,10 +89,15 @@ function isNodeClass(value: unknown): value is ScriptClass {
   return typeof value === 'function' && value.prototype instanceof Node2D;
 }
 
+/** Files by path, with the places where they are used. */
+type Uses = ReadonlyMap<string, readonly string[]>;
+
 /** What a loaded file turned into. */
 interface Loaded {
   readonly value: unknown;
   readonly free?: () => void;
+  /** The files without which it can't be used. */
+  readonly needs?: Uses;
 }
 
 export interface AssetOptions {
@@ -108,11 +113,13 @@ export class Assets {
   readonly #options: AssetOptions;
   readonly #renderer: Renderer;
   /** By path. A file that is still loading has a promise but isn't among the loaded ones. */
-  readonly #loading = new Map<string, Promise<void>>();
+  readonly #loading = new Map<string, Promise<Loaded>>();
   readonly #loaded = new Map<string, Loaded>();
   /** From a file's name alone to its path, or to null if several files have it. */
   readonly #names = new Map<string, string | null>();
   readonly #listed: ReadonlySet<string>;
+  /** The files that textures come from. */
+  readonly #paths = new Map<Texture, string>();
   /** Textures that scripts made. */
   readonly #made = new Set<Texture>();
   #destroyed = false;
@@ -150,35 +157,67 @@ export class Assets {
     place: string,
     onProgress?: (progress: number) => void,
   ): Promise<void> {
-    const files = new Map<string, string[]>();
-    const add = (path: string, at: string): void => {
-      const known = files.get(this.resolve(path));
-      if (known === undefined) files.set(this.resolve(path), [at]);
-      else known.push(at);
-    };
-    collectFiles(nodes, place, add);
-    const usedIn = async (path: string, places: readonly string[]): Promise<void> => {
-      try {
-        await this.#need(path);
-      } catch (error) {
-        const more = places.length > 1 ? ` and ${places.length - 1} more` : '';
-        throw new Error(`${messageOf(error)}. It is used in ${places[0]}${more}`, { cause: error });
-      }
-    };
-    await allOf([...files].map(([path, places]) => usedIn(path, places)), onProgress);
+    await this.#loadAll(this.#usesOf(nodes, place), onProgress);
   }
 
   /** Loads files of any kind, with everything that they use. */
   async load(paths: readonly string[], onProgress?: (progress: number) => void): Promise<void> {
-    await allOf(paths.map((path) => this.#need(this.resolve(path))), onProgress);
+    await this.#loadAll(new Map(paths.map((path) => [path, []])), onProgress);
   }
 
   /** Loads a scene with everything that it uses, whatever its file is called. */
   async loadScene(path: string, onProgress?: (progress: number) => void): Promise<void> {
-    await allOf([this.#need(this.resolve(path), 'scene')], onProgress);
+    await this.#loadAll(new Map([[path, []]]), onProgress, 'scene');
   }
 
-  #need(path: string, kind = kindOf(path)): Promise<void> {
+  /** The files that nodes and those below them name. */
+  #usesOf(nodes: readonly NodeDef[], place: string): Uses {
+    const uses = new Map<string, string[]>();
+    collectFiles(nodes, place, (path, at) => {
+      const known = uses.get(path);
+      if (known === undefined) uses.set(path, [at]);
+      else known.push(at);
+    });
+    return uses;
+  }
+
+  /**
+   * Loads files and what they use, side by side. A file can use another that uses it in turn, so
+   * no file waits for another: this goes on until there is none left that it hasn't seen.
+   */
+  async #loadAll(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind): Promise<void> {
+    const seen = new Set<string>();
+    const errors: Error[] = [];
+    let done = 0;
+    let progress = 0;
+    const visit = async (name: string, places: readonly string[], as?: FileKind): Promise<void> => {
+      try {
+        const path = this.resolve(name);
+        if (seen.has(path)) return;
+        seen.add(path);
+        const { needs = [] } = await this.#need(path, as);
+        const waiting = [...needs].map(([each, at]) => visit(each, at));
+        done += 1;
+        progress = Math.max(progress, done / seen.size);
+        onProgress?.(progress);
+        await Promise.all(waiting);
+      } catch (error) {
+        const more = places.length > 1 ? ` and ${places.length - 1} more` : '';
+        const used = places.length === 0 ? '' : `. It is used in ${places[0]}${more}`;
+        errors.push(new Error(messageOf(error) + used, { cause: error }));
+      }
+    };
+    onProgress?.(files.size === 0 ? 1 : 0);
+    // All are waited for, also after one failed, so that nothing arrives after the cleanup.
+    await Promise.all([...files].map(([name, places]) => visit(name, places, kind)));
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) {
+      const list = errors.map((error) => `- ${error.message}`).join('\n');
+      throw new AggregateError(errors, `${errors.length} files could not be loaded:\n${list}`);
+    }
+  }
+
+  #need(path: string, kind = kindOf(path)): Promise<Loaded> {
     const known = this.#loading.get(path);
     if (known !== undefined) return known;
     const promise = this.#read(path, kind);
@@ -188,7 +227,7 @@ export class Assets {
     return promise;
   }
 
-  async #read(path: string, kind: FileKind): Promise<void> {
+  async #read(path: string, kind: FileKind): Promise<Loaded> {
     const loaded = await this.#convert(path, kind);
     if (this.#destroyed) {
       loaded.free?.();
@@ -196,6 +235,7 @@ export class Assets {
     }
     this.#loaded.set(path, loaded);
     this.#remember(path);
+    return loaded;
   }
 
   async #convert(path: string, kind: FileKind): Promise<Loaded> {
@@ -219,27 +259,23 @@ export class Assets {
       }
       case 'bitmapFont': {
         const font = readFont(await response.text(), path);
-        await this.#need(font.page);
-        return { value: font };
+        return { value: font, needs: new Map([[font.page, [path]]]) };
       }
       case 'shader':
         return { value: await this.#convertShader(path, await response.text()) };
       case 'prefab': {
         const node = readPrefab(parseJson(await response.text(), path), path);
-        await this.loadFor([node], `${path}: node`);
-        return { value: node };
+        return { value: node, needs: this.#usesOf([node], `${path}: node`) };
       }
       case 'scene': {
         const scene = readScene(parseJson(await response.text(), path), path);
-        await this.loadFor(scene.nodes, `${path}: nodes`);
-        return { value: scene };
+        return { value: scene, needs: this.#usesOf(scene.nodes, `${path}: nodes`) };
       }
       case 'sheet':
         return { value: readSheet(parseJson(await response.text(), path), path) };
       case 'json': {
         const value = parseJson(await response.text(), path);
-        await this.#loadTiles(path, value);
-        return { value };
+        return { value, needs: tileFiles(path, value) };
       }
       case 'text':
         return { value: await response.text() };
@@ -260,8 +296,12 @@ export class Assets {
       const texture = this.#renderer.createTexture(image, { filter: this.#options.filter });
       // The names of its parts and its animations are in a file beside it.
       const sheet = path.replace(/\.[^.]+$/, '.sheet');
-      if (this.#listed.has(sheet)) await this.#need(sheet);
-      return { value: texture, free: () => texture.destroy() };
+      this.#paths.set(texture, path);
+      const free = (): void => {
+        this.#paths.delete(texture);
+        texture.destroy();
+      };
+      return { value: texture, free, needs: new Map(this.#listed.has(sheet) ? [[sheet, [path]]] : []) };
     } finally {
       if ('close' in image) image.close();
     }
@@ -275,26 +315,7 @@ export class Assets {
       throw new Error(`${path} could not be loaded: ${messageOf(error)}`, { cause: error });
     }
     const script = checkScript(module, path);
-    await this.#loadExposed(script);
-    return { value: script };
-  }
-
-  /** Loads the prefabs, images and so on that fields of a script name as their first value. */
-  async #loadExposed(script: ScriptClass): Promise<void> {
-    const typed = [...exposedOptions(script)].filter(([, { type }]) =>
-      ['prefab', 'texture', 'sound', 'font', 'animation'].includes(type ?? ''),
-    );
-    if (typed.length === 0) return;
-    let fields: Record<string, unknown>;
-    try {
-      fields = new script() as unknown as Record<string, unknown>;
-    } catch {
-      // Making the real node will fail too, and say where.
-      return;
-    }
-    const paths = typed.map(([name]) => fields[name]).filter((value) => typeof value === 'string');
-    // A prefab can have the script that names it, so this doesn't wait for it.
-    for (const path of paths) this.#need(this.resolve(path)).catch(() => {});
+    return { value: script, needs: exposedFiles(script, path) };
   }
 
   async #convertShader(path: string, wgsl: string): Promise<ShaderSource> {
@@ -303,24 +324,6 @@ export class Assets {
     const url = urlOf(`${path}.glsl`, this.#options.baseUrl);
     const response = await fetchFile(this.#sources.fetch, url, `${path}.glsl`);
     return readShader(path, wgsl, await response.text());
-  }
-
-  /** A map names its tilesets, and a tileset its image. Both are relative to the file, as in Tiled. */
-  async #loadTiles(path: string, value: unknown): Promise<void> {
-    if (typeof value !== 'object' || value === null) return;
-    const names: string[] = [];
-    const { image, tilesets, tileset } = value as Record<string, unknown>;
-    const isTiles = /\.(tileset|tilemap|tmj|tsj)$/.test(path) || 'tiledversion' in value;
-    if (!isTiles) return;
-    if (typeof image === 'string') names.push(image);
-    if (typeof tileset === 'string') names.push(tileset);
-    if (Array.isArray(tilesets)) {
-      for (const set of tilesets as Record<string, unknown>[]) {
-        if (typeof set.source === 'string') names.push(set.source);
-        if (typeof set.image === 'string') names.push(set.image);
-      }
-    }
-    await allOf(names.map((name) => this.#need(relativePath(path, name))));
   }
 
   #get(name: string, ...kinds: readonly FileKind[]): unknown {
@@ -346,11 +349,6 @@ export class Assets {
     return this.#get(path, 'texture') as Texture;
   }
 
-  async loadTexture(path: string): Promise<Texture> {
-    await this.load([path]);
-    return this.texture(path);
-  }
-
   script(path: string): ScriptClass {
     return this.#get(path, 'script') as ScriptClass;
   }
@@ -358,8 +356,9 @@ export class Assets {
   /** For the editor: the changed module of a script that is loaded. */
   replaceScript(path: string, module: unknown): ScriptClass {
     const script = checkScript(module, path);
-    this.#loaded.set(path, { value: script });
-    this.#loading.set(path, Promise.resolve());
+    const loaded: Loaded = { value: script };
+    this.#loaded.set(path, loaded);
+    this.#loading.set(path, Promise.resolve(loaded));
     return script;
   }
 
@@ -390,6 +389,12 @@ export class Assets {
   sheetOf(image: string): SheetFile | null {
     const path = this.resolve(image).replace(/\.[^.]+$/, '.sheet');
     return (this.#loaded.get(path)?.value as SheetFile | undefined) ?? null;
+  }
+
+  /** The same for a texture. One that a script made has none. */
+  sheetOfTexture(texture: Texture): SheetFile | null {
+    const path = this.#paths.get(texture);
+    return path === undefined ? null : this.sheetOf(path);
   }
 
   sheet(path: string): SheetFile {
@@ -472,29 +477,43 @@ function collectFiles(
   });
 }
 
-/** Waits for all, also after one failed, so that nothing arrives after the cleanup. */
-async function allOf(
-  files: readonly Promise<void>[],
-  onProgress?: (progress: number) => void,
-): Promise<void> {
-  let done = 0;
-  onProgress?.(files.length === 0 ? 1 : 0);
-  const results = await Promise.allSettled(
-    files.map((file) =>
-      file.finally(() => {
-        done++;
-        onProgress?.(done / files.length);
-      }),
-    ),
+/** The prefabs, images and so on that fields of a script name as their first value. */
+function exposedFiles(script: ScriptClass, path: string): Uses {
+  const typed = [...exposedOptions(script)].filter(([, { type }]) =>
+    ['prefab', 'texture', 'sound', 'font', 'animation'].includes(type ?? ''),
   );
-  const errors = results.flatMap((result) =>
-    result.status === 'rejected' ? [result.reason as Error] : [],
-  );
-  if (errors.length === 1) throw errors[0];
-  if (errors.length > 1) {
-    const list = errors.map((error) => `- ${error.message}`).join('\n');
-    throw new AggregateError(errors, `${errors.length} files could not be loaded:\n${list}`);
+  const uses = new Map<string, string[]>();
+  if (typed.length === 0) return uses;
+  let fields: Record<string, unknown>;
+  try {
+    fields = new script() as unknown as Record<string, unknown>;
+  } catch {
+    // Making the real node will fail too, and say where.
+    return uses;
   }
+  for (const [name] of typed) {
+    const file = fields[name];
+    if (typeof file === 'string' && file !== '') uses.set(file, [`${path}: ${name}`]);
+  }
+  return uses;
+}
+
+/** A map names its tilesets, and a tileset its image. Both are relative to the file, as in Tiled. */
+function tileFiles(path: string, value: unknown): Uses {
+  const uses = new Map<string, string[]>();
+  if (typeof value !== 'object' || value === null) return uses;
+  const { image, tilesets, tileset } = value as Record<string, unknown>;
+  if (!/\.(tileset|tilemap|tmj|tsj)$/.test(path) && !('tiledversion' in value)) return uses;
+  const add = (name: unknown): void => {
+    if (typeof name === 'string') uses.set(relativePath(path, name), [path]);
+  };
+  add(image);
+  add(tileset);
+  for (const set of Array.isArray(tilesets) ? (tilesets as Record<string, unknown>[]) : []) {
+    add(set.source);
+    add(set.image);
+  }
+  return uses;
 }
 
 export async function fetchJson(

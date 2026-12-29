@@ -8,7 +8,7 @@ const RUN = [
 const AIR = { x: 96, y: 0, width: 32, height: 56 };
 
 /** What the player can stand on. The player itself is not in it, so rays don't hit it. */
-const SOLID = ['World', 'Crate'];
+const SOLID = { collidesWith: ['World', 'Crate'] };
 /** Meters from the center of the body to its feet. */
 const FEET = 0.875;
 /** m/s. Coming down slower than this is no landing. */

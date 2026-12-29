@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import type { CameraDef, NodeDef } from '../../src/runtime/files/scene-file.ts';
+import type { CameraDef } from '../../src/runtime/camera.ts';
+import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
 import type { ProjectFile } from '../../src/runtime/files/project-file.ts';
 import { STEP, startTestGame } from './fakes.ts';
 

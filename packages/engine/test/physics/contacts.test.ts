@@ -292,7 +292,7 @@ describePhysics('contact listeners', (createWorld) => {
       }),
     );
     record(log, a, b);
-    expect(() => world.step(dt)).toThrow('2 contact listeners threw an error');
+    expect(() => world.step(dt)).toThrow('2 physics listeners threw an error');
     expect(log).toEqual(['a + b', 'b + a']);
     removers[1]!();
     b.teleport(20, 0);
@@ -498,8 +498,8 @@ describePhysics('categories', (createWorld) => {
       world.step(dt);
       expect(log).toEqual([`probe + ${name}`]);
       probe.destroy();
-      expect(world.raycast(5 * i, -3, 5 * i, 0, [name])?.other).toBe(name);
-      expect(world.raycast(5 * i, -3, 5 * i, 0, [names[(i + 1) % 64]!])).toBeNull();
+      expect(world.raycast(5 * i, -3, 5 * i, 0, { collidesWith: [name] })?.other).toBe(name);
+      expect(world.raycast(5 * i, -3, 5 * i, 0, { collidesWith: [names[(i + 1) % 64]!] })).toBeNull();
     });
     expect(() => world.createBody({ shapes: [{ ...box, category: 'extra' }] }, 'extra')).toThrow(
       /collision category "extra" is one too many: a physics world can have 64/,

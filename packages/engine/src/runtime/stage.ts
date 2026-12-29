@@ -1,4 +1,5 @@
 import type { PhysicsWorld } from '../physics/types.ts';
+import { physicsOf } from './physics.ts';
 import type { View } from '../render/types.ts';
 import { buildNode } from './build-node.ts';
 import { Camera, lensOf } from './camera.ts';
@@ -43,7 +44,7 @@ export class Stage {
     this.#still = new Camera(lensOf(context), null);
     this.#cameras = [this.#still];
     this.tree = new SceneTree(() => this.scene, world, errors);
-    this.scene = new Scene({ name: file.name, path, data }, this.tree, world, context);
+    this.scene = new Scene({ name: file.name, path, data }, this.tree, physicsOf(world), context);
     if (file.lighting !== undefined) {
       this.lighting.enabled = true;
       this.lighting.ambient = parseColor(file.lighting.ambient);

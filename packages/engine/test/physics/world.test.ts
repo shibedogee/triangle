@@ -51,10 +51,10 @@ describePhysics('raycast', (createWorld) => {
     const shape = (category: string): ShapeDef => ({ ...box, category });
     world.createBody({ type: 'static', shapes: [shape('Glass')] }, 'window', { x: 2 });
     world.createBody({ shapes: [shape('Enemy')] }, 'enemy', { x: 4 });
-    expect(world.raycast(0, 0, 9, 0, ['Enemy'])?.other).toBe('enemy');
-    expect(world.raycast(0, 0, 9, 0, ['Glass', 'Enemy'])?.other).toBe('window');
-    expect(world.raycast(0, 0, 9, 0, ['Unheard of'])).toBeNull();
-    expect(world.raycast(0, 0, 9, 0, [])).toBeNull();
+    expect(world.raycast(0, 0, 9, 0, { collidesWith: ['Enemy'] })?.other).toBe('enemy');
+    expect(world.raycast(0, 0, 9, 0, { collidesWith: ['Glass', 'Enemy'] })?.other).toBe('window');
+    expect(world.raycast(0, 0, 9, 0, { collidesWith: ['Unheard of'] })).toBeNull();
+    expect(world.raycast(0, 0, 9, 0, { collidesWith: [] })).toBeNull();
   });
 
   it('sees bodies where they are now, not where they were at the last step', () => {
@@ -196,7 +196,7 @@ describe('memory', () => {
       const box2d = await load(flavor);
       const world = new World<number>(box2d, { gravity: [0, 0] });
       const before = box2d.floats;
-      const bodies = Array.from({ length: 12_000 }, (_, i) => {
+      const bodies = Array.from({ length: 20_000 }, (_, i) => {
         const pose = { x: (i % 200) * 2, y: Math.floor(i / 200) * 2 };
         const body = world.createBody({ shapes: [box] }, i, pose);
         body.velocity.x = 0.6;
@@ -208,7 +208,7 @@ describe('memory', () => {
       for (const { owner, position } of bodies) {
         expect(Math.abs(position.x - (owner % 200) * 2 - 0.03)).toBeLessThan(1e-4);
       }
-      expect(world.stats).toMatchObject({ bodies: 12_000, awake: 12_000 });
+      expect(world.stats).toMatchObject({ bodies: 20_000, awake: 20_000 });
       world.destroy();
     }
   });

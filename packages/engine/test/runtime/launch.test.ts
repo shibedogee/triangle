@@ -1,5 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
+import { AssetFiles as Assets } from '../../src/runtime/asset-files.ts';
 import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
+import { expose } from '../../src/runtime/expose.ts';
 import { launchGame } from '../../src/runtime/launch.ts';
 import { Node2D } from '../../src/runtime/node.ts';
 import {
@@ -160,15 +162,33 @@ describe('files that are missing or wrong', () => {
     expect(missing.error.message).toBe('scenes/no.scene could not be loaded: the server answered 404');
     const broken = await failToStart({ files: { 'scenes/test.scene': '{ "name": }' } });
     expect(broken.error.message).toMatch(/^scenes\/test\.scene: is not valid JSON: /);
-    expect(broken.renderers).toEqual([]);
+    expectAllFreed(broken);
+  });
+
+  test('files can use each other in a circle', async () => {
+    const prefab = (name: string, spawns: string) =>
+      JSON.stringify({ format: 1, node: { name, script: { file: 'spawner.ts', props: { spawns } } } });
+    class Spawner extends Node2D {
+      @expose spawns = '';
+      override onReady(): void {
+        if (this.spawns === 'egg.prefab') this.scene.spawn(this.spawns, { parent: this });
+      }
+    }
+    const { game } = await startTestGame({
+      nodes: [{ name: 'Yard', prefab: 'hen.prefab' }],
+      files: { 'hen.prefab': prefab('Hen', 'egg.prefab'), 'egg.prefab': prefab('Egg', 'hen.prefab') },
+      scripts: { 'spawner.ts': Spawner },
+    });
+    expect(game.scene.find('Yard')?.children.map(({ name }) => name)).toEqual(['Egg']);
   });
 
   test('an image that is not one', async () => {
     const { error } = await failToStart({
-      nodes: [{ name: 'A', ...sprite('scenes/test.scene') }],
+      nodes: [{ name: 'A', ...sprite('notes.png') }],
+      files: { 'notes.png': 'not a picture' },
       platform: { decodeImage: () => Promise.reject(new Error('The source image could not be decoded')) },
     });
-    expect(error.message).toMatch('scenes/test.scene is not an image that the browser can read');
+    expect(error.message).toMatch('notes.png is not an image that the browser can read');
   });
 
   test.each([
@@ -334,11 +354,12 @@ describe('a running game', () => {
   test('an image that failed can be tried again, and none arrives after the end', async () => {
     const images: Record<string, [number, number]> = { 'a.png': [32, 32] };
     const { game, renderer } = await start({ images });
-    await expect(game.scene.loadTexture('b.png')).rejects.toThrow('b.png could not be loaded');
+    await expect(Assets.load('b.png')).rejects.toThrow('b.png could not be loaded');
     images['b.png'] = [8, 8];
-    expect((await game.scene.loadTexture('b.png')).width).toBe(8);
+    await Assets.load('b.png');
+    expect(Assets.texture('b.png').width).toBe(8);
     images['c.png'] = [8, 8];
-    const late = game.scene.loadTexture('c.png');
+    const late = Assets.load('c.png');
     game.destroy();
     await expect(late).rejects.toThrow('c.png was still loading when the game ended');
     expect(renderer.textures).toHaveLength(2);
@@ -414,7 +435,7 @@ describe('a running game', () => {
     const restarting = game.restart();
     game.destroy();
     await restarting;
-    expect(worlds.map((world) => world.destroyed)).toEqual([true, true]);
+    expect(worlds.filter((world) => !world.destroyed)).toEqual([]);
   });
 
   test('a lost GPU and errors of the engine stop the game and are reported', async () => {

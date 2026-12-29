@@ -4,6 +4,7 @@ import { createPhysicsWorld } from './physics/index.ts';
 import { createRenderer } from './render/index.ts';
 import type { Game } from './runtime/game.ts';
 import { type GameOptions, launchGame } from './runtime/launch.ts';
+import { IndexedDbSaves, MemorySettings, type SettingStore } from './runtime/save.ts';
 
 export type { AudioPlayer, Bus } from './audio/types.ts';
 export type { PhysicsStats } from './physics/types.ts';
@@ -30,8 +31,24 @@ export function startGame(options: GameOptions): Promise<Game> {
     // The renderer wants the pixels as they are in the file.
     decodeImage: (blob) =>
       createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
+    loadFont: async (family, bytes) => {
+      const font = await new FontFace(family, bytes).load();
+      document.fonts.add(font);
+      return { family, remove: () => document.fonts.delete(font) };
+    },
+    openSaves: (game) => new IndexedDbSaves(game, indexedDB),
+    settings: openSettings(),
     createRenderer,
     createPhysicsWorld,
     createAudio,
   });
+}
+
+/** Some pages and browsers refuse to keep anything. Then the settings last as long as the page. */
+function openSettings(): SettingStore {
+  try {
+    return localStorage;
+  } catch {
+    return new MemorySettings();
+  }
 }

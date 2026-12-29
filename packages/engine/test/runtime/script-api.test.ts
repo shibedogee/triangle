@@ -141,7 +141,6 @@ test('@expose refuses what a scene file could not set', () => {
   }).toThrow('"#hidden" is a # private field');
   expect(() => {
     class Shared extends Node2D {
-      // @ts-expect-error The compiler refuses it too.
       @expose static count = 1;
     }
     return Shared;

@@ -2,6 +2,7 @@ import type { AudioSystem, Bus, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
   CameraView,
+  Picture,
   Renderer,
   RendererPreference,
   RenderStats,
@@ -17,6 +18,7 @@ import type { Clock } from '../../src/runtime/game-loop.ts';
 import type { GamepadState } from '../../src/runtime/input.ts';
 import { type GameOptions, launchGame, type Platform } from '../../src/runtime/launch.ts';
 import type { Node2D } from '../../src/runtime/node.ts';
+import { MemorySaves, MemorySettings } from '../../src/runtime/save.ts';
 import { FakeWorld } from './fake-physics.ts';
 
 export const STEP = 1 / 60;
@@ -56,6 +58,7 @@ export class FakeRenderer implements Renderer {
   destroyed = false;
   /** The very objects of the last frame, to see if they are used again. */
   lastSprites: readonly SpriteDraw[] = [];
+  lastPicture: Picture | null = null;
 
   constructor(canvas: HTMLCanvasElement, preference: RendererPreference) {
     this.canvas = canvas;
@@ -72,9 +75,19 @@ export class FakeRenderer implements Renderer {
     this.size = [width, height];
   }
 
-  render(sprites: readonly SpriteDraw[], camera: CameraView, background: number): void {
+  supports(): boolean {
+    return true;
+  }
+
+  render(picture: Picture): void {
     if (this.destroyed) throw new Error('This renderer has been destroyed');
-    this.lastSprites = sprites;
+    this.lastPicture = picture;
+    const { views, background } = picture;
+    const { camera } = views[0]!;
+    // Tests look at the images in the world of the scene. Whole pictures are tested in a browser.
+    const items = views[0]!.items;
+    const sprites = items.filter((item): item is SpriteDraw => 'texture' in item);
+    this.lastSprites = items as readonly SpriteDraw[];
     this.frames.push({
       sprites: sprites.map((sprite) => ({ ...sprite })),
       camera: { ...camera },
@@ -84,9 +97,9 @@ export class FakeRenderer implements Renderer {
     this.stats.drawCalls = sprites.length > 0 ? 1 : 0;
   }
 
-  async capture(sprites: readonly SpriteDraw[]) {
+  async capture({ views }: Picture) {
     const [width, height] = this.size;
-    return { width, height, data: new Uint8Array(sprites.length) };
+    return { width, height, data: new Uint8Array(views.length) };
   }
 
   destroy(): void {
@@ -357,6 +370,9 @@ export function createPlatform(setup: TestSetup) {
       renderers.push(renderer);
       return renderer;
     },
+    loadFont: async (family) => ({ family, remove: () => {} }),
+    openSaves: () => new MemorySaves(),
+    settings: new MemorySettings(),
     createPhysicsWorld: async (options: PhysicsWorldOptions) => {
       const world = new FakeWorld<Node2D>(options);
       worlds.push(world);

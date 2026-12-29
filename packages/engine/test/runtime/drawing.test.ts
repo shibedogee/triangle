@@ -59,6 +59,7 @@ describe('sprites', () => {
     expect(renderer.lastFrame.sprites).toEqual([
       {
         texture: renderer.textures[0],
+        blend: 'normal',
         frame: null,
         ...{ a: 2, b: 0, c: 0, d: 3, tx: 1, ty: 2 },
         ...{ width: 1, height: 1, anchorX: 0, anchorY: 1 },

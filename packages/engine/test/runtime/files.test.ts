@@ -117,6 +117,10 @@ describe('project files', () => {
   test('what is left out gets its default value', () => {
     expect(readProject(projectFile())).toEqual({
       name: 'Test',
+      version: '1.0',
+      id: 'Test',
+      files: [],
+      text: { font: 'sans-serif' },
       startScene: 'scenes/test.scene',
       audio: { clips: {}, buses: { Music: {}, SFX: {} } },
       display: { width: 1280, height: 720, background: 0 },
@@ -145,7 +149,7 @@ describe('project files', () => {
       world: { pixelsPerMeter: 16, gravity: [1, 2], subSteps: 8 },
       actions,
     });
-    expect(project.layers.get('Back')).toBe(-5);
+    expect(project.layers.get('Back')).toEqual({ z: -5, sortBy: 'z' });
   });
 
   test.each([

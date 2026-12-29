@@ -21,10 +21,12 @@ fi
 
 # -Os is a fifth smaller than -O3 and a twentieth slower. No fast-math and no relaxed SIMD: a
 # simulation must give the same result on every device.
+#
+# Box2D's own log would need a console in the module, so shim.c swallows what it prints.
 build() {
   flavor=$1
   shift
-  emcc -Os -DNDEBUG -std=gnu17 "$@" -I"$box2d/include" src/shim.c "$box2d"/src/*.c \
+  emcc -Os -DNDEBUG -Dprintf=ignorePrint -std=gnu17 "$@" -I"$box2d/include" src/shim.c "$box2d"/src/*.c \
     --no-entry -sALLOW_MEMORY_GROWTH -Wl,--stack-first -o "dist/box2d-$flavor.wasm"
 }
 

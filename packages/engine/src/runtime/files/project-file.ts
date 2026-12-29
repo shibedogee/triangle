@@ -86,6 +86,10 @@ export interface ProjectFile {
     readonly subSteps?: number;
   };
   readonly layers?: readonly LayerDef[];
+  readonly text?: {
+    /** The font of texts that name none: a font file, or a font that the browser knows. */
+    readonly font?: string;
+  };
   /** All files of the game. Exports fill it in, so that a file can be found by its name alone. */
   readonly files?: readonly string[];
   readonly audio?: {
@@ -121,6 +125,7 @@ export interface Project {
     readonly subSteps: number;
   };
   readonly layers: ReadonlyMap<string, Required<Omit<LayerDef, 'name'>>>;
+  readonly text: { readonly font: string };
   readonly files: readonly string[];
   readonly audio: MixerDef;
   readonly actions: Readonly<Record<string, InputAction>>;
@@ -192,6 +197,7 @@ const checkProject = object<ProjectFile>({
   layers: optional(
     arrayOf(object<LayerDef>({ name: text, z: number, sortBy: optional(oneOf('z', 'y')) })),
   ),
+  text: optional(object<NonNullable<ProjectFile['text']>>({ font: optional(text) })),
   files: optional(arrayOf(text)),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
@@ -278,6 +284,7 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       subSteps: world?.subSteps ?? 4,
     },
     layers,
+    text: { font: project.text?.font ?? 'sans-serif' },
     files: project.files ?? [],
     audio: readMixer(audio, at.key('audio')),
     actions: input?.actions ?? {},

@@ -72,6 +72,8 @@ export class NodeState implements Placement, PartFields {
   drawing: Parts['drawing'] | null = null;
   camera: Parts['camera'] | null = null;
   parallax: Parts['parallax'] | null = null;
+  tilemap: Visual | null = null;
+  ui: object | null = null;
   /** The parts above that can be seen, from back to front, and those that do something. */
   visuals: readonly Visual[] = [];
   hooks: readonly PartHooks[] = [];
@@ -126,7 +128,9 @@ function isOver(thing: object): boolean {
 /** Call when `enabled`, `runsWhenPaused` or the parent of a node has changed. */
 export function refreshRunning(state: NodeState): void {
   const { parent } = state;
+  const wasOn = state.isOn;
   state.isOn = state.enabled && (parent?.isOn ?? true);
+  if (state.isOn !== wasOn && state.body !== null) state.body.enabled = state.isOn;
   state.isUnpaused = state.runsWhenPaused || (parent?.isUnpaused ?? false);
   for (const child of state.children) refreshRunning(child);
 }

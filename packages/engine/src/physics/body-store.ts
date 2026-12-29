@@ -1,8 +1,8 @@
 import { bodyFlag, bodyType, type Box2D } from '@triangle/box2d';
+import type { Vec2 } from '../math.ts';
 import { PhysicsBody } from './body.ts';
 import { Categories } from './categories.ts';
-import { finite, notNegative } from './checks.ts';
-import { prepareShape } from './shapes.ts';
+import { finite } from './checks.ts';
 import type { BodyDef, Pose } from './types.ts';
 
 /** The bodies of one world, by the slot numbers that Box2D reports them with. */
@@ -15,6 +15,10 @@ export class BodyStore<T> {
   statesIndex = 0;
   /** Living bodies. */
   count = 0;
+  /** False once the world is gone. */
+  alive = true;
+  /** The length of a step in seconds. */
+  stepSeconds = 1 / 60;
 
   readonly #bodies: (PhysicsBody<T> | undefined)[] = [];
   readonly #freeSlots: number[] = [];
@@ -28,33 +32,43 @@ export class BodyStore<T> {
     this.world = world;
   }
 
-  /** Also finds bodies that were destroyed since the last step began. */
+  /** Also finds bodies that were destroyed, or went to another world, since the last step began. */
   get(slot: number): PhysicsBody<T> {
     return this.#bodies[slot]!;
   }
 
-  create(def: BodyDef, owner: T, pose: Partial<Pose>): PhysicsBody<T> {
+  *[Symbol.iterator](): Iterator<PhysicsBody<T>> {
+    for (const [slot, body] of this.#bodies.entries()) {
+      if (body !== undefined && this.isHere(body, slot)) yield body;
+    }
+  }
+
+  /** Whether the body that was found at a slot still is there. */
+  isHere(body: PhysicsBody<T>, slot: number): boolean {
+    return body.alive && body.store === this && body.slot === slot;
+  }
+
+  /** The two numbers that some functions of Box2D leave. */
+  readPoint(): Vec2 {
+    const index = this.box2d.api.getOutput() / 4;
+    const { floats } = this.box2d;
+    return { x: floats[index]!, y: floats[index + 1]! };
+  }
+
+  create(def: BodyDef, owner: T, { x = 0, y = 0, rotation = 0 }: Partial<Pose>): PhysicsBody<T> {
+    const body = new PhysicsBody(this, def, owner);
+    finite(x, 'x');
+    finite(y, 'y');
+    finite(rotation, 'rotation');
+    if (this.alive) this.add(body, { x, y, rotation });
+    else body.detachAt(x, y, rotation);
+    return body;
+  }
+
+  /** Puts a body that is in no world into this one. */
+  add(body: PhysicsBody<T>, { x, y, rotation }: Pose): void {
     const { box2d, world } = this;
-    const { type = 'dynamic', gravityScale = 1 } = def;
-    if (!Object.hasOwn(bodyType, type)) {
-      throw new Error(`type must be static, kinematic or dynamic, but is "${type}".`);
-    }
-
-    const shapes = def.shapes.map((shape, i) => prepareShape(shape, i, this.categories));
-    if (type === 'dynamic' && shapes.length === 0) {
-      throw new Error('A dynamic body needs at least one shape: without it, it has no mass.');
-    }
-
-    const flags =
-      (def.fixedRotation ? bodyFlag.fixedRotation : 0) |
-      (def.bullet ? bodyFlag.bullet : 0) |
-      ((def.canSleep ?? true) ? bodyFlag.canSleep : 0);
-    const x = finite(pose.x ?? 0, 'x');
-    const y = finite(pose.y ?? 0, 'y');
-    const rotation = finite(pose.rotation ?? 0, 'rotation');
-    finite(gravityScale, 'gravityScale');
-    const linearDamping = notNegative(def.linearDamping ?? 0, 'linearDamping');
-    const angularDamping = notNegative(def.angularDamping ?? 0, 'angularDamping');
+    for (const shape of body.shapes) shape.check(this);
 
     // Everything that can be checked is checked. Only now start to change the world.
     const slot = this.#freeSlots.pop() ?? this.#bodies.length;
@@ -62,59 +76,37 @@ export class BodyStore<T> {
     box2d.api.createBody(
       world,
       slot,
-      bodyType[type],
+      bodyType[body.type],
       x,
       y,
       rotation,
-      flags,
-      gravityScale,
-      linearDamping,
-      angularDamping,
+      (body.fixedRotation ? bodyFlag.fixedRotation : 0) |
+        (body.bullet ? bodyFlag.bullet : 0) |
+        (body.canSleep ? bodyFlag.canSleep : 0),
+      body.gravityScale,
+      body.linearDamping,
+      body.angularDamping,
     );
     this.statesIndex = box2d.api.getBodyStates(world) / 4;
 
     try {
-      shapes.forEach((shape, index) => {
-        box2d.api.defineShape(
-          shape.density,
-          shape.friction,
-          shape.bounce,
-          shape.isSensor ? 1 : 0,
-          shape.category.low,
-          shape.category.high,
-          shape.mask.low,
-          shape.mask.high,
-        );
-        if (shape.add(box2d, world, slot, index) === 0) throw new Error(shape.refusal);
-      });
-      const mass = box2d.api.updateMass(world, slot);
-      if (type === 'dynamic' && !(mass > 0)) {
-        throw new Error(
-          'A dynamic body needs mass. Give it a box, circle, capsule or polygon with a density ' +
-            'above 0. Chains have no mass.',
-        );
-      }
-      const body = new PhysicsBody(this, slot, owner, type, mass, gravityScale);
+      for (const shape of body.shapes) shape.attach(this, slot);
+      body.attach(this, slot);
       this.#bodies[slot] = body;
       this.count += 1;
-      return body;
     } catch (error) {
+      for (const shape of body.shapes) shape.detach(this);
       box2d.api.destroyBody(world, slot);
       this.#destroyed.push(slot);
       throw error;
     }
   }
 
-  /** A body that is destroyed from the start, for a world that is gone. */
-  createDetached(def: BodyDef, owner: T, pose: Partial<Pose>): PhysicsBody<T> {
-    const body = new PhysicsBody(this, -1, owner, def.type ?? 'dynamic', 0, def.gravityScale ?? 1);
-    body.detachAt(pose.x ?? 0, pose.y ?? 0, pose.rotation ?? 0);
-    return body;
-  }
-
-  destroy(body: PhysicsBody<T>): void {
+  /** Takes a body out of this world. */
+  remove(body: PhysicsBody<T>): void {
     body.detach();
     this.box2d.api.destroyBody(this.world, body.slot);
+    for (const shape of body.shapes) shape.detach(this);
     this.#destroyed.push(body.slot);
     this.count -= 1;
   }
@@ -133,10 +125,9 @@ export class BodyStore<T> {
 
   /** Call this before the world goes. */
   detachAll(): void {
-    for (const body of this.#bodies) {
-      if (body?.alive) body.detach();
-    }
+    for (const body of this) body.detach();
     this.#bodies.length = 0;
     this.count = 0;
+    this.alive = false;
   }
 }

@@ -21,16 +21,59 @@ export interface Box2DApi {
   getContactEvents(world: number): number;
   /** Returns the number of contact events. */
   step(world: number, seconds: number, subSteps: number): number;
-  /** Returns the address of a `RayHit`, or 0. */
+  /** Slower hits are not reported. m/s. */
+  setHitSpeed(world: number, speed: number): void;
+  /** Hits of the last step, and the address of the first `HitEvent`. */
+  getHitCount(world: number): number;
+  getHitEvents(world: number): number;
+  /** Joints that had to hold more than they can in the last step, and the address of their slots. */
+  getStrainedCount(world: number): number;
+  getStrainedJoints(world: number): number;
+  /** The address where functions with several numbers as a result leave them, as floats. */
+  getOutput(): number;
+
+  /** Says which shapes the next queries are about. `ignored` is a slot, or below 0 for none. */
+  defineFilter(maskLow: number, maskHigh: number, ignored: number, withSensors: number): void;
+  /**
+   * Returns the number of `RayHit`s at `getRayHits`: at most the nearest one, or with `all` every
+   * one in any order.
+   */
   castRay(
     world: number,
     fromX: number,
     fromY: number,
     deltaX: number,
     deltaY: number,
+    all: number,
+  ): number;
+  /** Moves the points of `reservePoints` with a rounding around them. Returns 0 or 1 hits. */
+  castShape(
+    world: number,
+    fromX: number,
+    fromY: number,
+    deltaX: number,
+    deltaY: number,
+    pointCount: number,
+    radius: number,
+  ): number;
+  /** It can change with each query. */
+  getRayHits(): number;
+  /** Returns how many slots of bodies that touch the shape are at `getFound`. */
+  overlapShape(world: number, x: number, y: number, pointCount: number, radius: number): number;
+  getFound(): number;
+  explode(
+    world: number,
+    x: number,
+    y: number,
+    radius: number,
+    falloff: number,
+    impulse: number,
     maskLow: number,
     maskHigh: number,
-  ): number;
+  ): void;
+  /** The address of the one `Mover`, which `moveMover` reads and changes. */
+  getMover(): number;
+  moveMover(world: number, seconds: number): void;
 
   /** `type` is a number from `bodyType` and `flags` a sum of numbers from `bodyFlag`. */
   createBody(
@@ -61,9 +104,58 @@ export interface Box2DApi {
   setVelocity(world: number, slot: number, x: number, y: number): void;
   setAngularVelocity(world: number, slot: number, angularVelocity: number): void;
   setGravityScale(world: number, slot: number, gravityScale: number): void;
+  setBodyType(world: number, slot: number, type: number): void;
+  setDamping(world: number, slot: number, linear: number, angular: number): void;
+  setFixedRotation(world: number, slot: number, isFixed: number): void;
+  setBullet(world: number, slot: number, isBullet: number): void;
+  setEnabled(world: number, slot: number, isEnabled: number): void;
+  /** Reports hits from now on, for the shapes that the body has now. */
+  enableHits(world: number, slot: number): void;
+  /** Sets the velocity that brings the body to a place within `seconds`. */
+  moveTo(
+    world: number,
+    slot: number,
+    x: number,
+    y: number,
+    rotation: number,
+    seconds: number,
+  ): void;
+  /** Writes x and y to the output. */
+  getVelocityAt(world: number, slot: number, x: number, y: number): void;
+  /** Writes x and y to the output. */
+  getCenterOfMass(world: number, slot: number): void;
+  /** Writes the smallest x and y and the largest x and y to the output. */
+  getBounds(world: number, slot: number): void;
   applyForce(world: number, slot: number, x: number, y: number): void;
+  applyForceAt(
+    world: number,
+    slot: number,
+    x: number,
+    y: number,
+    pointX: number,
+    pointY: number,
+  ): void;
   applyTorque(world: number, slot: number, torque: number): void;
   applyImpulse(world: number, slot: number, x: number, y: number): void;
+  applyImpulseAt(
+    world: number,
+    slot: number,
+    x: number,
+    y: number,
+    pointX: number,
+    pointY: number,
+  ): void;
+  applyAngularImpulse(world: number, slot: number, impulse: number): void;
+  applyBuoyancy(
+    world: number,
+    slot: number,
+    surfaceY: number,
+    density: number,
+    flowX: number,
+    linearDrag: number,
+    angularDrag: number,
+  ): void;
+  applyWind(world: number, slot: number, x: number, y: number, drag: number, lift: number): void;
   isAwake(world: number, slot: number): number;
   setAwake(world: number, slot: number, awake: number): void;
 
@@ -72,13 +164,19 @@ export interface Box2DApi {
     density: number,
     friction: number,
     bounce: number,
+    rollingResistance: number,
+    surfaceSpeed: number,
     isSensor: number,
+    oneWay: number,
     categoryLow: number,
     categoryHigh: number,
     maskLow: number,
     maskHigh: number,
   ): void;
-  /** The functions that add a shape return 0 when Box2D refuses it. */
+  /**
+   * The functions that add a shape return the number that stands for it in the functions below,
+   * or 0 when Box2D refuses it. `index` is what events and queries call the shape.
+   */
   addCircle(
     world: number,
     slot: number,
@@ -128,12 +226,57 @@ export interface Box2DApi {
     pointCount: number,
     isLoop: number,
   ): number;
+  /** Also call it for the shapes of a body that was destroyed, to free their numbers. */
+  destroyShape(world: number, shape: number): void;
+  setShapeMaterial(
+    world: number,
+    shape: number,
+    friction: number,
+    bounce: number,
+    rollingResistance: number,
+    surfaceSpeed: number,
+  ): void;
+  /** Call `updateMass` after it. */
+  setShapeDensity(world: number, shape: number, density: number): void;
+  setShapeFilter(
+    world: number,
+    shape: number,
+    categoryLow: number,
+    categoryHigh: number,
+    maskLow: number,
+    maskHigh: number,
+  ): void;
+  shapeContains(world: number, shape: number, x: number, y: number): number;
+  /** Writes x and y to the output. */
+  getNearestPoint(world: number, shape: number, x: number, y: number): void;
+
+  /** The address of the `JointSettings` that `createJoint` reads. */
+  getJointSettings(): number;
+  /** `joint` is a free slot that the caller picks, `kind` is from `jointKind`. A slot below 0 is the world. */
+  createJoint(world: number, joint: number, kind: number, slotA: number, slotB: number): void;
+  /** Must not be called after one of its bodies was destroyed, which destroys the joint. */
+  destroyJoint(world: number, joint: number): void;
+  getJointValue(world: number, joint: number): number;
+  getJointForce(world: number, joint: number): number;
+  setMotorSpeed(world: number, joint: number, speed: number): void;
+  setLimits(world: number, joint: number, hasLimits: number, lower: number, upper: number): void;
+  setRestLength(world: number, joint: number, length: number): void;
+  setTarget(world: number, joint: number, x: number, y: number): void;
 }
 
 export const bodyType = { static: 0, kinematic: 1, dynamic: 2 } as const;
 export const bodyFlag = { fixedRotation: 1, bullet: 2, canSleep: 4 } as const;
 export const teleportPart = { x: 1, y: 2, rotation: 4 } as const;
 export const contactFlag = { began: 1, isSensor: 2 } as const;
+export const jointKind = {
+  revolute: 0,
+  distance: 1,
+  prismatic: 2,
+  weld: 3,
+  wheel: 4,
+  mouse: 5,
+} as const;
+export const moverFlag = { grounded: 1, onWall: 2, onCeiling: 4 } as const;
 
 // Where each field of a C struct is, counted in 4-byte numbers. `size` is the whole struct.
 
@@ -172,6 +315,60 @@ export const rayHit = {
   normalX: 4,
   normalY: 5,
   fraction: 6,
+  size: 7,
+} as const;
+
+/** The slots and shapes are integers, the others floats. The normal points from A to B. */
+export const hitEvent = {
+  slotA: 0,
+  shapeA: 1,
+  slotB: 2,
+  shapeB: 3,
+  normalX: 4,
+  normalY: 5,
+  x: 6,
+  y: 7,
+  speed: 8,
+  size: 9,
+} as const;
+
+/** `collide`, `hasLimits` and `hasMotor` are integers, the others floats. */
+export const jointSetting = {
+  anchorAX: 0,
+  anchorAY: 1,
+  angleA: 2,
+  anchorBX: 3,
+  anchorBY: 4,
+  angleB: 5,
+  collide: 6,
+  breakForce: 7,
+  hertz: 8,
+  damping: 9,
+  hasLimits: 10,
+  lower: 11,
+  upper: 12,
+  hasMotor: 13,
+  motorSpeed: 14,
+  maxMotor: 15,
+  length: 16,
+  size: 17,
+} as const;
+
+/** `droppedSlot`, `flags` and `groundSlot` are integers, the others floats. */
+export const mover = {
+  radius: 0,
+  halfLength: 1,
+  minGroundNormal: 2,
+  snap: 3,
+  droppedSlot: 4,
+  x: 5,
+  y: 6,
+  velocityX: 7,
+  velocityY: 8,
+  flags: 9,
+  groundSlot: 10,
+  groundNormalX: 11,
+  groundNormalY: 12,
 } as const;
 
 /** One copy of the module. It can hold up to 128 worlds, which don't affect each other. */
