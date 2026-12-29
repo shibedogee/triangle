@@ -2,7 +2,7 @@ import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
 import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
-import type { Assets } from './assets.ts';
+import type { Assets, LoadScript } from './assets.ts';
 import { worldBounds } from './bounds.ts';
 import { DebugTools, type GameStats, type LogTarget } from './debug.ts';
 import { DisplayState, type Page } from './display.ts';
@@ -16,8 +16,10 @@ import { type Node2D, stateOf } from './node.ts';
 import { PlayState } from './play-state.ts';
 import { PointerHandler } from './pointer-area.ts';
 import { bind, type Services, unbind } from './running.ts';
+import { replaceScripts } from './reload.ts';
 import type { Storage } from './save.ts';
 import type { Scene } from './scene.ts';
+import { listDown } from './scene-tree.ts';
 import { SceneStack } from './scenes.ts';
 import { ScriptErrors } from './script-errors.ts';
 import { GameTime } from './time.ts';
@@ -282,6 +284,22 @@ export class Game {
     tweens.reset();
     events.clear();
     this.#loop.reset();
+  }
+
+  /**
+   * Goes on with new code for all scripts, which `loadScript` returns by path. The nodes keep what
+   * the game has changed in the fields of their scripts, and `onReady` isn't called again. If a
+   * script can't be loaded, the old ones go on and this fails.
+   */
+  async reloadScripts(loadScript: LoadScript): Promise<void> {
+    const { assets } = this.#parts;
+    await assets.replaceScripts(loadScript);
+    if (this.#state !== 'alive') return;
+    const states = this.#services.scenes.stages.flatMap(({ tree }) => listDown(stateOf(tree.root)));
+    // Errors of the old code say nothing about the new one.
+    this.#services.errors.forget();
+    this.#undisturbed(() => replaceScripts(states, (path) => assets.script(path)));
+    for (const { tree } of this.#services.scenes.stages) tree.orderChanged();
   }
 
   /** Lets the page drive an input action. See `InputState.setVirtual`. */

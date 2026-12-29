@@ -20,6 +20,10 @@ export interface GameOptions {
   readonly project: string | URL | ProjectFile;
   /** Returns the module of a script, by the path that scene files use. */
   readonly loadScript: LoadScript;
+  /** Loads the files of the game, for one that isn't on a web server. Default the browser's `fetch`. */
+  readonly fetch?: (url: string) => Promise<Response>;
+  /** Told how far the loading is, from 0 to 1. */
+  readonly onProgress?: (progress: number) => void;
   /** The folder of the game's files. By default that of the project file, or of the page. */
   readonly baseUrl?: string | URL;
   /** Used instead of the project's own setting. */
@@ -71,7 +75,8 @@ const logToConsole: LogTarget = (level, values) => console[level](...values);
 /** Loads a game and starts it. If anything fails, everything made until then is freed. */
 export async function launchGame(options: GameOptions, platform: Platform): Promise<Game> {
   const { canvas, loadScript, onError = reportToConsole } = options;
-  const { window, clock, pageUrl, fetch, decodeImage } = platform;
+  const { window, clock, pageUrl, decodeImage } = platform;
+  const fetch = options.fetch ?? platform.fetch;
 
   const fromFile = typeof options.project === 'string' || options.project instanceof URL;
   const projectUrl = fromFile ? new URL(options.project as string | URL, pageUrl).href : pageUrl;
@@ -120,7 +125,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       createWorld(),
       openingAudio,
       Promise.all([
-        assets.loadScene(project.startScene),
+        assets.loadScene(project.startScene, options.onProgress),
         ['font', 'bitmapFont'].includes(kindOf(project.text.font)) ? assets.load([project.text.font]) : undefined,
       ]),
     ]);

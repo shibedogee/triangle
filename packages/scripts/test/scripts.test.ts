@@ -1,0 +1,115 @@
+import * as esbuild from 'esbuild';
+import * as incline from 'incline';
+import { expect, test } from 'vitest';
+import { exposedOptions } from '../../engine/src/runtime/expose.ts';
+import { buildScripts, type BuildOptions, ScriptBuildError } from '../src/index.ts';
+
+type Module = { default: new () => incline.Node2D & Record<string, unknown> };
+
+const build = (files: Record<string, string>, options: Partial<BuildOptions> = {}) =>
+  buildScripts({
+    esbuild,
+    scripts: Object.keys(files).filter((path) => path.startsWith('scripts/')),
+    read: async (path) => files[path] ?? null,
+    incline: './incline.js',
+    ...options,
+  });
+
+/** Runs the result. The import of Incline can't be looked up from the address of the code. */
+async function load(files: Record<string, string>, options: Partial<BuildOptions> = {}) {
+  Object.assign(globalThis, { incline });
+  const { code } = await build(files, options);
+  const names = Object.keys(incline).join(', ');
+  const stand = `data:text/javascript,export const { ${names} } = globalThis.incline`;
+  const runnable = code.replaceAll('"./incline.js"', JSON.stringify(stand));
+  const url = `data:text/javascript;base64,${Buffer.from(runnable).toString('base64')}`;
+  return (await import(/* @vite-ignore */ url)) as { loadScript: (path: string) => Promise<Module> };
+}
+
+const languages = {
+  'scripts/door.ts': `
+    import { expose, Node2D } from 'incline';
+    import type { Missing } from './nowhere';
+    interface Options { speed: number }
+    export default class Door extends Node2D {
+      @expose({ min: 1, max: 9 }) speed: number = 2;
+      #open = false;
+      declare later: Options;
+      toggle(): boolean { return (this.#open = !this.#open); }
+    }`,
+  'scripts/lamp.js': `
+    import { expose, Node2D } from 'incline';
+    export default class Lamp extends Node2D {
+      static exposed = { glow: { max: 1 } };
+      @expose color = 'red';
+      glow = 0.5;
+    }`,
+  'scripts/bell.coffee': `
+import { Node2D } from 'incline'
+import Door from './door'
+import { ring } from '../lib/sound.js'
+
+export default class Bell extends Door
+  @exposed: loudness: { min: 0, max: 10 }
+  loudness: 3
+  onReady: -> @heard = ring @loudness
+`,
+  'lib/sound.js': `import notes from './notes.json'; export const ring = (loudness) => notes.first.repeat(loudness);`,
+  'lib/notes.json': '{ "first": "ding " }',
+};
+
+test.each([{}, { minify: true, sourceMap: 'inline' as const }])('the three languages work together, with %o', async (options) => {
+  const { loadScript } = await load(languages, options);
+  const [Door, Lamp, Bell] = await Promise.all(
+    ['scripts/door.ts', 'scripts/lamp.js', 'scripts/bell.coffee'].map(async (path) => (await loadScript(path)).default),
+  ) as [Module['default'], Module['default'], Module['default']];
+  expect([Door.name, Lamp.name, Bell.name]).toEqual(['Door', 'Lamp', 'Bell']);
+  expect([...exposedOptions(Door)]).toEqual([['speed', { min: 1, max: 9 }]]);
+  expect([...exposedOptions(Lamp).keys()].sort()).toEqual(['color', 'glow']);
+  expect([...exposedOptions(Bell)]).toEqual([['speed', { min: 1, max: 9 }], ['loudness', { min: 0, max: 10 }]]);
+
+  const door = new Door() as unknown as incline.Node2D & { toggle(): boolean };
+  expect([door.toggle(), door.toggle(), 'later' in door]).toEqual([true, false, false]);
+  const bell = new Bell();
+  expect(bell).toBeInstanceOf(Door);
+  bell.onReady();
+  expect(bell).toMatchObject({ loudness: 3, speed: 2, heard: 'ding ding ding ' });
+  await expect(loadScript('scripts/none.ts')).rejects.toThrow('built without the script');
+});
+
+test('a script that fails does so when it is loaded, and leaves the others alone', async () => {
+  const { loadScript } = await load({
+    'scripts/bad.js': 'throw new Error("broken")',
+    'scripts/good.js': 'import { Node2D } from "incline"; export default class Good extends Node2D {}',
+  });
+  await expect(loadScript('scripts/bad.js')).rejects.toThrow('broken');
+  expect((await loadScript('scripts/good.js')).default.name).toBe('Good');
+});
+
+test('the files that are in it are listed, and the map leads to the original scripts', async () => {
+  const { files, map, code } = await build(languages, { sourceMap: 'separate' });
+  expect([...files].sort()).toEqual(Object.keys(languages).sort());
+  const { sources, sourcesContent } = JSON.parse(map!) as { sources: string[]; sourcesContent: string[] };
+  const bell = sources.findIndex((source) => source.endsWith('bell.coffee'));
+  expect(sourcesContent[bell]).toBe(languages['scripts/bell.coffee']);
+  expect(code).toContain('sourceMappingURL=scripts.js.map');
+});
+
+test.each([
+  ['a.ts', 'let x = ;', 'scripts/a.ts:1:9: Unexpected ";"\n    let x = ;'],
+  ['a.coffee', 'x = 1\nif x then (', 'scripts/a.coffee:2:11: missing )\n    if x then ('],
+  ['a.js', 'import "./b"', 'scripts/a.js:1:8: There is no file scripts/b in the project'],
+  ['a.js', 'import "../../b"', 'There is no file ../../b in the project'],
+  ['a.js', 'import "lodash"', 'Scripts can import "incline", files of the project such as'],
+  ['a.js', 'import "../lib/notes.txt"', 'Scripts can only import scripts and .json files. Load lib/notes.txt'],
+])('a mistake in %s is found: %s', async (name, source, message) => {
+  const files = { [`scripts/${name}`]: source, 'lib/notes.txt': '' };
+  const error = await build(files).then(() => null, (failure: unknown) => failure as ScriptBuildError);
+  expect(error).toBeInstanceOf(ScriptBuildError);
+  expect(error!.message).toContain(message);
+});
+
+test('all mistakes are told at once', async () => {
+  const error = await build({ 'scripts/a.ts': 'let x = ;', 'scripts/b.coffee': 'x = (' }).catch((failure: unknown) => failure);
+  expect((error as ScriptBuildError).problems.map(({ path }) => path).sort()).toEqual(['scripts/a.ts', 'scripts/b.coffee']);
+});

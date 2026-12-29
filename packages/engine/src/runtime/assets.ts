@@ -114,6 +114,7 @@ export interface AssetOptions {
 /** Loads the files of a game, each one once, and owns the textures. */
 export class Assets {
   readonly #sources: AssetSources;
+  #loadScript: LoadScript;
   readonly #options: AssetOptions;
   readonly #renderer: Renderer;
   /** By path. A file that is still loading has a promise but isn't among the loaded ones. */
@@ -132,6 +133,7 @@ export class Assets {
 
   constructor(sources: AssetSources, renderer: Renderer, options: AssetOptions) {
     this.#sources = sources;
+    this.#loadScript = sources.loadScript;
     this.#renderer = renderer;
     this.#options = options;
     this.#listed = new Set(options.files);
@@ -316,10 +318,10 @@ export class Assets {
     }
   }
 
-  async #convertScript(path: string): Promise<Loaded> {
+  async #convertScript(path: string, load = this.#loadScript): Promise<Loaded> {
     let module: unknown;
     try {
-      module = await this.#sources.loadScript(path);
+      module = await load(path);
     } catch (error) {
       throw new Error(`${path} could not be loaded: ${messageOf(error)}`, { cause: error });
     }
@@ -362,13 +364,18 @@ export class Assets {
     return this.#get(path, 'script') as ScriptClass;
   }
 
-  /** For the editor: the changed module of a script that is loaded. */
-  replaceScript(path: string, module: unknown): ScriptClass {
-    const script = checkScript(module, path);
-    const loaded: Loaded = { value: script };
-    this.#loaded.set(path, loaded);
-    this.#loading.set(path, Promise.resolve(loaded));
-    return script;
+  /** Loads all scripts again, with their new code. If one fails, all stay as they are. */
+  async replaceScripts(loadScript: LoadScript): Promise<void> {
+    const paths = [...this.#loaded.keys()].filter((path) => kindOf(path) === 'script');
+    const scripts = await Promise.all(
+      paths.map(async (path) => [path, await this.#convertScript(path, loadScript)] as const),
+    );
+    await Promise.all(scripts.map(([, { needs = new Map() }]) => this.#loadAll(needs)));
+    this.#loadScript = loadScript;
+    for (const [path, loaded] of scripts) {
+      this.#loaded.set(path, loaded);
+      this.#loading.set(path, Promise.resolve(loaded));
+    }
   }
 
   scene(path: string): SceneFile {

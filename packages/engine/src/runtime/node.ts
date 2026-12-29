@@ -99,7 +99,7 @@ export interface NodeFilter<T extends Node2D = Node2D> {
 /** The engine's side of a node. Not exported to scripts. */
 export let stateOf: (node: Node2D) => NodeState;
 
-/** Puts a new instance in the place of a node's old one, for a script that was changed. */
+/** Puts a new instance in the place of a node's old one. Both then are the same node. See reload.ts. */
 export let replaceInstance: (state: NodeState, node: Node2D) => void;
 
 /**
@@ -126,7 +126,7 @@ export class Node2D {
       const { position, scale } = old;
       node.#state = state;
       state.node = node;
-      Object.assign(node, old, { position, scale });
+      Object.assign(node, { position, scale });
     };
   }
 

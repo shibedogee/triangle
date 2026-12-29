@@ -1,0 +1,16 @@
+{
+  "name": "@triangle/scripts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns the TypeScript, JavaScript and CoffeeScript of a game into one JavaScript file.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "coffeescript": "2.7.1"
+  },
+  "peerDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
