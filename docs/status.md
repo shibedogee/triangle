@@ -8,8 +8,8 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
-| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
+| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard. Without Web Audio the game is silent. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
@@ -43,13 +43,17 @@ Triangle is under MIT-0 (`LICENSE`).
   drives the built editor: change, undo, save and open again; a new script in each language; scripts in each language without an import, the log for one that imports anyway, completion of every name in an empty script, and `**` comments as tooltips in the inspector; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
-  that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
+  that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; the "Rhythm" template played by a script that presses at the exact moments, the timing test with one that taps 120 ms late, and the tempo changes of a clip; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
   clips played, and the recording had sound in it. The developer has heard it on a real computer.
 
+- What a song plays was recorded in Chrome 159 and in Firefox 146.0.1 after every command: start, pause, going elsewhere,
+  repeating, and speeds from 0.7 to 1.3. Its tracks were never a sample apart. They were less than a sample away from where the
+  song says it is. At other speeds than 1, Firefox is 0.4 ms early. The "Rhythm" template and the timing test were played
+  in both. How exact it is with real speakers and headphones was never measured.
 - `packages/host` on Linux: a game in a window of its own and in one of another program, with GTK 3 and
   GTK 4, as C++20 and C++11, from C and Go (and by hand from Python), with WebGL2 and software rendering. Saved games are still there
   in the next run. The parts without a window also ran with checks for wrong memory use and for threads.
@@ -70,7 +74,7 @@ All 13 sheets of the design are there. Tried in Chrome:
   inspector with the fields of scripts, play in the page, look at and change running nodes.
 - Script: completion, help, errors, outline, formatting and exposed fields, in all three languages. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
-- Audio: clips, playing through the mixer of the project, meters, which show the running game too. Assets: files, slicing, details.
+- Audio: clips, playing through the mixer of the project, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
@@ -138,6 +142,10 @@ pages need: a description, and saving files through the viewer. The page has to 
 wanders about until he sees the hero, and a gate that opens a shorter way. Its scripts are in all three languages. Its
 baked mesh is in `src/project/pathfinding/baked.json`; after a change of its walls, `BAKE=1 npx vitest run packages/editor/test/pathfinding.test.ts` writes it again.
 
+In "Rhythm", Pip sings along to his radio. Its song, its pictures and its notes are made by `src/project/rhythm`. The notes are
+in `songs/pip-on-the-wire.json`, and can be changed by hand. Its scripts are in all three languages. The timing test is a scene of its own, which
+"New timing test" in the File menu adds to any project.
+
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
 engine doesn't know about graphs. Joints have no place in scene files, so only scripts can make them.
 The single HTML file that the export makes has the licenses of third parties in a comment at its end.
@@ -187,6 +195,14 @@ Known gaps of the animation editor:
 - Renaming or deleting an animation changes the nodes in the open scene that start with it. For other scenes and prefabs,
   the editor says which ones they are, and scripts aren't looked through.
 - Copied frames can only be pasted into animations of the same image.
+
+Known gaps of songs:
+
+- Notes are written by hand, as a list of beats. The editor has no sheet for them, and doesn't import those of other games.
+- Browsers don't tell which speakers or headphones are used. So `Audio.offset` is one number, and has to be set
+  again after a change.
+- `speed` changes the pitch too.
+- The clips are loaded as a whole and unpacked, about 20 MB of memory for a minute in stereo.
 
 Known gaps of timelines and paths:
 
