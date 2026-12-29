@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { connectInput } from '../../src/runtime/dom-input.ts';
+import { nameOf } from '../../src/runtime/input/bindings.ts';
+import { connectInput } from '../../src/runtime/input/dom-input.ts';
 import type { InputAction } from '../../src/runtime/files/project-file.ts';
-import { type GamepadState, Input, InputState } from '../../src/runtime/input.ts';
+import type { GamepadState } from '../../src/runtime/input/gamepad.ts';
+import { Input, InputState } from '../../src/runtime/input/input.ts';
 import { Node2D } from '../../src/runtime/node.ts';
 import { FakeWindow, STEP, startTestGame } from './fakes.ts';
 
 const actions: Record<string, InputAction> = {
-  move: { kind: 'axis', negative: ['KeyA', 'ArrowLeft'], positive: ['KeyD'], gamepadAxis: 0 },
-  jump: { kind: 'button', keys: ['Space', 'KeyW'], gamepadButtons: [0] },
+  move: { kind: 'axis', negative: ['KeyA', 'ArrowLeft'], positive: ['KeyD'], analog: [{ gamepadAxis: 0 }] },
+  jump: { kind: 'button', bindings: ['Space', 'KeyW', { gamepadButton: 0 }] },
 };
 
 /** Writes down what its hooks see of `jump`. */
@@ -229,7 +231,7 @@ describe('the keyboard of the page', () => {
     const { window, input } = connect();
     expect(window.key('keydown', 'KeyW', { ctrlKey: true }).defaultPrevented).toBe(false);
     expect(input.down('jump')).toBe(false);
-    const crouch = connect({ ...actions, crouch: { kind: 'button', keys: ['ControlLeft'] } });
+    const crouch = connect({ ...actions, crouch: { kind: 'button', bindings: ['ControlLeft'] } });
     crouch.window.key('keydown', 'KeyW', { ctrlKey: true });
     expect(crouch.input.down('jump')).toBe(true);
   });
@@ -273,4 +275,226 @@ describe('the keyboard of the page', () => {
     expect(window.key('keydown', 'Space').defaultPrevented).toBe(false);
     expect(input.down('jump')).toBe(false);
   });
+});
+
+describe('what the player can change', () => {
+  test('a new binding counts at once and on the next visit', () => {
+    let saved: unknown = null;
+    const store = { read: () => saved, write: (value: unknown) => void (saved = structuredClone(value)) };
+    const input = new InputState(actions, store);
+    input.bind('jump', ['Enter', { mouse: 0 }]);
+    input.setKey('Space', true);
+    expect(input.down('jump')).toBe(false);
+    input.setKey('Enter', true);
+    expect(input.down('jump')).toBe(true);
+    input.bindAxis('move', { negative: ['KeyJ'], positive: ['KeyL'] });
+    expect(saved).toEqual({
+      jump: [{ key: 'Enter' }, { mouse: 0 }],
+      move: { negative: [{ key: 'KeyJ' }], positive: [{ key: 'KeyL' }], analog: [] },
+    });
+
+    const again = new InputState(actions, store);
+    expect(again.bindings('jump')).toEqual([{ key: 'Enter' }, { mouse: 0 }]);
+    again.setKey('KeyL', true);
+    expect(again.axis('move')).toBe(1);
+    again.resetBindings('jump');
+    expect(Object.keys(saved as object)).toEqual(['move']);
+    again.resetBindings();
+    expect(saved).toBe(null);
+    expect(again.axisBindings('move').negative).toEqual([{ key: 'KeyA' }, { key: 'ArrowLeft' }]);
+  });
+
+  test('saved bindings that no longer fit the game are left out', () => {
+    const saved = { gone: [{ key: 'KeyA' }], jump: { negative: [] }, move: { positive: [{ key: 'KeyP' }] } };
+    const input = new InputState(actions, { read: () => saved, write: () => {} });
+    expect(input.bindings('jump')).toHaveLength(3);
+    expect(input.axisBindings('move').positive).toEqual([{ key: 'KeyP' }]);
+  });
+
+  test('mistakes in a binding say where', () => {
+    const input = new InputState(actions);
+    expect(() => input.bind('jump', ['w'])).toThrow('Input.bind: bindings[0] must be a KeyboardEvent.code');
+    expect(() => input.bind('move', [])).toThrow('Use Input.axisBindings');
+    expect(() => input.keyDown('w')).toThrow('Input.keyDown: code must be a KeyboardEvent.code');
+  });
+
+  test('the next key goes to the menu that waits for it, and not to the game', async () => {
+    const input = new InputState(actions);
+    const next = input.nextBinding();
+    input.setKey('Space', true);
+    input.beginFrame();
+    expect(await next).toEqual({ key: 'Space' });
+    expect(input.down('jump')).toBe(false);
+
+    const button = input.nextBinding();
+    input.setGamepads([pad(0, true)]);
+    input.beginFrame();
+    expect(await button).toEqual({ gamepadButton: 0 });
+    input.setGamepads([pad(0, true)]);
+    expect(input.down('jump')).toBe(false);
+    input.setGamepads([pad(0, false)]);
+    input.setGamepads([pad(0, true)]);
+    expect(input.down('jump')).toBe(true);
+
+    const none = input.nextBinding();
+    input.setKey('Escape', true);
+    input.beginFrame();
+    expect(await none).toBe(null);
+  });
+
+  test('bindings have names for menus', () => {
+    const names = [
+      ...(['KeyW', 'Digit1', 'ArrowLeft', 'ControlLeft', 'PageUp', 'F5', 'Numpad4'] as const).map((key) => ({ key })),
+      { mouse: 0 },
+      { gamepadButton: 0 },
+      { touch: 'left' } as const,
+    ].map((binding) => nameOf(binding, null));
+    expect(names).toEqual([
+      ...['W', '1', 'Left arrow', 'Left Control', 'Page Up', 'F5', 'Numpad 4'],
+      ...['Left mouse button', 'Bottom button', 'Tap on the left'],
+    ]);
+    expect(nameOf({ key: 'KeyW' }, new Map([['KeyW', 'z']]))).toBe('Z');
+  });
+});
+
+test('a button knows how long it is held, still when it is let go', () => {
+  const input = new InputState(actions);
+  const frame = () => (input.beginFrame(0.1), input.heldFor('jump'));
+  input.setKey('Space', true);
+  expect([frame(), frame(), frame()].map((value) => value.toFixed(1))).toEqual(['0.0', '0.1', '0.2']);
+  input.setKey('Space', false);
+  expect([frame(), frame()].map((value) => value.toFixed(1))).toEqual(['0.3', '0.0']);
+});
+
+test('a direction is never longer than 1', async () => {
+  await startTestGame({
+    project: {
+      input: {
+        actions: {
+          x: { kind: 'axis', positive: ['KeyD'] },
+          y: { kind: 'axis', positive: ['KeyS'] },
+        },
+      },
+    },
+  });
+  Input.setVirtual('x', 1);
+  Input.setVirtual('y', 1);
+  expect(Input.vector('x', 'y').x).toBeCloseTo(Math.SQRT1_2);
+  Input.setVirtual('y', 0);
+  expect(Input.vector('x', 'y')).toEqual({ x: 1, y: 0 });
+});
+
+describe('pointers', () => {
+  test('the mouse is in pixels of the game and in the world', async () => {
+    const { game, canvas } = await startTestGame({ project: { display: { width: 640, height: 360 } } });
+    canvas.pointer('move', 640, 360);
+    game.advance(STEP);
+    canvas.pointer('move', 960, 360);
+    game.advance(STEP);
+    const { pointer } = Input;
+    expect(pointer).toMatchObject({ kind: 'mouse', x: 480, y: 180, moved: { x: 160, y: 0 }, down: false });
+    expect(pointer.world).toEqual({ x: 5, y: 0 });
+    canvas.pointer('leave', 1300, 360);
+    expect(Input.pointers).toHaveLength(0);
+  });
+
+  test('beside the picture, in a box of another shape, it is outside', async () => {
+    const { game, canvas } = await startTestGame({ project: { display: { width: 100, height: 100 } } });
+    canvas.show(400, 200);
+    canvas.pointer('move', 100, 100);
+    game.advance(STEP);
+    expect([Input.pointer.x, Input.pointer.y]).toEqual([0, 50]);
+  });
+
+  test('buttons of the mouse are known apart', async () => {
+    const { game, canvas } = await startTestGame({
+      project: { input: { actions: { shoot: { kind: 'button', bindings: [{ mouse: 0 }] }, aim: { kind: 'button', bindings: [{ mouse: 2 }] } } } },
+    });
+    const look = () => {
+      game.advance(STEP);
+      const { down, pressed, released, button } = Input.pointer;
+      return { down, pressed, released, button, shoot: Input.down('shoot'), aim: Input.down('aim') };
+    };
+    canvas.pointer('down', 0, 0, 2);
+    expect(look()).toEqual({ down: true, pressed: true, released: false, button: 2, shoot: false, aim: true });
+    // The browser tells of a second button with a move.
+    canvas.pointer('move', 0, 0, 3);
+    expect(look()).toEqual({ down: true, pressed: false, released: false, button: 0, shoot: true, aim: true });
+    canvas.pointer('up', 0, 0, 0);
+    expect(look()).toEqual({ down: false, pressed: false, released: true, button: 0, shoot: false, aim: false });
+  });
+
+  test('each finger is a pointer until it is lifted, and half of the screen can be a button', async () => {
+    const { game, canvas } = await startTestGame({
+      project: { input: { actions: { jump: { kind: 'button', bindings: [{ touch: 'left' }] } } } },
+    });
+    const finger = (pointerId: number) => ({ pointerId, pointerType: 'touch' });
+    canvas.pointer('down', 1000, 10, 1, finger(7));
+    game.advance(STEP);
+    expect(Input.pointer.id).toBe(7);
+    expect(Input.device).toBe('touch');
+    expect(Input.down('jump')).toBe(false);
+    canvas.pointer('down', 10, 10, 1, finger(8));
+    canvas.pointer('down', 20, 10, 1, finger(9));
+    canvas.pointer('up', 10, 10, 0, finger(8));
+    canvas.pointer('leave', 10, 10, 0, finger(8));
+    game.advance(STEP);
+    expect(Input.pointers.map(({ id, down, released }) => [id, down, released])).toEqual([
+      [7, true, false],
+      [8, true, true],
+      [9, true, false],
+    ]);
+    expect(Input.down('jump')).toBe(true);
+    canvas.pointer('cancel', 20, 10, 0, finger(9));
+    canvas.pointer('up', 1000, 10, 0, finger(7));
+    game.advance(STEP);
+    expect(Input.pointers.map(({ id }) => id)).toEqual([7, 9]);
+    expect(Input.down('jump')).toBe(false);
+    game.advance(STEP);
+    expect(Input.pointers).toEqual([]);
+    expect(Input.pointer.id).toBe(7);
+  });
+
+  test('the wheel scrolls the page until the game asks for it', async () => {
+    const { game, canvas } = await startTestGame();
+    const turn = () => {
+      const event = Object.assign(new Event('wheel', { cancelable: true }), { deltaY: 3, deltaMode: 1 });
+      canvas.dispatchEvent(event);
+      game.advance(STEP);
+      return event.defaultPrevented;
+    };
+    expect(turn()).toBe(false);
+    expect(Input.wheel).toBe(0);
+    expect(turn()).toBe(true);
+    expect(Input.wheel).toBeCloseTo(100);
+  });
+});
+
+test('gamepads have names, triggers and a rumble', async () => {
+  const { game, window } = await startTestGame({
+    project: { input: { actions: { gas: { kind: 'axis', positive: [{ gamepadButton: 7 }] } } } },
+  });
+  const played: unknown[] = [];
+  const changes: string[] = [];
+  Input.onDeviceChange((device) => changes.push(device));
+  const buttons = Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }));
+  buttons[7] = { pressed: true, value: 0.4 };
+  window.pads.push(null, {
+    ...{ id: 'Pad', mapping: 'standard', axes: [0, 0, 0, 0], buttons },
+    vibrationActuator: { playEffect: async (_type, options) => void played.push(options) },
+  });
+  game.advance(STEP);
+  const [gamepad] = Input.gamepads;
+  expect(gamepad).toMatchObject({ index: 1, name: 'Pad' });
+  expect(gamepad?.pressed(7)).toBe(true);
+  expect(Input.axis('gas')).toBeCloseTo(0.4);
+  gamepad?.rumble(0.2, 2);
+  expect(played).toEqual([{ duration: 200, strongMagnitude: 1, weakMagnitude: 1 }]);
+  window.key('keydown', 'KeyQ');
+  game.advance(STEP);
+  expect(changes).toEqual(['gamepad', 'keyboard']);
+  expect(Input.keyPressed('KeyQ')).toBe(true);
+  window.pads.length = 0;
+  game.advance(STEP);
+  expect(Input.gamepads).toEqual([]);
 });

@@ -26,7 +26,7 @@ function startPlayer() {
       input: {
         actions: {
           move_x: { kind: 'axis', negative: ['KeyA', 'ArrowLeft'], positive: ['KeyD'] },
-          jump: { kind: 'button', keys: ['Space'] },
+          jump: { kind: 'button', bindings: ['Space'] },
         },
       },
     },

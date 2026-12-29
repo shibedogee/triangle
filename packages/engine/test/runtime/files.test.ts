@@ -133,8 +133,8 @@ describe('project files', () => {
 
   test('what is there is taken over', () => {
     const actions = {
-      move: { kind: 'axis', negative: ['KeyA'], positive: ['KeyD'], gamepadAxis: 0 },
-      jump: { kind: 'button', keys: ['Space', 'Digit1'], gamepadButtons: [0, 16] },
+      move: { kind: 'axis', negative: ['KeyA'], positive: ['KeyD'], analog: [{ gamepadAxis: 0 }] },
+      jump: { kind: 'button', bindings: ['Space', 'Digit1', { gamepadButton: 0 }, { mouse: 2 }, { touch: 'left' }] },
     } as const;
     const project = readWith({
       display: { width: 640, height: 360, background: '#123456' },
@@ -159,9 +159,12 @@ describe('project files', () => {
     [{ world: { subSteps: 1.5 } }, 'world.subSteps must be a whole number of at least 1'],
     [{ layers: [{ name: 'A', z: 1 }, { name: 'A', z: 2 }] }, 'layers[1].name "A" is used twice'],
     [{ input: { actions: { jump: { kind: 'key' } } } }, 'input.actions.jump.kind must be one of "button", "axis"'],
-    [{ input: { actions: { jump: { kind: 'button', keys: ['a'] } } } }, 'input.actions.jump.keys[0] must be a KeyboardEvent.code'],
-    [{ input: { actions: { jump: { kind: 'button', gamepadButtons: [17] } } } }, 'input.actions.jump.gamepadButtons[0] must be a whole number from 0 to 16'],
-    [{ input: { actions: { x: { kind: 'axis', keys: [] } } } }, 'input.actions.x has an unknown key "keys"'],
+    [{ input: { actions: { jump: { kind: 'button', bindings: ['a'] } } } }, 'input.actions.jump.bindings[0] must be a KeyboardEvent.code'],
+    [{ input: { actions: { jump: { kind: 'button', bindings: [{ gamepadButton: 17 }] } } } }, 'input.actions.jump.bindings[0].gamepadButton must be a whole number from 0 to 16'],
+    [{ input: { actions: { jump: { kind: 'button', bindings: [{ gamepadAxis: 0 }] } } } }, 'input.actions.jump.bindings[0] is a stick, which only an axis can have'],
+    [{ input: { actions: { jump: { kind: 'button', bindings: [{ button: 0 }] } } } }, 'input.actions.jump.bindings[0] must be a key such as "KeyA", or an object with one of: key, mouse'],
+    [{ input: { actions: { x: { kind: 'axis', analog: ['KeyA'] } } } }, 'input.actions.x.analog[0] must be a stick'],
+    [{ input: { actions: { x: { kind: 'axis', bindings: [] } } } }, 'input.actions.x has an unknown key "bindings"'],
   ])('%j', (changes, message) => {
     expect(readWith(changes)).toThrow(`project.triangle: ${message}`);
   });

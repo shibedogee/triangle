@@ -386,7 +386,7 @@ describe('a running game', () => {
   test('destroy frees everything once and stops listening', async () => {
     const { game, renderer, world, clock, canvas, window } = await start({
       running: true,
-      project: { input: { actions: { jump: { kind: 'button', keys: ['Space'] } } } },
+      project: { input: { actions: { jump: { kind: 'button', bindings: ['Space'] } } } },
     });
     expect(canvas.observers.size).toBe(1);
     expect(window.key('keydown', 'Space').defaultPrevented).toBe(true);

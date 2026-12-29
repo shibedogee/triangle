@@ -4,7 +4,7 @@ import type { CameraView } from '../render/types.ts';
 import { IDENTITY, type Placement, poseToLocal } from './affine.ts';
 import { worldBounds } from './bounds.ts';
 import { EffectList } from './effects.ts';
-import { notNegative, number, object, optional, pair, type Place, positive, text } from './files/check.ts';
+import { notNegative, object, optional, pair, type Place, positive, rect, text } from './files/check.ts';
 import { type Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
@@ -27,7 +27,7 @@ export const checkCamera = object<CameraDef>({
   zoom: optional(positive),
   follow: optional(text),
   smoothing: optional(notNegative),
-  limits: optional(object<Rect>({ x: number, y: number, width: positive, height: positive })),
+  limits: optional(rect),
   deadZone: optional(pair(notNegative)),
 });
 

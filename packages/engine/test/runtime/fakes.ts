@@ -15,7 +15,7 @@ import type { ProjectFile } from '../../src/runtime/files/project-file.ts';
 import type { NodeDef, SceneFile } from '../../src/runtime/files/scene-file.ts';
 import type { Game } from '../../src/runtime/game.ts';
 import type { Clock } from '../../src/runtime/game-loop.ts';
-import type { GamepadState } from '../../src/runtime/input.ts';
+import type { GamepadState } from '../../src/runtime/input/gamepad.ts';
 import { type GameOptions, launchGame, type Platform } from '../../src/runtime/launch.ts';
 import type { Node2D } from '../../src/runtime/node.ts';
 import { MemorySaves, MemorySettings } from '../../src/runtime/save.ts';
@@ -237,7 +237,7 @@ export class FakeTextCanvas {
 }
 
 /** A canvas whose CSS size is given, or follows its buffer as one without CSS does. */
-export class FakeCanvas {
+export class FakeCanvas extends EventTarget {
   readonly style: Record<string, string> = {};
   readonly observers = new Set<FakeResizeObserver>();
   width = 300;
@@ -252,6 +252,20 @@ export class FakeCanvas {
     if (this.css !== null) return this.css.height;
     const [width = 1, height = 1] = (this.style.aspectRatio ?? '').split('/').map(Number);
     return (this.clientWidth * height) / width;
+  }
+
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: this.clientWidth, height: this.clientHeight };
+  }
+
+  setPointerCapture(): void {}
+
+  /** `buttons` is as in `PointerEvent`: 1 is the left one, 2 the right one. */
+  pointer(type: 'down' | 'move' | 'up' | 'cancel' | 'leave', x: number, y: number, buttons = 0, more: object = {}): void {
+    const event = new Event(`pointer${type}`, { cancelable: true });
+    this.dispatchEvent(
+      Object.assign(event, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: y, buttons, ...more }),
+    );
   }
 
   show(width: number, height: number, ratio = 1): void {

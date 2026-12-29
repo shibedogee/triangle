@@ -4,12 +4,12 @@ import type { Renderer, RendererPreference, TextureSource } from '../render/type
 import { Assets, type AssetSources, fetchFile, fetchJson, kindOf, type LoadScript, urlOf } from './assets.ts';
 import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
-import { connectInput, type InputWindow } from './dom-input.ts';
+import { connectInput, type InputWindow } from './input/dom-input.ts';
 import type { LogTarget } from './debug.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
 import { Game } from './game.ts';
 import type { Clock } from './game-loop.ts';
-import { InputState } from './input.ts';
+import { InputState } from './input/input.ts';
 import type { Node2D } from './node.ts';
 import { type SaveStore, type SettingStore, Storage } from './save.ts';
 
@@ -84,7 +84,11 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     options.baseUrl === undefined
       ? new URL('.', projectUrl).href
       : folderUrl(options.baseUrl, pageUrl);
-  const input = new InputState(project.actions);
+  const storage = new Storage(project.id, project.version, platform.openSaves(project.id), platform.settings);
+  const input = new InputState(project.actions, {
+    read: () => storage.getSetting('input'),
+    write: (saved) => (saved === null ? storage.removeSetting('input') : storage.setSetting('input', saved)),
+  });
 
   const { gravity, subSteps } = project.world;
   const createWorld = (): Promise<PhysicsWorld<Node2D>> =>
@@ -126,7 +130,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (worldResult.status === 'rejected') throw worldResult.reason;
     if (audioResult.status === 'rejected') throw audioResult.reason;
 
-    const connection = connectInput(input, window);
+    const connection = connectInput(input, window, { canvas, ...project.display });
     cleanup.push(() => connection.disconnect());
     const page = createPage(canvas, window);
     cleanup.push(() => page.disconnect());
@@ -141,7 +145,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       input,
       pollInput: () => connection.poll(),
       page,
-      storage: new Storage(project.id, project.version, platform.openSaves(project.id), platform.settings),
+      storage,
       clock,
       debug: options.debug ?? true,
       onLog: options.onLog ?? logToConsole,

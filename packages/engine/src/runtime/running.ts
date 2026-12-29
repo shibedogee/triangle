@@ -6,7 +6,7 @@ import type { DisplayState } from './display.ts';
 import type { EventHub } from './events.ts';
 import type { Project } from './files/project-file.ts';
 import type { GraphicsState } from './graphics.ts';
-import type { InputState } from './input.ts';
+import type { InputState } from './input/input.ts';
 import type { NodeState } from './node-state.ts';
 import type { PlayState } from './play-state.ts';
 import type { SceneStack } from './scenes.ts';

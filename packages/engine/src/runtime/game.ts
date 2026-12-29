@@ -11,9 +11,10 @@ import { EventHub } from './events.ts';
 import type { Project } from './files/project-file.ts';
 import { type Clock, type FrameTiming, GameLoop, STEP } from './game-loop.ts';
 import { GraphicsState } from './graphics.ts';
-import type { InputState } from './input.ts';
+import type { InputState } from './input/input.ts';
 import { type Node2D, stateOf } from './node.ts';
 import { PlayState } from './play-state.ts';
+import { PointerHandler } from './pointer-area.ts';
 import { bind, type Services, unbind } from './running.ts';
 import type { Storage } from './save.ts';
 import type { Scene } from './scene.ts';
@@ -52,6 +53,7 @@ export class Game {
   readonly #parts: GameParts;
   readonly #services: Services;
   readonly #loop: GameLoop;
+  readonly #pointers = new PointerHandler();
   #picture = 0;
   #shown: Picture;
   /** True while scripts may be running, when nothing that they use can be taken away. */
@@ -98,6 +100,7 @@ export class Game {
       onError(new Error(`The game has stopped because the browser took the GPU away: ${reason}`));
     };
     page.onChange = () => this.#pageChanged();
+    input.toWorld = (x, y) => scenes.main.camera.toWorld(x, y);
     scenes.begin(parts.world);
     this.#undisturbed(() => this.#look(0, 0));
   }
@@ -127,7 +130,8 @@ export class Game {
     const { input, time, tweens, play, scenes, audio, debug } = this.#services;
     const started = clock.now();
     pollInput();
-    input.beginFrame();
+    input.beginFrame(real);
+    this.#pointers.update(scenes.stages, input.pointers, play.paused, input.isCovered);
     debug.measured.clear();
     let physicsMs = 0;
     time.delta = STEP;
@@ -152,6 +156,7 @@ export class Game {
     this.#look(play.paused ? 0 : dt, alpha);
     audio.update(scenes.main.camera.lookAt);
     this.#draw();
+    this.#parts.page.cursor = this.#pointers.cursor ?? input.cursor;
     const drawn = clock.now();
 
     const { stats } = debug;

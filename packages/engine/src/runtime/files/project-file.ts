@@ -1,9 +1,9 @@
 import type { BusDef, ClipDef, DuckDef, EffectDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
+import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
   arrayOf,
   byKind,
-  type Check,
   color,
   fraction,
   integer,
@@ -20,25 +20,14 @@ import {
   text,
 } from './check.ts';
 
-/** Several keys can do the same. All of them are values of `KeyboardEvent.code`. */
 export interface ButtonActionDef {
   readonly kind: 'button';
-  readonly keys?: readonly string[];
-  /**
-   * Buttons of the standard gamepad: 0 to 3 are the bottom, right, left and top button, 4 to 7
-   * the shoulders, 9 is start, and 12 to 15 are up, down, left and right.
-   */
-  readonly gamepadButtons?: readonly number[];
+  /** Each of them is enough. */
+  readonly bindings?: readonly BindingDef[];
 }
 
-export interface AxisActionDef {
+export interface AxisActionDef extends AxisBindings<BindingDef> {
   readonly kind: 'axis';
-  /** Keys for -1, which is left or up. */
-  readonly negative?: readonly string[];
-  /** Keys for 1, which is right or down. */
-  readonly positive?: readonly string[];
-  /** Of the standard gamepad: 0 and 1 are x and y of the left stick, 2 and 3 of the right one. */
-  readonly gamepadAxis?: number;
 }
 
 export type InputAction = ButtonActionDef | AxisActionDef;
@@ -131,13 +120,6 @@ export interface Project {
   readonly actions: Readonly<Record<string, InputAction>>;
 }
 
-const keyCode: Check = (value, at) => {
-  // The full list of codes is long and grows, but none of them is a single character like "a".
-  if (typeof value !== 'string' || !/^[A-Z][A-Za-z0-9]+$/.test(value)) {
-    at.fail('must be a KeyboardEvent.code such as "KeyA", "ArrowLeft" or "Space"');
-  }
-};
-
 const checkBus = object<BusDef>({
   volume: optional(fraction),
   maxVoices: optional(integer(1, Infinity)),
@@ -212,14 +194,11 @@ const checkProject = object<ProjectFile>({
           byKind({
             button: object<ButtonActionDef>({
               kind: text,
-              keys: optional(arrayOf(keyCode)),
-              gamepadButtons: optional(arrayOf(integer(0, 16))),
+              bindings: optional(checkBindings),
             }),
             axis: object<AxisActionDef>({
               kind: text,
-              negative: optional(arrayOf(keyCode)),
-              positive: optional(arrayOf(keyCode)),
-              gamepadAxis: optional(integer(0, 3)),
+              ...axisChecks,
             }),
           }),
         ),

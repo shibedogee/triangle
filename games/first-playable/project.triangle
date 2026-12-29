@@ -32,12 +32,11 @@
         "kind": "axis",
         "negative": ["KeyA", "ArrowLeft"],
         "positive": ["KeyD", "ArrowRight"],
-        "gamepadAxis": 0
+        "analog": [{ "gamepadAxis": 0 }]
       },
       "jump": {
         "kind": "button",
-        "keys": ["Space", "KeyW", "ArrowUp"],
-        "gamepadButtons": [0]
+        "bindings": ["Space", "KeyW", "ArrowUp", { "gamepadButton": 0 }]
       }
     }
   }

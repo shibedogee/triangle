@@ -18,6 +18,7 @@ import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { checkParallax, makeParallax, Parallax, type ParallaxDef } from './parallax.ts';
 import { checkParticles, makeParticles, Particles, type ParticlesDef } from './particles.ts';
+import { checkPointerArea, makePointerArea, PointerArea, type PointerAreaDef } from './pointer-area.ts';
 import { checkSprite, makeSprite, Sprite, type SpriteDef } from './sprite.ts';
 import { checkText, makeText, Text, type TextDef } from './text.ts';
 import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
@@ -46,6 +47,7 @@ export interface Parts {
   parallax: Parallax;
   light: Light;
   occluder: Occluder;
+  pointer: PointerArea;
   agent: Agent;
 }
 
@@ -64,6 +66,7 @@ export interface PartDefs {
   parallax: ParallaxDef;
   light: LightDef;
   occluder: OccluderDef;
+  pointer: PointerAreaDef;
   agent: AgentDef;
 }
 
@@ -142,6 +145,7 @@ const createKinds = (): Kinds => ({
   camera: { check: checkCamera, make: makeCamera },
   light: { check: checkLight, make: makeLight },
   occluder: { check: checkOccluder, make: makeOccluder },
+  pointer: { check: checkPointerArea, make: makePointerArea },
 });
 
 let made: Kinds | null = null;
@@ -162,6 +166,7 @@ const NAMES = [
   'camera',
   'light',
   'occluder',
+  'pointer',
 ] as const satisfies readonly (keyof Kinds)[];
 
 export const PART_NAMES: readonly PartName[] = ['body', ...NAMES];

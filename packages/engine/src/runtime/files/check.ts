@@ -1,4 +1,5 @@
 /** Small checks for parsed JSON. Each one either passes or throws an error that says where. */
+import type { Rect } from '../../math.ts';
 
 /** A problem in a file of the game. The message starts with the file and the place in it. */
 export class FileError extends Error {
@@ -148,6 +149,9 @@ export function integer(min: number, max: number): Check {
 export const boolean: Check = (value, at) => {
   if (typeof value !== 'boolean') at.fail('must be true or false');
 };
+
+/** `x` and `y` are the top left corner. */
+export const rect: Check = object<Rect>({ x: number, y: number, width: positive, height: positive });
 
 export const text: Check = (value, at) => {
   if (typeof value !== 'string' || value === '') at.fail('must be a text that is not empty');

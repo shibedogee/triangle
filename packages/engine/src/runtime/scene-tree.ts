@@ -52,6 +52,7 @@ export class SceneTree {
   #withBody: NodeState[] = [];
   #cameras: NodeState[] = [];
   #lit: NodeState[] = [];
+  #touchable: NodeState[] = [];
   #camera: NodeState | null = null;
   #listed = false;
 
@@ -80,6 +81,12 @@ export class SceneTree {
   get lit(): readonly NodeState[] {
     this.#makeLists();
     return this.#lit.filter(isVisible);
+  }
+
+  /** The nodes that can be seen and react to the pointer. Of two at the same z, the later one is on top. */
+  get touchable(): readonly NodeState[] {
+    this.#makeLists();
+    return this.#touchable.filter(isVisible);
   }
 
   /** The node whose camera makes the picture: the chosen one, or else the first. */
@@ -224,6 +231,7 @@ export class SceneTree {
     this.#withBody = [];
     this.#cameras = [];
     this.#lit = [];
+    this.#touchable = [];
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
       if (state.node.onUpdate !== Node2D.prototype.onUpdate) this.#updated.push(state);
@@ -235,6 +243,7 @@ export class SceneTree {
       if (state.body !== null) this.#withBody.push(state);
       if (state.camera !== null) this.#cameras.push(state);
       if (state.light !== null || state.occluder !== null) this.#lit.push(state);
+      if (state.pointer !== null) this.#touchable.push(state);
     }
   }
 

@@ -547,6 +547,11 @@ export class Node2D {
     return this.#part('agent');
   }
 
+  /** Clicks, touches and drags on the node. */
+  get pointer(): Parts['pointer'] {
+    return this.#part('pointer');
+  }
+
   /** The node's camera. */
   get camera(): Parts['camera'] {
     return this.#part('camera');
