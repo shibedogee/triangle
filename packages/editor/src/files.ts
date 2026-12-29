@@ -150,9 +150,13 @@ export async function downloadProject(): Promise<void> {
   download(`${name}.zip`, await zip(open.snapshot()), 'application/zip');
 }
 
+/** Things to do before the project is saved, such as formatting. */
+export const beforeSave: (() => Promise<void>)[] = [];
+
 export async function save(): Promise<void> {
   const open = project.peek();
   if (open === null) return;
+  for (const run of beforeSave) await run().catch(console.warn);
   const count = await open.save();
   if (count > 0) toast('good', count === 1 ? 'Saved' : `Saved ${count} files`);
 }

@@ -29,6 +29,7 @@ export const progress = signal(0);
 export const logs: Signal<readonly LogLine[]> = signal([]);
 export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto');
 export const isMuted = kept('muted', false);
+export const hotReload = kept('hotReload', true);
 export const showColliders = signal(false);
 export const showStats = kept('stats', false);
 /** Changes about ten times a second while the game runs, for what shows its state. */
@@ -277,7 +278,7 @@ export function followProject(open: OpenProject): () => void {
     effect(() => {
       if (open.savedAt.value === null || !needsReload) return;
       needsReload = false;
-      if (game.peek() !== null) void reload();
+      if (game.peek() !== null && hotReload.peek()) void reload();
       else void build().catch(() => {});
     }),
     effect(() => { void open.paths.value; scriptsChanged(); }),
