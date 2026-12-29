@@ -100,6 +100,14 @@ describe('the size of frames', () => {
   test('is not made up for one picture', () => {
     expect(suggestGrids(draw(40, 40, [[4, 4, 32, 32]]))).toEqual([]);
     expect(suggestGrids(draw(37, 53, [[2, 3, 30, 47]]))).toEqual([]);
+    // A crate and a platform with a pixel of space around them.
+    expect(suggestGrids(draw(32, 32, [[1, 1, 30, 30]]))).toEqual([]);
+    expect(suggestGrids(draw(128, 16, [[1, 1, 126, 14]]))).toEqual([]);
+  });
+
+  test('is that of a row of squares if they touch each other a little', () => {
+    const row = [0, 1, 2, 3].flatMap((index): [number, number, number, number][] => [[index * 32 + 6, 2, 20, 28], [index * 32, 14, 32, 3]]);
+    expect(suggestGrids(draw(128, 32, row))[0]).toEqual({ width: 32, height: 32 });
   });
 
   test('follows the number of columns, and a cut that is dragged', () => {
@@ -119,6 +127,11 @@ describe('pictures of different sizes', () => {
 
   test('stay whole where only a line is free inside', () => {
     expect(findParts(draw(40, 40, [[5, 2, 20, 6], [5, 9, 20, 25], [26, 9, 3, 3]]))).toHaveLength(2);
+  });
+
+  test('take what is held out along, but not a small picture that stands alone', () => {
+    const widths = findParts(draw(160, 32, [[4, 2, 14, 28], [30, 2, 14, 28], [58, 10, 3, 8], [63, 2, 14, 28], [90, 2, 14, 28], [106, 10, 2, 8], [130, 12, 4, 4]])).map(({ x, width }) => [x, width]);
+    expect(widths).toEqual([[4, 14], [30, 14], [58, 19], [90, 18], [130, 4]]);
   });
 
   test('keep names, and give their pixels to animations when they go', () => {

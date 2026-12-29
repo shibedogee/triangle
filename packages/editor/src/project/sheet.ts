@@ -193,10 +193,8 @@ function cleanSize({ length, ink, cut }: Lines, spacing: number, margin: number)
     const hasInk = starts.map((start) => ink.subarray(start, start + size).some((each) => each > 0));
     // Only at the end, there can be empty ones.
     if (hasInk.lastIndexOf(true) !== hasInk.filter(Boolean).length - 1) continue;
-    if (spacing === 0 && margin === 0) {
-      if (sum(starts.slice(1).map((start) => cut[start]!)) <= usual * 0.04 * (count - 1)) return size;
-      continue;
-    }
+    if (spacing === 0 && sum(starts.slice(1).map((start) => cut[start]!)) > usual * 0.04 * (count - 1)) continue;
+    if (spacing === 0 && margin === 0) return size;
     const isGap = (from: number, to: number): boolean => ink.subarray(from, to).every((each) => each === 0);
     const areGapsFree = isGap(0, margin) && isGap(length - margin, length) && starts.slice(1).every((start) => isGap(start - spacing, start));
     // Between tiles that fill their place, gaps are certain. Around other pictures, there is always some space.
@@ -230,11 +228,14 @@ export function suggestGrids(pixels: Pixels): Grid[] {
   const add = (grid: Grid): void => {
     if (columnsIn(grid, pixels) * rowsIn(grid, pixels) >= 2 && !found.some((each) => each.width === grid.width && each.height === grid.height)) found.push(grid);
   };
-  const isStrip = width > height && width % height === 0 && height >= SMALLEST;
+  // A row of squares, if its cuts go through less than other places do, or between other colors.
+  const { ink, cut, change } = pixels.across;
+  const cuts = width > height && width % height === 0 && height >= SMALLEST ? range(1, width / height - 1).map((index) => index * height) : [];
+  const average = (list: ArrayLike<number>, at: readonly number[]): number => sum(at.map((x) => list[x]!)) / at.length;
+  const isStrip = cuts.length > 0 && (isFull ? average(change, cuts) > (sum(change) / width) * 1.25 : average(cut, cuts) < (sum(ink) / width) * 0.5);
   if (isFull) {
     const size = tileSize(pixels);
     if (size !== null) add({ width: size, height: size });
-    if (isStrip) add({ width: height, height });
   } else {
     const plain = { width: cleanSize(pixels.across, 0, 0)!, height: cleanSize(pixels.down, 0, 0)! };
     if (plain.width < width || plain.height < height) add(plain);
@@ -244,11 +245,29 @@ export function suggestGrids(pixels: Pixels): Grid[] {
       if (size.width !== null && size.height !== null) add({ width: size.width, height: size.height, ...(spacing > 0 && { spacing }), ...(margin > 0 && { margin }) });
     }
   }
-  // An image that is not cut anywhere yet can still be one picture.
-  if (found.length === 0 && !isFull && !isStrip) return [];
   if (isStrip) add({ width: height, height });
+  // Without any sign of frames, it is one picture. Otherwise these are for when the first guess is wrong.
+  if (found.length === 0) return [];
   for (const size of SQUARES) if (found.length < 4 && width % size === 0 && height % size === 0) add({ width: size, height: size });
   return found.slice(0, 4);
+}
+
+/** Puts what is narrow, such as an arm that is held out, to the picture close beside it. All of them are in a row. */
+function withLooseBits(row: readonly Rect[]): Rect[] {
+  const usual = row.map(({ width }) => width).sort((a, b) => a - b)[Math.floor(row.length / 2)]!;
+  const isBit = ({ width }: Rect): boolean => width < usual * 0.4;
+  const gapTo = (left: Rect | undefined, right: Rect | undefined): number => (left && right ? right.x - left.x - left.width : Infinity);
+  const result = [...row];
+  for (let index = 0; index < result.length; index++) {
+    if (!isBit(result[index]!)) continue;
+    const [before, after] = [gapTo(result[index - 1], result[index]), gapTo(result[index], result[index + 1])];
+    if (Math.min(before, after) > usual * 0.4) continue;
+    const first = before <= after ? index - 1 : index;
+    const [left, right] = [result[first]!, result[first + 1]!];
+    result.splice(first, 2, { ...left, width: right.x + right.width - left.x });
+    index = first - 1;
+  }
+  return result;
 }
 
 /** Finds the pictures of an image by the space between them. Those in a row have the same top and bottom, so that feet stay on the ground. */
@@ -269,7 +288,7 @@ export function findParts(pixels: Pixels): Rect[] {
     return parts.map(([start, end]) => (isAcross ? { ...rect, x: start, width: end - start } : { ...rect, y: start, height: end - start }));
   };
   const whole = { x: 0, y: 0, width, height: pixels.height };
-  const found = split(whole, false, 1).flatMap((row) => split(row, true, 2).flatMap((part) => {
+  const found = split(whole, false, 1).flatMap((row) => withLooseBits(split(row, true, 2)).flatMap((part) => {
     // Things that don't stand in rows. Small gaps are inside of a picture, such as below a hat.
     const wide = (each: Rect, side: 'width' | 'height'): number => Math.max(Math.ceil(each[side] * 0.12), 3);
     const below = split(part, false, wide(part, 'height'));

@@ -110,8 +110,6 @@ function choose(index: number, { shiftKey, ctrlKey = false, metaKey = false }: {
   else chosenFrames.value = [index];
 }
 
-const KIND = 'text/x-frame';
-
 export function Frames(props: FramesProps) {
   const { tools, animation } = props;
   const list = useRef<HTMLDivElement>(null);
@@ -122,11 +120,34 @@ export function Frames(props: FramesProps) {
   const isLong = (length: number): boolean => Math.abs(length - usual) > 1e-4;
   const [first] = chosen;
   const length = first !== undefined && chosen.every((index) => Math.abs(steps[index]!.length - steps[first]!.length) < 1e-4) ? steps[first]!.length : undefined;
-  const placeAt = (event: DragEvent): number => {
-    const tile = (event.target as Element).closest<HTMLElement>('[data-frame]');
-    if (tile === null) return steps.length;
-    const { left, width } = tile.getBoundingClientRect();
-    return Number(tile.dataset.frame) + (event.clientX > left + width / 2 ? 1 : 0);
+  const isDragged = useRef(false);
+  /** Moves the chosen frames with the mouse, or copies of them with Alt. */
+  const drag = ({ clientX, clientY, pointerId }: PointerEvent): void => {
+    let to: number | null = null;
+    isDragged.current = false;
+    const move = (event: PointerEvent): void => {
+      if (event.pointerId !== pointerId || (!isDragged.current && Math.hypot(event.clientX - clientX, event.clientY - clientY) < 5)) return;
+      isDragged.current = true;
+      const under = document.elementFromPoint(event.clientX, event.clientY);
+      const tile = under?.closest<HTMLElement>('[data-frame]');
+      if (tile && list.current!.contains(tile)) {
+        const { left, width } = tile.getBoundingClientRect();
+        to = Number(tile.dataset.frame) + (event.clientX > left + width / 2 ? 1 : 0);
+        tile.scrollIntoView({ block: 'nearest' });
+      } else to = list.current!.contains(under) ? steps.length : null;
+      setPlace(to);
+    };
+    const end = (event: PointerEvent): void => {
+      if (event.pointerId !== pointerId) return;
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', end);
+      removeEventListener('pointercancel', end);
+      setPlace(null);
+      if (event.type === 'pointerup' && isDragged.current && to !== null) actions(props).move(to, event.altKey);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', end);
+    addEventListener('pointercancel', end);
   };
   const menu = (event: MouseEvent): void => {
     const now = actions(props);
@@ -144,7 +165,7 @@ export function Frames(props: FramesProps) {
     <>
       <div class="row frame-bar">
         {chosen.length === 0
-          ? <span class="mut" style="white-space: normal; flex: 1 1 180px">Click a frame to choose it, Shift for a row, Ctrl for single ones. Drag to move, right-click for more.</span>
+          ? <span class="mut" style="white-space: normal; flex: 1 1 180px">Click a frame to choose it, Shift for a row, Ctrl for single ones. Drag to move, with Alt to copy. Right-click for more.</span>
           : (
             <>
               <span class="mono">{chosen.length === 1 ? `Frame ${first}` : `${chosen.length} frames`}</span>
@@ -158,25 +179,23 @@ export function Frames(props: FramesProps) {
         <span class="mut" style="margin-left: auto">{steps.length} frame{steps.length === 1 ? '' : 's'}, {Number(steps.reduce((sum, step) => sum + step.length, 0).toFixed(2))} s</span>
       </div>
       <div
-        ref={list} class="frames" role="listbox" aria-label="Frames" aria-multiselectable="true" tabIndex={0}
+        ref={list} class={`frames ${place === null ? '' : 'dragging'}`} role="listbox" aria-label="Frames" aria-multiselectable="true" tabIndex={0}
         onPointerDown={(event) => { if (event.target === event.currentTarget) chosenFrames.value = []; }}
         onContextMenu={(event) => { event.preventDefault(); if (event.target === event.currentTarget) menu(event); }}
-        onDragOver={(event) => { if (!event.dataTransfer!.types.includes(KIND)) return; event.preventDefault(); event.dataTransfer!.dropEffect = event.altKey || event.ctrlKey ? 'copy' : 'move'; setPlace(placeAt(event)); }}
-        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPlace(null); }}
-        onDrop={(event) => { if (!event.dataTransfer!.types.includes(KIND)) return; event.preventDefault(); setPlace(null); can.move(placeAt(event), event.altKey || event.ctrlKey); }}
-        onDragEnd={() => setPlace(null)}
       >
         {steps.map(({ picture, length: seconds, events }, index) => (
           <Frame
             key={index} index={index} picture={tools.picture} rect={tools.rectOf(picture)} seconds={seconds} isLong={isLong(seconds)} events={events.length} isChosen={chosen.includes(index)}
             mark={place === index ? 'before' : place === steps.length && index === steps.length - 1 ? 'after' : ''}
             onDown={(event) => {
-              if (event.button === 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey && chosen.includes(index)) return;
-              if (event.button === 0) choose(index, event);
+              const isPlain = event.button !== 0 || (!event.shiftKey && !event.ctrlKey && !event.metaKey);
+              // Several that are chosen can be dragged by any of them. A click without that chooses the one.
+              if (!isPlain) choose(index, event);
               else if (!chosen.includes(index)) choose(index, { shiftKey: false });
               showFrame(index);
+              if (event.button === 0) drag(event);
             }}
-            onClick={(event) => { list.current!.focus({ preventScroll: true }); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { choose(index, event); showFrame(index); } }}
+            onClick={(event) => { list.current!.focus({ preventScroll: true }); if (!isDragged.current && !event.shiftKey && !event.ctrlKey && !event.metaKey) { choose(index, event); showFrame(index); } }}
             onMenu={menu} onRemove={() => { can.take([index]); list.current?.focus({ preventScroll: true }); }}
           />
         ))}
@@ -196,10 +215,9 @@ function Frame({ index, picture, rect, seconds, isLong, events, isChosen, mark, 
   useEffect(() => { if (isNow && isChosen) tile.current!.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [isNow, isChosen]);
   return (
     <div
-      ref={tile} class={`frame ${isChosen ? 'selected' : ''} ${isNow ? 'now' : ''} ${mark}`} role="option" aria-selected={isChosen} aria-label={`Frame ${index}`} data-frame={index} draggable
+      ref={tile} class={`frame ${isChosen ? 'selected' : ''} ${isNow ? 'now' : ''} ${mark}`} role="option" aria-selected={isChosen} aria-label={`Frame ${index}`} data-frame={index}
       title={`Frame ${index}, ${show(seconds)} s${events > 0 ? `, ${events} event${events > 1 ? 's' : ''}` : ''}${rect === null ? '. This picture isn’t in the image any more' : ''}`}
       onPointerDown={onDown} onClick={onClick} onContextMenu={(event) => { event.preventDefault(); onMenu(event); }}
-      onDragStart={(event) => { event.dataTransfer!.setData(KIND, String(index)); event.dataTransfer!.effectAllowed = 'copyMove'; }}
     >
       <span class="thumb"><Cut picture={picture} rect={rect} size={52} /></span>
       <span class="mono small about"><span>{index}{events > 0 && <span style="color: var(--select)"> ●</span>}</span><span class={isLong ? 'long' : ''}>{show(seconds)} s</span></span>

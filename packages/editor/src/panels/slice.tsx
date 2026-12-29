@@ -75,12 +75,11 @@ export function SheetPicture({ picture, label, hint, children, cursor, onDown, o
           >{children(scale)}</svg>
         </div>}
       </div>
-      {hint && <div class="hint mut">{hint}</div>}
-      <div class="zoom">
+      <div class="under"><span class="mut">{hint}</span><span class="zoom">
         <Button small flat title="Smaller" onClick={() => setScale(scale / 1.5)}>−</Button>
         <Button small flat title="As large as there is room" onClick={() => setZoom(null)}>{Math.round(scale * 100)}%</Button>
         <Button small flat title="Larger (Ctrl+wheel)" onClick={() => setScale(scale * 1.5)}>+</Button>
-      </div>
+      </span></div>
     </div>
   );
 }
