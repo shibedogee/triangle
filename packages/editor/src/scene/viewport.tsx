@@ -9,6 +9,7 @@ import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { pointIndex } from './path-tool.ts';
 import { type Point, round, stage } from './stage.ts';
+import { animationName, isRecording, isShown, time } from './timeline.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
 import { changeCorner, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
 
@@ -148,6 +149,7 @@ export function Viewport({ open }: { open: OpenProject }) {
     >
       <div ref={host} style="position: absolute; inset: 0" />
       <Problems />
+      {isShown.value && <span class="badge" style={`left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{isRecording.value ? '● ' : ''}{animationName.value} at {time.value.toFixed(2)} s</span>}
       <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}

@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { changeNode, contains, type EditNode, findNode, findParent, keepNames, walk, withKey } from '../project/nodes.ts';
 import { typeOf } from '../parts.ts';
-import { editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection } from '../state.ts';
+import { editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection, written } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { DRAG_FILE, openNodeMenu, placeFile } from './viewport.tsx';
 import { stage } from './stage.ts';
@@ -36,7 +36,7 @@ export function rename(id: string, name: string): void {
 }
 
 export function SceneTree() {
-  const model = scene.value;
+  const model = written.value;
   const list = useRef<HTMLDivElement>(null);
   const chosen = selection.value;
   useEffect(() => {
@@ -124,7 +124,7 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
       onDragEnd={() => { dragged = []; target.value = null; }}
       onDragOver={(event) => {
         const file = event.dataTransfer!.types.includes(DRAG_FILE);
-        const model = scene.value!;
+        const model = written.value!;
         if (!file && (dragged.length === 0 || dragged.some((each) => { const from = findNode(model.nodes, each); return from !== null && contains(from, id); }))) return;
         event.preventDefault();
         event.stopPropagation();
@@ -145,7 +145,7 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
           select([id]);
           return placeFile(file, { x: 0, y: 0 }, true);
         }
-        const model = scene.value!;
+        const model = written.value!;
         const parent = place === 'into' ? node : findParent(model.nodes, id);
         const siblings = parent?.children ?? model.nodes;
         moveNodes(dragged, parent?.id ?? null, place === 'into' ? Infinity : siblings.indexOf(node) + (place === 'after' ? 1 : 0));
@@ -168,7 +168,7 @@ function Layers() {
   const layers = project.value?.settings.value.value.layers ?? [];
   if (layers.length === 0 || scenePath.value === null) return null;
   const counts = new Map<string, number>();
-  for (const { node } of walk(scene.value?.nodes ?? [])) if (node.def.layer !== undefined) counts.set(node.def.layer, (counts.get(node.def.layer) ?? 0) + 1);
+  for (const { node } of walk(written.value?.nodes ?? [])) if (node.def.layer !== undefined) counts.set(node.def.layer, (counts.get(node.def.layer) ?? 0) + 1);
   return (
     <div style="flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding-bottom: 6px">
       <div class="head" style="border: 0"><span class="grow">Layers</span><span class="mut small">only here</span></div>

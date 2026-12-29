@@ -13,6 +13,8 @@ export type { AudioSystem, BusDef, ClipDef, EffectDef, MixerDef, Voice } from '.
 export type { Affine } from './runtime/affine.ts';
 export { exposedOptions } from './runtime/expose.ts';
 export type { ExposeOptions } from './runtime/expose.ts';
+export { Color } from './color.ts';
+export { Easing } from './easing.ts';
 export { Curve, type Knot, knotOf, type PathPoint } from './curve.ts';
 export { DIRECTIONS } from './runtime/files/tile-files.ts';
 export { pictureInGrid } from './runtime/files/sheet-file.ts';

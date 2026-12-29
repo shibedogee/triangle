@@ -1,5 +1,5 @@
 /** What the whole editor shares: the open project, what is shown and selected, messages and commands. */
-import { batch, computed, effect, signal, type Signal } from '@preact/signals';
+import { batch, computed, effect, type ReadonlySignal, signal, type Signal } from '@preact/signals';
 import type { NodeDef } from 'triangle/files';
 import type { PartName } from './parts.ts';
 import {
@@ -55,7 +55,24 @@ export const sceneDoc = computed((): Doc<SceneModel> | null => {
   const [open, path] = [project.value, scenePath.value];
   return open === null || path === null || !open.paths.value.includes(path) ? null : open.scene(path);
 });
-export const scene = computed((): SceneModel | null => sceneDoc.value?.value.value ?? null);
+
+/** Lets the timeline show the scene as it is at another time, and catch what is changed about it then. */
+export interface Poser {
+  readonly show: (nodes: readonly EditNode[]) => readonly EditNode[];
+  readonly edit: (nodes: readonly EditNode[], change: (nodes: readonly EditNode[]) => readonly EditNode[]) => readonly EditNode[];
+}
+/** scene/timeline.ts sets this when it is loaded. */
+export const poser: { now: ReadonlySignal<Poser | null> } = { now: signal(null) };
+
+/** The open scene as its file says. */
+export const written = computed((): SceneModel | null => sceneDoc.value?.value.value ?? null);
+/** The same as it is shown, which can be at a time of a timeline. */
+export const scene = computed((): SceneModel | null => {
+  const [model, pose] = [written.value, poser.now.value];
+  if (model === null || pose === null) return model;
+  const nodes = pose.show(model.nodes);
+  return nodes === model.nodes ? model : { ...model, nodes };
+});
 /** The node that the inspector shows. */
 export const active = computed((): EditNode | null => {
   const id = selection.value.at(-1);
@@ -82,7 +99,7 @@ export function editNodes(label: string, change: (nodes: Nodes) => Nodes, key: s
   const doc = sceneDoc.peek();
   if (doc === null) return;
   const model = doc.value.peek();
-  const nodes = change(model.nodes);
+  const nodes = poser.now.peek()?.edit(model.nodes, change) ?? change(model.nodes);
   if (nodes !== model.nodes) project.peek()!.history.change(doc, label, { ...model, nodes }, key);
 }
 

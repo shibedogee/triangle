@@ -10,8 +10,9 @@ import { Button } from '../ui/controls.tsx';
 import { AnimationDock } from './animation.tsx';
 import { FileBrowser } from './files.tsx';
 import { TilePalette } from './tile-palette.tsx';
+import { TimelineDock } from './timeline.tsx';
 
-const TABS = ['Assets', 'Console', 'Animation', 'Tile palette', 'Profiler'];
+const TABS = ['Assets', 'Console', 'Animation', 'Timeline', 'Tile palette', 'Profiler'];
 const levels = signal<ReadonlySet<LogLine['level']>>(new Set(['log', 'warn', 'error']));
 const words = signal('');
 
@@ -29,6 +30,7 @@ export function Dock({ tabs = TABS }: { tabs?: readonly string[] }) {
       {now === 'Assets' && <FileBrowser />}
       {now === 'Console' && <Console />}
       {now === 'Animation' && <AnimationDock />}
+      {now === 'Timeline' && <TimelineDock />}
       {now === 'Tile palette' && <TilePalette />}
       {now === 'Profiler' && <div class="scroll"><Profiler /></div>}
     </div>

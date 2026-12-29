@@ -3,7 +3,7 @@ import type { NodeDef } from 'triangle/files';
 
 export type PartName =
   | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
-  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent' | 'path' | 'follower';
+  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent' | 'path' | 'follower' | 'timeline';
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
@@ -77,6 +77,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     fields: [
       { key: 'text', label: 'Text', kind: 'multiline' }, { key: 'font', label: 'Font', kind: 'font' },
       number('size', 'Line height', 0.5, { unit: 'm', min: 0.01, step: 0.1 }), color('color', 'Color'),
+      { key: 'visibleLetters', label: 'Letters shown', kind: 'number', min: 0, step: 1, tip: 'All of them if it is empty. A timeline can type them one after the other' },
       choice('align', 'Align', ['left', 'center', 'right'], 'center'), { key: 'wrap', label: 'Wrap at', kind: 'number', unit: 'm', min: 0.1, step: 0.5 },
     ],
   },
@@ -135,6 +136,9 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   animator: {
     label: 'Animator', group: 'Drawing', about: 'Plays the animations of the sprite', color: '#E97B5A', create: () => ({}),
     fields: [file('source', 'Animations', 'sheet'), { key: 'autoplay', label: 'Starts with', kind: 'animation' }],
+  },
+  timeline: {
+    label: 'Timeline', group: 'Logic', about: 'Changes anything over time, such as a door that opens', color: '#FF9EC4', create: () => ({}), fields: [],
   },
   body: {
     label: 'Physics body', group: 'Physics', about: 'Falls, collides and can be pushed', color: '#5BD68A',
@@ -208,7 +212,7 @@ export const fromShown = (value: number, unit?: string): number => (unit === '°
 /** What a node is called in the tree, by the first thing that says what it is for. */
 export function typeOf(def: NodeDef): { readonly label: string; readonly color: string } {
   if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
-  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path'];
+  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path', 'timeline'];
   const name = order.find((each) => def[each] !== undefined);
   if (name !== undefined) return { label: name === 'body' ? 'Physics' : name === 'ui' ? 'UI' : PARTS[name].label, color: PARTS[name].color };
   return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };
