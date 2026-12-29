@@ -1,0 +1,186 @@
+/** Where projects are kept: in this browser, or in a folder on the disk where the browser can write to one. */
+
+export type Bytes = Uint8Array<ArrayBuffer>;
+
+export interface ProjectInfo {
+  readonly id: string;
+  readonly name: string;
+  /** `folder` is one on the disk, which only some browsers can open. */
+  readonly kind: 'browser' | 'folder';
+  /** Milliseconds since 1970. */
+  readonly opened: number;
+  readonly renderer: string;
+  /** A small picture of the scene, as a `data:` address. */
+  readonly picture?: string;
+  readonly folder?: FileSystemDirectoryHandle;
+}
+
+/** The files of one project. */
+export interface FileStore {
+  readAll(): Promise<Map<string, Bytes>>;
+  write(path: string, data: Bytes): Promise<void>;
+  remove(path: string): Promise<void>;
+}
+
+/** What is never read from a folder, because it isn't part of the game. */
+const SKIPPED = /(^|\/)(\.git|node_modules|dist|build|\.DS_Store)(\/|$)/;
+
+export const isSkipped = (path: string): boolean => SKIPPED.test(path);
+
+interface Database {
+  projects(): Promise<ProjectInfo[]>;
+  putProject(info: ProjectInfo): Promise<void>;
+  removeProject(id: string): Promise<void>;
+  files(id: string): FileStore;
+  /** Whether projects are still there after the page is closed. */
+  readonly lasts: boolean;
+}
+
+const promised = <T>(request: IDBRequest<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
+const finished = (transaction: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+
+class BrowserDatabase implements Database {
+  readonly lasts = true;
+  readonly #db: IDBDatabase;
+
+  constructor(db: IDBDatabase) {
+    this.#db = db;
+  }
+
+  projects(): Promise<ProjectInfo[]> {
+    return promised(this.#db.transaction('projects').objectStore('projects').getAll());
+  }
+
+  putProject(info: ProjectInfo): Promise<void> {
+    const change = this.#db.transaction('projects', 'readwrite');
+    change.objectStore('projects').put(info);
+    return finished(change);
+  }
+
+  removeProject(id: string): Promise<void> {
+    const change = this.#db.transaction(['projects', 'files'], 'readwrite');
+    change.objectStore('projects').delete(id);
+    change.objectStore('files').delete(IDBKeyRange.bound([id], [id, []]));
+    return finished(change);
+  }
+
+  files(id: string): FileStore {
+    const db = this.#db;
+    const change = (run: (files: IDBObjectStore) => void): Promise<void> => {
+      const transaction = db.transaction('files', 'readwrite');
+      run(transaction.objectStore('files'));
+      return finished(transaction);
+    };
+    return {
+      async readAll() {
+        const files = db.transaction('files').objectStore('files');
+        const range = IDBKeyRange.bound([id], [id, []]);
+        const [keys, values] = await Promise.all([promised(files.getAllKeys(range)), promised(files.getAll(range))]);
+        return new Map(keys.map((key, index) => [(key as [string, string])[1], values[index] as Bytes]));
+      },
+      write: (path, data) => change((files) => files.put(data, [id, path])),
+      remove: (path) => change((files) => files.delete([id, path])),
+    };
+  }
+}
+
+/** For a browser that keeps nothing, such as in some private windows. */
+class MemoryDatabase implements Database {
+  readonly lasts = false;
+  readonly #projects = new Map<string, ProjectInfo>();
+  readonly #files = new Map<string, Map<string, Bytes>>();
+
+  projects = async (): Promise<ProjectInfo[]> => [...this.#projects.values()];
+  putProject = async (info: ProjectInfo): Promise<void> => void this.#projects.set(info.id, info);
+  removeProject = async (id: string): Promise<void> => {
+    this.#projects.delete(id);
+    this.#files.delete(id);
+  };
+
+  files(id: string): FileStore {
+    const files = this.#files.get(id) ?? new Map<string, Bytes>();
+    this.#files.set(id, files);
+    return {
+      readAll: async () => new Map(files),
+      write: async (path, data) => void files.set(path, data),
+      remove: async (path) => void files.delete(path),
+    };
+  }
+}
+
+async function open(): Promise<Database> {
+  try {
+    const request = indexedDB.open('triangle-editor', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('projects', { keyPath: 'id' });
+      request.result.createObjectStore('files');
+    };
+    return new BrowserDatabase(await promised(request));
+  } catch (error) {
+    console.warn('This browser keeps no projects:', error);
+    return new MemoryDatabase();
+  }
+}
+
+let database: Promise<Database> | null = null;
+export const openDatabase = (): Promise<Database> => (database ??= open());
+
+// Folders on the disk
+
+type Picker = (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+const picker = (): Picker | undefined => (window as { showDirectoryPicker?: Picker }).showDirectoryPicker;
+
+/** Firefox and Safari can't write to folders. There, a folder is copied into the browser. */
+export const canOpenFolders = (): boolean => picker() !== undefined && window.isSecureContext && window === window.top;
+
+export const pickFolder = (): Promise<FileSystemDirectoryHandle> => picker()!.call(window, { mode: 'readwrite' });
+
+type Permitted = FileSystemDirectoryHandle & {
+  requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
+};
+
+export async function folderStore(folder: FileSystemDirectoryHandle): Promise<FileStore> {
+  const answer = await (folder as Permitted).requestPermission?.({ mode: 'readwrite' });
+  if (answer !== undefined && answer !== 'granted') throw new Error(`The browser may not use the folder ${folder.name}`);
+  const folderOf = async (path: string, create: boolean): Promise<[FileSystemDirectoryHandle, string]> => {
+    const parts = path.split('/');
+    const name = parts.pop()!;
+    let at = folder;
+    for (const part of parts) at = await at.getDirectoryHandle(part, { create });
+    return [at, name];
+  };
+  const visit = async (at: FileSystemDirectoryHandle, before: string, found: Map<string, Bytes>): Promise<void> => {
+    for await (const [name, entry] of (at as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+      const path = before + name;
+      if (isSkipped(path)) continue;
+      if (entry.kind === 'directory') await visit(entry as FileSystemDirectoryHandle, `${path}/`, found);
+      else found.set(path, new Uint8Array(await (await (entry as FileSystemFileHandle).getFile()).arrayBuffer()));
+    }
+  };
+  return {
+    async readAll() {
+      const found = new Map<string, Bytes>();
+      await visit(folder, '', found);
+      return found;
+    },
+    async write(path, data) {
+      const [at, name] = await folderOf(path, true);
+      const file = await (await at.getFileHandle(name, { create: true })).createWritable();
+      await file.write(data);
+      await file.close();
+    },
+    async remove(path) {
+      const [at, name] = await folderOf(path, false);
+      await at.removeEntry(name);
+    },
+  };
+}

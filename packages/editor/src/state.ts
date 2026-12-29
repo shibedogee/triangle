@@ -1,0 +1,313 @@
+/** What the whole editor shares: the open project, what is shown and selected, messages and commands. */
+import { batch, computed, effect, signal, type Signal } from '@preact/signals';
+import type { NodeDef } from 'triangle/files';
+import type { PartName } from './parts.ts';
+import {
+  changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, removeNodes,
+  type SceneModel, toDef, topmost, walk, withKey,
+} from './project/nodes.ts';
+import { type Doc, nameOf, type OpenProject } from './project/project.ts';
+
+export type Workspace = 'Scene' | 'Script' | 'Physics' | 'Audio' | 'Assets' | 'Shaders' | 'Settings' | 'Export';
+export const TABS: readonly Workspace[] = ['Scene', 'Script', 'Physics', 'Audio', 'Assets', 'Shaders'];
+
+export const project: Signal<OpenProject | null> = signal(null);
+export const workspace: Signal<Workspace> = signal('Scene');
+export const scenePath: Signal<string | null> = signal(null);
+export const selection: Signal<readonly string[]> = signal([]);
+export const dockTab: Signal<string> = signal('Assets');
+/** The file that is chosen in the file browser, and the script and shader that are open. */
+export const chosenFile: Signal<string | null> = signal(null);
+export const openScript: Signal<string | null> = signal(null);
+export const openShader: Signal<string | null> = signal(null);
+
+/** Something that stays as it was when the editor is opened again. */
+export function kept<T>(name: string, first: T): Signal<T> {
+  let value = first;
+  try {
+    const text = localStorage.getItem(`triangle.${name}`);
+    if (text !== null) value = JSON.parse(text) as T;
+  } catch { /* Then it starts as if it were new. */ }
+  const result = signal(value);
+  effect(() => {
+    const text = JSON.stringify(result.value);
+    try {
+      localStorage.setItem(`triangle.${name}`, text);
+    } catch { /* Some browsers keep nothing. */ }
+  });
+  return result;
+}
+
+export const view = {
+  snap: kept('snap', true),
+  snapSize: kept('snapSize', 0.5),
+  grid: kept('grid', true),
+  colliders: kept('colliders', true),
+  lights: kept('lights', true),
+  left: kept('left', 264),
+  right: kept('right', 304),
+  bottom: kept('bottom', 220),
+};
+
+// The scene that is being edited
+
+export const sceneDoc = computed((): Doc<SceneModel> | null => {
+  const [open, path] = [project.value, scenePath.value];
+  return open === null || path === null || !open.paths.value.includes(path) ? null : open.scene(path);
+});
+export const scene = computed((): SceneModel | null => sceneDoc.value?.value.value ?? null);
+/** The node that the inspector shows. */
+export const active = computed((): EditNode | null => {
+  const id = selection.value.at(-1);
+  return id === undefined || scene.value === null ? null : findNode(scene.value.nodes, id);
+});
+
+export function openScene(path: string): void {
+  batch(() => {
+    if (scenePath.value !== path) selection.value = [];
+    scenePath.value = path;
+    if (!['Scene', 'Physics'].includes(workspace.value)) workspace.value = 'Scene';
+  });
+}
+
+export function select(ids: readonly string[], add = false): void {
+  if (!add) selection.value = ids;
+  else selection.value = [...selection.value.filter((id) => !ids.includes(id)), ...ids.filter((id) => !selection.value.includes(id))];
+}
+
+type Nodes = readonly EditNode[];
+
+/** Changes the nodes of the open scene as one step of undo. */
+export function editNodes(label: string, change: (nodes: Nodes) => Nodes, key: string | null = null): void {
+  const doc = sceneDoc.peek();
+  if (doc === null) return;
+  const model = doc.value.peek();
+  const nodes = change(model.nodes);
+  if (nodes !== model.nodes) project.peek()!.history.change(doc, label, { ...model, nodes }, key);
+}
+
+export function editDef(id: string, label: string, change: (def: NodeDef) => NodeDef, key: string | null = null): void {
+  editNodes(label, (nodes) => changeNode(nodes, id, (node) => ({ ...node, def: change(node.def) })), key);
+}
+
+/** `undefined` takes the setting out, so that the engine's own value holds. */
+export function setKey(id: string, name: string, value: unknown, key: string | null = null): void {
+  editDef(id, `Change ${name}`, (def) => withKey(def, name, value), key);
+}
+
+export function setPartKey(id: string, part: PartName, name: string, value: unknown, key: string | null = null): void {
+  editDef(id, `Change ${name}`, (def) => withKey(def, part, withKey((def[part] ?? {}) as object, name, value)), key);
+}
+
+export function addNode(def: NodeDef, parent: string | null = null): string {
+  const model = scene.peek();
+  if (model === null) return '';
+  // A prefab has one node at the top.
+  const target = parent ?? (model.kind === 'prefab' ? model.nodes[0]!.id : null);
+  const node = fromDef({ ...def, name: freeName(def.name, childNames(model.nodes, target)) });
+  editNodes(`Add ${node.def.name}`, (nodes) => insertNodes(nodes, target, Infinity, [node]));
+  select([node.id]);
+  return node.id;
+}
+
+export function deleteSelected(): void {
+  const model = scene.peek();
+  if (model === null) return;
+  const gone = new Set(selection.peek());
+  if (model.kind === 'prefab') gone.delete(model.nodes[0]!.id);
+  if (gone.size === 0) return;
+  editNodes(gone.size === 1 ? 'Delete node' : `Delete ${gone.size} nodes`, (nodes) => removeNodes(nodes, gone));
+  select([]);
+}
+
+export function duplicateSelected(): void {
+  const model = scene.peek();
+  if (model === null) return;
+  const added: string[] = [];
+  editNodes('Duplicate', (nodes) => {
+    let result = nodes;
+    for (const node of topmost(nodes, selection.peek())) {
+      const parent = findParent(result, node.id);
+      if (parent === null && model.kind === 'prefab') continue;
+      const siblings = parent?.children ?? result;
+      const copy = copyNode(node);
+      const named = { ...copy, def: { ...copy.def, name: freeName(node.def.name, siblings.map(({ def }) => def.name)) } };
+      added.push(named.id);
+      result = insertNodes(result, parent?.id ?? null, siblings.findIndex(({ id }) => id === node.id) + 1, [named]);
+    }
+    return result;
+  });
+  if (added.length > 0) select(added);
+}
+
+const CLIP = 'triangle-nodes:';
+let clipboard = '';
+
+export function copySelected(): void {
+  const model = scene.peek();
+  if (model === null || selection.peek().length === 0) return;
+  clipboard = CLIP + JSON.stringify(topmost(model.nodes, selection.peek()).map(toDef));
+  // So that it can be pasted in another window too. The editor's own copy is enough if this fails.
+  navigator.clipboard?.writeText(clipboard).catch(() => {});
+}
+
+export function paste(text = clipboard): boolean {
+  const model = scene.peek();
+  if (model === null || !text.startsWith(CLIP)) return false;
+  const defs = JSON.parse(text.slice(CLIP.length)) as NodeDef[];
+  const chosen = selection.peek().at(-1);
+  const target = chosen === undefined ? (model.kind === 'prefab' ? model.nodes[0]!.id : null) : (findParent(model.nodes, chosen)?.id ?? (model.kind === 'prefab' ? model.nodes[0]!.id : null));
+  const taken = childNames(model.nodes, target);
+  const nodes = defs.map((def) => {
+    const name = freeName(def.name, taken);
+    taken.push(name);
+    return fromDef({ ...def, name });
+  });
+  editNodes(`Paste ${nodes.length === 1 ? nodes[0]!.def.name : `${nodes.length} nodes`}`, (all) => insertNodes(all, target, Infinity, nodes));
+  select(nodes.map(({ id }) => id));
+  return true;
+}
+
+/** Puts nodes below another one, at a place in its list, and leaves them where they are in the world. */
+export function moveNodes(ids: readonly string[], parent: string | null, index: number): void {
+  const model = scene.peek();
+  if (model === null || (parent === null && model.kind === 'prefab')) return;
+  const moved = topmost(model.nodes, ids);
+  for (const node of moved) for (const { node: below } of walk([node])) if (below.id === parent) return;
+  const siblings = parent === null ? model.nodes : findNode(model.nodes, parent)!.children;
+  const before = siblings.slice(0, index).filter(({ id }) => moved.some((node) => node.id === id)).length;
+  editNodes('Move in tree', (nodes) => {
+    const rest = removeNodes(nodes, new Set(moved.map(({ id }) => id)));
+    const taken = childNames(rest, parent);
+    const placed = moved.map((node) => {
+      const name = freeName(node.def.name, taken);
+      taken.push(name);
+      const def = keepPlace(node, parent);
+      return name === node.def.name && def === node.def ? node : { ...node, def: { ...def, name } };
+    });
+    return insertNodes(rest, parent, index - before, placed);
+  });
+}
+
+/** The viewport knows where nodes are, and sets this. */
+export const placing = { keep: (node: EditNode, _parent: string | null): NodeDef => node.def };
+const keepPlace = (node: EditNode, parent: string | null): NodeDef => placing.keep(node, parent);
+
+// Messages
+
+export interface Toast {
+  readonly id: number;
+  readonly kind: 'good' | 'info' | 'warn' | 'bad';
+  readonly title: string;
+  readonly text?: string;
+  readonly action?: { readonly label: string; readonly run: () => void };
+}
+
+export const toasts: Signal<readonly Toast[]> = signal([]);
+let toastCount = 0;
+
+export function toast(kind: Toast['kind'], title: string, text?: string, action?: Toast['action']): void {
+  const id = (toastCount += 1);
+  const entry: Toast = { id, kind, title, ...(text !== undefined && { text }), ...(action && { action }) };
+  toasts.value = [entry, ...toasts.value].slice(0, 6);
+  // Errors stay until they are closed.
+  if (kind !== 'bad') setTimeout(() => dropToast(id), 5000);
+}
+
+export const dropToast = (id: number): void => void (toasts.value = toasts.value.filter((each) => each.id !== id));
+
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+/** Runs something that can fail, and says so. */
+export async function attempt<T>(what: string, run: () => T | Promise<T>): Promise<T | undefined> {
+  try {
+    return await run();
+  } catch (error) {
+    if ((error as Error).name === 'AbortError') return undefined;
+    console.error(error);
+    toast('bad', what, messageOf(error));
+    return undefined;
+  }
+}
+
+export interface DialogOptions {
+  readonly title: string;
+  readonly text?: string;
+  /** Asks for a line of text, which starts with this. */
+  readonly input?: { readonly label: string; readonly value: string; readonly check?: (value: string) => string | null };
+  readonly choices?: readonly { readonly value: string; readonly label: string; readonly about?: string }[];
+  readonly buttons: readonly { readonly label: string; readonly value: string; readonly kind?: 'primary' | 'danger' }[];
+}
+
+export interface OpenDialog extends DialogOptions {
+  readonly answer: (button: string | null, value: string) => void;
+}
+
+export const dialog: Signal<OpenDialog | null> = signal(null);
+
+/** Browsers' own dialogs stop the page and look foreign. Returns null for Cancel. */
+export function ask(options: DialogOptions): Promise<{ readonly button: string; readonly value: string } | null> {
+  return new Promise((resolve) => {
+    dialog.value = {
+      ...options,
+      answer: (button, value) => {
+        dialog.value = null;
+        resolve(button === null ? null : { button, value });
+      },
+    };
+  });
+}
+
+export async function confirm(title: string, text: string, button: string, danger = false): Promise<boolean> {
+  return (await ask({ title, text, buttons: [{ label: button, value: 'yes', kind: danger ? 'danger' : 'primary' }] })) !== null;
+}
+
+export async function askName(title: string, label: string, value: string, button: string, check?: (value: string) => string | null): Promise<string | null> {
+  const answer = await ask({ title, input: { label, value, ...(check && { check }) }, buttons: [{ label: button, value: 'yes', kind: 'primary' }] });
+  return answer?.value.trim() || null;
+}
+
+/** For names of new files. */
+export function checkPath(path: string): string | null {
+  const trimmed = path.trim();
+  if (trimmed === '') return 'It needs a name';
+  if (/^\/|\/$|\/\/|(^|\/)\.|[\\:*?"<>|]/.test(trimmed)) return 'This is no path that every computer can use';
+  if (project.peek()!.has(trimmed)) return `There is a file ${nameOf(trimmed)} already`;
+  return null;
+}
+
+// Commands
+
+export interface Command {
+  readonly id: string;
+  readonly title: string;
+  /** As in `Ctrl+Shift+P`. On a Mac, Cmd works like Ctrl. */
+  readonly key?: string;
+  readonly run: () => unknown;
+  readonly enabled?: () => boolean;
+  /** Works while text is being typed too. */
+  readonly always?: boolean;
+}
+
+export const commands = new Map<string, Command>();
+export const addCommands = (...list: readonly Command[]): void => list.forEach((each) => void commands.set(each.id, each));
+export const runCommand = (id: string): void => {
+  const command = commands.get(id);
+  if (command !== undefined && (command.enabled?.() ?? true)) void attempt(command.title, async () => { await command.run(); });
+};
+
+const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) && !['checkbox', 'radio', 'range'].includes((target as HTMLInputElement).type)));
+
+export function handleKey(event: KeyboardEvent): void {
+  if (event.defaultPrevented) return;
+  const name = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  const key = [(event.ctrlKey || event.metaKey) && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', name].filter(Boolean).join('+');
+  const typing = isTyping(event.target);
+  for (const command of commands.values()) {
+    if (command.key !== key || (typing && !command.always) || !(command.enabled?.() ?? true)) continue;
+    event.preventDefault();
+    runCommand(command.id);
+    return;
+  }
+}

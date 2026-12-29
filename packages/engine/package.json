@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./editor": "./src/editor.ts",
     "./incline": "./src/incline.ts",
     "./files": "./src/files.ts",
     "./page": "./src/page.ts",

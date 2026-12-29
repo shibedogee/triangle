@@ -4,6 +4,8 @@
     "lib": ["ES2024", "ESNext.Decorators", "ESNext.Disposable", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "types": ["@webgpu/types", "node", "vite/client"],
     "strict": true,
     "noUncheckedIndexedAccess": true,

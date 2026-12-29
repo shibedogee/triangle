@@ -1,0 +1,289 @@
+/** Runs the open project in the editor's own page. */
+import { batch, effect, signal, type Signal } from '@preact/signals';
+import { shaderToGlsl } from '@triangle/shaders';
+import { init } from 'naga-wasm';
+import nagaUrl from 'naga-wasm/naga_bg.wasm?url';
+import { kindOf } from 'triangle/files';
+import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
+import { beforeClose } from '../files.ts';
+import type { OpenProject } from '../project/project.ts';
+import { dockTab, kept, messageOf, project, scenePath, workspace } from '../state.ts';
+import { build, type Built, type Place, Places, scriptsChanged } from '../scripts/build.ts';
+
+export interface LogLine {
+  readonly id: number;
+  readonly time: number;
+  readonly level: 'log' | 'warn' | 'error';
+  readonly text: string;
+  readonly place: Place | null;
+  /** How often it came in a row. */
+  readonly count: number;
+}
+
+export type PlayState = 'stopped' | 'starting' | 'running' | 'paused';
+
+export const state: Signal<PlayState> = signal('stopped');
+export const game: Signal<Game | null> = signal(null);
+export const failure: Signal<{ readonly message: string; readonly place: Place | null } | null> = signal(null);
+export const progress = signal(0);
+export const logs: Signal<readonly LogLine[]> = signal([]);
+export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto');
+export const isMuted = kept('muted', false);
+export const showColliders = signal(false);
+export const showStats = kept('stats', false);
+/** Changes about ten times a second while the game runs, for what shows its state. */
+export const tick = signal(0);
+/** The last 240 frames in milliseconds, the newest last. */
+export const frames: { readonly total: number; readonly scripts: number; readonly physics: number; readonly render: number }[] = [];
+/** The place in the page that the game's canvas goes into. */
+export const holder: Signal<HTMLElement | null> = signal(null);
+
+let places: Places = new Places(null);
+let logCount = 0;
+let startedAt = 0;
+/** Goes up with each start and stop, so that a slow start notices that it isn't wanted any more. */
+let run = 0;
+
+// The console
+
+export function log(level: LogLine['level'], text: string, place: Place | null = null): void {
+  const last = logs.peek().at(-1);
+  if (last?.text === text && last.level === level) logs.value = [...logs.peek().slice(0, -1), { ...last, count: last.count + 1 }];
+  else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: startedAt === 0 ? 0 : (performance.now() - startedAt) / 1000, level, text, place, count: 1 }];
+}
+
+/** Shows a value as the browser's console would, but only some levels deep. */
+export function inspect(value: unknown, depth = 2): string {
+  if (typeof value === 'string') return depth === 2 ? value : JSON.stringify(value);
+  if (typeof value === 'number') return String(Number(value.toFixed(4)));
+  if (typeof value === 'function') return `ƒ ${value.name}`;
+  if (typeof value !== 'object' || value === null) return String(value);
+  if (value instanceof Error) return `${value.name}: ${value.message}`;
+  if (Array.isArray(value)) return depth === 0 ? `[${value.length}]` : `[${value.slice(0, 20).map((each) => inspect(each, depth - 1)).join(', ')}${value.length > 20 ? ', …' : ''}]`;
+  const kind = value.constructor?.name ?? '';
+  if ('position' in value && 'name' in value) return `${kind} "${String(value.name)}"`;
+  if (value instanceof Map || value instanceof Set) return `${kind}(${value.size})`;
+  if ('x' in value && 'y' in value && Object.keys(value).length <= 2) return `(${inspect(value.x)}, ${inspect(value.y)})`;
+  if (depth === 0) return `${kind} {…}`;
+  const entries = Object.entries(value).slice(0, 12).map(([key, each]) => `${key}: ${inspect(each, depth - 1)}`);
+  return `${kind === 'Object' || kind === '' ? '' : `${kind} `}{ ${entries.join(', ')} }`;
+}
+
+function reportError(error: unknown): void {
+  const cause = error instanceof ScriptError && error.cause instanceof Error ? error.cause : null;
+  console.error(error);
+  const place = places.ofError(error);
+  const isScript = error instanceof ScriptError;
+  log('error', isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}  (${error.hook} of "${error.node}")` : messageOf(error), place);
+}
+
+// Starting and stopping
+
+let naga: Promise<unknown> | null = null;
+export const startNaga = (): Promise<unknown> => (naga ??= init({ module_or_path: nagaUrl }));
+
+/** The engine wants the GLSL of each shader beside it. Here it is made when it is asked for. */
+export async function fetchFor(open: OpenProject, url: string): Promise<Response> {
+  const path = decodeURIComponent(new URL(url).pathname.slice(1));
+  if (!path.endsWith('.wgsl.glsl') || open.has(path)) return open.fetch(path);
+  const wgsl = open.text(path.slice(0, -'.glsl'.length));
+  if (wgsl === null) return new Response(null, { status: 404 });
+  await startNaga();
+  return new Response(shaderToGlsl(wgsl));
+}
+
+export async function start(fromScene = false): Promise<void> {
+  const open = project.peek();
+  if (open === null || state.peek() === 'starting') return;
+  stop();
+  const own = (run += 1);
+  batch(() => {
+    state.value = 'starting';
+    failure.value = null;
+    progress.value = 0;
+    logs.value = [];
+    workspace.value = 'Scene';
+    dockTab.value = 'Console';
+  });
+  startedAt = performance.now();
+  let canvas: HTMLCanvasElement | null = null;
+  try {
+    const built = await build();
+    if (own !== run) return;
+    ({ places } = built);
+    for (const { path, line, column, message } of built.warnings) log('warn', message, path === '' ? null : { path, line, column });
+    const host = await holderReady();
+    // A canvas keeps the graphics API that it was used with first, so each start gets a new one.
+    canvas = document.createElement('canvas');
+    canvas.tabIndex = 0;
+    canvas.setAttribute('aria-label', 'The running game');
+    host.replaceChildren(canvas);
+    const file = open.runnable();
+    const scene = scenePath.peek();
+    const started = await startGame({
+      canvas, project: fromScene && scene !== null && kindOf(scene) === 'scene' ? { ...file, startScene: scene } : file,
+      baseUrl: 'https://project.invalid/', fetch: (url) => fetchFor(open, url), loadScript: built.loadScript,
+      renderer: renderer.peek() === 'auto' ? (file.rendering?.renderer ?? 'auto') : renderer.peek(),
+      onProgress: (value) => { if (own === run) progress.value = value; },
+      onError: reportError,
+      onLog: (level, values) => log(level, values.map((each) => inspect(each)).join(' ')),
+    });
+    if (own !== run) return started.destroy();
+    started.audio.master.muted = isMuted.peek();
+    started.debug.showColliders = showColliders.peek();
+    frames.length = 0;
+    batch(() => {
+      game.value = started;
+      state.value = 'running';
+    });
+    canvas.focus({ preventScroll: true });
+    watch(started, own);
+  } catch (error) {
+    if (own !== run) return;
+    console.error(error);
+    canvas?.remove();
+    const place = (error as { problems?: readonly Place[] }).problems?.[0] ?? places.ofError(error);
+    const message = messageOf(error);
+    log('error', message, place?.path ? place : null);
+    batch(() => {
+      failure.value = { message, place: place?.path ? place : null };
+      state.value = 'stopped';
+    });
+  }
+}
+
+const holderReady = (): Promise<HTMLElement> => new Promise((resolve) => {
+  let done = false;
+  const end = effect(() => {
+    if (holder.value === null || done) return;
+    done = true;
+    resolve(holder.value);
+  });
+  if (done) end();
+});
+
+/** Takes samples of how long the frames took. */
+function watch(own: Game, id: number): void {
+  let last = 0;
+  const step = (time: number): void => {
+    if (id !== run || game.peek() !== own) return;
+    requestAnimationFrame(step);
+    if (state.peek() !== 'running') return;
+    const { frameMs: total, scriptsMs: scripts, physicsMs: physics, renderMs: render } = own.stats;
+    frames.push({ total, scripts, physics, render });
+    if (frames.length > 240) frames.shift();
+    if (time - last < 100) return;
+    last = time;
+    tick.value += 1;
+  };
+  requestAnimationFrame(step);
+}
+
+export function stop(): void {
+  run += 1;
+  const running = game.peek();
+  batch(() => {
+    game.value = null;
+    state.value = 'stopped';
+    failure.value = null;
+  });
+  running?.destroy();
+  holder.peek()?.replaceChildren();
+}
+
+export function togglePause(): void {
+  const running = game.peek();
+  if (running === null) return;
+  if (state.peek() === 'paused') running.resume();
+  else running.pause();
+  state.value = state.peek() === 'paused' ? 'running' : 'paused';
+  tick.value += 1;
+}
+
+/** Runs one frame. A game that runs is paused first. */
+export function step(): void {
+  const running = game.peek();
+  if (running === null) return;
+  if (state.peek() === 'running') togglePause();
+  running.advance(1 / 60);
+  tick.value += 1;
+}
+
+export async function restart(): Promise<void> {
+  const running = game.peek();
+  if (running === null) return start();
+  await running.restart();
+  tick.value += 1;
+}
+
+export function setMuted(value: boolean): void {
+  isMuted.value = value;
+  const running = game.peek();
+  if (running !== null) running.audio.master.muted = value;
+}
+
+export function setColliders(value: boolean): void {
+  showColliders.value = value;
+  const running = game.peek();
+  if (running !== null) running.debug.showColliders = value;
+}
+
+/** Puts changed scripts into the running game. */
+export async function reload(): Promise<Built | null> {
+  const running = game.peek();
+  const built = await build().catch(() => null);
+  if (built === null || running === null || game.peek() !== running) return built;
+  ({ places } = built);
+  try {
+    await running.reloadScripts(built.loadScript);
+    log('log', 'Reloaded the scripts');
+  } catch (error) {
+    reportError(error);
+  }
+  return built;
+}
+
+/** Runs a line that was typed into the console. `scene`, `game` and `selected` are there for it. */
+export function evaluate(code: string, selected: unknown): void {
+  const running = game.peek();
+  log('log', `> ${code}`);
+  if (running === null) return log('warn', 'Start the game first. Then "scene" and "game" are its scene and the game itself.');
+  try {
+    const incline = (globalThis as Record<symbol, unknown>)[Symbol.for('triangle.incline')] as object;
+    const names = Object.keys(incline);
+    const values = Object.values(incline);
+    let compiled: (...values: unknown[]) => unknown;
+    try {
+      compiled = new Function('game', 'scene', 'selected', ...names, `return (${code}\n)`) as typeof compiled;
+    } catch {
+      compiled = new Function('game', 'scene', 'selected', ...names, code) as typeof compiled;
+    }
+    const result = compiled(running, running.scene, selected, ...values);
+    if (result !== undefined) log('log', `← ${inspect(result, 1)}`);
+  } catch (error) {
+    log('error', String(error));
+  }
+}
+
+/** Follows the project: scripts that change are built anew, and the running game gets them when they are saved. */
+export function followProject(open: OpenProject): () => void {
+  let needsReload = false;
+  const ends = [
+    open.onChange((path) => {
+      if (kindOf(path) !== 'script' && !path.endsWith('.json')) return;
+      scriptsChanged();
+      needsReload = true;
+    }),
+    effect(() => {
+      if (open.savedAt.value === null || !needsReload) return;
+      needsReload = false;
+      if (game.peek() !== null) void reload();
+      else void build().catch(() => {});
+    }),
+    effect(() => { void open.paths.value; scriptsChanged(); }),
+  ];
+  return () => ends.forEach((end) => end());
+}
+
+beforeClose.push(stop);
+

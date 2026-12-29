@@ -1,0 +1,206 @@
+/** The picture of the scene with its tools. */
+import { effect } from '@preact/signals';
+import { useEffect, useRef } from 'preact/hooks';
+import { kindOf, type NodeDef } from 'triangle/files';
+import { addFiles, openFile } from '../files.ts';
+import { nameOf, type OpenProject } from '../project/project.ts';
+import { active, addNode, attempt, editDef, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
+import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
+import { forCommand, openMenu } from '../ui/overlays.tsx';
+import { type Point, round, stage } from './stage.ts';
+import { openMap, outlineOfCells, brush } from './tiles.ts';
+import { changeCorner, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
+
+const TOOLS: readonly (readonly [Tool, string, string])[] = [
+  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'],
+];
+/** What is dragged from the file browser or the tree. */
+export const DRAG_FILE = 'application/x-triangle-file';
+
+export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
+  const open = scenePath.value;
+  return (
+    <div class="tool" role="toolbar" aria-label="Scene tools">
+      <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
+      {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} title={`${label} (${key})`} onClick={() => { tool.value = name; stage.draw(); }}>{label}</Button>)}
+      <span class="grow" />
+      <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
+      <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
+      <Check value={settings.snap.value} onChange={(value) => { settings.snap.value = value; }} title="Places on a grid. Ctrl does the opposite while dragging">Snap</Check>
+      <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
+      <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>
+      <Check value={settings.colliders.value} onChange={(value) => { settings.colliders.value = value; }} title="Alt+C">Colliders</Check>
+      <Check value={settings.lights.value} onChange={(value) => { settings.lights.value = value; }} title="Shows the scene with its lights">Lights</Check>
+    </div>
+  );
+}
+
+const pointOf = (event: MouseEvent, element: Element): Point => {
+  const { left, top } = element.getBoundingClientRect();
+  return { x: event.clientX - left, y: event.clientY - top };
+};
+
+export function Viewport({ open }: { open: OpenProject }) {
+  const host = useRef<HTMLDivElement>(null);
+  const size = useSize((width, height) => stage.resize(width, height));
+  const gesture = useRef<{ from: Point; last: Point; run: Gesture | null; pan: boolean; moved: boolean; button: number } | null>(null);
+  const space = useRef(false);
+  const place = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    let end: (() => void) | undefined;
+    let isOver = false;
+    void stage.mount(host.current!, open).then((done) => { if (isOver) done(); else end = done; });
+    const key = (event: KeyboardEvent): void => { if (event.code === 'Space') space.current = event.type === 'keydown' && !(event.target as HTMLElement).closest('input, textarea, select, button, .cm-editor'); };
+    addEventListener('keydown', key);
+    addEventListener('keyup', key);
+    return () => {
+      isOver = true;
+      end?.();
+      removeEventListener('keydown', key);
+      removeEventListener('keyup', key);
+    };
+  }, [open]);
+  useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value]; stage.draw(); }), []);
+
+  const hover = (at: Point, element: HTMLElement): void => {
+    const world = stage.toWorld(at);
+    if (place.current) place.current.textContent = `${world.x.toFixed(2)}, ${world.y.toFixed(2)} m`;
+    if (scene.peek() === null || stage.view.peek() === null) return;
+    if (tool.peek() === 'paint') {
+      const node = active.peek();
+      const cell = node && stage.view.peek()!.cellAt(node.id, world.x, world.y);
+      const { width, cells } = brush.peek();
+      hoveredCell.value = cell ? outlineOfCells(node.id, cell.column, cell.row, width, cells.length / width) : null;
+      element.style.cursor = 'crosshair';
+      return;
+    }
+    hoveredCell.value = null;
+    const handle = handleAt(at);
+    const under = handle === null ? stage.pick(at) : [];
+    hovered.value = under[0] ?? null;
+    element.style.cursor = space.current ? 'grab' : (handle?.cursor ?? (under.length > 0 ? 'pointer' : 'default'));
+  };
+
+  return (
+    <div
+      ref={size} class="view" tabIndex={0} role="application" aria-label="Scene view"
+      onContextMenu={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        if (scene.peek() === null || (event.target as Element).closest('button')) return;
+        event.currentTarget.focus({ preventScroll: true });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const from = pointOf(event, event.currentTarget);
+        const isErasing = event.button === 2 && tool.peek() === 'paint';
+        const pan = !isErasing && (event.button !== 0 || space.current);
+        gesture.current = { from, last: from, pan, moved: false, button: event.button, run: pan ? null : press(from, event) };
+      }}
+      onPointerMove={(event) => {
+        const at = pointOf(event, event.currentTarget);
+        const { current } = gesture;
+        if (current === null) return hover(at, event.currentTarget);
+        if (!current.moved && Math.hypot(at.x - current.from.x, at.y - current.from.y) < 3) return;
+        current.moved = true;
+        if (current.pan) stage.pan(at.x - current.last.x, at.y - current.last.y);
+        else current.run?.move(stage.toWorld(at), event, at);
+        current.last = at;
+        if (current.pan) event.currentTarget.style.cursor = 'grabbing';
+        else if (place.current) { const world = stage.toWorld(at); place.current.textContent = `${world.x.toFixed(2)}, ${world.y.toFixed(2)} m`; }
+      }}
+      onPointerUp={(event) => {
+        const { current } = gesture;
+        gesture.current = null;
+        if (current === null) return;
+        current.run?.end?.(current.moved);
+        const at = pointOf(event, event.currentTarget);
+        if (current.pan && !current.moved && current.button === 2) {
+          const [first] = stage.pick(at);
+          if (first !== undefined && !selection.peek().includes(first)) select([first]);
+          openNodeMenu(event);
+        }
+        hover(at, event.currentTarget);
+      }}
+      onPointerCancel={() => { gesture.current?.run?.end?.(true); gesture.current = null; }}
+      onPointerLeave={() => { hovered.value = null; hoveredCell.value = null; }}
+      onDblClick={(event) => {
+        const at = pointOf(event, event.currentTarget);
+        if (changeCorner(at)) return;
+        const node = active.peek();
+        if (node?.def.prefab !== undefined) openFile(node.def.prefab);
+      }}
+      onWheel={(event) => {
+        event.preventDefault();
+        const at = pointOf(event, event.currentTarget);
+        if (event.shiftKey) stage.pan(-(event.deltaX || event.deltaY), 0);
+        else stage.zoom(Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : event.ctrlKey ? 0.01 : 0.0015)), at);
+        hover(at, event.currentTarget);
+      }}
+      onDragOver={(event) => { event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'; }}
+      onDrop={(event) => {
+        event.preventDefault();
+        const world = stage.toWorld(pointOf(event, event.currentTarget));
+        const { dataTransfer } = event;
+        const path = dataTransfer?.getData(DRAG_FILE);
+        if (path) placeFile(path, world, event.altKey);
+        else if (dataTransfer) void attempt('Could not add the files', async () => { for (const each of await addFiles([...dataTransfer.files])) placeFile(each, world, false); });
+      }}
+    >
+      <div ref={host} style="position: absolute; inset: 0" />
+      <Problems />
+      <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
+      {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
+    </div>
+  );
+}
+
+function Problems() {
+  void stage.drawn.value;
+  const { error } = stage;
+  if (error.value !== null) {
+    return <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{error.value}</span><span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span></div>;
+  }
+  if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
+  const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, message]) => ({ id, part, message })));
+  if (problems.length === 0) return null;
+  return (
+    <button type="button" class="badge" style="right: 10px; top: 10px; max-width: 360px; pointer-events: auto; cursor: pointer; background: var(--bad-wash); color: var(--bad-text); text-align: left"
+      onClick={() => select([problems[0]!.id])}>{problems[0]!.message}{problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}</button>
+  );
+}
+
+export function openNodeMenu(at: { readonly clientX: number; readonly clientY: number }): void {
+  const has = selection.peek().length > 0;
+  openMenu({ x: at.clientX, y: at.clientY }, has
+    ? [forCommand('node.add'), forCommand('node.attach'), null, forCommand('edit.copy'), forCommand('edit.paste'), forCommand('edit.duplicate'), null, forCommand('node.rename'), forCommand('node.hide'), forCommand('node.lock'), forCommand('node.prefab'), null, { ...forCommand('edit.delete')!, danger: true }]
+    : [forCommand('node.add'), forCommand('edit.paste'), null, forCommand('edit.selectAll'), forCommand('view.fit')]);
+}
+
+const nameFor = (path: string): string => nameOf(path).replace(/\.\w+$/, '').replace(/[_-]+/g, ' ').replace(/(^| )\p{L}/gu, (each) => each.toUpperCase()).replaceAll(' ', '');
+
+/** Makes a node of a file, or gives the file to the selected node with Alt. */
+export function placeFile(path: string, world: Point, onSelected: boolean): void {
+  const position = settings.snap.peek() ? [snapped(world.x), snapped(world.y)] as const : [round(world.x), round(world.y)] as const;
+  const node = active.peek();
+  const at = (def: Omit<NodeDef, 'name' | 'position'>): void => {
+    const id = addNode({ name: nameFor(path), position, ...def });
+    const model = scene.peek();
+    if (model?.kind !== 'prefab') return;
+    const local = stage.toLocal(id, { x: position[0], y: position[1] });
+    if (local !== null) editDef(id, 'Add', (each) => ({ ...each, position: [round(local.x), round(local.y)] }));
+  };
+  switch (kindOf(path)) {
+    case 'texture':
+      if (onSelected && node !== null) editDef(node.id, 'Change texture', (def) => ({ ...def, sprite: { ...def.sprite, texture: path } }));
+      else at({ sprite: { texture: path } });
+      break;
+    case 'prefab': at({ prefab: path }); break;
+    case 'sound': at({ audio: { clip: path } }); break;
+    case 'script':
+      if (node === null) at({ script: { file: path } });
+      else editDef(node.id, 'Attach script', (def) => ({ ...def, script: { file: path } }));
+      break;
+    case 'scene': openFile(path); break;
+    case 'json': if (/\.(tilemap|tmj)$/.test(path)) at({ tilemap: { map: path } }); break;
+    default:
+  }
+}

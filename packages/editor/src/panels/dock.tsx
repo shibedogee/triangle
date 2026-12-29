@@ -1,0 +1,81 @@
+/** The lower part of the scene and play sheets: files, console, animations, tiles and the profiler. */
+import { signal } from '@preact/signals';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { evaluate, type LogLine, logs, state } from '../play/play.ts';
+import { chosen, Profiler } from '../play/screen.tsx';
+import { problems } from '../scripts/build.ts';
+import { goTo } from '../scripts/goto.ts';
+import { dockTab, view } from '../state.ts';
+import { Button } from '../ui/controls.tsx';
+import { AnimationDock } from './animation.tsx';
+import { FileBrowser } from './files.tsx';
+import { TilePalette } from './tile-palette.tsx';
+
+const TABS = ['Assets', 'Console', 'Animation', 'Tile palette', 'Profiler'];
+const levels = signal<ReadonlySet<LogLine['level']>>(new Set(['log', 'warn', 'error']));
+const words = signal('');
+
+export function Dock({ tabs = TABS }: { tabs?: readonly string[] }) {
+  if (view.bottom.value === 0) return null;
+  const now = tabs.includes(dockTab.value) ? dockTab.value : tabs[0]!;
+  const bad = logs.value.filter(({ level }) => level === 'error').length;
+  return (
+    <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
+      <div class="head" role="tablist" style="gap: 4px; padding: 0 8px">
+        {tabs.map((name) => <Button key={name} small flat role="tab" aria-selected={now === name} on={now === name} onClick={() => { dockTab.value = name; }}>{name}{name === 'Console' && bad > 0 && <span style="color: var(--bad)">● {bad}</span>}</Button>)}
+        <span class="grow" />
+        <Button small flat title="Hide (Ctrl+J)" onClick={() => { view.bottom.value = 0; }}>✕</Button>
+      </div>
+      {now === 'Assets' && <FileBrowser />}
+      {now === 'Console' && <Console />}
+      {now === 'Animation' && <AnimationDock />}
+      {now === 'Tile palette' && <TilePalette />}
+      {now === 'Profiler' && <div class="scroll"><Profiler /></div>}
+    </div>
+  );
+}
+
+export function Console() {
+  const list = useRef<HTMLDivElement>(null);
+  const [text, setText] = useState('');
+  const past = useRef<string[]>([]);
+  const at = useRef(0);
+  const isAtEnd = useRef(true);
+  const shown = logs.value.filter(({ level, text: line }) => levels.value.has(level) && line.toLowerCase().includes(words.value.toLowerCase()));
+  useLayoutEffect(() => { if (isAtEnd.current && list.current) list.current.scrollTop = list.current.scrollHeight; }, [shown.length, shown.at(-1)?.count]);
+  const count = (level: LogLine['level']): number => logs.value.filter((each) => each.level === level).length;
+  return (
+    <div style="display: flex; flex-direction: column; flex: 1; min-height: 0">
+      <div class="row" style="flex: none; border-bottom: 1px solid var(--line); padding: 4px 10px; min-height: 30px">
+        {(['error', 'warn', 'log'] as const).map((level) => <button key={level} type="button" class={`chip ${levels.value.has(level) ? 'on' : ''}`} onClick={() => { const next = new Set(levels.value); if (!next.delete(level)) next.add(level); levels.value = next; }}>{{ error: 'Errors', warn: 'Warnings', log: 'Logs' }[level]} {count(level)}</button>)}
+        <input class="field grow" type="search" placeholder="Filter" aria-label="Filter the console" value={words.value} onInput={(event) => { words.value = event.currentTarget.value; }} />
+        <Button small onClick={() => { logs.value = []; }}>Clear</Button>
+      </div>
+      <div ref={list} class="scroll console" role="log" onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; isAtEnd.current = scrollHeight - scrollTop - clientHeight < 20; }}>
+        {problems.value.map((each, index) => <div key={`problem ${index}`} class="line error"><span class="mut">build</span><span class="grow">{each.message}</span>{each.path !== '' && <a onClick={() => goTo(each)}>{each.path}:{each.line}</a>}</div>)}
+        {shown.map(({ id, time, level, text: line, place, count: times }) => (
+          <div key={id} class={`line ${level}`}><span class="mut">{time.toFixed(2)}</span><span class="grow">{line}{times > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{times}</span>}</span>{place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}</div>
+        ))}
+        {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log and console errors show up here.</div>}
+      </div>
+      <form style="flex: none; display: flex; border-top: 1px solid var(--line); align-items: center; padding: 0 10px; gap: 6px" onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim() === '') return;
+        past.current.push(text);
+        at.current = past.current.length;
+        isAtEnd.current = true;
+        evaluate(text, chosen.peek());
+        setText('');
+      }}>
+        <span class="mono" style="color: var(--accent)">›</span>
+        <input class="field mono" style="border: 0; background: none; height: 28px" aria-label="Run a line of JavaScript" placeholder={state.value === 'stopped' ? 'Start the game to run lines in it' : 'scene.find("Player").position.x'} value={text} onInput={(event) => setText(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            at.current = Math.min(Math.max(at.current + (event.key === 'ArrowUp' ? -1 : 1), 0), past.current.length);
+            setText(past.current[at.current] ?? '');
+          }} />
+      </form>
+    </div>
+  );
+}

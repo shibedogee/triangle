@@ -1,7 +1,7 @@
 # Status on 2026-12-29
 
-The engine has everything that Incline, the script API, describes. The visual editor comes next. There
-is only its design. This page is meant to be enough to go on at any time.
+The engine has everything that Incline, the script API, describes. The visual editor is being built, in
+`packages/editor`: `npm run editor` starts it. This page is meant to be enough to go on at any time.
 
 | Part | State |
 |---|---|
@@ -10,7 +10,8 @@ is only its design. This page is meant to be enough to go on at any time.
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
-| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node; made for browsers too, where it was never run. |
+| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
+| `packages/editor` | The visual editor, in work. See below. |
 | `packages/export` | Exports a game as a folder, a zip or one HTML file: `npm run export -- <project folder> --out <path>`. Checks all files first. |
 | `games/three-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
@@ -40,17 +41,24 @@ is only its design. This page is meant to be enough to go on at any time.
 Never tested: Safari and phones, the touch buttons on a touch screen, and the sound on real speakers.
 The code was never reviewed as a whole.
 
-## Still to build
+## The editor
 
-The visual editor. The design is linked below, and `/mnt/project-files/editor` has what was found out
-about the script editor.
+It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
+folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-What the editor can build on:
+Works, tried in Chrome with WebGL2: make a project from a template, look around, select and move nodes, undo,
+save, open again, the inspector with the fields of scripts, play in the page, look at and change running nodes.
+
+Written, not tried yet: animation and tile palette docks, prefabs, folder and zip import.
+
+Not there yet: the Script, Physics, Audio, Assets, Shaders, Settings, Export and Credits sheets.
+
+What the editor builds on:
 
 - `triangle/files` checks and reads every kind of game file, and lists what each uses.
 - `exposedOptions` in `runtime/expose.ts` gives the fields of a script for the inspector.
 - `buildScripts` in `packages/scripts` compiles scripts, and `game.reloadScripts` puts them into a
-  running game. It takes `esbuild-wasm` in a browser, which was never run.
+  running game. In the editor, `incline` is a module that hands on the engine of the page.
 - `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
   browser too. It was only run in Node.
 

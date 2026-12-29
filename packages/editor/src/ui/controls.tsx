@@ -1,0 +1,235 @@
+/** The fields and buttons that every panel is made of. */
+import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Signal } from '@preact/signals';
+
+/** Reads `16*3` and the like. Null if it is no number. */
+export function calculate(text: string): number | null {
+  const source = text.replace(/,/g, '.').replace(/[^\d.+\-*/()e\s].*$/i, '').trim();
+  if (source === '' || !/^[\d.+\-*/()\se]+$/i.test(source)) return null;
+  let at = 0;
+  const skip = (): void => { while (source[at] === ' ') at += 1; };
+  const value = (): number => {
+    skip();
+    if (source[at] === '-') { at += 1; return -value(); }
+    if (source[at] === '+') { at += 1; return value(); }
+    if (source[at] === '(') {
+      at += 1;
+      const inside = sum();
+      skip();
+      if (source[at] !== ')') return Number.NaN;
+      at += 1;
+      return inside;
+    }
+    const [digits] = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(source.slice(at)) ?? [''];
+    at += digits.length;
+    return digits === '' ? Number.NaN : Number(digits);
+  };
+  const product = (): number => {
+    let result = value();
+    for (skip(); source[at] === '*' || source[at] === '/'; skip()) result = source[at++] === '*' ? result * value() : result / value();
+    return result;
+  };
+  const sum = (): number => {
+    let result = product();
+    for (skip(); source[at] === '+' || source[at] === '-'; skip()) result = source[at++] === '+' ? result + product() : result - product();
+    return result;
+  };
+  const result = sum();
+  skip();
+  return at === source.length && Number.isFinite(result) ? result : null;
+}
+
+export const show = (value: number, digits = 3): string => String(Number(value.toFixed(digits)));
+
+interface NumberProps {
+  readonly value: number | undefined;
+  /** Null when the field was emptied. */
+  readonly onChange: (value: number | null, dragging: boolean) => void;
+  readonly label: string;
+  readonly unit?: string | undefined;
+  readonly step?: number | undefined;
+  readonly min?: number | undefined;
+  readonly max?: number | undefined;
+  readonly placeholder?: string;
+  readonly changed?: boolean;
+  readonly disabled?: boolean;
+}
+
+/** Drag sideways to change it, with Shift for ten times as much and Alt for a tenth. It also does sums. */
+export function NumberField({ value, onChange, label, unit, step = 0.1, min = -Infinity, max = Infinity, placeholder, changed, disabled }: NumberProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const limit = (each: number): number => Math.min(Math.max(each, min), max);
+  const finish = (text: string): void => {
+    setDraft(null);
+    if (text.trim() === '') return onChange(null, false);
+    const result = calculate(text);
+    if (result !== null && limit(result) !== value) onChange(limit(result), false);
+  };
+  const shown = value === undefined ? '' : show(value) + (unit === undefined ? '' : unit === '°' ? unit : ` ${unit}`);
+  return (
+    <input
+      ref={field} class={`field mono scrub ${changed ? 'changed' : ''} ${draft !== null && draft.trim() !== '' && calculate(draft) === null ? 'bad' : ''}`}
+      aria-label={label} title={label} value={draft ?? shown} placeholder={placeholder} disabled={disabled} inputMode="decimal"
+      onFocus={() => { setDraft(value === undefined ? '' : show(value, 6)); requestAnimationFrame(() => field.current?.select()); }}
+      onInput={(event) => setDraft(event.currentTarget.value)}
+      onBlur={(event) => { if (draft !== null) finish(event.currentTarget.value); }}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') { finish(event.currentTarget.value); field.current?.blur(); }
+        else if (event.key === 'Escape') { setDraft(null); requestAnimationFrame(() => field.current?.blur()); event.stopPropagation(); }
+        else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1) * (event.key === 'ArrowUp' ? 1 : -1);
+          const next = limit((calculate(event.currentTarget.value) ?? value ?? 0) + by);
+          setDraft(show(next, 6));
+          onChange(next, true);
+        }
+      }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || document.activeElement === field.current) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, from: value ?? (Number.isFinite(min) ? Math.max(min, 0) : 0), moved: false };
+      }}
+      onPointerMove={(event) => {
+        const { current } = drag;
+        if (current === null) return;
+        const far = event.clientX - current.x;
+        if (!current.moved && Math.abs(far) < 4) return;
+        current.moved = true;
+        const by = step * (event.shiftKey ? 10 : event.altKey ? 0.1 : 1);
+        onChange(limit(Number((current.from + Math.round(far / 4) * by).toFixed(6))), true);
+      }}
+      onPointerUp={() => {
+        const moved = drag.current?.moved;
+        drag.current = null;
+        if (moved === false) field.current?.focus();
+      }}
+    />
+  );
+}
+
+interface TextProps {
+  readonly value: string;
+  readonly onChange: (value: string) => void;
+  readonly label: string;
+  readonly placeholder?: string | undefined;
+  readonly lines?: number;
+  readonly changed?: boolean;
+  readonly mono?: boolean;
+  readonly list?: readonly string[];
+}
+
+/** Takes over what was typed on Enter and when the field is left. */
+export function TextField({ value, onChange, label, placeholder, lines, changed, mono, list }: TextProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const finish = (): void => {
+    if (draft !== null && draft !== value) onChange(draft);
+    setDraft(null);
+  };
+  const shared = {
+    class: `field ${mono ? 'mono' : ''} ${changed ? 'changed' : ''}`, 'aria-label': label, value: draft ?? value, placeholder,
+    onInput: (event: { readonly currentTarget: HTMLInputElement | HTMLTextAreaElement }) => setDraft(event.currentTarget.value), onBlur: finish,
+  };
+  if (lines !== undefined) return <textarea {...shared} rows={lines} />;
+  const id = list && `list-${label.replace(/\W/g, '')}`;
+  return (
+    <>
+      <input {...shared} list={id} onKeyDown={(event) => {
+        if (event.key === 'Enter') { finish(); event.currentTarget.blur(); }
+        if (event.key === 'Escape') { setDraft(null); event.stopPropagation(); requestAnimationFrame(() => (event.target as HTMLElement).blur()); }
+      }} />
+      {list && <datalist id={id}>{list.map((each) => <option key={each} value={each} />)}</datalist>}
+    </>
+  );
+}
+
+export type Option = string | { readonly value: string; readonly label: string };
+
+export function Select({ value, options, onChange, label, changed }: { value: string; options: readonly Option[]; onChange: (value: string) => void; label: string; changed?: boolean }) {
+  const all = options.map((each) => (typeof each === 'string' ? { value: each, label: each } : each));
+  // What the file says is shown even if it isn't there any more.
+  if (!all.some((each) => each.value === value)) all.unshift({ value, label: value === '' ? '–' : `${value} (missing)` });
+  return (
+    <select class={`field ${changed ? 'changed' : ''}`} aria-label={label} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
+      {all.map((each) => <option key={each.value} value={each.value}>{each.label}</option>)}
+    </select>
+  );
+}
+
+export function ColorField({ value, onChange, label, changed }: { value: string; onChange: (value: string, dragging: boolean) => void; label: string; changed?: boolean }) {
+  return (
+    <>
+      <input type="color" class="color" value={value} aria-label={`${label}, picker`} onInput={(event) => onChange(event.currentTarget.value.toUpperCase(), true)} />
+      <TextField mono label={label} value={value.toUpperCase()} changed={changed ?? false} onChange={(text) => {
+        const color = /^#?([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(text.trim())?.[1];
+        if (color !== undefined) onChange(`#${color.length === 3 ? [...color].map((each) => each + each).join('') : color}`.toUpperCase(), false);
+      }} />
+    </>
+  );
+}
+
+export function Check({ value, onChange, children, title }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined }) {
+  return <label class="check" title={title}><input type="checkbox" checked={value} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
+}
+
+export function Row({ label, children, changed, title, onReset }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void }) {
+  return (
+    <div class="row" title={title}>
+      {label !== undefined && (
+        <span class={`label ${changed ? 'changed' : ''}`} onDblClick={onReset} title={changed && onReset ? 'Double-click to go back to the first value' : title}>{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function Button({ children, on, kind, small, flat, ...rest }: { on?: boolean; kind?: 'primary' | 'danger' | undefined; small?: boolean; flat?: boolean } & Omit<ButtonHTMLAttributes, 'kind'>) {
+  return (
+    <button type="button" class={`button ${on ? 'on' : ''} ${kind ?? ''} ${small ? 'small' : ''} ${flat && !on ? 'flat' : ''}`} {...(on !== undefined && { 'aria-pressed': on })} {...rest}>{children}</button>
+  );
+}
+
+/** The line between two panels. Drag it to change the size, double-click to fold the panel. */
+export function Split({ size, side, min = 160, max = 720 }: { size: Signal<number>; side: 'left' | 'right' | 'bottom'; min?: number; max?: number }) {
+  const before = useRef(size.value || 260);
+  return (
+    <div
+      class={`split ${side === 'bottom' ? 'h' : 'v'}`} role="separator" aria-orientation={side === 'bottom' ? 'horizontal' : 'vertical'}
+      onDblClick={() => { if (size.value > 0) { before.current = size.value; size.value = 0; } else size.value = before.current; }}
+      onPointerDown={(event) => {
+        event.preventDefault();
+        const line = event.currentTarget;
+        const from = side === 'bottom' ? event.clientY : event.clientX;
+        const start = size.value;
+        line.setPointerCapture(event.pointerId);
+        const move = (next: PointerEvent): void => {
+          const by = (side === 'bottom' ? next.clientY : next.clientX) - from;
+          const wanted = start + (side === 'left' ? by : -by);
+          size.value = wanted < min / 2 ? 0 : Math.min(Math.max(wanted, min), max);
+        };
+        line.addEventListener('pointermove', move);
+        line.addEventListener('lostpointercapture', () => line.removeEventListener('pointermove', move), { once: true });
+      }}
+    />
+  );
+}
+
+/** Calls back when the size of an element changes, and at the start. */
+export function useSize(run: (width: number, height: number) => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  const latest = useRef(run);
+  latest.current = run;
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => latest.current(entry!.contentRect.width, entry!.contentRect.height));
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, []);
+  return ref;
+}
+
+export function Empty({ title, children }: { title: string; children?: ComponentChildren }) {
+  return <div class="empty"><b>{title}</b>{children}</div>;
+}

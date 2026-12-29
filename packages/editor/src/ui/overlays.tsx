@@ -1,0 +1,207 @@
+/** What lies over the editor: menus, dialogs, the command palette and messages. */
+import { signal } from '@preact/signals';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { kindOf } from 'triangle/files';
+import { nameOf } from '../project/project.ts';
+import { openFile } from '../files.ts';
+import { commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
+import { Button } from './controls.tsx';
+
+export type MenuEntry =
+  | { readonly label: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
+  | null;
+
+const menu = signal<{ readonly x: number; readonly y: number; readonly entries: readonly MenuEntry[]; readonly from: Element | null } | null>(null);
+export const closeMenu = (): void => void (menu.value = null);
+export const menuOwner = (): Element | null => menu.value?.from ?? null;
+
+export function openMenu(at: { readonly x: number; readonly y: number } | Element, entries: readonly MenuEntry[]): void {
+  const isPlace = !(at instanceof Element);
+  const box = isPlace ? null : at.getBoundingClientRect();
+  menu.value = { x: box?.left ?? (at as { x: number }).x, y: box === null ? (at as { y: number }).y : box.bottom + 2, entries, from: isPlace ? null : at };
+}
+
+/** An entry of a menu for a command. */
+export function forCommand(id: string, label?: string): MenuEntry {
+  const command = commands.get(id);
+  if (command === undefined) throw new Error(`There is no command ${id}`);
+  const { title, key, enabled } = command;
+  return { label: label ?? title.replace(/^[^:]*: /, ''), key, run: () => runCommand(id), disabled: !(enabled?.() ?? true) };
+}
+
+export function Menu() {
+  const ref = useRef<HTMLDivElement>(null);
+  const open = menu.value;
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null || open === null) return;
+    const { width, height } = element.getBoundingClientRect();
+    element.style.left = `${Math.max(Math.min(open.x, innerWidth - width - 8), 8)}px`;
+    element.style.top = `${Math.max(Math.min(open.y, innerHeight - height - 8), 8)}px`;
+    element.querySelector<HTMLElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    const close = (event: Event): void => {
+      if (event.target instanceof Node && (element.contains(event.target) || open.from?.contains(event.target))) return;
+      closeMenu();
+    };
+    addEventListener('pointerdown', close, true);
+    addEventListener('blur', closeMenu);
+    return () => {
+      removeEventListener('pointerdown', close, true);
+      removeEventListener('blur', closeMenu);
+    };
+  }, [open]);
+  if (open === null) return null;
+  const step = (by: number): void => {
+    const buttons = [...ref.current!.querySelectorAll<HTMLElement>('button:not(:disabled)')];
+    buttons.at((buttons.indexOf(document.activeElement as HTMLElement) + by) % buttons.length)?.focus();
+  };
+  return (
+    <div ref={ref} class="menu" role="menu" onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => {
+      if (event.key === 'ArrowDown') step(1);
+      else if (event.key === 'ArrowUp') step(-1);
+      else if (event.key === 'Escape') closeMenu();
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }}>
+      {open.entries.map((entry, index) => entry === null ? <hr key={index} /> : (
+        <button key={index} type="button" role="menuitem" class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
+          <span class="grow">{entry.checked === undefined ? '' : entry.checked ? '✓ ' : '   '}{entry.label}</span><span class="mono mut">{entry.key}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Dialog() {
+  const open = dialog.value;
+  return open === null ? null : <DialogBox key={open.title} open={open} />;
+}
+
+function DialogBox({ open }: { open: OpenDialog }) {
+  const { title, text, input, choices, buttons, answer } = open;
+  const [value, setValue] = useState(input?.value ?? choices?.[0]?.value ?? '');
+  const box = useRef<HTMLFormElement>(null);
+  const problem = input?.check?.(value) ?? null;
+  const main = buttons.find(({ kind }) => kind === 'primary');
+  useEffect(() => {
+    const field = box.current!.querySelector('input');
+    if (field === null) return box.current!.querySelector<HTMLElement>('.cancel')!.focus();
+    field.focus();
+    // The name without the ending, which mostly stays.
+    if (field.type === 'text') field.setSelectionRange(value.lastIndexOf('/') + 1, value.includes('.') ? value.lastIndexOf('.') : value.length);
+  }, []);
+  return (
+    <div class="veil" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') answer(null, value); }}>
+      <form ref={box} class="dialog" {...{ role: 'dialog' as 'form' }} aria-modal="true" aria-label={title} onSubmit={(event) => { event.preventDefault(); if (main && problem === null) answer(main.value, value); }}>
+        <b>{title}</b>
+        {text && <span class="mut" style="white-space: pre-line">{text}</span>}
+        {input && <label style="display: grid; gap: 5px"><span class="mut">{input.label}</span><input type="text" class={`field ${problem ? 'bad' : ''}`} value={value} onInput={(event) => setValue(event.currentTarget.value)} />{problem && <span style="color: var(--bad-text)">{problem}</span>}</label>}
+        {choices?.map((each) => (
+          <label key={each.value} class="check" style="white-space: normal; align-items: baseline"><input type="radio" name="choice" checked={value === each.value} onChange={() => setValue(each.value)} /><span>{each.label} <span class="mut">{each.about}</span></span></label>
+        ))}
+        <div class="buttons">
+          <Button class="button cancel" onClick={() => answer(null, value)}>Cancel</Button>
+          {buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{each.label}</Button>)}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+export function Toasts() {
+  const colors = { good: 'var(--good)', info: 'var(--select)', warn: 'var(--accent)', bad: 'var(--bad)' };
+  return (
+    <div class="toasts" role="status">
+      {toasts.value.map(({ id, kind, title, text, action }) => (
+        <div key={id} class="toast">
+          <span class="dot round" style={`margin-top: 4px; background: ${colors[kind]}`} />
+          <span class="grow"><b>{title}</b>{text && <><br /><span class="mut">{text}</span></>}</span>
+          {action && <button type="button" onClick={() => { dropToast(id); action.run(); }}>{action.label}</button>}
+          <button type="button" aria-label="Close" class="mut" style="color: var(--muted)" onClick={() => dropToast(id)}>✕</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// A list to search in, for commands, files and kinds of nodes
+
+export interface Choice {
+  readonly label: string;
+  readonly about?: string | undefined;
+  readonly key?: string | undefined;
+  readonly color?: string;
+  readonly group?: string;
+  readonly run: () => void;
+}
+
+const picker = signal<{ readonly title: string; readonly foot: string; readonly start: string; readonly list: (text: string) => readonly Choice[] } | null>(null);
+
+export function pick(title: string, choices: readonly Choice[], foot = '↑↓ move · Enter choose · Esc close'): void {
+  picker.value = { title, foot, start: '', list: (text) => choices.filter((each) => matches(text, `${each.label} ${each.about ?? ''}`)) };
+}
+
+const matches = (text: string, inside: string): boolean => text.toLowerCase().split(/\s+/).every((word) => inside.toLowerCase().includes(word));
+
+/** Shows commands after `>`, and files without it. */
+export function openPalette(start: string): void {
+  picker.value = {
+    title: 'Command palette', start, foot: 'Type ">" for commands, or a file name to open a file.',
+    list: (text) => {
+      if (text.startsWith('>')) {
+        return [...commands.values()].filter(({ title, enabled }) => matches(text.slice(1).trim(), title) && (enabled?.() ?? true)).map(({ id, title, key }) => ({ label: title, key, run: () => runCommand(id) }));
+      }
+      const paths = project.value?.paths.value ?? [];
+      return paths.filter((path) => matches(text, path)).slice(0, 80).map((path) => ({ label: nameOf(path), about: path, key: kindOf(path), run: () => openFile(path) }));
+    },
+  };
+}
+
+export function Picker() {
+  const open = picker.value;
+  return open === null ? null : <PickerBox key={open.title + open.start} {...open} />;
+}
+
+function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value>) {
+  const [text, setText] = useState(start);
+  const [at, setAt] = useState(0);
+  const field = useRef<HTMLInputElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  const found = list(text);
+  useEffect(() => field.current!.focus(), []);
+  useEffect(() => rows.current?.querySelector('.selected')?.scrollIntoView({ block: 'nearest' }), [at]);
+  const close = (): void => void (picker.value = null);
+  const choose = (choice: Choice | undefined): void => {
+    if (choice === undefined) return;
+    close();
+    choice.run();
+  };
+  return (
+    <div class="veil" onPointerDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+      <div class="palette" role="dialog" aria-label={title} onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') close();
+        else if (event.key === 'Enter') choose(found[at]);
+        else if (event.key === 'ArrowDown') setAt(Math.min(at + 1, found.length - 1));
+        else if (event.key === 'ArrowUp') setAt(Math.max(at - 1, 0));
+        else return;
+        event.preventDefault();
+      }}>
+        <div style="padding: 8px"><input ref={field} class="field" aria-label={title} placeholder={title} value={text} onInput={(event) => { setText(event.currentTarget.value); setAt(0); }} /></div>
+        <div class="scroll" ref={rows} role="listbox">
+          {found.map((each, index) => (
+            <div key={index}>
+              {each.group !== undefined && each.group !== found[index - 1]?.group && <div class="group">{each.group}</div>}
+              <div class={`choice ${index === at ? 'selected' : ''}`} role="option" aria-selected={index === at} onPointerMove={() => setAt(index)} onClick={() => choose(each)}>
+                {each.color && <span class="dot" style={`background: ${each.color}`} />}<span>{each.label}</span><span class="grow mut cut">{each.about}</span><span class="mono mut">{each.key}</span>
+              </div>
+            </div>
+          ))}
+          {found.length === 0 && <div class="choice mut">Nothing fits</div>}
+        </div>
+        <div class="foot">{foot}</div>
+      </div>
+    </div>
+  );
+}

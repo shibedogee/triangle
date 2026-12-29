@@ -1,0 +1,245 @@
+/** The lines over the scene: the grid, colliders, cameras, and the handles of the selected nodes. */
+import { type Affine, apply, cornersOf } from 'triangle/editor';
+import type { NodeDef } from 'triangle/files';
+import { type EditNode, findNode, walk } from '../project/nodes.ts';
+import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
+import { expandedDef } from './prefabs.ts';
+import { marked, type Point, stage } from './stage.ts';
+import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
+
+type Context = CanvasRenderingContext2D;
+type Shape = NonNullable<NodeDef['body']>['shapes'][number];
+
+const SELECT = '#4cc9f0';
+const BODY = '#5bd68a';
+const CAMERA = '#b79cff';
+const PIVOT = '#ffb224';
+
+const path = (context: Context, points: readonly Point[], closed: boolean): void => {
+  context.beginPath();
+  points.forEach(({ x, y }, index) => (index === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
+  if (closed) context.closePath();
+};
+
+/** The outline of a shape in meters from its node. */
+export function outlineOf(shape: Shape): { readonly points: Point[]; readonly closed: boolean } {
+  const { offset: [ox, oy] = [0, 0], angle = 0 } = shape;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const turned = (points: readonly (readonly [number, number])[]): Point[] => points.map(([x, y]) => ({ x: ox + x * cos - y * sin, y: oy + x * sin + y * cos }));
+  const arc = (x: number, y: number, radius: number, from: number, to: number): [number, number][] =>
+    Array.from({ length: 17 }, (_, index) => { const at = from + ((to - from) * index) / 16; return [x + radius * Math.cos(at), y + radius * Math.sin(at)]; });
+  switch (shape.kind) {
+    case 'box': {
+      const [w, h] = [shape.width / 2, shape.height / 2];
+      return { points: turned([[-w, -h], [w, -h], [w, h], [-w, h]]), closed: true };
+    }
+    case 'circle': return { points: turned(arc(0, 0, shape.radius, 0, 2 * Math.PI)), closed: true };
+    case 'capsule': {
+      const far = Math.max(shape.height / 2 - shape.radius, 0);
+      return { points: turned([...arc(0, -far, shape.radius, Math.PI, 2 * Math.PI), ...arc(0, far, shape.radius, 0, Math.PI)]), closed: true };
+    }
+    case 'polygon': return { points: turned(shape.points), closed: true };
+    case 'chain': return { points: turned(shape.points), closed: shape.loop ?? false };
+  }
+}
+
+/** Bodies turn with their node but are not scaled. */
+export function bodyMatrix({ a, b, tx, ty }: Readonly<Affine>): Affine {
+  const size = Math.hypot(a, b) || 1;
+  return { a: a / size, b: b / size, c: -b / size, d: a / size, tx, ty };
+}
+
+function drawGrid(context: Context, width: number, height: number): void {
+  const scale = stage.scale.peek();
+  let step = 1;
+  while (step * scale < 14) step *= step.toString().startsWith('2') ? 2.5 : 2;
+  while (step * scale > 160) step /= 2;
+  const from = stage.toWorld({ x: 0, y: 0 });
+  const to = stage.toWorld({ x: width, y: height });
+  const lines = (every: number, color: string): void => {
+    context.beginPath();
+    for (let x = Math.ceil(from.x / every) * every; x <= to.x; x += every) { const at = Math.round(stage.toScreen({ x, y: 0 }).x) + 0.5; context.moveTo(at, 0); context.lineTo(at, height); }
+    for (let y = Math.ceil(from.y / every) * every; y <= to.y; y += every) { const at = Math.round(stage.toScreen({ x: 0, y }).y) + 0.5; context.moveTo(0, at); context.lineTo(width, at); }
+    context.strokeStyle = color;
+    context.stroke();
+  };
+  context.lineWidth = 1;
+  lines(step, 'rgb(255 255 255 / .045)');
+  lines(step * 5, 'rgb(255 255 255 / .05)');
+  const zero = stage.toScreen({ x: 0, y: 0 });
+  context.strokeStyle = 'rgb(255 255 255 / .16)';
+  context.beginPath();
+  context.moveTo(Math.round(zero.x) + 0.5, 0); context.lineTo(Math.round(zero.x) + 0.5, height);
+  context.moveTo(0, Math.round(zero.y) + 0.5); context.lineTo(width, Math.round(zero.y) + 0.5);
+  context.stroke();
+}
+
+function label(context: Context, text: string, x: number, y: number, color: string): void {
+  context.font = "11px 'JetBrains Mono', monospace";
+  context.lineWidth = 3;
+  context.strokeStyle = 'rgb(18 20 26 / .8)';
+  context.strokeText(text, x, y);
+  context.fillStyle = color;
+  context.fillText(text, x, y);
+}
+
+function drawBodies(context: Context, nodes: readonly EditNode[]): void {
+  const chosen = active.peek();
+  const isEditing = tool.peek() === 'collider' || workspace.peek() === 'Physics';
+  for (const { node } of walk(nodes)) {
+    const isActive = node === chosen;
+    const { body, mover } = node.def.prefab === undefined ? node.def : expandedDef(node);
+    if (!settings.colliders.peek() && !(isActive && isEditing)) continue;
+    const at = bodyMatrix(stage.matrixOf(node.id));
+    const shapes: Shape[] = [...(body?.shapes ?? [])];
+    if (mover !== undefined) shapes.push({ kind: 'capsule', radius: mover.radius ?? 0.4, height: mover.height ?? 1.6 });
+    shapes.forEach((shape, index) => {
+      if (shape === undefined) return;
+      const { points, closed } = outlineOf(shape);
+      path(context, points.map(({ x, y }) => stage.toScreen(apply(at, x, y))), closed);
+      const isOpen = isActive && isEditing && index === shapeIndex.peek();
+      if (isOpen) {
+        context.fillStyle = 'rgb(76 201 240 / .12)';
+        if (closed) context.fill();
+      }
+      context.setLineDash(shape.trigger ? [2, 3] : body?.type === 'static' ? [5, 4] : []);
+      context.lineWidth = isOpen ? 2 : 1.3;
+      context.strokeStyle = isOpen ? SELECT : BODY;
+      context.stroke();
+      context.setLineDash([]);
+    });
+  }
+}
+
+function drawCamera(context: Context, node: EditNode): void {
+  const { x, y, width, height } = stage.frameOf(node);
+  const from = stage.toScreen({ x, y });
+  const to = stage.toScreen({ x: x + width, y: y + height });
+  context.setLineDash([8, 6]);
+  context.lineWidth = 1.5;
+  context.strokeStyle = CAMERA;
+  context.strokeRect(from.x, from.y, to.x - from.x, to.y - from.y);
+  context.setLineDash([]);
+  label(context, `${node.def.name} ${Number(width.toFixed(2))} × ${Number(height.toFixed(2))} m`, from.x + 6, from.y - 6, CAMERA);
+  const limits = node.def.camera?.limits;
+  if (limits === undefined || node !== active.peek()) return;
+  const start = stage.toScreen(limits);
+  context.setLineDash([2, 4]);
+  context.strokeRect(start.x, start.y, limits.width * stage.scale.peek(), limits.height * stage.scale.peek());
+  context.setLineDash([]);
+}
+
+function drawMark(context: Context, node: EditNode): void {
+  const { def, id } = node;
+  const { tx, ty } = stage.matrixOf(id);
+  const { x, y } = stage.toScreen({ x: tx, y: ty });
+  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : ['S', SELECT];
+  context.fillStyle = 'rgb(28 31 38 / .9)';
+  context.strokeStyle = color;
+  context.lineWidth = 1.2;
+  context.beginPath();
+  context.arc(x, y, 8, 0, 2 * Math.PI);
+  context.fill();
+  context.stroke();
+  context.fillStyle = color;
+  context.font = '600 10px Inter, sans-serif';
+  context.textAlign = 'center';
+  context.fillText(letter, x, y + 3.5);
+  context.textAlign = 'left';
+  if (node !== active.peek()) return;
+  const radius = def.light ? (def.light.radius ?? 5) : def.audio && def.audio.spatial !== false ? (def.audio.maxDistance ?? 20) : 0;
+  if (radius === 0) return;
+  context.setLineDash([4, 4]);
+  context.beginPath();
+  context.arc(x, y, radius * stage.scale.peek(), 0, 2 * Math.PI);
+  context.stroke();
+  context.setLineDash([]);
+}
+
+function drawBox(context: Context, id: string, color: string, width: number): void {
+  const box = stage.boxOf(id);
+  if (box === null) return;
+  path(context, cornersOf(box.rect, box.at).map((each) => stage.toScreen(each)), true);
+  context.lineWidth = width;
+  context.strokeStyle = color;
+  context.stroke();
+}
+
+function drawHandles(context: Context): void {
+  for (const { kind, at, to } of [...handlesOf(), ...shapeHandles()]) {
+    const { x, y } = stage.toScreen(at);
+    context.lineWidth = 1.5;
+    if (kind === 'x' || kind === 'y') {
+      const end = to!;
+      const color = kind === 'x' ? '#ff6b6b' : BODY;
+      const angle = Math.atan2(end.y - y, end.x - x);
+      context.strokeStyle = context.fillStyle = color;
+      context.lineWidth = 2;
+      path(context, [{ x, y }, end], false);
+      context.stroke();
+      path(context, [0, 2.5, -2.5].map((turn) => ({ x: end.x + (turn === 0 ? 8 : 6) * Math.cos(angle + turn), y: end.y + (turn === 0 ? 8 : 6) * Math.sin(angle + turn) })), true);
+      context.fill();
+    } else if (kind === 'turn') {
+      context.strokeStyle = PIVOT;
+      context.beginPath();
+      context.arc(x, y, 46, 0, 2 * Math.PI);
+      context.stroke();
+      context.fillStyle = '#12141a';
+      context.beginPath();
+      context.arc(to!.x, to!.y, 6, 0, 2 * Math.PI);
+      context.fill();
+      context.stroke();
+    } else if (kind === 'move') {
+      context.fillStyle = PIVOT;
+      context.fillRect(x - 4, y - 4, 8, 8);
+    } else {
+      context.fillStyle = '#12141a';
+      context.strokeStyle = SELECT;
+      context.beginPath();
+      if (kind === 'point') context.arc(x, y, 5, 0, 2 * Math.PI);
+      else context.rect(x - 4, y - 4, 8, 8);
+      context.fill();
+      context.stroke();
+    }
+  }
+}
+
+export function drawOverlay(context: Context, width: number, height: number): void {
+  const model = scene.peek();
+  if (model === null || project.peek() === null) return;
+  if (settings.grid.peek()) drawGrid(context, width, height);
+  drawBodies(context, model.nodes);
+  for (const { node } of walk(model.nodes)) if (node.def.camera !== undefined) drawCamera(context, node);
+  for (const node of marked(model.nodes)) drawMark(context, node);
+  const over = hovered.peek();
+  if (over !== null && !selection.peek().includes(over)) drawBox(context, over, 'rgb(76 201 240 / .55)', 1);
+  for (const id of selection.peek()) {
+    drawBox(context, id, SELECT, 1.5);
+    const { tx, ty } = stage.matrixOf(id);
+    const { x, y } = stage.toScreen({ x: tx, y: ty });
+    const node = findNode(model.nodes, id);
+    if (node === null || node.def.ui !== undefined) continue;
+    context.strokeStyle = PIVOT;
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(x - 5, y); context.lineTo(x + 5, y); context.moveTo(x, y - 5); context.lineTo(x, y + 5);
+    context.stroke();
+  }
+  drawHandles(context);
+  const cell = hoveredCell.peek();
+  if (cell !== null) {
+    path(context, cell.map((each) => stage.toScreen(each)), true);
+    context.fillStyle = 'rgb(255 178 36 / .18)';
+    context.fill();
+    context.strokeStyle = PIVOT;
+    context.stroke();
+  }
+  const { from, to } = band.peek() ?? {};
+  if (from && to) {
+    context.fillStyle = 'rgb(76 201 240 / .1)';
+    context.strokeStyle = SELECT;
+    context.lineWidth = 1;
+    context.fillRect(from.x, from.y, to.x - from.x, to.y - from.y);
+    context.strokeRect(from.x, from.y, to.x - from.x, to.y - from.y);
+  }
+}

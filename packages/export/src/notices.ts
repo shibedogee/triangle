@@ -7,6 +7,7 @@ interface PackageFile {
   readonly name: string;
   readonly version: string;
   readonly private?: boolean;
+  readonly license?: string;
   readonly dependencies?: Readonly<Record<string, string>>;
 }
 
@@ -21,9 +22,17 @@ function folderOf(name: string, from: string): string {
   return folder;
 }
 
-/** The license texts of everything that these packages need, except for our own ones. */
-export function noticesOf(names: readonly string[]): string {
-  const texts = new Map<string, string>();
+export interface License {
+  readonly name: string;
+  readonly version: string;
+  /** Such as `MIT`. */
+  readonly license: string;
+  readonly text: string;
+}
+
+/** Everything that these packages need, except for our own ones, with what each license says. */
+export function licensesOf(names: readonly string[]): readonly License[] {
+  const found = new Map<string, License>();
   const seen = new Set<string>();
   const visit = (name: string, from: string): void => {
     // Types leave nothing in a game.
@@ -35,12 +44,20 @@ export function noticesOf(names: readonly string[]): string {
     if (!file.private) {
       const license = readdirSync(folder).find((each) => /^(licen[sc]e|copying)/i.test(each));
       if (license === undefined) throw new Error(`${name} has no license file`);
-      texts.set(`${file.name} ${file.version}`, readFileSync(join(folder, license), 'utf8'));
+      const { version, license: kind = 'see text' } = file;
+      const text = readFileSync(join(folder, license), 'utf8').trim();
+      found.set(`${file.name} ${version}`, { name: file.name, version, license: kind, text });
     }
     for (const each of Object.keys(file.dependencies ?? {})) visit(each, folder);
   };
   for (const name of names) visit(name, root);
-  texts.set('Box2D', readFileSync(join(root, 'packages/box2d/dist/LICENSE'), 'utf8'));
-  const parts = [...texts].sort(([a], [b]) => a.localeCompare(b));
-  return parts.map(([title, text]) => `${title}\n\n${text.trim()}\n`).join(`\n${'-'.repeat(80)}\n\n`);
+  const box2d = readFileSync(join(root, 'packages/box2d/dist/LICENSE'), 'utf8').trim();
+  found.set('Box2D', { name: 'Box2D', version: '', license: 'MIT', text: box2d });
+  return [...found].sort(([a], [b]) => a.localeCompare(b)).map(([, license]) => license);
+}
+
+/** The same as one text, to put beside a game. */
+export function noticesOf(names: readonly string[]): string {
+  const parts = licensesOf(names).map(({ name, version, text }) => `${`${name} ${version}`.trim()}\n\n${text}\n`);
+  return parts.join(`\n${'-'.repeat(80)}\n\n`);
 }

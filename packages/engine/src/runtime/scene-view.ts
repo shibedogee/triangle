@@ -1,0 +1,511 @@
+/**
+ * Shows a scene that is being edited. Nothing runs: there are no scripts, no physics and no time.
+ * What can't be shown is left out and listed as a problem, because a scene is often half done.
+ */
+import { Rect, Vec2 } from '../math.ts';
+import type { DrawItem, Renderer, RendererBackend, View } from '../render/types.ts';
+import type { Affine } from './affine.ts';
+import { Assets, type AssetSources } from './assets.ts';
+import { pictureOf } from './bounds.ts';
+import { placeNode } from './build-node.ts';
+import { DisplayState, type Page } from './display.ts';
+import { DrawList } from './draw-list.ts';
+import { parseColor, Place } from './files/check.ts';
+import { usesOf } from './files/files.ts';
+import { type ProjectFile, readProject } from './files/project-file.ts';
+import type { NodeDef } from './files/scene-file.ts';
+import { LayerState } from './graphics.ts';
+import { InputState } from './input/input.ts';
+import { collectLight, LightingState } from './lighting.ts';
+import { detach, Node2D, stateOf } from './node.ts';
+import type { NodeState } from './node-state.ts';
+import { makePart, type NodeContext, PART_NAMES, type PartName, setPart } from './parts.ts';
+import type { SceneTree } from './scene-tree.ts';
+import { worldMatrix } from './transform.ts';
+import { UiState } from './ui/interface.ts';
+
+/** A node as the editor keeps it. It is never changed: a change makes a new one with the same id. */
+export interface ViewNode {
+  readonly id: string;
+  /** Without its children. */
+  readonly def: NodeDef;
+  readonly children: readonly ViewNode[];
+}
+
+/** Which part of the world the picture shows. */
+export interface Outlook {
+  /** The middle, in meters. */
+  x: number;
+  y: number;
+  /** Pixels of the page for a meter. */
+  scale: number;
+}
+
+/** Where the picture of a node is: a rectangle in meters around the node, and how that is placed. */
+export interface NodeBox {
+  readonly rect: Rect;
+  readonly at: Readonly<Affine>;
+}
+
+export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loadSound' | 'fetch'> {
+  /** Loads files of the project by their path. */
+  readonly fetch: (path: string) => Promise<Response>;
+}
+
+/** What the editor shows and what it was made from. */
+interface Shown {
+  readonly state: NodeState;
+  source: ViewNode;
+  problems: Map<string, string>;
+}
+
+const BASE = 'https://project.invalid/';
+/** What only says where a node is and how it is drawn. A change of these makes no part anew. */
+const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'layer', 'z', 'visible', 'opacity', 'enabled', 'runsWhenPaused', 'script', 'children']);
+/** What only a game can do. */
+const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'animator', 'particles', 'trail']);
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const NO_PAGE: Page = {
+  visible: true, fullscreen: false, setFullscreen: async () => false, orientation: 'landscape',
+  safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, touch: false, languages: [], reducedMotion: false,
+  online: true, cursor: 'default', vibrate() {}, openUrl() {}, copyText: async () => false,
+  openField: () => { throw new Error('Nothing can be typed here'); },
+  onChange: null, disconnect() {},
+};
+
+export class SceneView {
+  readonly look: Outlook = { x: 0, y: 0, scale: 32 };
+  /** Whether the lights of the scene are shown. */
+  lights = true;
+  readonly #renderer: Renderer;
+  readonly #sources: SceneViewSources;
+  #assets!: Assets;
+  #project!: ReturnType<typeof readProject>;
+  #context!: NodeContext;
+  #ui!: UiState;
+  readonly #root = stateOf(new Node2D('Root'));
+  readonly #shown = new Map<string, Shown>();
+  readonly #lighting = new LightingState();
+  readonly #list = new DrawList();
+  #nodes: readonly ViewNode[] = [];
+  /** Files that could not be loaded, with the reason. They are tried again once they change. */
+  readonly #failed = new Map<string, string>();
+  #loading = 0;
+
+  constructor(renderer: Renderer, sources: SceneViewSources, project: ProjectFile) {
+    this.#renderer = renderer;
+    this.#sources = sources;
+    this.useProject(project);
+  }
+
+  get backend(): RendererBackend {
+    return this.#renderer.backend;
+  }
+
+  /** Call when the settings or the list of files have changed. All files are loaded again. */
+  useProject(file: ProjectFile): void {
+    const old = this.#assets as Assets | undefined;
+    this.clear();
+    old?.destroy();
+    this.#failed.clear();
+    const project = readProject(file);
+    this.#project = project;
+    const { fetch, ...rest } = this.#sources;
+    this.#assets = new Assets(
+      {
+        ...rest,
+        fetch: (url) => fetch(decodeURIComponent(new URL(url).pathname.slice(1))),
+        loadScript: async () => ({ default: class extends Node2D {} }),
+        loadSound: async () => {},
+      },
+      this.#renderer,
+      { baseUrl: BASE, filter: project.rendering.textureFilter, files: project.files },
+    );
+    const layers = new Map([...project.layers].map(([name, { z, sortBy }]) => [name, new LayerState(name, z, sortBy)]));
+    this.#context = { assets: this.#assets, project, layers };
+    this.#ui = new UiState(new DisplayState(project.display, NO_PAGE), new InputState({}));
+  }
+
+  get layers(): ReadonlyMap<string, LayerState> {
+    return this.#context.layers;
+  }
+
+  /** Forgets files that have changed, and everything that was made from them. */
+  forget(paths: Iterable<string>): void {
+    const changed = [...paths];
+    this.clear();
+    for (const path of changed) this.#failed.delete(path);
+    this.#assets.release(changed);
+  }
+
+  clear(): void {
+    for (const { state } of this.#shown.values()) detach(state);
+    this.#shown.clear();
+    for (const child of [...this.#root.children]) detach(child);
+  }
+
+  /**
+   * Shows these nodes with what is loaded, and then loads the rest. The promise is done once
+   * everything is there, and says whether anything was loaded.
+   */
+  async show(nodes: readonly ViewNode[], ambient: string | null): Promise<boolean> {
+    this.#nodes = nodes;
+    this.#lighting.enabled = ambient !== null;
+    this.#lighting.ambient = parseColor(ambient ?? '#ffffff');
+    this.#reconcile();
+    let loadedAny = false;
+    // A prefab names files only once it is loaded, so this goes on until nothing is missing.
+    for (let round = 0; round < 8; round++) {
+      const missing = this.#missing();
+      if (missing.length === 0) break;
+      this.#loading += 1;
+      await Promise.all(missing.map((path) =>
+        this.#assets.load([path]).then(() => { loadedAny = true; }, (error) => void this.#failed.set(path, messageOf(error)))));
+      this.#loading -= 1;
+      this.clear();
+      this.#reconcile();
+    }
+    return loadedAny;
+  }
+
+  get loading(): boolean {
+    return this.#loading > 0;
+  }
+
+  #missing(): string[] {
+    const strip = ({ def, children }: ViewNode): NodeDef => {
+      const { script: _script, ...rest } = def;
+      return { ...rest, children: children.map(strip) };
+    };
+    const wanted = new Set(usesOf(this.#nodes.map(strip), '').keys());
+    const font = this.#project.text.font;
+    if (/\.(ttf|otf|woff2?|fnt)$/i.test(font)) wanted.add(font);
+    return [...wanted].filter((name) => {
+      if (/\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)$/i.test(name) || this.#failed.has(name)) return false;
+      try {
+        return !this.#assets.has(name);
+      } catch (error) {
+        this.#failed.set(name, messageOf(error));
+        return false;
+      }
+    });
+  }
+
+  #reconcile(): void {
+    const seen = new Set<string>();
+    this.#place(this.#root, this.#nodes, seen);
+    for (const [id, { state }] of this.#shown) {
+      if (seen.has(id)) continue;
+      detach(state);
+      this.#shown.delete(id);
+    }
+  }
+
+  /** Makes the nodes below `parent` be these. */
+  #place(parent: NodeState, nodes: readonly ViewNode[], seen: Set<string>): void {
+    const states = nodes.map((node) => {
+      seen.add(node.id);
+      const known = this.#shown.get(node.id);
+      if (known !== undefined && known.source === node) {
+        for (const { id } of listBelow(node)) seen.add(id);
+        return known.state;
+      }
+      const isSame = known !== undefined && samePartsOf(known.source, node);
+      const shown = isSame ? known : this.#make(node);
+      if (known !== undefined && !isSame) detach(known.state);
+      this.#shown.set(node.id, shown);
+      shown.source = node;
+      this.#putInPlace(shown, node.def);
+      if (node.def.prefab === undefined) this.#place(shown.state, node.children, seen);
+      else this.#nameInside(shown.state, node.children, seen);
+      return shown.state;
+    });
+    for (const child of [...parent.children]) detach(child);
+    for (const state of states) {
+      if (state.parent !== null) detach(state);
+      state.parent = parent;
+      parent.children.push(state);
+    }
+  }
+
+  /** What was made from a prefab has the nodes that the scene adds or changes in it already. */
+  #nameInside(state: NodeState, nodes: readonly ViewNode[], seen: Set<string>): void {
+    for (const node of nodes) {
+      const child = state.children.findLast(({ name }) => name === node.def.name);
+      if (child === undefined) continue;
+      seen.add(node.id);
+      this.#shown.set(node.id, { state: child, source: node, problems: new Map() });
+      this.#nameInside(child, node.children, seen);
+    }
+  }
+
+  #putInPlace(shown: Shown, def: NodeDef): void {
+    const { state } = shown;
+    const { layer, ...rest } = def;
+    const { node } = state;
+    const base = def.prefab === undefined ? {} : this.#expand(def, shown);
+    const all: NodeDef = { ...base, ...rest };
+    state.name = def.name;
+    node.position.set(...(all.position ?? [0, 0]));
+    node.scale.set(...(all.scale ?? [1, 1]));
+    node.rotation = all.rotation ?? 0;
+    node.z = all.z ?? 0;
+    node.visible = all.visible ?? true;
+    node.opacity = all.opacity ?? 1;
+    const name = layer ?? (base as NodeDef).layer;
+    state.layer = name === undefined ? null : (this.#context.layers.get(name) ?? null);
+    shown.problems.delete('layer');
+    if (name !== undefined && state.layer === null) {
+      shown.problems.set('layer', `"${name}" is not a layer of the project`);
+    }
+  }
+
+  #expand(def: NodeDef, { problems }: Shown): Partial<NodeDef> {
+    try {
+      return this.#assets.expand(def, new Place(def.name));
+    } catch (error) {
+      const reason = this.#failed.get(def.prefab!);
+      if (reason !== undefined || !this.loading) problems.set('prefab', reason ?? messageOf(error));
+      return {};
+    }
+  }
+
+  #make(source: ViewNode): Shown {
+    const { def } = source;
+    const node = new Node2D(def.name);
+    const shown: Shown = { state: stateOf(node), source, problems: new Map() };
+    if (def.prefab === undefined) {
+      this.#makeParts(shown.state, def, shown.problems);
+      return shown;
+    }
+    const strip = (each: ViewNode): NodeDef => ({ ...each.def, children: each.children.map(strip) });
+    const full = this.#expand({ ...def, children: source.children.map(strip) }, shown);
+    this.#makeParts(shown.state, { ...def, ...full }, shown.problems);
+    for (const child of full.children ?? []) this.#makeInside(shown.state, child, shown.problems);
+    return shown;
+  }
+
+  #makeInside(parent: NodeState, def: NodeDef, problems: Map<string, string>): void {
+    const state = stateOf(new Node2D(def.name));
+    try {
+      placeNode(state, { ...def, tags: undefined } as unknown as NodeDef, new Place(def.name), this.#context);
+    } catch (error) {
+      problems.set(def.name, messageOf(error));
+    }
+    state.parent = parent;
+    parent.children.push(state);
+    this.#makeParts(state, def, problems);
+    for (const child of def.children ?? []) this.#makeInside(state, child, problems);
+  }
+
+  #makeParts(state: NodeState, def: NodeDef, problems: Map<string, string>): void {
+    for (const name of PART_NAMES) {
+      const part = def[name];
+      if (part === undefined || name === 'body' || NOT_SHOWN.has(name)) continue;
+      try {
+        makePart(name, part, state, new Place(def.name), this.#context);
+      } catch (error) {
+        setPart(state, name, null);
+        const file = [...this.#failed].find(([path]) => JSON.stringify(part).includes(JSON.stringify(path)));
+        if (file !== undefined || !this.loading) problems.set(name, file?.[1] ?? messageOf(error));
+      }
+    }
+  }
+
+  /** What is wrong with nodes, by their id and the part. */
+  get problems(): ReadonlyMap<string, ReadonlyMap<string, string>> {
+    const all = new Map<string, ReadonlyMap<string, string>>();
+    for (const [id, { problems }] of this.#shown) if (problems.size > 0) all.set(id, problems);
+    return all;
+  }
+
+  // Picture
+
+  /** The size in pixels of the screen. `density` is how many of them make one of the page. */
+  resize(width: number, height: number): void {
+    this.#renderer.resize(Math.max(width, 1), Math.max(height, 1));
+  }
+
+  /** `frame` is what the camera of the game shows, where the user interface is drawn. */
+  draw(density: number, frame: Rect): void {
+    const { canvas } = this.#renderer;
+    const { x, y, scale } = this.look;
+    const width = canvas.width / density / scale;
+    const height = canvas.height / density / scale;
+    const eye = { x, y, width, height, sharpness: scale * density, layers: null };
+    this.#list.collect(this.#root, 1, eye);
+    const lit = this.#all().filter(({ light, occluder, visible }) => visible && (light !== null || occluder !== null));
+    const camera = { x, y, width, height, rotation: 0 };
+    const views: View[] = [{
+      camera,
+      items: this.#list.items,
+      light: this.lights ? collectLight(this.#lighting, lit, eye, () => this.#assets.softDot) : null,
+    }];
+    if (this.#all().some(({ ui }) => ui !== null)) {
+      const { width: screenWidth } = this.#project.display;
+      const pixels = screenWidth / frame.width;
+      this.#ui.begin();
+      const items = this.#ui.views(this.#tree, density / pixels * scale).flatMap(({ items }): DrawItem[] => [...items]);
+      const middle = { x: (x - frame.x) * pixels, y: (y - frame.y) * pixels };
+      views.push({ camera: { ...middle, width: width * pixels, height: height * pixels, rotation: 0 }, items });
+    }
+    this.#renderer.render({ views, background: 0x12141a });
+  }
+
+  get #tree(): SceneTree {
+    return { root: this.#root.node, hasInterface: true } as unknown as SceneTree;
+  }
+
+  #all(): readonly NodeState[] {
+    const list: NodeState[] = [];
+    const visit = (state: NodeState): void => {
+      list.push(state);
+      state.children.forEach(visit);
+    };
+    visit(this.#root);
+    return list;
+  }
+
+  // Places
+
+  matrixOf(id: string): Readonly<Affine> | null {
+    const shown = this.#shown.get(id);
+    return shown === undefined ? null : { ...worldMatrix(shown.state) };
+  }
+
+  /** The picture of the node alone, or with those that a prefab puts below it. `frame` is as in `draw`. */
+  boxOf(id: string, frame: Rect): NodeBox | null {
+    const shown = this.#shown.get(id);
+    if (shown === undefined) return null;
+    const { state } = shown;
+    const at = { ...worldMatrix(state) };
+    if (state.ui !== null) {
+      const { width, height, at: place } = state.ui.box;
+      const pixels = frame.width / this.#project.display.width;
+      const inWorld: Affine = {
+        a: place.a * pixels, b: place.b * pixels, c: place.c * pixels, d: place.d * pixels,
+        tx: place.tx * pixels + frame.x, ty: place.ty * pixels + frame.y,
+      };
+      return { rect: { x: 0, y: 0, width, height }, at: inWorld };
+    }
+    const own = pictureOf(state);
+    if (own !== null || shown.source.def.prefab === undefined) return own && { rect: own, at };
+    let rect: Rect | null = null;
+    const inverse = invert(at);
+    if (inverse === null) return null;
+    const visit = (child: NodeState): void => {
+      const picture = pictureOf(child);
+      if (picture !== null) {
+        const place = multiply(inverse, worldMatrix(child));
+        for (const { x, y } of cornersOf(picture, place)) rect = grow(rect, x, y);
+      }
+      child.children.forEach(visit);
+    };
+    state.children.forEach(visit);
+    return rect && { rect, at };
+  }
+
+  /** The nodes whose picture is at a place in the world, the one in front first. */
+  pick(x: number, y: number, frame: Rect): readonly string[] {
+    const found: { readonly id: string; readonly z: number; readonly order: number }[] = [];
+    let order = 0;
+    const visit = (nodes: readonly ViewNode[], parentZ: number, isUi: boolean): void => {
+      for (const { id, def, children } of nodes) {
+        const state = this.#shown.get(id)?.state;
+        if (state === undefined || !state.visible || state.layer?.visible === false) continue;
+        const z = (state.layer?.z ?? parentZ) + state.z;
+        const inUi = isUi || state.ui !== null;
+        order += 1;
+        const box = this.boxOf(id, frame);
+        const inverse = box && invert(box.at);
+        if (box !== null && inverse !== null) {
+          const point = apply(inverse, x, y);
+          if (Rect.contains(box.rect, point.x, point.y)) found.push({ id, z: inUi ? Infinity : z, order });
+        }
+        if (def.prefab === undefined) visit(children, z, inUi);
+      }
+    };
+    visit(this.#nodes, 0, false);
+    return found.sort((a, b) => (a.z === b.z ? b.order - a.order : b.z - a.z)).map(({ id }) => id);
+  }
+
+  /** The size of an image that is loaded, in pixels. */
+  imageSize(path: string): { readonly width: number; readonly height: number } | null {
+    try {
+      return this.#assets.texture(path);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The size of a cell of a node's tilemap, and which cell is at a place in the world. */
+  cellAt(id: string, x: number, y: number): { readonly column: number; readonly row: number } | null {
+    const tilemap = this.#shown.get(id)?.state.tilemap;
+    const inverse = invert(this.matrixOf(id) ?? { a: 0, b: 0, c: 0, d: 0, tx: 0, ty: 0 });
+    if (!tilemap || inverse === null) return null;
+    const point = apply(inverse, x, y);
+    return { column: Math.floor(point.x / tilemap.tileSize.x), row: Math.floor(point.y / tilemap.tileSize.y) };
+  }
+
+  tileSizeOf(id: string): Readonly<Vec2> | null {
+    return this.#shown.get(id)?.state.tilemap?.tileSize ?? null;
+  }
+
+  destroy(): void {
+    this.clear();
+    this.#assets.destroy();
+    this.#renderer.destroy();
+  }
+}
+
+function listBelow(node: ViewNode): ViewNode[] {
+  return node.children.flatMap((child) => [child, ...listBelow(child)]);
+}
+
+/** Whether a node still has the same picture, though it may be somewhere else. */
+function samePartsOf(one: ViewNode, other: ViewNode): boolean {
+  if (one.def.prefab !== other.def.prefab) return false;
+  if (one.def.prefab !== undefined && one.children !== other.children) return false;
+  const keys = new Set([...Object.keys(one.def), ...Object.keys(other.def)]);
+  for (const key of keys) {
+    if (!PLACING.has(key) && one.def[key as keyof NodeDef] !== other.def[key as keyof NodeDef]) return false;
+  }
+  return true;
+}
+
+export function invert({ a, b, c, d, tx, ty }: Readonly<Affine>): Affine | null {
+  const size = a * d - b * c;
+  if (!Number.isFinite(1 / size)) return null;
+  return {
+    a: d / size, b: -b / size, c: -c / size, d: a / size,
+    tx: (c * ty - d * tx) / size, ty: (b * tx - a * ty) / size,
+  };
+}
+
+export function apply({ a, b, c, d, tx, ty }: Readonly<Affine>, x: number, y: number): Vec2 {
+  return Vec2.of(a * x + c * y + tx, b * x + d * y + ty);
+}
+
+export function multiply(one: Readonly<Affine>, other: Readonly<Affine>): Affine {
+  const { x: tx, y: ty } = apply(one, other.tx, other.ty);
+  return {
+    a: one.a * other.a + one.c * other.b, b: one.b * other.a + one.d * other.b,
+    c: one.a * other.c + one.c * other.d, d: one.b * other.c + one.d * other.d, tx, ty,
+  };
+}
+
+export function cornersOf({ x, y, width, height }: Rect, at: Readonly<Affine>): Vec2[] {
+  return [apply(at, x, y), apply(at, x + width, y), apply(at, x + width, y + height), apply(at, x, y + height)];
+}
+
+function grow(rect: Rect | null, x: number, y: number): Rect {
+  if (rect === null) return { x, y, width: 0, height: 0 };
+  const left = Math.min(rect.x, x);
+  const top = Math.min(rect.y, y);
+  return {
+    x: left, y: top,
+    width: Math.max(rect.x + rect.width, x) - left, height: Math.max(rect.y + rect.height, y) - top,
+  };
+}

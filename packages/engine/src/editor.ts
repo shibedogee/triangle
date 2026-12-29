@@ -1,0 +1,50 @@
+/** What the visual editor needs of the engine beside `triangle/player` and `triangle/files`, as `triangle/editor`. */
+import { createRenderer } from './render/index.ts';
+import type { RendererPreference } from './render/types.ts';
+import { Place } from './runtime/files/check.ts';
+import { resolvePrefab as resolve } from './runtime/files/prefab-file.ts';
+import type { ProjectFile } from './runtime/files/project-file.ts';
+import type { NodeDef } from './runtime/files/scene-file.ts';
+import { SceneView } from './runtime/scene-view.ts';
+
+export { EFFECT_SETTINGS } from './audio/effects.ts';
+export type { Affine } from './runtime/affine.ts';
+export { exposedOptions } from './runtime/expose.ts';
+export type { ExposeOptions } from './runtime/expose.ts';
+export { DIRECTIONS } from './runtime/files/tile-files.ts';
+export { pictureInGrid } from './runtime/files/sheet-file.ts';
+export { readShader } from './runtime/files/shader-file.ts';
+export { effectModule } from './render/effects/module.ts';
+export { apply, cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
+export * as incline from './incline.ts';
+
+export interface EditorViewOptions {
+  readonly canvas: HTMLCanvasElement;
+  readonly project: ProjectFile;
+  /** Returns a file of the project by its path. */
+  readonly fetch: (path: string) => Promise<Response>;
+  readonly renderer?: RendererPreference;
+}
+
+/** Shows scenes while they are edited. */
+export async function createSceneView({ canvas, project, fetch, renderer = 'auto' }: EditorViewOptions): Promise<SceneView> {
+  return new SceneView(
+    await createRenderer(canvas, renderer),
+    {
+      fetch,
+      decodeImage: (blob) => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
+      loadFont: async (family, bytes) => {
+        const font = await new FontFace(family, bytes).load();
+        document.fonts.add(font);
+        return { family, remove: () => document.fonts.delete(font) };
+      },
+      createCanvas: () => new OffscreenCanvas(1, 1),
+    },
+    project,
+  );
+}
+
+/** Replaces the prefabs in a description, on all levels, by what is in them. `place` is for messages. */
+export function resolvePrefab(def: NodeDef, place: string, find: (path: string) => NodeDef): NodeDef {
+  return resolve(def, new Place(place), find);
+}

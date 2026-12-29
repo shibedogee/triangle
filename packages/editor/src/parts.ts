@@ -1,0 +1,216 @@
+/** What the inspector knows about the parts of a node: their settings, limits and first values. */
+import type { NodeDef } from 'triangle/files';
+
+export type PartName =
+  | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
+  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent';
+
+export type FieldKind =
+  | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
+  | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges';
+
+export interface Field {
+  readonly key: string;
+  readonly label: string;
+  readonly kind: FieldKind;
+  /** What the engine uses if the file says nothing. */
+  readonly default?: unknown;
+  readonly unit?: string;
+  readonly min?: number;
+  readonly max?: number;
+  readonly step?: number;
+  readonly choices?: readonly string[];
+  /** Kinds of files, as `kindOf` names them. */
+  readonly accept?: readonly string[];
+  readonly tip?: string;
+  /** Leaves the field out while this is false for the part. */
+  readonly when?: (part: Readonly<Record<string, unknown>>) => boolean;
+}
+
+export interface PartInfo {
+  readonly label: string;
+  readonly group: 'Drawing' | 'Physics' | 'Sound' | 'Logic' | 'Interface';
+  readonly about: string;
+  readonly color: string;
+  readonly fields: readonly Field[];
+  /** What a new one starts with. `file` is one that was dropped or chosen. */
+  readonly create: (file?: string) => object;
+  /** A file that it can't do without. */
+  readonly needs?: readonly string[];
+}
+
+const BLENDS = ['normal', 'add', 'multiply', 'screen', 'overlay', 'erase'];
+const number = (key: string, label: string, fallback: number, more: Partial<Field> = {}): Field =>
+  ({ key, label, kind: 'number', default: fallback, ...more });
+const boolean = (key: string, label: string, fallback: boolean, more: Partial<Field> = {}): Field =>
+  ({ key, label, kind: 'boolean', default: fallback, ...more });
+const color = (key: string, label: string, fallback = '#ffffff'): Field => ({ key, label, kind: 'color', default: fallback });
+const choice = (key: string, label: string, choices: readonly string[], fallback: string, more: Partial<Field> = {}): Field =>
+  ({ key, label, kind: 'choice', choices, default: fallback, ...more });
+const file = (key: string, label: string, ...accept: string[]): Field => ({ key, label, kind: 'file', accept });
+const ramp = (key: string, label: string, fallback: unknown, more: Partial<Field> = {}): Field =>
+  ({ key, label, kind: 'ramp', default: fallback, ...more });
+const blend = choice('blend', 'Blend', BLENDS, 'normal');
+const alpha = number('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.05 });
+
+const isUi = (...kinds: readonly string[]) => ({ kind }: Readonly<Record<string, unknown>>): boolean => kinds.includes(kind as string);
+
+export const PARTS: Readonly<Record<PartName, PartInfo>> = {
+  sprite: {
+    label: 'Sprite', group: 'Drawing', about: 'Shows an image or an animation', color: '#E97B5A', needs: ['texture'],
+    create: (texture) => ({ texture }),
+    fields: [
+      file('texture', 'Texture', 'texture'),
+      { key: 'frame', label: 'Part of image', kind: 'slice', tip: 'A slice of the .sheet file beside the image' },
+      { key: 'size', label: 'Size', kind: 'pair', unit: 'm', min: 0.01, step: 0.1, tip: 'By default from the pixels of the image' },
+      { key: 'anchor', label: 'Anchor', kind: 'pair', default: [0.5, 0.5], min: 0, max: 1, step: 0.05 },
+      color('tint', 'Tint'), alpha, boolean('flipX', 'Flip X', false), boolean('flipY', 'Flip Y', false), blend,
+      choice('fit', 'Fit', ['stretch', 'tile', 'nineSlice', 'nineTile'], 'stretch'),
+      { key: 'edges', label: 'Edges', kind: 'edges', unit: 'px', when: ({ fit }) => fit === 'nineSlice' || fit === 'nineTile' },
+    ],
+  },
+  text: {
+    label: 'Text', group: 'Drawing', about: 'Words in the world', color: '#E97B5A', create: () => ({ text: 'Text' }),
+    fields: [
+      { key: 'text', label: 'Text', kind: 'multiline' }, { key: 'font', label: 'Font', kind: 'font' },
+      number('size', 'Line height', 0.5, { unit: 'm', min: 0.01, step: 0.1 }), color('color', 'Color'),
+      choice('align', 'Align', ['left', 'center', 'right'], 'center'), { key: 'wrap', label: 'Wrap at', kind: 'number', unit: 'm', min: 0.1, step: 0.5 },
+    ],
+  },
+  tilemap: {
+    label: 'Tile map', group: 'Drawing', about: 'A grid of tiles to paint', color: '#5E8F55', create: (map) => (map ? { map } : {}),
+    fields: [
+      file('map', 'Map', 'json'), boolean('collides', 'Solid tiles', true), { key: 'category', label: 'Category', kind: 'category', default: 'Default' },
+      { key: 'collidesWith', label: 'Collides with', kind: 'categories' },
+      number('friction', 'Friction', 0.4, { min: 0, step: 0.05 }), number('bounce', 'Bounce', 0, { min: 0, step: 0.05 }), color('tint', 'Tint'), alpha, blend,
+    ],
+  },
+  particles: {
+    label: 'Particles', group: 'Drawing', about: 'Smoke, sparks, rain', color: '#C9CEDA', create: () => ({}),
+    fields: [
+      file('texture', 'Texture', 'texture'), boolean('active', 'Active', true), number('rate', 'Rate', 20, { unit: '/s', min: 0 }),
+      number('burst', 'Burst', 0, { min: 0, step: 1 }), number('max', 'At most', 500, { min: 1, step: 10 }), { key: 'duration', label: 'Duration', kind: 'number', unit: 's', min: 0.01 },
+      ramp('lifetime', 'Lifetime', 1, { unit: 's', min: 0.01 }), ramp('speed', 'Speed', 1, { unit: 'm/s' }), ramp('angle', 'Direction', [0, 2 * Math.PI], { unit: '°' }),
+      { key: 'acceleration', label: 'Acceleration', kind: 'pair', default: [0, 0], unit: 'm/s²' }, ramp('spin', 'Spin', 0, { unit: 'rad/s' }),
+      ramp('size', 'Size over life', 0.2, { unit: 'm', min: 0 }), { key: 'color', label: 'Color over life', kind: 'colors' },
+      ramp('alpha', 'Opacity over life', [1, 0], { min: 0, max: 1, step: 0.05 }), blend, choice('space', 'Space', ['world', 'node'], 'world'), boolean('destroyWhenDone', 'Remove when done', false),
+    ],
+  },
+  trail: {
+    label: 'Trail', group: 'Drawing', about: 'A ribbon behind a moving node', color: '#C9CEDA', create: () => ({}),
+    fields: [
+      number('lifetime', 'Lifetime', 0.5, { unit: 's', min: 0.01, step: 0.1 }), ramp('width', 'Width', [0.2, 0], { unit: 'm', min: 0 }), { key: 'color', label: 'Colors', kind: 'colors' },
+      ramp('alpha', 'Opacity', [1, 0], { min: 0, max: 1, step: 0.05 }), file('texture', 'Texture', 'texture'), blend,
+    ],
+  },
+  drawing: {
+    label: 'Drawing', group: 'Drawing', about: 'Shapes that a script draws', color: '#E97B5A', create: () => ({}), fields: [alpha, blend],
+  },
+  parallax: {
+    label: 'Parallax', group: 'Drawing', about: 'Moves slower than the world, as if far away', color: '#4CC9F0', create: () => ({}),
+    fields: [
+      { key: 'factor', label: 'Factor', kind: 'pair', default: [0.5, 0.5], step: 0.05, tip: '1 moves with the world, 0 stays with the camera' },
+      choice('repeat', 'Repeat', ['none', 'x', 'y', 'both'], 'none'), { key: 'drift', label: 'Drift', kind: 'pair', default: [0, 0], unit: 'm/s', step: 0.1 },
+    ],
+  },
+  light: {
+    label: 'Light', group: 'Drawing', about: 'Lights up a scene with ambient light', color: '#FFB224', create: () => ({}),
+    fields: [
+      choice('kind', 'Kind', ['point', 'cone'], 'point'), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
+      number('radius', 'Radius', 5, { unit: 'm', min: 0.1 }), number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false),
+    ],
+  },
+  occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts shadows, in the shape of the body', color: '#FFB224', create: () => ({}), fields: [] },
+  camera: {
+    label: 'Camera', group: 'Drawing', about: 'Decides what the player sees', color: '#B79CFF', create: () => ({}),
+    fields: [
+      number('zoom', 'Zoom', 1, { min: 0.01, step: 0.1 }), { key: 'follow', label: 'Follow', kind: 'node' }, number('smoothing', 'Smoothing', 0, { unit: 's', min: 0, step: 0.05 }),
+      { key: 'deadZone', label: 'Dead zone', kind: 'pair', default: [0, 0], unit: 'm', min: 0 }, { key: 'limits', label: 'Limits', kind: 'rect', unit: 'm' },
+    ],
+  },
+  animator: {
+    label: 'Animator', group: 'Drawing', about: 'Plays the animations of the sprite', color: '#E97B5A', create: () => ({}),
+    fields: [file('source', 'Animations', 'sheet'), { key: 'autoplay', label: 'Starts with', kind: 'animation' }],
+  },
+  body: {
+    label: 'Physics body', group: 'Physics', about: 'Falls, collides and can be pushed', color: '#5BD68A',
+    create: () => ({ shapes: [{ kind: 'box', width: 1, height: 1 }] }),
+    fields: [
+      choice('type', 'Type', ['dynamic', 'static', 'kinematic'], 'dynamic'), number('gravityScale', 'Gravity scale', 1, { step: 0.1 }),
+      number('linearDamping', 'Damping', 0, { min: 0, step: 0.1 }), number('angularDamping', 'Turn damping', 0, { min: 0, step: 0.1 }),
+      boolean('fixedRotation', 'Fixed rotation', false), boolean('bullet', 'Bullet', false, { tip: 'Extra checks, so that a small fast body can’t pass through a moving one' }), boolean('canSleep', 'Can sleep', true),
+    ],
+  },
+  mover: {
+    label: 'Mover', group: 'Physics', about: 'Walks along walls and slopes without a body', color: '#5BD68A', create: () => ({}),
+    fields: [
+      number('radius', 'Radius', 0.4, { unit: 'm', min: 0.01, step: 0.05 }), number('height', 'Height', 1.6, { unit: 'm', min: 0.02, step: 0.1 }), number('maxSlope', 'Steepest slope', 0.8, { unit: '°', min: 0 }),
+      number('snap', 'Snap to ground', 0.1, { unit: 'm', min: 0, step: 0.05 }), { key: 'collidesWith', label: 'Stopped by', kind: 'categories' },
+    ],
+  },
+  agent: {
+    label: 'Path finder', group: 'Logic', about: 'Finds its way to a place', color: '#B79CFF', create: () => ({}),
+    fields: [number('speed', 'Speed', 3, { unit: 'm/s', min: 0 }), number('arriveDistance', 'Arrives within', 0.1, { unit: 'm', min: 0, step: 0.05 })],
+  },
+  audio: {
+    label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', color: '#B79CFF', needs: ['sound'], create: (clip) => ({ clip }),
+    fields: [
+      file('clip', 'Clip', 'sound'), { key: 'bus', label: 'Bus', kind: 'bus' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
+      boolean('loop', 'Loop', false), boolean('autoplay', 'Autoplay', false), boolean('spatial', 'Quieter far away', true),
+      number('minDistance', 'Full up to', 2, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }), number('maxDistance', 'Silent from', 20, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }),
+    ],
+  },
+  pointer: {
+    label: 'Pointer area', group: 'Logic', about: 'Reacts to clicks and drags', color: '#4CC9F0', create: () => ({}),
+    fields: [choice('area', 'Area', ['sprite', 'body'], 'sprite'), boolean('draggable', 'Draggable', false), { key: 'cursor', label: 'Cursor', kind: 'text', default: 'pointer' }],
+  },
+  ui: {
+    label: 'UI element', group: 'Interface', about: 'Buttons, labels, rows and sliders on the screen', color: '#C9CEDA', create: () => ({ kind: 'label', text: 'Label' }),
+    fields: [
+      choice('kind', 'Kind', ['panel', 'label', 'button', 'image', 'row', 'column', 'grid', 'toggle', 'slider', 'progress', 'input', 'scroll'], 'label'),
+      choice('anchor', 'Anchor', ['topLeft', 'top', 'topRight', 'left', 'center', 'right', 'bottomLeft', 'bottom', 'bottomRight', 'fill'], 'topLeft'),
+      { key: 'offset', label: 'Offset', kind: 'pair', default: [0, 0], unit: 'px', step: 1 }, { key: 'size', label: 'Size', kind: 'pair', unit: 'px', min: 0, step: 1 },
+      { key: 'text', label: 'Text', kind: 'multiline', when: isUi('label', 'button', 'toggle', 'input') }, { key: 'placeholder', label: 'Placeholder', kind: 'text', when: isUi('input') },
+      { key: 'font', label: 'Font', kind: 'font', when: isUi('label', 'button', 'toggle', 'input') }, number('fontSize', 'Font size', 24, { unit: 'px', min: 1, step: 1, when: isUi('label', 'button', 'toggle', 'input') }),
+      color('color', 'Color'), { key: 'align', label: 'Text align', kind: 'choice', choices: ['left', 'center', 'right'], when: isUi('label', 'button', 'input') },
+      { key: 'background', label: 'Background', kind: 'file', accept: ['texture', 'color'] }, { key: 'corner', label: 'Corner', kind: 'number', unit: 'px', min: 0, step: 1 }, { key: 'padding', label: 'Padding', kind: 'number', unit: 'px', min: 0, step: 1 },
+      number('gap', 'Gap', 0, { unit: 'px', min: 0, step: 1, when: isUi('row', 'column', 'grid', 'scroll') }), number('columns', 'Columns', 2, { min: 1, step: 1, when: isUi('grid') }),
+      number('value', 'Value', 0, { step: 0.05, when: isUi('slider', 'progress') }), number('min', 'Smallest', 0, { when: isUi('slider', 'progress') }), number('max', 'Largest', 1, { when: isUi('slider', 'progress') }),
+      number('stepSize', 'Step', 0, { min: 0, when: isUi('slider') }), boolean('checked', 'Checked', false, { when: isUi('toggle') }), boolean('enabled', 'Enabled', true), boolean('focused', 'Has the focus first', false, { when: isUi('button', 'toggle', 'slider', 'input') }),
+    ],
+  },
+};
+
+export const PART_ORDER = Object.keys(PARTS) as PartName[];
+
+export const partsOf = (def: NodeDef): PartName[] => PART_ORDER.filter((name) => def[name] !== undefined);
+
+/** Angles are radians in files and degrees in the editor. */
+export const toShown = (value: number, unit?: string): number => (unit === '°' ? (value * 180) / Math.PI : value);
+export const fromShown = (value: number, unit?: string): number => (unit === '°' ? (value * Math.PI) / 180 : value);
+
+/** What a node is called in the tree, by the first thing that says what it is for. */
+export function typeOf(def: NodeDef): { readonly label: string; readonly color: string } {
+  if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
+  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail'];
+  const name = order.find((each) => def[each] !== undefined);
+  if (name !== undefined) return { label: name === 'body' ? 'Physics' : name === 'ui' ? 'UI' : PARTS[name].label, color: PARTS[name].color };
+  return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };
+}
+
+const COMMON_SHAPE: readonly Field[] = [
+  { key: 'offset', label: 'Offset', kind: 'pair', default: [0, 0], unit: 'm', step: 0.05 }, number('angle', 'Angle', 0, { unit: '°' }),
+  number('density', 'Density', 1, { unit: 'kg/m²', min: 0, step: 0.1 }), number('friction', 'Friction', 0.4, { min: 0, step: 0.05 }), number('bounce', 'Bounce', 0, { min: 0, step: 0.05 }),
+  number('rollingResistance', 'Roll resistance', 0, { min: 0, step: 0.05 }), number('surfaceSpeed', 'Belt speed', 0, { unit: 'm/s', step: 0.1 }),
+  boolean('trigger', 'Trigger', false, { tip: 'Detects overlap only' }), boolean('oneWay', 'One way', false, { tip: 'Can be jumped through from below' }),
+  { key: 'category', label: 'Category', kind: 'category', default: 'Default' }, { key: 'collidesWith', label: 'Collides with', kind: 'categories' },
+];
+const size = (key: string, label: string): Field => ({ key, label, kind: 'number', unit: 'm', min: 0.01, step: 0.05 });
+
+export const SHAPE_FIELDS: Readonly<Record<string, readonly Field[]>> = {
+  box: [size('width', 'Width'), size('height', 'Height'), ...COMMON_SHAPE],
+  circle: [size('radius', 'Radius'), ...COMMON_SHAPE],
+  capsule: [size('radius', 'Radius'), size('height', 'Height'), ...COMMON_SHAPE],
+  polygon: COMMON_SHAPE,
+  chain: [boolean('loop', 'Closed', false), ...COMMON_SHAPE],
+};

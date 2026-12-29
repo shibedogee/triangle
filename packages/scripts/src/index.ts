@@ -43,8 +43,11 @@ export interface BuildOptions {
   /** Paths of the scripts that the game can load. Those that they import are found by themselves. */
   readonly scripts: readonly string[];
   readonly read: ReadText;
-  /** The address that `incline` is imported from. It may be relative to the result. */
-  readonly incline: string;
+  /**
+   * The address that `incline` is imported from. It may be relative to the result. Or the code of
+   * the module, for a page that has the engine already and no address for it.
+   */
+  readonly incline: string | { readonly code: string };
   /** Makes it small and hard to read. Names of classes and functions stay. Default false. */
   readonly minify?: boolean;
   /** Lets the browser show errors and breakpoints in the original scripts. Default `none`. */
@@ -66,6 +69,7 @@ export interface BuiltScripts {
 
 const ENTRY = 'triangle:scripts';
 const NAMESPACE = 'project';
+const INCLINE = 'incline';
 const LOADERS = { ts: 'ts', js: 'js', mjs: 'js', json: 'json' } as const;
 
 /**
@@ -103,6 +107,7 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       map: find('.map') ?? null,
       warnings: warnings.map(toProblem),
       files: Object.keys(metafile.inputs)
+        .filter((input) => !input.startsWith(`${INCLINE}:`))
         .map((input) => input.slice(input.indexOf(':') + 1))
         .filter((path) => !ENTRY.endsWith(path)),
     };
@@ -140,7 +145,7 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
     setup(build) {
       build.onResolve({ filter: /.*/ }, async ({ path, importer, kind }) => {
         if (kind === 'entry-point') return { path: ENTRY, namespace: NAMESPACE };
-        if (path === 'incline') return { path: incline, external: true };
+        if (path === 'incline') return typeof incline === 'string' ? { path: incline, external: true } : { path: 'incline', namespace: INCLINE };
         if (/^https?:/.test(path)) return { path, external: true };
         const isFromEntry = importer === ENTRY;
         if (!isFromEntry && !path.startsWith('.')) {
@@ -152,6 +157,8 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
         if (found !== null) return { path: found, namespace: NAMESPACE };
         return { errors: [{ text: `There is no file ${wanted ?? path} in the project` }] };
       });
+
+      if (typeof incline !== 'string') build.onLoad({ filter: /.*/, namespace: INCLINE }, () => ({ contents: incline.code, loader: 'js' }));
 
       build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async ({ path }) => {
         if (path === ENTRY) return { contents: entryCode(scripts), loader: 'js' };
