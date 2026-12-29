@@ -1,11 +1,12 @@
 /** What the script editor asks its worker. Places count letters from the start of the file. */
+import type { ForeignScript } from '@triangle/scripts/dart';
 
 export interface Range { readonly from: number; readonly to: number }
 export interface TextEdit extends Range { readonly text: string }
 export interface Problem extends Range {
   readonly message: string;
-  /** Of TypeScript, or 0 for CoffeeScript's own. */
-  readonly code: number;
+  /** A number of TypeScript, a word of Dart, or 0 for what the engine and CoffeeScript say themselves. */
+  readonly code: number | string;
   readonly severity: 'error' | 'warning' | 'info';
   readonly fixable: boolean;
   /** What puts it right with one click, such as "Change to 'jump'". */
@@ -27,6 +28,10 @@ export interface Asked {
   /** The text of scripts by path. Null for one that is gone. */
   update: { input: [changed: Readonly<Record<string, string | null>>]; output: null };
   clear: { input: []; output: null };
+  /** The text of `incline.dart`, for projects with scripts in Dart. */
+  startDart: { input: [incline: string]; output: null };
+  /** What scripts in Dart can use of others, and of those that these need. */
+  describeForDart: { input: [paths: readonly string[]]; output: Readonly<Record<string, ForeignScript>> };
   check: { input: [path: string]; output: readonly Problem[] };
   complete: { input: [path: string, at: number]; output: { readonly list: readonly Completion[]; readonly isMember: boolean } };
   details: { input: [path: string, at: number, name: string, source?: string, data?: unknown]; output: { readonly signature: string; readonly docs: string; readonly edits: readonly TextEdit[] } | null };
@@ -41,7 +46,9 @@ export interface Asked {
   outline: { input: [path: string]; output: readonly OutlineEntry[] };
   /** Null if a mistake keeps the script from being read. */
   format: { input: [path: string]; output: readonly TextEdit[] | null };
-  fixes: { input: [path: string, from: number, to: number, code: number]; output: readonly Fix[] };
+  fixes: { input: [path: string, from: number, to: number, code: number | string]; output: readonly Fix[] };
+  /** The texts that TypeScript would offer in a call, such as the names of nodes in `this.find("")`. */
+  texts: { input: [call: { readonly code: string; readonly at: number }]; output: readonly Completion[] };
   /** The text of one of Incline's own type files. */
   typeFile: { input: [name: string]; output: string | null };
 }

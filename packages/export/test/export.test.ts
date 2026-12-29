@@ -1,3 +1,4 @@
+import { dartTools } from '@triangle/dart/node';
 import * as esbuild from 'esbuild';
 import { inflateRawSync } from 'node:zlib';
 import { expect, test } from 'vitest';
@@ -127,3 +128,15 @@ test('a zip has the files as they were', async () => {
   expect(found.get('b.bin')).toEqual(new Uint8Array([1, 2, 3]));
   expect(data.length).toBeLessThan(text.length);
 });
+
+test('a game with a script in Dart brings the license of Dart along, also in one file', async () => {
+  const files = {
+    'main.scene': scene({ name: 'A', script: { file: 'scripts/a.dart' } }),
+    'scripts/a.dart': "import 'package:incline/incline.dart';\nclass A extends Node2D {}",
+  };
+  const { files: out, notes } = await run(files, { dart: dartTools });
+  expect(decode(out.get('THIRD-PARTY-NOTICES.txt'))).toMatch(/^Licenses\n[\s\S]*\nDart\n\nCopyright 2012, the Dart project authors\./);
+  expect(notes).toEqual(['scripts/a.dart:1: Engine classes are already imported, so this is ignored.']);
+  const { files: single } = await run(files, { dart: dartTools, shape: 'html' });
+  expect(decode(single.get('index.html'))).toContain('the Dart project authors');
+}, 30_000);

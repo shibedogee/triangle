@@ -6,3 +6,7 @@ playwright-report/
 .cache/
 # The built Box2D modules are committed on purpose, so nobody needs Emscripten to run the engine.
 !packages/box2d/dist/
+.dart_tool/
+pubspec.lock
+# The source of Dart, to build its compiler: see packages/dart/build/README.md.
+packages/dart/build/sdk

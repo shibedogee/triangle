@@ -27,7 +27,7 @@ export type FileKind =
 
 const KINDS: Readonly<Record<string, FileKind>> = {
   png: 'texture', jpg: 'texture', jpeg: 'texture', webp: 'texture', gif: 'texture', avif: 'texture', bmp: 'texture',
-  ts: 'script', js: 'script', mjs: 'script', coffee: 'script',
+  ts: 'script', js: 'script', mjs: 'script', coffee: 'script', dart: 'script',
   scene: 'scene', prefab: 'prefab', sheet: 'sheet',
   json: 'json', tileset: 'json', tilemap: 'json', tmj: 'json', tsj: 'json',
   txt: 'text', csv: 'text', md: 'text', xml: 'text', svg: 'text',

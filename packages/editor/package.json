@@ -21,6 +21,7 @@
     "@codemirror/view": "6.44.5",
     "@lezer/highlight": "1.2.5",
     "@preact/signals": "2.12.0",
+    "@triangle/dart": "^0.1.0",
     "@triangle/export": "^0.1.0",
     "@triangle/importers": "^0.1.0",
     "@triangle/scripts": "^0.1.0",

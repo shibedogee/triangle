@@ -1,9 +1,14 @@
-/** Knows what scripts mean: TypeScript's language service for all three languages. It runs in the worker, and in tests. */
+/**
+ * Knows what scripts mean: TypeScript's language service for JavaScript, TypeScript and CoffeeScript. Of a script in Dart
+ * it only knows what the others can use of it. It runs in the worker, and in tests.
+ */
 import { isScript, NO_TAGS } from '@triangle/scripts';
+import { dartLibrary, type DartLibrary, DartScripts, type Declared, declarationsOf, type ForeignScript } from '@triangle/scripts/dart';
 import ts from 'typescript-js';
 import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs } from './coffee.ts';
 import { formatCoffee } from './coffee-format.ts';
 import { HELPERS } from './coffee-shadow.ts';
+import { dartView } from './dart-view.ts';
 import { headFor, type InclineName, namesIn } from './head.ts';
 import { type Finding, Judge, type Mark } from './marks.ts';
 import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
@@ -22,10 +27,16 @@ const incline = new Map<string, InclineName>();
 const heads = new Map<string, number>();
 let version = 0;
 
+/** Scripts in Dart, and how each looks in the service. */
+const darts = new Map<string, { readonly source: string; readonly places: Declared['places'] }>();
+let library: DartLibrary | null = null;
+let isDartNew = false;
+
 const isCoffee = (path: string): boolean => path.endsWith(COFFEE);
+const isDart = (path: string): boolean => path.endsWith('.dart');
 /** What the service calls a script. CoffeeScript is asked about as the JavaScript that it becomes. */
-const nameOf = (path: string): string => ROOT + path + (isCoffee(path) ? '.js' : '');
-const pathOf = (name: string): string => name.slice(ROOT.length).replace(/\.coffee\.js$/, COFFEE);
+const nameOf = (path: string): string => ROOT + path + (isCoffee(path) ? '.js' : isDart(path) ? '.d.ts' : '');
+const pathOf = (name: string): string => name.slice(ROOT.length).replace(/(?<=\.coffee)\.js$|(?<=\.dart)\.d\.ts$/, '');
 
 function put(name: string, text: string): void {
   if (files.get(name)?.text !== text) files.set(name, { text, version: (version += 1) });
@@ -59,6 +70,53 @@ function setCoffee(path: string, source: string): void {
 function showCursor(path: string, { js }: Cursor): void { putScript(nameOf(path), js); }
 function showScripts(): void {
   for (const [path, { shadow }] of coffees) if (shadow.js !== '') putScript(nameOf(path), shadow.js);
+  if (isDartNew) showDart();
+}
+
+/** Writes down again what the other languages can use of the scripts in Dart. */
+function showDart(): void {
+  isDartNew = false;
+  if (darts.size === 0 || library === null) return;
+  const others = [...files.keys()].filter((name) => name.startsWith(ROOT) && !isDart(pathOf(name)) && isScript(pathOf(name)));
+  const scripts = new DartScripts(new Map([...darts].map(([path, { source }]) => [path, source])), new Map(others.map((name) => [pathOf(name), { code: '', classes: classesIn(files.get(name)!.text) }])), library);
+  for (const [path, { source }] of darts) {
+    const { code, places } = declarationsOf(scripts, path);
+    darts.set(path, { source, places });
+    putScript(nameOf(path), code);
+  }
+}
+
+/** The classes that a script exports, by their names alone. */
+function classesIn(js: string): ForeignScript['classes'] {
+  const found: { name: string; exported: string; engine: string; isFromDart: boolean }[] = [];
+  const own = new Set<string>();
+  const add = (name: string, exported: string): void => void found.push({ name, exported, engine: 'Node2D', isFromDart: false });
+  for (const node of ts.createSourceFile('a.ts', js, ts.ScriptTarget.ES2022).statements) {
+    if (ts.isClassDeclaration(node)) {
+      const flags = ts.getCombinedModifierFlags(node);
+      const name = node.name?.text ?? 'default';
+      own.add(name);
+      if (flags & ts.ModifierFlags.Export) add(name, flags & ts.ModifierFlags.Default ? 'default' : name);
+    } else if (ts.isExportDeclaration(node) && node.exportClause !== undefined && ts.isNamedExports(node.exportClause)) {
+      for (const { name, propertyName } of node.exportClause.elements) if (own.has((propertyName ?? name).text)) add((propertyName ?? name).text, name.text);
+    } else if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) add(node.expression.text, 'default');
+  }
+  return found;
+}
+
+/** What scripts in Dart can use of these scripts, and of those that these need. */
+function describeForDart(paths: readonly string[]): Readonly<Record<string, ForeignScript>> {
+  showScripts();
+  const found: Record<string, ForeignScript> = {};
+  const queue = [...paths];
+  for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+    if (found[path] !== undefined || !files.has(nameOf(path)) || library === null) continue;
+    const program = serviceFor(path).getProgram()!;
+    const needs = new Set<string>();
+    found[path] = dartView({ program, file: program.getSourceFile(nameOf(path))!, pathOf: ({ fileName }) => (fileName.startsWith(ROOT) ? pathOf(fileName) : null), needs }, library);
+    queue.push(...needs);
+  }
+  return found;
 }
 
 const placeAt = (text: string, at: number): { line: number; column: number } => {
@@ -99,6 +157,7 @@ function resolve(text: string, from: string): ts.ResolvedModuleFull | undefined 
   for (const part of text.split('/')) part === '..' ? parts.pop() : part !== '.' && parts.push(part);
   const base = parts.join('/');
   if (base.startsWith('/incline/')) return { resolvedFileName: base.replace(/\.js$/, '.d.ts'), extension: ts.Extension.Dts };
+  if (isDart(base) && files.has(`${base}.d.ts`)) return { resolvedFileName: `${base}.d.ts`, extension: ts.Extension.Dts };
   for (const [ending, extension] of [['', null], ['.ts', ts.Extension.Ts], ['.js', ts.Extension.Js], ['.mjs', ts.Extension.Mjs], ['.coffee.js', ts.Extension.Js]] as const) {
     const name = ending === '' && base.endsWith(COFFEE) ? `${base}.js` : base + ending;
     if (files.has(name)) return { resolvedFileName: name, extension: extension ?? (name.endsWith('.ts') ? ts.Extension.Ts : name.endsWith('.json') ? ts.Extension.Json : name.endsWith('.mjs') ? ts.Extension.Mjs : ts.Extension.Js) };
@@ -376,6 +435,11 @@ function locate(path: string, at: number): { name: string; at: number; back: (st
   showScripts();
   const coffee = coffees.get(path);
   const head = headOf(nameOf(path));
+  const dart = darts.get(path);
+  if (dart !== undefined) {
+    const place = dart.places.find((each) => each.at <= at && at <= each.at + each.to - each.from);
+    return place === undefined ? null : { name: nameOf(path), at: head + place.from + at - place.at, back: (_, length) => ({ from: place.at, to: place.at + length }) };
+  }
   if (coffee === undefined) return { name: nameOf(path), at: at + head, back: (start, length) => ({ from: start - head, to: start - head + length }) };
   const inJs = toJs(coffee.shadow, at);
   return inJs === null ? null : { name: nameOf(path), at: inJs + head, back: (start, length) => toCoffee(coffee.shadow, start - head, length) ?? { from: at, to: at + 1 } };
@@ -396,9 +460,12 @@ function toFound(fileName: string, { start: place, length }: ts.TextSpan): Found
   if (!fileName.startsWith(ROOT)) return null;
   const path = pathOf(fileName);
   const coffee = coffees.get(path);
-  const range = coffee === undefined ? { from: start, to: start + length } : toCoffee(coffee.shadow, start, length);
+  const dart = darts.get(path);
+  const at = dart?.places.find(({ from, to }) => from <= start && start <= to)?.at;
+  if (dart !== undefined && at === undefined) return null;
+  const range = dart !== undefined ? { from: at!, to: at! + length } : coffee === undefined ? { from: start, to: start + length } : toCoffee(coffee.shadow, start, length);
   if (range === null) return null;
-  const text = coffee?.source ?? files.get(fileName)!.text.slice(head);
+  const text = dart?.source ?? coffee?.source ?? files.get(fileName)!.text.slice(head);
   const { line } = placeAt(text, range.from);
   return { path, ...range, line: line + 1, text: text.split('\n')[line]!.trim() };
 }
@@ -460,14 +527,26 @@ function format(path: string): TextEdit[] | null {
   return plainEdits(path, serviceFor(path).getFormattingEditsForDocument(nameOf(path), style));
 }
 
-function fixes(path: string, from: number, to: number, code: number): Fix[] {
+/** For scripts in Dart, which call Incline in the same way. */
+function texts({ code, at }: Asked['texts']['input'][0]): readonly Completion[] {
+  const path = 'scripts/dart-call.ts';
+  putScript(nameOf(path), code);
+  try {
+    return entriesAt(path, nameOf(path), at).list.filter(({ kind }) => kind === 'string');
+  } finally {
+    files.delete(nameOf(path));
+    version += 1;
+  }
+}
+
+function fixes(path: string, from: number, to: number, code: number | string): Fix[] {
   showScripts();
   const name = nameOf(path);
   const coffee = coffees.get(path);
   const text = coffee?.source ?? files.get(name)?.text.slice(headOf(name)) ?? '';
   const own = (corrections.get(path) ?? []).filter((each) => each.from === from && each.to === to && each.code === code && text.slice(each.edit.from, each.edit.to) === each.wrong).map(({ edit }): Fix => ({ title: titleOf(edit), edits: [edit] }));
   const range = coffee === undefined ? { from, to } : rangeInJs(coffee.shadow, { from, to });
-  if (range === null || code === 0) return own;
+  if (range === null || typeof code !== 'number' || code === 0) return own;
   const others = serviceFor(path).getCodeFixesAtPosition(name, range.from + headOf(name), range.to + headOf(name), [code], style, preferences)
     .filter(({ changes }) => changes.every(({ fileName }) => fileName === name))
     .flatMap(({ description, changes }): Fix[] => {
@@ -485,11 +564,14 @@ function update(changed: Readonly<Record<string, string | null>>): void {
     if (text === null) {
       files.delete(nameOf(path));
       coffees.delete(path);
+      darts.delete(path);
       version += 1;
     } else if (isCoffee(path)) setCoffee(path, text);
+    else if (isDart(path)) darts.set(path, { source: text, places: [] });
     else if (isScript(path)) putScript(nameOf(path), text);
     else put(nameOf(path), text);
   }
+  isDartNew ||= darts.size > 0;
 }
 
 export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input']) => Asked[K]['output'] } = {
@@ -503,7 +585,9 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
   },
   update: (changed) => { update(changed); return null; },
   /** Another project. */
-  clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); corrections.clear(); version += 1; return null; },
-  check, complete, details, api, fieldDocs, hover, definition, references, signature, outline, format, fixes,
+  clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); darts.clear(); corrections.clear(); version += 1; return null; },
+  startDart: (text) => { library = dartLibrary(text); isDartNew = true; return null; },
+  describeForDart,
+  check, complete, details, api, fieldDocs, texts, hover, definition, references, signature, outline, format, fixes,
   typeFile: (name) => files.get(`/${name}`)?.text ?? null,
 };

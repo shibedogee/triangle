@@ -29,11 +29,11 @@ describe('errors', () => {
   test('are none in code that is right', () => {
     answers.update({ 'scripts/helpers.js': 'export const help = 1;', 'scripts/other.js': 'export default 1;' });
     expect(problems(read('./every-syntax.coffee'))).toEqual([]);
-    for (const path of ['../../incline/samples/spawner.coffee', '../../../games/three-languages/scripts/drop.coffee']) expect(problems(read(path))).toEqual([]);
+    for (const path of ['../../incline/samples/spawner.coffee', '../../../games/four-languages/scripts/drop.coffee']) expect(problems(read(path))).toEqual([]);
     answers.update({ 'triangle-names.d.ts': read('../../incline/samples/names.d.ts') });
     expect(problems(read('../../incline/samples/start.coffee'))).toEqual([]);
-    answers.update({ 'scripts/turning.ts': read('../../../games/three-languages/scripts/turning.ts') });
-    expect(problems(read('../../../games/three-languages/scripts/fountain.coffee'))).toEqual([]);
+    answers.update({ 'scripts/turning.ts': read('../../../games/four-languages/scripts/turning.ts') });
+    expect(problems(read('../../../games/four-languages/scripts/fountain.coffee'))).toEqual([]);
   });
 
   test.each([
@@ -390,7 +390,7 @@ describe('formatting', () => {
   });
 
   test('leaves alone what is formatted, and code with a mistake', () => {
-    for (const code of [read('./every-syntax.coffee'), read('../../incline/samples/spawner.coffee'), read('../../../games/three-languages/scripts/drop.coffee'), read('../../../games/three-languages/scripts/fountain.coffee')]) expect(formatted(code)).toBe(code);
+    for (const code of [read('./every-syntax.coffee'), read('../../incline/samples/spawner.coffee'), read('../../../games/four-languages/scripts/drop.coffee'), read('../../../games/four-languages/scripts/fountain.coffee')]) expect(formatted(code)).toBe(code);
     answers.update({ [A]: 'a=(1\nb=2\n' });
     expect(answers.format(A)).toBeNull();
   });

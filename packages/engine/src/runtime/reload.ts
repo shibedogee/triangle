@@ -40,6 +40,22 @@ function renew(value: unknown, seen = new Set<object>()): unknown {
   return value;
 }
 
+function holdsNode(value: unknown, seen = new Set<object>()): boolean {
+  if (value instanceof SceneNode) return true;
+  if (typeof value !== 'object' || value === null || seen.has(value)) return false;
+  seen.add(value);
+  return (Array.isArray(value) || isPlain(value)) && Object.values(value).some((each) => holdsNode(each, seen));
+}
+
+/** Sets a field, unless it is of another type now. Fields in Dart say so. */
+function give(fields: Fields, key: string, value: unknown): void {
+  try {
+    fields[key] = value;
+  } catch {
+    // Its first value stays.
+  }
+}
+
 /** A node that nobody uses, to see which values the script starts with. */
 function pristine(node: SceneNode): Fields {
   try {
@@ -51,17 +67,21 @@ function pristine(node: SceneNode): Fields {
 
 /**
  * What the game has changed stays, and so does what the script has set in its hooks. What still has
- * its first value gets the one of the new code.
+ * its first value gets the one of the new code. Returns the fields that hold nodes, which come when all nodes are new.
  */
-function carryOver(old: SceneNode, fresh: SceneNode): void {
+function carryOver(old: SceneNode, fresh: SceneNode): Fields {
   const before = pristine(old);
   const to = fresh as unknown as Fields;
+  const withNodes: Fields = {};
   for (const [key, value] of Object.entries(old)) {
     if (KEPT.has(key)) continue;
     const isKnown = key in to;
     if (key in before && (!isKnown || Object.is(value, before[key]))) continue;
-    if (!isKnown || isData(value)) to[key] = value;
+    if (isKnown && !isData(value)) continue;
+    if (holdsNode(value)) withNodes[key] = value;
+    else give(to, key, value);
   }
+  return withNodes;
 }
 
 /**
@@ -86,8 +106,7 @@ export function replaceScripts(
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`${script} failed while "${name}" was made again: ${reason}`, { cause: error });
     }
-    carryOver(node, fresh);
-    return [{ state, fresh }];
+    return [{ state, fresh, withNodes: carryOver(node, fresh) }];
   });
   for (const { state, fresh } of made) {
     // The new code starts again what it needs, so two of each would play or listen.
@@ -97,8 +116,9 @@ export function replaceScripts(
     if (state.body !== null) (state.body as { owner: Node2D }).owner = fresh as Node2D;
   }
   // Now that all new ones are there, those that held an old one get the new one.
+  for (const { fresh, withNodes } of made) for (const [key, value] of Object.entries(withNodes)) give(fresh as unknown as Fields, key, renew(value));
   for (const { node } of states) {
     const fields = node as unknown as Fields;
-    for (const key of Object.keys(node)) if (!KEPT.has(key)) fields[key] = renew(fields[key]);
+    for (const key of Object.keys(node)) if (!KEPT.has(key)) give(fields, key, renew(fields[key]));
   }
 }

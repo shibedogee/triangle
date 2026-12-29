@@ -83,22 +83,26 @@ describe('scripts', () => {
     'scripts/wheel.ts': "import { Turning } from './turning.ts';\nexport default class Wheel extends Turning {}\n",
     'scripts/lamp.js': 'import { Turning } from "./turning";\nexport default class Lamp extends Turning {}\n',
     'scripts/fountain.coffee': "import { Turning } from './turning.ts'\nexport default class Fountain extends Turning\n",
+    'scripts/moons.dart': "import 'dart:math';\nimport 'turning.ts' as base;\nclass Moons extends base.Turning {}\n",
     'scripts/coin.ts': "export default class Coin extends Node2D {\n  onReady() { Audio.play('coin.wav'); }\n}\n",
     'sounds/coin.wav': 'sound',
   };
 
   test('are found and changed where they import each other', async () => {
     const { project, stored } = await open(SCRIPTS);
-    expect(project.usersOf('scripts/turning.ts')).toEqual(['scripts/fountain.coffee', 'scripts/lamp.js', 'scripts/wheel.ts']);
+    expect(project.usersOf('scripts/turning.ts')).toEqual(['scripts/fountain.coffee', 'scripts/lamp.js', 'scripts/moons.dart', 'scripts/wheel.ts']);
     // One of them is open, with a change that isn't saved yet.
     const wheel = project.textDoc('scripts/wheel.ts');
     wheel.value.value += '// typed\n';
     const { changed, named } = await project.rename('scripts/turning.ts', 'scripts/base/spinning.ts');
-    expect([changed, named]).toEqual([['scripts/fountain.coffee', 'scripts/lamp.js', 'scripts/wheel.ts'], []]);
+    expect([changed, named]).toEqual([['scripts/fountain.coffee', 'scripts/lamp.js', 'scripts/moons.dart', 'scripts/wheel.ts'], []]);
     expect(stored('scripts/lamp.js')).toContain('from "./base/spinning";');
     expect(stored('scripts/fountain.coffee')).toContain("from './base/spinning.ts'\n");
     expect(stored('scripts/wheel.ts')).toBe("import { Turning } from './base/spinning.ts';\nexport default class Wheel extends Turning {}\n");
     expect([wheel.value.value, wheel.dirty.value]).toEqual([`${stored('scripts/wheel.ts')}// typed\n`, true]);
+    expect(stored('scripts/moons.dart')).toMatch(/^import 'dart:math';\nimport 'base\/spinning\.ts' as base;\n/);
+    await project.rename('scripts/moons.dart', 'moons.dart');
+    expect(stored('moons.dart')).toContain("import 'scripts/base/spinning.ts' as base;");
     await project.rename('scripts/lamp.js', 'lamp.js');
     expect(stored('lamp.js')).toContain('from "./scripts/base/spinning";');
   });

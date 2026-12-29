@@ -10,16 +10,17 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, pixel art that is drawn on whole pixels and scaled by whole numbers, cameras that draw on textures, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
-| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
+| `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript, CoffeeScript and Dart of a game, with esbuild and the compilers of CoffeeScript and Dart. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
 | `packages/export` | Exports a game as a folder, a zip or one HTML file: `npm run export -- <project folder> --out <path>`. Checks all files first. |
 | `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
-| `games/three-languages` | A small example with one script in each language, which import each other. |
+| `games/four-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
 | `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
-| `packages/incline` | The script API. `types` describes all of it, and `npm run typecheck` compares that with the engine. Its README has the differences between TypeScript, JavaScript and CoffeeScript. |
+| `packages/dart` | Dart 3.14.5: gets the development compiler and the language server from Dart, and has the compiler for exports, which is committed. |
+| `packages/incline` | The script API. `types` describes all of it, and `npm run typecheck` compares that with the engine. `dart` is the same for Dart, generated. Its README has the differences between the four languages. |
 
 Triangle is under MIT-0 (`LICENSE`).
 
@@ -80,7 +81,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14.
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
-- Script: completion, help, errors, outline, formatting and exposed fields, in all three languages. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
+- Script: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Dart has its own compiler and language server (`tests/dart.spec.ts`), which only projects with Dart load. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
   JavaScript and CoffeeScript get warnings for what looks wrong, and errors only for what certainly fails (`src/scripts/marks.ts`).
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
@@ -123,6 +124,11 @@ There too, polygons were fitted to the ball and the metal tiles of "Lights", and
 In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
 "Super ultrawide" and "Tablet". Only the editor's own shapes were tried, no real ultrawide screen and no phone.
 
+In Firefox 146.0.1 the "Four languages" template played on WebGPU and WebGL2. Its script in Dart got a mistake, which was put
+right with the click that the editor offers, and a name was completed. The check of the Export sheet built it for the web.
+Opening another sheet or playing right after a project opened could freeze the page there on WebGPU. In 18 tries since the
+fix (`webGpuBackend.ts`) it no longer did. That was with a software driver, not on a real graphics card.
+
 Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platformer_example" of LDtk's samples, were
 dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
 The "Menu" template was played there too: its slider, its button into the game, and the one back.
@@ -151,7 +157,7 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
   Chrome and Firefox by loading, leaving and closing the page right after a change.
 
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
-needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
+needed, since every new script can be in any of the four. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
 shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
@@ -165,11 +171,11 @@ The copy to try is private. To make it anew, run
 pages need: a description, and saving files through the viewer. The page has to declare `downloads`.
 
 "Pathfinding" has a hero who walks to the click, a crowd of chicks that shares one map of ways to him, a guard who
-wanders about until he sees the hero, and a gate that opens a shorter way. Its scripts are in all three languages. Its
+wanders about until he sees the hero, and a gate that opens a shorter way. Its scripts are in TypeScript, JavaScript and CoffeeScript. Its
 baked mesh is in `src/project/pathfinding/baked.json`; after a change of its walls, `BAKE=1 npx vitest run packages/editor/test/pathfinding.test.ts` writes it again.
 
 In "Rhythm", Pip sings along to his radio. Its song, its pictures and its notes are made by `src/project/rhythm`. The notes are
-in `songs/pip-on-the-wire.json`, and can be changed by hand. Its scripts are in all three languages. The timing test is a scene of its own, which
+in `songs/pip-on-the-wire.json`, and can be changed by hand. Its scripts are in TypeScript, JavaScript and CoffeeScript. The timing test is a scene of its own, which
 "New timing test" in the File menu adds to any project.
 
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
@@ -184,6 +190,17 @@ What the editor builds on:
   running game. In the editor, `incline` is a module that hands on the engine of the page.
 - `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
   browser too, which the Export sheet does.
+
+Speed of Dart: 5,000 nodes whose script moves and turns them took 4.4 ms per frame in Node, and 2 to 3.7 ms in JavaScript.
+
+Known gaps of Dart:
+
+- The first project with Dart needs the internet once, for 40 MB from Dart's server. Later it works without.
+- One script in Dart with an error stops the build of all scripts, so the game goes on with what was built before.
+- Other languages don't see functions, values, classes that aren't nodes, and named parameters of scripts in Dart.
+- A class in Dart can't extend one in JavaScript, TypeScript or CoffeeScript that itself extends one in Dart.
+- What the script editor marks for misspelled names of nodes, actions and files (`marks.ts`) isn't there for Dart, whose server doesn't know them.
+- Never tried: Safari, and the copy of the editor on claude.ai.
 
 Known gaps of the Projects page:
 

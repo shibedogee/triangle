@@ -1,4 +1,4 @@
-/** Turns a node. Scripts of all three languages extend it. */
+/** Turns a node. Scripts in all four languages extend it. */
 export class Turning extends Node2D {
   /** Turns in a second. */
   turns = 0.1;

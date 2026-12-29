@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "name": "Three languages",
+  "name": "Four languages",
   "startScene": "scenes/main.scene",
   "display": { "width": 960, "height": 540, "background": "#1B2036" },
   "audio": { "clips": { "sounds/ping.wav": {} } }

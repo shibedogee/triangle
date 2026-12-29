@@ -36,7 +36,7 @@ export interface GameFiles {
   readonly problems: readonly Problem[];
 }
 
-export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline'> {
+export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart'> {
   readonly source: FileSource;
   readonly projectFile: string;
   /** Leaves out files that nothing names. A name that a script puts together isn't found. */

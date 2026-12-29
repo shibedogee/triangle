@@ -10,6 +10,8 @@ export { zip } from './zip.ts';
 
 export interface ExportOptions {
   readonly esbuild: BuildOptions['esbuild'];
+  /** Dart's compiler, which is only asked for if the game has a script in Dart. */
+  readonly dart?: BuildOptions['dart'];
   /** The project folder. */
   readonly source: FileSource;
   /** The built engine: `dist` of this package. */
@@ -64,11 +66,15 @@ export class ExportError extends Error {
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const quote = (value: string): string => JSON.stringify(value);
 
+/** Like those of `noticesOf`. */
+const dartNotice = (license: string): string => `\n${'-'.repeat(80)}\n\nDart\n\n${license.trim()}\n`;
+
 export async function exportGame(options: ExportOptions): Promise<ExportedGame> {
   const { esbuild, source, engine, shape = 'folder', debug = false, renderer } = options;
   const { projectFile = 'project.triangle', minify = !debug, sourceMap = debug } = options;
   const game = await readGame({
     ...{ esbuild, source, projectFile, minify },
+    ...(options.dart !== undefined && { dart: options.dart }),
     incline: './engine/incline.js',
     // One file can't have a map beside it.
     sourceMap: sourceMap ? (shape === 'html' ? 'inline' : 'separate') : 'none',
@@ -88,8 +94,11 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   if (options.icon !== undefined && icon === undefined) {
     throw new LoadError(options.icon, `The icon ${options.icon} is not in the project`, { isMissing: true });
   }
-  const notices = await engine.read('THIRD-PARTY-NOTICES.txt');
-  if (notices === null) throw new Error('The engine is not built. Run "npm run engine" first');
+  const engineNotices = await engine.read('THIRD-PARTY-NOTICES.txt');
+  if (engineNotices === null) throw new Error('The engine is not built. Run "npm run engine" first');
+  // Scripts in Dart bring some of Dart's own code along.
+  const hasDart = scripts.files.some((path) => path.endsWith('.dart'));
+  const notices = hasDart ? encode(`${new TextDecoder().decode(engineNotices).trimEnd()}\n${dartNotice((await options.dart!()).license)}`) : engineNotices;
   const settings = [
     ...(renderer === undefined ? [] : [`renderer: ${quote(renderer)}`]),
     ...(debug ? ['debug: true'] : []),

@@ -4,7 +4,7 @@ Incline is everything of the engine that game scripts can reach. The engine has 
 `types/` describes it, one file per area, with a comment on every call. The script editor can use
 these files for completion and errors.
 
-Scripts have all of it without importing it, in TypeScript, JavaScript and CoffeeScript:
+Scripts have all of it without importing it, in TypeScript, JavaScript, CoffeeScript and [Dart](#dart):
 
     export default class Coin extends Node2D {
       onReady() { Audio.play('coin.wav'); }
@@ -15,7 +15,7 @@ engine", and its completion offers them all. [Names without an import](#names-wi
 
 `npm run typecheck` compares these files with the engine, in both directions: a call that only one
 of them has, or that takes something else, is an error. After a change of `types`, `npm run names -w incline`
-writes `names.md` again. The samples are checked by `packages/editor/test/shipped.test.ts`.
+writes `names.md` again, and `npm run dart -w incline` the version for Dart, `dart/lib/incline.dart`. The samples are checked by `packages/editor/test/shipped.test.ts`.
 
 ## Areas
 
@@ -52,7 +52,7 @@ writes `names.md` again. The samples are checked by `packages/editor/test/shippe
 
 Lights use the normal map of a sprite (`Sprite.normalMap`), and `Light.height` says how far the light is
 in front of it. In a normal map red is right, green is up and blue is ahead, as in Godot and Unity. A
-script changes both in the same way in all three languages:
+script changes both in the same way in all four languages:
 
     lamp.light.height = 0.5
     this.sprite.normalMap = Assets.texture('sprites/wall_n.png')
@@ -60,14 +60,15 @@ script changes both in the same way in all three languages:
 A light whose `kind` is `directional` is like the sun or the moon. It shines on the whole scene, wherever
 its node is, in the direction of the node's right side, so a script turns the node to turn the light. It
 has no `radius`. Its `height` says how steep it comes in: 0 is from the side, 1 is at 45 degrees. With
-`shadows`, whatever has an occluder casts one without end. This too is the same in all three languages:
+`shadows`, whatever has an occluder casts one without end. This too is the same in all languages, but that Dart has
+no quotes around the names of a fixed list: `this.sun.light.kind = .directional`.
 
     this.sun.light.kind = 'directional'
     this.sun.rotation += Time.delta * 0.1
 
 An occluder needs nothing but itself: `"occluder": {}` casts a shadow of the node's body and its solid tiles, or
 else of its sprite. `points` gives it another outline. Light that starts inside of an outline lights all of it and
-ends there, so a lamp in a room or in a lantern stays in it. This is the same in all three languages.
+ends there, so a lamp in a room or in a lantern stays in it. This is the same in all languages.
 
 Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
 shader of the project changes only the colors: light falls as if the shader wasn't there.
@@ -80,7 +81,7 @@ Scripts choose it with the tileset. Text and shapes have no normal maps, so ligh
 Particles with `"gpu": true` in their scene or prefab file, or "On the graphics card" in the editor, are
 moved by the graphics card, with WebGPU as well as with WebGL2. The game itself then only spends time on
 new ones, so an emitter can have up to 1,000,000 at a time, instead of 100,000. They look the same, and
-scripts use them in the same way in all three languages. How fast it is depends on the graphics card of
+scripts use them in the same way in all languages. How fast it is depends on the graphics card of
 the player. A script that changes `acceleration` makes the game write all living particles again, so it is
 better changed now and then than in each frame. A script can read how many there are, but not where they are:
 
@@ -89,13 +90,13 @@ better changed now and then than in each frame. A script can read how many there
 
 A `path` is a line through points, straight or curved, and a `follower` takes its node along one. Nodes
 with a kinematic body push and carry others on the way, as a lift does. A script asks a path for places
-in the world, or drives a follower itself. The calls are the same in all three languages:
+in the world, or drives a follower itself. The calls are the same in all languages:
 
     this.follower.speed = 0
     this.follower.progress = 0.5
     const next = track.path.pointAt(track.path.nearest(x, y) + 1)
 
-CoffeeScript only leaves out `const` and writes `this.` as `@`, as everywhere. A point is `[x, y]` for a corner, or `{ at, in, out }` with handles for a curve.
+CoffeeScript only leaves out `const` and writes `this.` as `@`, as everywhere. Dart writes `final` in place of `const`. A point is `[x, y]` for a corner, or `{ at, in, out }` with handles for a curve.
 
 A `timeline` plays animations that change properties of its node and of others with keys at certain times,
 such as a door that opens. (An `animator` shows the pictures of a sprite one after the other.) The
@@ -104,6 +105,8 @@ Timeline panel of the editor makes them, and scripts play them:
     await this.timeline.play('open')
     this.timeline.play('hit', { next: 'idle' })
     this.timeline.onEvent((event, animation) => …)
+
+Dart has the settings without braces, `timeline.play('hit', next: 'idle')`, and functions as `(event, animation) { … }`.
 
 - A track names a property as a script writes it after the node: `position`, `scale.x`, `sprite.tint`,
   `follower.progress`, or a field of the script such as `health`. `node` names another node, by its name
@@ -135,12 +138,17 @@ A script can also make animations. This is where the languages look different:
         keys: [{ time: 0, value: 1 }, { time: 0.5, value: 0, ease: 'quadIn' }]
       ]
 
-TypeScript finds a wrong `ease` or a missing `time` while you type. In JavaScript and CoffeeScript `define`
-throws an error that names the key. In all three, a misspelled property shows up in the console when the
+    // Dart
+    timeline.define('fade', tracks: [
+      TimelineTrack(property: 'opacity', keys: [TimelineKey(time: 0, value: 1), TimelineKey(time: 0.5, value: 0, ease: .quadIn)]),
+    ]);
+
+TypeScript and Dart find a wrong `ease` or a missing `time` while you type. In JavaScript and CoffeeScript `define`
+throws an error that names the key. In all of them, a misspelled property shows up in the console when the
 animation is played.
 
 A node can have values of its own in its scene or prefab file, called `properties`. The inspector shows
-them as "Values", and scripts read and change them. They are the same in all three languages:
+them as "Values", and scripts read and change them. They are the same in all languages, and a map in Dart:
 
     // TypeScript and JavaScript
     const { speed = 2, loot } = this.properties;
@@ -150,9 +158,14 @@ them as "Values", and scripts read and change them. They are the same in all thr
     { speed = 2, loot } = @properties
     other.properties.isOpen = true
 
-`exposed` fields are for what a script needs, with a kind and a range, and TypeScript knows their types.
+    // Dart
+    final double speed = properties['speed'] ?? 2;
+    final String? loot = properties['loot'];
+    other.properties['isOpen'] = true;
+
+`exposed` fields are for what a script needs, with a kind and a range, and TypeScript and Dart know their types.
 `properties` are for what a level says about its nodes, whatever script they have. TypeScript takes them
-as `any`, so none of the three languages finds a misspelled name there: it is `undefined`.
+as `any` and Dart as `dynamic`, so no language finds a misspelled name there: it is `undefined`, and `null` in Dart.
 
 ### Finding a way
 
@@ -205,9 +218,19 @@ A crowd that follows this node, in each language:
       node.agent.follow @routes for node in @scene.findAll tag: 'enemy'
       @every 0.25, => @routes.goals = [@position]
 
-The calls and what they do are the same in all three. Only TypeScript asks for `!` after `find`, which could return null, and has
+    // Dart
+    late final RouteMap routes;
+
+    @override
+    void onReady() {
+      routes = scene.find<Node2D>('Ground')!.navmesh.routesTo(0, 0);
+      for (final node in scene.findAll<Node2D>(tag: 'enemy')) node.agent.follow(routes);
+      every(0.25, () => routes.goals = [position]);
+    }
+
+The calls and what they do are the same in all languages. Only TypeScript and Dart ask for `!` after `find`, which could return null, and have
 the types `NavMap`, `NavMesh`, `NavGrid`, `NavPoints` and `RouteMap` for fields and parameters. They are types and not classes, so
-none of the languages can write `new NavGrid()`. Names of points can be words or numbers in all three, and `1` and `'1'` are different points.
+none of the languages can write `new NavGrid()`. Names of points can be words or numbers in all of them, and `1` and `'1'` are different points.
 
 Good to know:
 
@@ -260,7 +283,7 @@ A character is a node with a node for each part. An arm is below the body, a han
 each turns around its own place, which is its joint. `drawsAsOne` on the character keeps its parts together
 when they are drawn: it is sorted among the others as one, by its `z` or its height, and the `z` of its
 parts only counts among them. In the editor, the Bones tool makes one: it attaches pictures to each other,
-moves their joints and poses them. A script turns a part like any node. TypeScript wants to be told with
+moves their joints and poses them. A script turns a part like any node. TypeScript and Dart want to be told with
 `!` that the part is there:
 
     // TypeScript
@@ -269,11 +292,13 @@ moves their joints and poses them. A script turns a part like any node. TypeScri
     this.find('Body/Arm').rotation = 0.5;
     # CoffeeScript
     @find('Body/Arm').rotation = 0.5
+    // Dart, where only `find<Node2D>` has the parts of a node, such as its `body`
+    find('Body/Arm')!.rotation = 0.5;
 
 For a character that goes limp, give its parts bodies whose `enabled` is false, and hold them together with
 `Physics.join`. A body that is out of the world is carried along by the node above it, so animations
 play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
-same in all three languages.
+same in all languages.
 
 ### Games to a rhythm
 
@@ -329,7 +354,35 @@ the sound and not the frames, so notes that are placed by them stay with the mus
         @rotation = if beat % 2 is 0 then 0.1 else -0.1
         @tween this, { rotation: 0 }, { duration: 0.2 }
 
-The calls are the same in all three languages. Only TypeScript has types to write.
+    // Dart
+    class Stage extends Node2D {
+      late final Song song;
+
+      @override
+      void onReady() {
+        song = own(Audio.playSynced(['band.ogg', SyncedTrackDef(clip: 'voice.ogg', name: 'voice')], delay: 2));
+        own(song.onBeat(nod));
+        song.playAt(song.beatToTime(16), 'cheer.wav');
+      }
+
+      @override
+      void onUpdate(double dt) {
+        find<Node2D>('Note')!.position.y = (song.beatToTime(8) - song.time) * 10;
+        for (final press in Input.events('left', 'right')) {
+          if (!press.down) continue;
+          final late = song.timeOf(press) - song.beatToTime(8);
+          song.track('voice').muted = late.abs() > 0.1;
+          Debug.log('${(late * 1000).round()} ms');
+        }
+      }
+
+      void nod(double beat) {
+        rotation = beat % 2 == 0 ? 0.1 : -0.1;
+        tween(this, {'rotation': 0}, duration: 0.2);
+      }
+    }
+
+The calls are the same in all languages. Only TypeScript and Dart have types to write.
 
 - **Tempo.** The Audio sheet has the beats per minute of a clip, the first beat, and where the tempo changes. The song takes
   them from its first clip that has some, or from `tempo` in the options. Beats and bars count from 0, and below 0 before
@@ -393,9 +446,20 @@ A script extends the class of its node, and has its properties as its own. `onCl
         @scene.find('Percent').text = "#{Math.round @value * 100} %"
     @scene.find('Start').clicked.on -> Scenes.load 'scenes/level_01.scene'
 
-What is different: only TypeScript can be told with `<Label>` what `find` returns, and it wants a `!` for
-"it is there". In the editor `<Label>` can be left out, because the editor knows the elements of the
-project's scenes by name, and completes `text` and `clicked` in all three languages. It knows nodes with a script in
+    // Dart
+    class Volume extends Slider {
+      @override
+      void onChange() {
+        Audio.master.volume = value;
+        scene.find<Label>('Percent')!.text = '${(value * 100).round()} %';
+      }
+    }
+    scene.find<Button>('Start')!.clicked.on((_) => Scenes.load('scenes/level_01.scene'));
+
+What is different: TypeScript and Dart can be told with `<Label>` what `find` returns, and want a `!` for
+"it is there". In TypeScript in the editor `<Label>` can be left out, because the editor knows the elements of the
+project's scenes by name, and completes `text` and `clicked` there, in JavaScript and in CoffeeScript. In Dart, `find` without it
+returns what every node has. It knows nodes with a script in
 the same way, so `find('Player')` has the fields and methods of `scripts/player.js`. For an element that a
 script has made, JavaScript and CoffeeScript can say it in a comment, but don't have to:
 
@@ -408,7 +472,8 @@ script has made, JavaScript and CoffeeScript can say it in a comment, but don't 
     score = @scene.find 'Score'
 
 - `new Button()` makes one, and `add` puts it in the scene: `this.add(new Label('Score')).text = '0'`.
-- Settings can be fields of the class, in all three languages: `text = 'Start'`, or `text: 'Start'` in CoffeeScript.
+- Settings can be fields of the class: `text = 'Start'`, or `text: 'Start'` in CoffeeScript. In Dart they are set in the
+  constructor: `Start() { text = 'Start'; }`.
   What the scene says replaces them.
 - `position`, `sprite`, `body` and the other parts are for the world. An element has `x`, `y`, `width` and
   `height` in pixels, and of the parts only a `timeline`.
@@ -423,19 +488,19 @@ In scene and prefab files, `type` says what a node is, and the settings have the
 ## Names without an import
 
 The build gives a script what it uses of Incline, as if the script had imported it. So these names aren't on
-`window`, and nothing changes for the page around the game. The rules are the same in all three languages:
+`window`, and nothing changes for the page around the game. The rules are the same in all languages:
 
 - What a script makes or imports itself wins: a class called `Label`, a parameter called `Input`, or
   `import { Audio } from './audio.js'`.
 - `Audio` and `Navigation` are names of the browser, too. Scripts get those of Incline, and `window.Audio` is the
-  browser's. A library that is copied into the project and uses the browser's `Audio` needs that change, or can be
+  browser's (in Dart that of `package:web`, which scripts don't have). A library that is copied into the project and uses the browser's `Audio` needs that change, or can be
   imported from an `https://` address, where nothing is added.
 - Other scripts of the project and modules from an `https://` address are imported by hand, as always.
-- `import { Node2D } from 'incline'` still works, but isn't needed. The console then says once for each script:
+- `import { Node2D } from 'incline'` still works, but isn't needed. In Dart that is `import 'package:incline/incline.dart';`. The console then says once for each script:
   "Engine classes are already imported, so this is ignored." It is no error and no warning.
 - An import that gives a new name does have a use, so nothing is said about it: `import { Audio as Sound } from
-  'incline'`, or `import * as incline from 'incline'`.
-- Types such as `RouteMap` are there as well: in TypeScript, and in the comments of the other two languages.
+  'incline'`, or `import * as incline from 'incline'`. In Dart, `as`, `show` and `hide` do that.
+- Types such as `RouteMap` are there as well: in TypeScript and Dart, and in the comments of the other two languages.
 
 Programs outside of Triangle, such as `tsc` or another code editor, don't know about this. For them, scripts can go on
 importing Incline.
@@ -461,9 +526,16 @@ that the inspector shows, it is the tooltip there, unless the field has a `toolt
     ###
     hurt: (amount) -> @health -= amount
 
+    // Dart
+    /// Speed in meters per second.
+    @expose double speed = 5;
+
+    /** Hurts the player by [amount]. */
+    void hurt(int amount) => health -= amount;
+
 The differences are only in how a comment is written. CoffeeScript has `#**` for a line, also for several below each
-other, and `###**` to `###` for longer texts. Its usual `###*` means the same. Tags such as `@param` work in all
-three languages. In JavaScript and CoffeeScript, `@param` and `@type` also say what something is, which TypeScript writes in
+other, and `###**` to `###` for longer texts. Its usual `###*` means the same. Dart has `///` for a line, and `/**` to `*/` as well. Tags such as
+`@param` work in all but Dart, where `[amount]` in the text leads to what has that name. In JavaScript and CoffeeScript, `@param` and `@type` also say what something is, which TypeScript writes in
 the code. The comments never change how a script runs.
 
 ## What the script editor marks
@@ -472,7 +544,7 @@ A red mark is an error: the script can't run, or stops there. A yellow one is a 
 what it should. Where a name was only misspelled, both name the one that was probably meant, and one click on
 "Change to …" puts it in, in the list of problems or at the mark.
 
-| | TypeScript | JavaScript and CoffeeScript |
+| | TypeScript and Dart | JavaScript and CoffeeScript |
 |---|---|---|
 | Broken grammar, calling something that isn't there, `Rando.pick(…)` | error | error |
 | A name that isn't there, such as `Input.down('jmp')` or `this.sprite.blend = 'ad'` | error | warning |
@@ -484,7 +556,7 @@ what it should. Where a name was only misspelled, both name the one that was pro
 | What JavaScript does without harm: `Input.down('right') - Input.down('left')`, `label.text = 5`, a list with different things in it, a node that gets a field of its own | error | no mark |
 
 Names of actions, layers, blend modes and the like can also come from somewhere else in the script. The editor follows
-variables, fields, lists, objects, loops and functions to the names in them, in all three languages. So these have no
+variables, fields, lists, objects, loops and functions to the names in them, in all but Dart. So these have no
 mark, and with `'rigth'` in place of `'right'` they do:
 
     // TypeScript and JavaScript
@@ -499,7 +571,10 @@ What is different: in TypeScript, a type that is written, as in `key: string`, c
 `Input.down(this.key)` is an error there. Write no type, or `key: ButtonName`. In the other two languages a type in a
 comment is only for the editor, so a mistake in it is a warning.
 
-The marks never stop the game from starting. Only a script with broken grammar can't be built.
+Dart has errors of its own, from its own compiler. Names that stand in quotes, such as those of actions, nodes and layers, are any text
+for it, so it has no mark for `Input.down('rigth')`. Names of a fixed list have no quotes, and are checked: `sprite.blend = .add`.
+
+The marks never stop the game from starting. Only a script with broken grammar can't be built, and one in Dart with any error.
 
 ## The shape of the picture
 
@@ -533,7 +608,18 @@ hold on to the edges by themselves. A script that counts on the size asks for it
       fit: ->
         @width = Display.width / 2
 
-The calls are the same in all three. CoffeeScript needs the fat arrow `=>`, or the listener doesn't know
+    // Dart
+    class Side extends Panel {
+      @override
+      void onReady() {
+        own(Display.onResize(fit));
+        fit();
+      }
+
+      void fit() => width = Display.width / 2;
+    }
+
+The calls are the same in all languages. CoffeeScript needs the fat arrow `=>`, or the listener doesn't know
 `@fit`. In TypeScript `override` can stand before `onReady`. Scripts can't change the project's settings.
 
 ### Pixel art
@@ -607,7 +693,14 @@ A script can make one without a scene file, and draw it when it wants to:
     @sprite.texture = camera.texture
     camera.refreshTexture()
 
-The calls are the same in all three languages. In TypeScript, `find` can be null, so it needs a `!` behind it. The script
+    // Dart
+    final camera = scene.find<Node2D>('Eye')!.camera;
+    camera.texture = Graphics.createCameraTexture(160, 90);
+    camera.textureFps = 0;
+    sprite.texture = camera.texture!;
+    camera.refreshTexture();
+
+The calls are the same in all languages. In TypeScript and Dart, `find` can be null, so it needs a `!` behind it. The script
 editor offers the names of the textures in the scenes.
 
 ## Rules that hold everywhere
@@ -626,13 +719,13 @@ editor offers the names of the textures in the scenes.
 - Incline is there without an import. Scripts can import other scripts of the project, its `.json` files, and modules
   from an `https://` address. They can't import npm packages by name.
 
-## The three languages
+## The four languages
 
-A game can mix TypeScript (`.ts`), JavaScript (`.js`) and CoffeeScript (`.coffee`), and a script can
+A game can mix TypeScript (`.ts`), JavaScript (`.js`), CoffeeScript (`.coffee`) and Dart (`.dart`), and a script can
 import or extend one in another language. All of them run as JavaScript, with the
-same calls. `games/three-languages` is a small game with a script in each.
+same calls. `games/four-languages` is a small game with a script in each.
 
-What is different:
+Dart is the one that differs most, so it has [a part of its own](#dart). What is different between the other three:
 
 | | TypeScript | JavaScript | CoffeeScript |
 |---|---|---|---|
@@ -647,18 +740,18 @@ What is different:
 | Comments that describe what is below them | `/** … */` | the same | `#** …`, `###** … ###` or `###* … ###` |
 | `await this.wait(1)` | in a method marked `async` | the same | In any method: `await @wait 1` |
 
-The same in all three, though it may look otherwise:
+The same in these three, though it may look otherwise:
 
 - All names of Incline are there without an import.
 - Messages with `Host`: what is sent goes through JSON in each of them, so a `Vec2` or a `Date` arrives as a
   plain object or a text. In CoffeeScript: `@own Host.on 'kick', ({x, y}) => @body.applyImpulse x, y`.
 - Each node has its own lists and objects, also those that a CoffeeScript class body makes with
   `items: []`. CoffeeScript alone would share them between all nodes, so the engine copies them.
-- `import Enemy from './enemy'` finds the file with any of the three endings.
+- `import Enemy from './enemy'` finds the file with any of the four endings.
 - The inspector goes by the first value of a field and by `type` in its settings, not by a type that
   is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
   `@expose({ type: 'node' })`.
-- Building a game doesn't stop at type errors. The script editor finds them, in all three languages. In JavaScript and
+- Building a game doesn't stop at type errors. The script editor finds them. In JavaScript and
   CoffeeScript it is less strict. See "What the script editor marks".
 - The parameters of hooks need no types: the script editor knows that the `dt` of `onUpdate` is a number.
 
@@ -677,8 +770,8 @@ Good to know for CoffeeScript:
       hurt: (amount) -> @health -= amount
 
 - Write a space after `<`. CoffeeScript reads `a <b` as the start of an HTML tag (JSX), which scripts can't have in
-  any of the three languages. The script editor and the build say so.
-- The script editor does the same for all three languages: colors, also for the names of Incline, completion, help, errors, fixes,
+  any language. The script editor and the build say so.
+- The script editor does the same for all languages: colors, also for the names of Incline, completion, help, errors, fixes,
   renaming, finding uses and formatting. A script in CoffeeScript can only be formatted when it has no mistake in its
   grammar, because spaces mean something there. `tsc` can't read CoffeeScript, so outside the editor nothing checks it.
 
@@ -695,6 +788,63 @@ The same three lines in each language:
       @exposed: { worth: { min: 1 } }
       worth: 1
       onReady: -> @body.onContact => Events.emit 'coin', @worth
+
+    // Dart
+    class Coin extends Node2D {
+      @Expose(min: 1) int worth = 1;
+      @override
+      void onReady() => body.onContact((other, contact) => Events.emit('coin', worth));
+    }
+
+### Dart
+
+Dart is checked and built by its own compiler, which only projects with a script in Dart load. The first of them downloads 40 MB from Dart's
+server, once. If that fails, "Try again" is in the message and in the Script sheet.
+
+What is different from TypeScript:
+
+| | TypeScript | Dart |
+|---|---|---|
+| The class of the script | `export default class Coin extends Node2D` | The first class for a node in the file that isn't `abstract` and whose name doesn't begin with `_`. There is no `export`. |
+| Hooks | `onReady()`, or `override onReady()` | `@override void onReady()` |
+| Fields for the inspector | `@expose speed = 5`, `@expose({ min: 0, max: 9 }) speed = 5` | `@expose double speed = 5;`, `@Expose(min: 0, max: 9) double speed = 5;` |
+| A list to choose from | `@expose({ choices: ['calm', 'wild'] }) mood = 'calm'` | `enum Mood { calm, wild }` and `@expose Mood mood = .calm;` |
+| A node or file that is chosen in the inspector | `@expose({ type: 'node' }) target: Node2D \| null = null` | `@Expose(type: .node) String? target;`, and then `find(target!)` |
+| Changing what every node has in the class | `visible = false` | In the constructor: `Coin() { visible = false; }`. A field of that name is an error. |
+| Settings of a call | `Scenes.load('a.scene', { data: 1 })` | `Scenes.load('a.scene', data: 1)` |
+| Names of a fixed list | `sprite.blend = 'add'`, `{ ease: 'backOut' }` | `sprite.blend = .add`, `ease: .backOut` |
+| Points | `[1, 2]` or `{ x: 1, y: 2 }` | `Vec2(1, 2)`, or `(1, 2)` for a size, a range and the like. `+`, `-` and `*` work with `Vec2`. |
+| `Math.sin(x)`, `Math.PI` | the same | `sin(x)`, `pi`, without an import |
+| What is remembered between scenes | `Game.state.coins += 1` | `Game.state['coins'] += 1`, and `properties['speed']` |
+| `tween(this, { rotation: 0 }, { duration: 1 })` | the same | `tween(this, {'rotation': 0}, duration: 1)` |
+| Waiting | `await this.wait(1)` in an `async` method | `await wait(1);` in a method with `async` behind its `()` |
+| `this` | has to be written | Can be left out. |
+| Numbers | one kind | `int` and `double`. Incline takes both. What it gives is a `double`, but for what is counted. |
+| `console.log`, `Debug.log` | the same | `print` and `Debug.log` |
+
+Scripts in other languages:
+
+- `import 'enemy.ts';` gives a script in Dart all that the file exports: the class, also under its own name if it is the default export, functions and
+  values. Dart knows the types of TypeScript, and those that JavaScript and CoffeeScript have in comments. What it can't
+  know is `dynamic`. The path has its ending, and no `./`.
+- `class Boss extends Enemy` works in both directions, over any number of files. Only one way is closed: a class in Dart can't extend one in
+  another language that itself extends one in Dart. The build says so.
+- The others import a script in Dart like any other: `import Enemy, { Mood } from './enemy.dart'`. They see classes that are nodes, with their fields and methods, and
+  enums, whose values are texts there: `enemy.mood = 'wild'`.
+- They don't see functions, values and other classes of a file in Dart, nor parameters with names, `hurt({int by = 1})`. Those that go by their place, `hurt([int by = 1])`, work.
+- A value from another language that doesn't fit the type in Dart is an error with the name of the field, at the moment when it is given.
+
+Good to know for Dart:
+
+- Every error has to be put right before the game runs, not only broken grammar. If one script in Dart has an error, the
+  game keeps running with what was built before, and doesn't start anew.
+- Everything of Incline is there without an import, and so is `dart:math`. Other libraries of Dart, such as `dart:async`, are imported by hand. Packages from
+  pub.dev can't be used.
+- A constructor can't ask for anything, since the scene makes the node.
+- `await` works in hooks as well: `Future<void> onReady() async { … }`.
+- `Signal<int>` is a class, so `final died = Signal<int>();` makes one. One without a value is `Signal<void>()`, with `emit(null)` and `on((_) { … })`.
+- The script editor has Dart's own language server: completion, help, errors with fixes, renaming and uses over all languages, formatting in the usual style of Dart.
+- An exported game has the license of Dart in `THIRD-PARTY-NOTICES.txt`, and is about 20 KB larger.
 
 ## New code in a running game
 
@@ -725,6 +875,7 @@ Renamed or different:
 
 Changed before v1.0:
 
+- Dart is the fourth language. See [Dart](#dart).
 - JavaScript and CoffeeScript have no marks for what can be understood as right, warnings for what looks wrong, and errors
   only for what certainly fails. TypeScript is as strict as before, but follows names such as `Input.down(KEYS[i])`, too.
 - `ProjectElements` is called `ProjectNodes`, since the editor now also writes nodes with scripts into it. This only matters to
@@ -791,4 +942,6 @@ Added with pixel art and camera textures, the same in all three languages:
 - `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.
 - The samples aren't checked by `tsc`, which doesn't know names without an import, but by
   `packages/editor/test/shipped.test.ts`, with what the script editor uses. So are the scripts of the templates and
-  example games. `packages/scripts/test` runs scripts in all three languages.
+  example games. `packages/scripts/test` runs scripts in all languages. The examples in Dart on this page are built by the same test.
+- `make-dart.ts` writes Incline for Dart out of `types`. What has no counterpart there is written by hand, in `dart/by-hand.dart`.
+  The build of any script in Dart checks all of it.

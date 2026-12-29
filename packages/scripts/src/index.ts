@@ -1,10 +1,12 @@
 import CoffeeScript, { type Location, type SourceMap } from 'coffeescript';
 import type { BuildFailure, Message, OnLoadResult, PartialMessage, Plugin } from 'esbuild';
 import { faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
+import { buildDart, type BuiltDart, DART, type DartTools } from './dart/build.ts';
 import { ALREADY_IMPORTED, INCLINE_NAMES, needlessImport } from './incline.ts';
 import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
+export type { Compiled, DartTools } from './dart/build.ts';
 export { INCLINE_NAMES } from './incline.ts';
 export { isScript, joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
@@ -58,6 +60,8 @@ export interface BuildOptions {
   readonly sourceMap?: 'none' | 'inline' | 'separate';
   /** The global name of what scripts get as `console`, for a page that shows what they write. Default is the browser's own. */
   readonly console?: string;
+  /** Dart's compiler. It is large, so this is only called if one of the scripts is in Dart. */
+  readonly dart?: () => Promise<DartTools>;
 }
 
 export interface BuiltScripts {
@@ -83,7 +87,7 @@ const NAMES = 'names';
 const LOADERS = { ts: 'ts', js: 'js', mjs: 'js', json: 'json' } as const;
 
 /**
- * Makes one JavaScript module out of the scripts of a game, whichever of the three languages each
+ * Makes one JavaScript module out of the scripts of a game, whichever of the four languages each
  * is written in. A script can import any other, also one in another language.
  *
  * The names of Incline need no import. Where a script uses one that it hasn't made or imported itself, it
@@ -95,6 +99,10 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
   const { esbuild, scripts, sourceMap = 'none', minify = false, console } = options;
   const coffees = new Map<string, Coffee>();
   const ignored = new Map<string, ScriptProblem>();
+  const files = findIn(options.read);
+  const dart = await buildDart(scripts, files.find, files.read, options.dart);
+  if (dart.problems.length > 0) throw new ScriptBuildError(dart.problems.map(({ path, at, message }) => ({ path, message, ...(at === null ? { line: 0, column: 0, text: '' } : placeIn(dart.sources.get(path)!, at)) })));
+  for (const { path, at } of dart.needless) ignored.set(path, { path, message: ALREADY_IMPORTED, ...placeIn(dart.sources.get(path)!, at) });
   try {
     const { outputFiles, warnings, metafile } = await esbuild.build({
       entryPoints: [ENTRY],
@@ -116,7 +124,7 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
       inject: [NAMES],
       ...(console !== undefined && { define: { console } }),
-      plugins: [projectFiles(scripts, options, coffees, ignored)],
+      plugins: [projectFiles(scripts, options, files, dart, coffees, ignored)],
     });
     const find = (ending: string) => outputFiles.find(({ path }) => path.endsWith(ending))?.text;
     return {
@@ -165,8 +173,14 @@ function placeIn(source: string, at: number): { line: number; column: number; te
   return { line: source.slice(0, start).split('\n').length, column: at - start + 1, text: source.slice(start).split('\n', 1)[0]! };
 }
 
-/** Lets esbuild find and read the files of the project, wherever they are kept. */
-function projectFiles(scripts: readonly string[], { read, incline }: BuildOptions, coffees: Map<string, Coffee>, ignored: Map<string, ScriptProblem>): Plugin {
+interface Files {
+  readonly read: ReadText;
+  /** Also finds `./enemy` for `enemy.ts`, as many write it. */
+  readonly find: (path: string) => Promise<string | null>;
+}
+
+/** Reads each file only once. */
+function findIn(read: ReadText): Files {
   const known = new Map<string, Promise<string | null>>();
   const readOnce = (path: string): Promise<string | null> => {
     const text = known.get(path) ?? read(path);
@@ -174,14 +188,17 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
     return text;
   };
 
-  /** Also finds `./enemy` for `enemy.ts`, as many write it. */
-  const find = async (path: string): Promise<string | null> => {
-    for (const ending of ['', ...SCRIPT_ENDINGS]) {
-      if ((await readOnce(path + ending)) !== null) return path + ending;
-    }
-    return null;
+  return {
+    read: readOnce,
+    find: async (path) => {
+      for (const ending of ['', ...SCRIPT_ENDINGS]) if ((await readOnce(path + ending)) !== null) return path + ending;
+      return null;
+    },
   };
+}
 
+/** Lets esbuild find and read the files of the project, wherever they are kept. */
+function projectFiles(scripts: readonly string[], { incline }: BuildOptions, { read, find }: Files, dart: BuiltDart, coffees: Map<string, Coffee>, ignored: Map<string, ScriptProblem>): Plugin {
   return {
     name: 'triangle-project',
     setup(build) {
@@ -189,6 +206,7 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
         // esbuild asks for this one as if it was an entry, too.
         if (kind === 'entry-point') return path === NAMES ? { path, namespace: INCLINE } : { path: ENTRY, namespace: NAMESPACE };
         if (path === 'incline') return typeof incline === 'string' ? { path: incline, external: true } : { path: 'incline', namespace: INCLINE };
+        if (path === DART) return { path, namespace: INCLINE };
         if (/^https?:/.test(path)) return { path, external: true };
         const isFromEntry = importer === ENTRY;
         if (!isFromEntry && !path.startsWith('.')) {
@@ -202,15 +220,17 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
       });
 
       build.onLoad({ filter: /.*/, namespace: INCLINE }, ({ path }) => {
+        if (path === DART) return { contents: dart.program, loader: 'js' };
         if (path === NAMES) return { contents: `export { ${INCLINE_NAMES.join(', ')} } from '${INCLINE}';`, loader: 'js' };
         return typeof incline === 'string' ? null : { contents: incline.code, loader: 'js' };
       });
 
       build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async ({ path }) => {
         if (path === ENTRY) return { contents: entryCode(scripts), loader: 'js' };
-        const source = await readOnce(path);
+        const source = await read(path);
         if (source === null) return { errors: [{ text: `There is no file ${path} in the project` }] };
         const ending = path.slice(path.lastIndexOf('.') + 1);
+        if (ending === 'dart') return { contents: dart.modules.get(path)!, loader: 'js' };
         if (ending === 'coffee') {
           const compiled = compileCoffee(path, source, coffees);
           const at = needlessImport((compiled.contents as string | undefined) ?? '');

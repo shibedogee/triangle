@@ -524,6 +524,7 @@ export class Assets {
 function checkScript(module: unknown, path: string): ScriptClass {
   const exported = (module as { default?: unknown } | null | undefined)?.default;
   if (isNodeClass(exported)) return exported;
+  if (path.endsWith('.dart')) throw new LoadError(path, `${path} must have a class that extends Node2D, such as "class Player extends Node2D { … }", or one that extends an element such as Button`);
   throw new LoadError(
     path,
     `${path} must have a class that extends Node2D as its default export, such as ` +

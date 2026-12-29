@@ -6,9 +6,9 @@ const here = (path: string): URL => new URL(path, import.meta.url);
 
 const HEAD = `# Every name of Incline
 
-Scripts in TypeScript, JavaScript and CoffeeScript have all of these without importing them. A name that a script
+Scripts in all four languages have all of these without importing them. A name that a script
 makes or imports itself wins. Where the browser has something with the same name, such as \`Audio\`, scripts get the
-one of Incline, and \`window.Audio\` is the browser's.
+one of Incline, and \`window.Audio\` is the browser's. In Dart a few are written in another way: the script guide lists what is different there.
 
 Completion (Ctrl+Space) offers them too, with the same help. The files that are named here have all the details.
 `;

@@ -1,3 +1,4 @@
+import { dartTools } from '@triangle/dart/node';
 import * as esbuild from 'esbuild';
 import { UI_TYPES } from 'triangle/files';
 import { expect, test } from 'vitest';
@@ -16,6 +17,7 @@ test('a new script extends the class of its node, and does something', () => {
   onChange: ->
     Debug.log @value
 `);
+  expect(starterScript('dart', 'name', 'TextInput')).toBe('class Name extends TextInput {\n  @override\n  void onSubmit(String text) {\n    Debug.log(text);\n  }\n}\n');
   expect(starterScript('ts', 'one')).toMatch(/^export default class One extends Node2D \{\n {2}@expose speed = 1;/);
 });
 
@@ -25,8 +27,8 @@ test('a new script whose name is one of Incline gets another, so that it can use
 });
 
 test('all of them can be built', async () => {
-  const files = new Map<string, string>((['ts', 'js', 'coffee'] satisfies Language[]).flatMap((language) =>
+  const files = new Map<string, string>((['ts', 'js', 'coffee', 'dart'] satisfies Language[]).flatMap((language) =>
     (['Node2D', ...UI_TYPES] as const).map((type) => [`${type}.${language}`, starterScript(language, type, type)] as const)));
-  const { warnings } = await buildScripts({ esbuild, scripts: [...files.keys()], read: async (path) => files.get(path) ?? null, incline: './incline.js' });
+  const { warnings } = await buildScripts({ esbuild, dart: dartTools, scripts: [...files.keys()], read: async (path) => files.get(path) ?? null, incline: './incline.js' });
   expect(warnings).toEqual([]);
 });

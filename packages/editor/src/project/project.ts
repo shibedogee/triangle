@@ -3,7 +3,7 @@ import { batch, computed, signal, type ReadonlySignal, type Signal } from '@prea
 import { FileError, kindOf, Place, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
-import { canName, isQuotedIn, Moves } from './references.ts';
+import { canName, isQuotedIn, Moves, withoutImports } from './references.ts';
 import type { Bytes, FileStore, ProjectInfo } from './store.ts';
 
 export const PROJECT_FILE = 'project.triangle';
@@ -375,7 +375,7 @@ export class OpenProject {
     if (kindOf(from) === 'texture' && this.has(sheet)) moved.set(sheet, to.replace(/\.[^.]+$/, '.sheet'));
     for (const path of moved.values()) if (this.#files.has(path)) throw new Error(`There is a file ${path} already`);
     const moves = new Moves(moved, paths);
-    const named = paths.filter((path) => path !== from && kindOf(path) === 'script' && isQuotedIn(this.text(path)!, from, paths));
+    const named = paths.filter((path) => path !== from && kindOf(path) === 'script' && isQuotedIn(withoutImports(path, this.text(path)!), from, paths));
     const changed: string[] = [];
     const written = new Map<string, Bytes>();
     batch(() => {

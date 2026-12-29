@@ -1,0 +1,16 @@
+{
+  "name": "@triangle/dart",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT-0",
+  "type": "module",
+  "description": "Dart's compilers and its language server, for the editor and the command line.",
+  "exports": {
+    "./files": "./src/files.ts",
+    "./node": "./src/node.ts",
+    "./page": "./src/page.ts"
+  },
+  "dependencies": {
+    "@triangle/scripts": "^0.1.0"
+  }
+}

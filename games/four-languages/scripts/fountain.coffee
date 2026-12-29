@@ -1,12 +1,16 @@
 import { Turning } from './turning.ts'
 
+#** Makes drops around itself, one after the other.
 export default class Fountain extends Turning
   @exposed:
     drop: { type: 'prefab' }
     limit: { min: 1, max: 20 }
     interval: { unit: 's' }
+  #** What it makes.
   drop: 'prefabs/drop.prefab'
+  #** How many drops there can be.
   limit: 5
+  #** The time from one drop to the next.
   interval: 0.1
 
   onReady: ->

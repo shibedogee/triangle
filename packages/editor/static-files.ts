@@ -1,6 +1,7 @@
-/** Files that the editor loads by address: the built engine for exports, types for the script editor, examples and licenses. */
+/** Files that the editor loads by address: the built engine for exports, types for the script editor, Dart, examples and licenses. */
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dartFile, inclineFiles, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
 import type { Plugin } from 'vite';
 import { licensesOf } from '../export/src/notices.ts';
 
@@ -40,14 +41,14 @@ function example(name: string): Record<string, string> {
 /** Everything whose code is in the editor or in exported games, and what each license says. */
 const credits = (): unknown => ({
   game: licensesOf(['triangle']),
-  editor: licensesOf(['@triangle/editor']),
+  editor: [...licensesOf(['@triangle/editor']), { name: 'Dart', version: VERSION, license: 'BSD-3-Clause', text: read('packages/dart/NOTICES-DART.txt').trim() }].sort((a, b) => a.name.localeCompare(b.name)),
 });
 
 const made: Readonly<Record<string, () => string>> = {
   'types.json': () => json(typeFiles()),
   'credits.json': () => json(credits()),
   'examples/first-playable.json': () => json(example('first-playable')),
-  'examples/three-languages.json': () => json(example('three-languages')),
+  'examples/four-languages.json': () => json(example('four-languages')),
   'engine/list.json': () => json(engineFiles()),
 };
 
@@ -58,23 +59,46 @@ function engineFiles(): string[] {
 
 const TYPES: Readonly<Record<string, string>> = { json: 'application/json', js: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain' };
 
+/** What a project with scripts in Dart needs. The first one that is asked for downloads most of them. */
+async function forDart(path: string): Promise<string | Buffer | null> {
+  if (path === 'dart/incline.json') return json(await inclineFiles());
+  return path.startsWith('dart/') ? dartFile(path.slice(5)) : null;
+}
+
 export function staticFiles(): Plugin {
   return {
     name: 'triangle-static-files',
     configureServer(server) {
-      server.middlewares.use((request, response, next) => {
+      server.middlewares.use(async (request, response, next) => {
         const path = decodeURIComponent((request.url ?? '').split('?')[0]!.slice(1));
         const isEngine = path.startsWith('engine/') && existsSync(join(engine, path.slice(7)));
-        const body = made[path]?.() ?? (isEngine ? readFileSync(join(engine, path.slice(7))) : null);
+        let body: string | Buffer | null;
+        try {
+          body = made[path]?.() ?? (isEngine ? readFileSync(join(engine, path.slice(7))) : await forDart(path));
+        } catch (error) {
+          // The editor shows it.
+          response.statusCode = 502;
+          response.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          response.end(error instanceof Error ? error.message : String(error));
+          return;
+        }
         if (body === null) return next();
         response.setHeader('Content-Type', TYPES[path.split('.').at(-1)!] ?? 'application/octet-stream');
         response.end(body);
       });
     },
-    generateBundle() {
+    async generateBundle() {
       for (const [fileName, make] of Object.entries(made)) this.emitFile({ type: 'asset', fileName, source: make() });
       for (const path of engineFiles()) {
         this.emitFile({ type: 'asset', fileName: `engine/${path}`, source: readFileSync(join(engine, path)) });
+      }
+      try {
+        const files = [];
+        for (const name of ['incline.json', ...Object.keys(OWN), ...PUBLISHED]) files.push({ type: 'asset' as const, fileName: `dart/${name}`, source: (await forDart(`dart/${name}`))! });
+        for (const file of files) this.emitFile(file);
+      } catch (error) {
+        // All else works without it, and the editor says so in projects that have scripts in Dart.
+        this.warn(`Dart is left out: ${error instanceof Error ? error.message : String(error)}. Build again to have it.`);
       }
     },
   };

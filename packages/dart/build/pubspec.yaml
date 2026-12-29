@@ -1,0 +1,35 @@
+name: dart2js_web
+publish_to: none
+environment:
+  sdk: ^3.13.0
+dependencies:
+  compiler: any
+dependency_overrides:
+  compiler:
+    path: sdk/pkg/compiler
+  _fe_analyzer_shared:
+    path: sdk/pkg/_fe_analyzer_shared
+  _js_interop_checks:
+    path: sdk/pkg/_js_interop_checks
+  dart2js_info:
+    path: sdk/pkg/dart2js_info
+  front_end:
+    path: sdk/pkg/front_end
+  js_ast:
+    path: sdk/pkg/js_ast
+  js_runtime:
+    path: sdk/pkg/js_runtime
+  js_shared:
+    path: sdk/pkg/js_shared
+  kernel:
+    path: sdk/pkg/kernel
+  mmap:
+    path: sdk/pkg/mmap
+  shell_arg_splitter:
+    path: sdk/pkg/shell_arg_splitter
+  vm_service:
+    path: sdk/pkg/vm_service
+  analyzer:
+    path: sdk/pkg/analyzer
+  build_integration:
+    path: sdk/pkg/build_integration

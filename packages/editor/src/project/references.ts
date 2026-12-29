@@ -22,6 +22,12 @@ export const canName = (path: string): boolean => ['scene', 'prefab', 'sheet', '
 const TILE_KEYS = new Set(['image', 'normalMap', 'tileset', 'source']);
 const isTiles = (path: string, value: object): boolean => /\.(tileset|tilemap|tmj|tsj)$/i.test(path) || (kindOf(path) === 'json' && 'tiledversion' in value);
 
+/** Dart writes the file without `./`: `import 'b.dart' as b;` */
+const DART_IMPORTS = /^(\s*(?:import|export|part(?:\s+of)?)\s+)(['"])(?!\w+:)([^'"\n]*)\2/gm;
+
+/** The code of a script without its imports in Dart, which look like any other name of a file. */
+export const withoutImports = (path: string, code: string): string => (path.endsWith('.dart') ? code.replace(DART_IMPORTS, '') : code);
+
 /** `import { a } from './b'`, `import './b'`, `export … from './b'` and `import('./b')`. */
 const IMPORTS = /(\b(?:from|import)\s*\(?\s*)(['"])(\.[^'"\n]*)\2/g;
 
@@ -47,6 +53,7 @@ export class Moves {
   in<T>(path: string, value: T): T {
     if (typeof value === 'string') {
       const kind = kindOf(path);
+      if (path.endsWith('.dart')) return value.replace(DART_IMPORTS, (_, before: string, quote: string, name: string) => `${before}${quote}${this.#beside(path, name)}${quote}`) as T;
       if (kind === 'script') return value.replace(IMPORTS, (_, before: string, quote: string, name: string) => `${before}${quote}${this.#import(path, name)}${quote}`) as T;
       if (kind === 'bitmapFont') return value.replace(/^(page\b.*\bfile=)(?:"([^"\n]*)"|(\S+))/gm, (_, before: string, quoted: string | undefined, plain: string) => `${before}"${this.#beside(path, quoted ?? plain)}"`) as T;
       return value;

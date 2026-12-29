@@ -7,7 +7,7 @@ import type { Unsubscribe } from './events.js';
 
 /** The script of a node in a scene file. */
 export interface ScriptDef {
-  /** Path of the script: `.ts`, `.js` or `.coffee`. */
+  /** Path of the script: `.ts`, `.js`, `.coffee` or `.dart`. */
   readonly file: AssetPath;
   /** Values for the fields that the script exposes. */
   readonly props?: Readonly<Record<string, unknown>>;
