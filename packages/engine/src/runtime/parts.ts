@@ -1,7 +1,9 @@
 /** The parts that a node can have, such as a sprite or a body, and how each is made from its description. */
 import type { Rect } from '../math.ts';
 import type { Body, BodyDef } from '../physics/types.ts';
+import { Agent, type AgentDef, checkAgent, makeAgent } from './agent.ts';
 import type { Affine } from './affine.ts';
+import { Animator, type AnimatorDef, checkAnimator, makeAnimator, soundsOf } from './animator.ts';
 import type { Assets } from './assets.ts';
 import { Camera, type CameraDef, checkCamera, makeCamera } from './camera.ts';
 import type { DrawList } from './draw-list.ts';
@@ -10,10 +12,16 @@ import type { Check, Place } from './files/check.ts';
 import type { Project } from './files/project-file.ts';
 import type { NodeDef } from './files/scene-file.ts';
 import type { LayerState } from './graphics.ts';
+import { checkLight, checkOccluder, Light, type LightDef, makeLight, makeOccluder, Occluder, type OccluderDef } from './lighting.ts';
+import { checkMover, makeMover, Mover, type MoverDef } from './mover.ts';
 import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { checkParallax, makeParallax, Parallax, type ParallaxDef } from './parallax.ts';
+import { checkParticles, makeParticles, Particles, type ParticlesDef } from './particles.ts';
 import { checkSprite, makeSprite, Sprite, type SpriteDef } from './sprite.ts';
+import { checkText, makeText, Text, type TextDef } from './text.ts';
+import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
+import { checkTrail, makeTrail, Trail, type TrailDef } from './trail.ts';
 import { checkBody } from './files/body-file.ts';
 
 /** What the parts of a node's description can refer to. */
@@ -26,19 +34,37 @@ export interface NodeContext {
 /** The parts by name. A node has at most one of each. */
 export interface Parts {
   sprite: Sprite;
+  text: Text;
   drawing: Drawing;
+  animator: Animator;
   body: Body<Node2D>;
+  mover: Mover;
   camera: Camera;
+  particles: Particles;
+  trail: Trail;
+  tilemap: Tilemap;
   parallax: Parallax;
+  light: Light;
+  occluder: Occluder;
+  agent: Agent;
 }
 
 /** What each part is made from. */
 export interface PartDefs {
   sprite: SpriteDef;
+  text: TextDef;
   drawing: DrawingDef;
+  animator: AnimatorDef;
   body: BodyDef;
+  mover: MoverDef;
   camera: CameraDef;
+  particles: ParticlesDef;
+  trail: TrailDef;
+  tilemap: TilemapDef;
   parallax: ParallaxDef;
+  light: LightDef;
+  occluder: OccluderDef;
+  agent: AgentDef;
 }
 
 export type PartName = keyof Parts;
@@ -72,19 +98,50 @@ interface PartKind<Def, Part> {
 
 type Kinds = { readonly [K in Exclude<PartName, 'body'>]: PartKind<PartDefs[K], Parts[K]> };
 
+/** A font can also be one that the browser knows, which has no file. */
+export const fontFile = (font: string | undefined): string | undefined =>
+  font !== undefined && /\.(ttf|otf|woff2?|fnt)$/i.test(font) ? font : undefined;
+
+const list = (value: string | readonly string[] | undefined): readonly string[] =>
+  value === undefined ? [] : typeof value === 'string' ? [value] : value;
+
 /**
  * The order is the one in which parts of the same node are drawn. It is a function because these
  * files need each other, and whichever is loaded first has to find the others ready.
  */
 const createKinds = (): Kinds => ({
   parallax: { check: checkParallax, make: makeParallax },
+  tilemap: {
+    check: checkTilemap,
+    files: ({ map, tileset }) => [[map, 'map'], [tileset, 'tileset']],
+    make: makeTilemap,
+  },
+  trail: { check: checkTrail, files: ({ texture }) => [[texture, 'texture']], make: makeTrail },
   sprite: {
     check: checkSprite,
     files: ({ texture, normalMap }) => [[texture, 'texture'], [normalMap, 'normalMap']],
     make: makeSprite,
   },
   drawing: { check: checkDrawing, make: makeDrawing },
+  particles: {
+    check: checkParticles,
+    files: ({ texture }) => list(texture).map((path) => [path, 'texture'] as const),
+    make: makeParticles,
+  },
+  text: { check: checkText, files: ({ font }) => [[fontFile(font), 'font']], make: makeText },
+  animator: {
+    check: checkAnimator,
+    files: ({ source, animations }) => [
+      [source, 'source'],
+      ...[...soundsOf(animations)].map(([sound, name]) => [sound, `animations.${name}`] as const),
+    ],
+    make: makeAnimator,
+  },
+  agent: { check: checkAgent, make: makeAgent },
+  mover: { check: checkMover, make: makeMover },
   camera: { check: checkCamera, make: makeCamera },
+  light: { check: checkLight, make: makeLight },
+  occluder: { check: checkOccluder, make: makeOccluder },
 });
 
 let made: Kinds | null = null;
@@ -92,9 +149,19 @@ const kinds = (): Kinds => (made ??= createKinds());
 
 const NAMES = [
   'parallax',
+  'tilemap',
+  'trail',
   'sprite',
   'drawing',
+  'particles',
+  'text',
+  'animator',
+  // Before the mover, which it moves.
+  'agent',
+  'mover',
   'camera',
+  'light',
+  'occluder',
 ] as const satisfies readonly (keyof Kinds)[];
 
 export const PART_NAMES: readonly PartName[] = ['body', ...NAMES];

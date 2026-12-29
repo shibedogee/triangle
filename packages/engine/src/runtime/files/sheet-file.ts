@@ -99,16 +99,16 @@ export const checkAnimation: Check = (value, at) => {
   }
 };
 
+export const checkGrid = object<GridDef>({
+  width: positive,
+  height: positive,
+  spacing: optional(notNegative),
+  margin: optional(notNegative),
+});
+
 const checkSheet = object<SheetFile>({
   format: oneOf(1),
-  grid: optional(
-    object<GridDef>({
-      width: positive,
-      height: positive,
-      spacing: optional(notNegative),
-      margin: optional(notNegative),
-    }),
-  ),
+  grid: optional(checkGrid),
   slices: optional(record(checkFrame)),
   animations: optional(record(checkAnimation)),
 });
@@ -135,6 +135,11 @@ export function findPicture(
   if (grid === undefined) {
     throw new Error('Pictures can only be numbered in an image whose .sheet file has a grid');
   }
+  return pictureInGrid(picture, grid, textureWidth);
+}
+
+/** The part of an image with this number, counted row by row. */
+export function pictureInGrid(picture: number, grid: GridDef, textureWidth: number): Frame {
   const { width, height, spacing = 0, margin = 0 } = grid;
   const columns = Math.max(Math.floor((textureWidth - 2 * margin + spacing) / (width + spacing)), 1);
   return {

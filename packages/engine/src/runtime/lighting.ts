@@ -1,3 +1,12 @@
+import { colorAt } from '../color.ts';
+import { type Point, toVec2, type Vec2 } from '../math.ts';
+import type { DrawItem, LightDraw, MeshDraw, Texture } from '../render/types.ts';
+import type { Affine } from './affine.ts';
+import type { Eye } from './draw-list.ts';
+import { arrayOf, boolean, type Check, color, notNegative, number, object, oneOf, optional, pair, parseColor, type Place, positive } from './files/check.ts';
+import type { NodeState } from './node-state.ts';
+import type { NodeContext } from './parts.ts';
+import { MeshBuilder, packColor } from './quads.ts';
 import { current } from './running.ts';
 
 /** The light of one scene. */
@@ -25,3 +34,333 @@ export const Lighting = Object.freeze({
     lighting().ambient = ambient;
   },
 });
+
+export interface LightDef {
+  /** `point` shines all around, `cone` to the right side of the node. Default `point`. */
+  readonly kind?: 'point' | 'cone';
+  /** `#RRGGBB`. Default white. */
+  readonly color?: string;
+  /** Default 1. */
+  readonly intensity?: number;
+  /** How far it reaches, in meters. Default 5. */
+  readonly radius?: number;
+  /** The width of a cone in radians. Default 0.8. */
+  readonly angle?: number;
+  /** Whether occluders cast shadows in it. Default false. */
+  readonly shadows?: boolean;
+  /** Meters in front of the picture. It is kept for normal maps, which lights don't use yet. Default 1. */
+  readonly height?: number;
+}
+
+export const checkLight = object<LightDef>({
+  kind: optional(oneOf('point', 'cone')),
+  color: optional(color),
+  intensity: optional(notNegative),
+  radius: optional(positive),
+  angle: optional(positive),
+  shadows: optional(boolean),
+  height: optional(notNegative),
+});
+
+/** A piece of an outline in the world, which stops light. */
+export interface Edge {
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  /**
+   * From which side it stops light. An outline goes clockwise on screen. `inside` lets light into
+   * the outline, so that the thing itself is lit, and stops it where it would leave again.
+   */
+  readonly from: 'inside' | 'outside' | 'both';
+  /** How many meters the light goes on behind it. */
+  readonly depth: number;
+}
+
+/** What one node puts in the way of light. */
+export interface Shade {
+  readonly owner: NodeState;
+  readonly edges: readonly Edge[];
+}
+
+/** Rays of a light without anything in its way. More make the edge of its reach rounder. */
+const RAYS = 24;
+/** The rays reach a little too far, so that the circle fits into the shape that they make. */
+const REACH = 1 / Math.cos(Math.PI / RAYS);
+/** The part of a cone's width in which it fades at each side. */
+const SOFT_EDGE = 0.15;
+/** A brighter light than this looks no different. */
+const MAX_INTENSITY = 8;
+/** Divides the circle around a light, so that a ray only looks at the edges in its direction. */
+const SECTORS = 64;
+const TURN = 2 * Math.PI;
+
+/** Lights up the world around the node. It only shows where `Lighting.ambient` is dark. */
+export class Light {
+  kind: 'point' | 'cone' = 'point';
+  color = 0xffffff;
+  /** 0 is off, 1 is normal. */
+  intensity = 1;
+  /** How far it reaches, in meters. */
+  radius = 5;
+  /** The width of a cone in radians. */
+  angle = 0.8;
+  /** Whether occluders cast shadows in it. */
+  shadows = false;
+  /** Meters in front of the picture, for normal maps. Lights don't use those yet. */
+  height = 1;
+  readonly #mesh = new MeshBuilder(false, true);
+  #key = '';
+
+  /** Adds the light to a list, for a place in the world where it is. */
+  shine(items: DrawItem[], at: Readonly<Affine>, glow: Texture, edges: readonly Edge[]): void {
+    const strength = Math.min(this.intensity, MAX_INTENSITY);
+    if (!(strength > 0) || !(this.radius > 0)) return;
+    // Lights keep their size when the node is scaled, but turn with it.
+    const facing = Math.atan2(at.b, at.a);
+    this.#build(at.tx, at.ty, facing, glow, edges);
+    // More than full brightness is the same light several times.
+    for (let left = strength; left > 0; left -= 1) {
+      items.push({
+        mesh: this.#mesh,
+        ...{ a: 1, b: 0, c: 0, d: 1, tx: at.tx, ty: at.ty },
+        tint: colorAt([0x000000, this.color], Math.min(left, 1)),
+        alpha: 1,
+        blend: 'add',
+        z: 0,
+      } satisfies MeshDraw);
+    }
+  }
+
+  /** A fan of triangles around the light, which ends where the light does. */
+  #build(x: number, y: number, facing: number, glow: Texture, edges: readonly Edge[]): void {
+    const { kind, radius } = this;
+    const near = edges.length === 0 ? [] : nearEdges(edges, x, y, radius * REACH);
+    const isCone = kind === 'cone' && this.angle < TURN;
+    const half = Math.min(this.angle, TURN) / 2;
+    // Without shadows it looks the same as in the last picture most of the time.
+    const key = near.length > 0 ? '' : isCone ? `${radius} ${half} ${facing}` : `${radius}`;
+    if (key !== '' && key === this.#key) return;
+    this.#key = key;
+
+    const from = isCone ? facing - half : 0;
+    const span = isCone ? 2 * half : TURN;
+    const angles = [0, span];
+    const steps = Math.max(Math.ceil((span / TURN) * RAYS), 2);
+    for (let step = 1; step < steps; step++) angles.push((span * step) / steps);
+    if (isCone) angles.push(span * SOFT_EDGE, span * (1 - SOFT_EDGE));
+    for (const edge of near) {
+      for (const angle of [edge.start, edge.end]) {
+        const at = turnOf(angle - from);
+        // Rays that just pass the corner show what is behind it.
+        for (const beside of [at - 1e-4, at, at + 1e-4]) if (beside > 0 && beside < span) angles.push(beside);
+      }
+    }
+    angles.sort((one, other) => one - other);
+
+    const sectors = sortIntoSectors(near);
+    const mesh = this.#mesh.begin(glow);
+    const first = mesh.reserve(angles.length + 1, angles.length * 3);
+    const bright = packColor(0xffffff, 1);
+    // The glow is a circle that fills its texture.
+    const add = (px: number, py: number, shade: number): number =>
+      mesh.vertex(px, py, 0.5 + px / (2 * radius), 0.5 + py / (2 * radius), shade);
+    add(0, 0, bright);
+    angles.forEach((angle, index) => {
+      const direction = from + angle;
+      const dx = Math.cos(direction);
+      const dy = Math.sin(direction);
+      const distance = reach(near, sectors, direction, dx, dy, radius * REACH);
+      const side = isCone ? Math.min(angle, span - angle) / (span * SOFT_EDGE) : 1;
+      const shade = side >= 1 ? bright : packColor(0xffffff, Math.max(side, 0));
+      const corner = add(dx * distance, dy * distance, shade);
+      if (index > 0) mesh.triangle(first, corner - 1, corner);
+    });
+    mesh.end();
+  }
+}
+
+/** An edge as seen from a light. */
+interface SeenEdge extends Edge {
+  /** The angles between which it is, clockwise. `end` can be more than a full turn. */
+  readonly start: number;
+  readonly end: number;
+}
+
+const turnOf = (angle: number): number => ((angle % TURN) + TURN) % TURN;
+
+/** The edges that a light can reach, relative to it. */
+function nearEdges(edges: readonly Edge[], x: number, y: number, radius: number): SeenEdge[] {
+  const near: SeenEdge[] = [];
+  for (const edge of edges) {
+    const x1 = edge.x1 - x;
+    const y1 = edge.y1 - y;
+    const dx = edge.x2 - edge.x1;
+    const dy = edge.y2 - edge.y1;
+    const length = dx * dx + dy * dy;
+    if (length === 0) continue;
+    const part = Math.min(Math.max(-(x1 * dx + y1 * dy) / length, 0), 1);
+    if (Math.hypot(x1 + dx * part, y1 + dy * part) >= radius) continue;
+    const x2 = x1 + dx;
+    const y2 = y1 + dy;
+    // Whether it goes clockwise around the light, as angles do on screen. Then this is its inside.
+    const isInside = x1 * y2 - y1 * x2 >= 0;
+    if (edge.from !== 'both' && (edge.from === 'inside') !== isInside) continue;
+    const start = turnOf(isInside ? Math.atan2(y1, x1) : Math.atan2(y2, x2));
+    const end = turnOf(isInside ? Math.atan2(y2, x2) : Math.atan2(y1, x1));
+    near.push({ ...edge, x1, y1, x2, y2, start, end: end < start ? end + TURN : end });
+  }
+  return near;
+}
+
+/** For each part of the circle, the numbers of the edges that are in it. */
+function sortIntoSectors(edges: readonly SeenEdge[]): readonly number[][] {
+  if (edges.length === 0) return [];
+  const sectors = Array.from({ length: SECTORS }, (): number[] => []);
+  edges.forEach(({ start, end }, index) => {
+    const first = Math.floor((start / TURN) * SECTORS - 0.01);
+    const last = Math.floor((end / TURN) * SECTORS + 0.01);
+    for (let sector = first; sector <= Math.min(last, first + SECTORS - 1); sector++) {
+      sectors[(sector + SECTORS) % SECTORS]!.push(index);
+    }
+  });
+  return sectors;
+}
+
+/** How far a ray from the light gets. */
+function reach(
+  edges: readonly SeenEdge[],
+  sectors: readonly number[][],
+  angle: number,
+  dx: number,
+  dy: number,
+  farthest: number,
+): number {
+  let nearest = farthest;
+  if (edges.length === 0) return nearest;
+  for (const index of sectors[Math.floor((turnOf(angle) / TURN) * SECTORS) % SECTORS]!) {
+    const { x1, y1, x2, y2, depth } = edges[index]!;
+    const ex = x2 - x1;
+    const ey = y2 - y1;
+    const slope = dx * ey - dy * ex;
+    if (Math.abs(slope) < 1e-12) continue;
+    const distance = (x1 * ey - y1 * ex) / slope;
+    const along = (x1 * dy - y1 * dx) / slope;
+    if (distance >= 0 && along >= -1e-9 && along <= 1 + 1e-9 && distance + depth < nearest) {
+      nearest = distance + depth;
+    }
+  }
+  return nearest;
+}
+
+export interface OccluderDef {
+  /** The outline in meters around the node. By default the shapes of its body or its solid tiles. */
+  readonly points?: readonly Point[];
+}
+
+const checkPoint: Check = (value, at) => {
+  if (Array.isArray(value)) pair(number)(value, at);
+  else object<Vec2>({ x: number, y: number })(value, at);
+};
+
+export const checkOccluder = object<OccluderDef>({ points: optional(arrayOf(checkPoint, 2)) });
+
+/** Casts a shadow in lights that have shadows turned on. */
+export class Occluder {
+  /** False casts none. */
+  enabled = true;
+  readonly #points: readonly Vec2[] | null;
+
+  constructor(points: readonly Vec2[] | null) {
+    this.#points = points;
+  }
+
+  /** Adds its edges in the world. `at` is where the node is drawn. */
+  collect(edges: Edge[], at: Readonly<Affine>, { body, tilemap }: NodeState): void {
+    if (!this.enabled) return;
+    if (this.#points !== null) {
+      addOutline(edges, [...this.#points, this.#points[0]!], at);
+      return;
+    }
+    tilemap?.collectEdges(edges, at);
+    if (body === null || !body.alive) return;
+    // Shapes keep their size when the node is scaled.
+    const scale = Math.hypot(at.a, at.b) || 1;
+    const turned = { a: at.a / scale, b: at.b / scale, c: -at.b / scale, d: at.a / scale, tx: at.tx, ty: at.ty };
+    for (const shape of body.shapes) {
+      if (!shape.trigger && !tilemap?.owns(shape)) addOutline(edges, shape.outline, turned);
+    }
+  }
+}
+
+/** Closed outlines let light in and stop it at their far side. */
+function addOutline(edges: Edge[], points: readonly Vec2[], at: Readonly<Affine>): void {
+  const placed = points.map(({ x, y }) => ({ x: at.a * x + at.c * y + at.tx, y: at.b * x + at.d * y + at.ty }));
+  const first = placed[0]!;
+  const last = placed.at(-1)!;
+  const isClosed = placed.length > 3 && first.x === last.x && first.y === last.y;
+  let area = 0;
+  for (let i = 1; i < placed.length; i++) {
+    area += placed[i - 1]!.x * placed[i]!.y - placed[i]!.x * placed[i - 1]!.y;
+  }
+  if (area < 0) placed.reverse();
+  for (let i = 1; i < placed.length; i++) {
+    const { x: x1, y: y1 } = placed[i - 1]!;
+    const { x: x2, y: y2 } = placed[i]!;
+    edges.push({ x1, y1, x2, y2, from: isClosed ? 'inside' : 'both', depth: 0 });
+  }
+}
+
+/** Whether a node is the other one or above it. */
+function holds(state: NodeState, other: NodeState): boolean {
+  for (let above: NodeState | null = other; above !== null; above = above.parent) if (above === state) return true;
+  return false;
+}
+
+/** The light that a camera sees, or null if the scene has none. */
+export function collectLight(
+  { enabled, ambient }: LightingState,
+  states: readonly NodeState[],
+  eye: Eye,
+  glow: () => Texture,
+): LightDraw | null {
+  if (!enabled) return null;
+  const items: DrawItem[] = [];
+  const reachOfEye = Math.hypot(eye.width, eye.height) / 2;
+  const lights = states.filter(({ light, drawn }) => {
+    if (light === null) return false;
+    return Math.hypot(drawn.tx - eye.x, drawn.ty - eye.y) < light.radius + reachOfEye;
+  });
+  const shades: Shade[] = [];
+  if (lights.some(({ light }) => light!.shadows)) {
+    for (const state of states) {
+      const edges: Edge[] = [];
+      state.occluder?.collect(edges, state.drawn, state);
+      if (edges.length > 0) shades.push({ owner: state, edges });
+    }
+  }
+  for (const state of lights) {
+    // A lamp isn't in the shadow of whoever carries it.
+    const edges = state.light!.shadows
+      ? shades.flatMap(({ owner, edges }) => (holds(owner, state) ? [] : edges))
+      : [];
+    state.light!.shine(items, state.drawn, glow(), edges);
+  }
+  return { ambient, lights: items };
+}
+
+export function makeLight(def: LightDef, _owner: NodeState, _at: Place, _context: NodeContext): Light {
+  const light = new Light();
+  light.kind = def.kind ?? 'point';
+  light.color = parseColor(def.color ?? '#ffffff');
+  light.intensity = def.intensity ?? 1;
+  light.radius = def.radius ?? 5;
+  light.angle = def.angle ?? 0.8;
+  light.shadows = def.shadows ?? false;
+  light.height = def.height ?? 1;
+  return light;
+}
+
+export function makeOccluder(def: OccluderDef, _owner: NodeState, _at: Place, _context: NodeContext): Occluder {
+  return new Occluder(def.points?.map(toVec2) ?? null);
+}

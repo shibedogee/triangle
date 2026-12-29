@@ -10,11 +10,22 @@ export type {
   BodyType,
   Contact,
   ContactListener,
+  ExplosionDef,
+  Hit,
+  HitListener,
+  Joint,
+  JointDef,
+  QueryFilter,
   RayHit,
+  Shape,
   ShapeDef,
+  ShapeGeometry,
+  Spring,
 } from './physics/types.ts';
 export { Random, type RandomSource } from './random.ts';
 export type { BlendMode, Frame, GraphicsFeature, PixelSource, ShaderValue, Texture } from './render/types.ts';
+export type { Agent, AgentDef } from './runtime/agent.ts';
+export type { Animator, AnimatorDef, PlayAnimationOptions } from './runtime/animator.ts';
 export { AssetFiles as Assets } from './runtime/asset-files.ts';
 export { Audio } from './runtime/audio.ts';
 export type { Camera, CameraDef, ShakeOptions } from './runtime/camera.ts';
@@ -25,13 +36,18 @@ export { type Effect, type EffectList, Effects, ShaderEffect } from './runtime/e
 export { Events, type GameEvents } from './runtime/events.ts';
 export { expose, type Exposed, exposedFields, type ExposeOptions } from './runtime/expose.ts';
 export type { NodeDef, ScriptDef } from './runtime/files/scene-file.ts';
+export type { AnimationDef, AnimationEvent } from './runtime/files/sheet-file.ts';
 export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
 export { Input } from './runtime/input.ts';
-export { Lighting } from './runtime/lighting.ts';
+export { type Light, type LightDef, Lighting, type Occluder, type OccluderDef } from './runtime/lighting.ts';
+export type { Mover, MoverDef } from './runtime/mover.ts';
+export type { NavGrid, PathOptions } from './runtime/nav-grid.ts';
+export { Navigation, type NavGridOptions } from './runtime/navigation.ts';
 export { type LivePoint, Node2D, type NodeFilter } from './runtime/node.ts';
 export { NodePool, type NodePoolOptions } from './runtime/node-pool.ts';
 export type { Owned } from './runtime/node-state.ts';
 export type { Parallax, ParallaxDef } from './runtime/parallax.ts';
+export type { EmitterShape, Particles, ParticlesDef, Spread } from './runtime/particles.ts';
 export type { PartDefs as ComponentDefs, PartName as ComponentName, Parts as Components } from './runtime/parts.ts';
 export { Physics, type ScenePhysics } from './runtime/physics.ts';
 export { GameControl as Game, type GameState } from './runtime/play-state.ts';
@@ -41,6 +57,10 @@ export { type LoadSceneOptions, Scenes } from './runtime/scenes.ts';
 export { Signal, type Unsubscribe } from './runtime/signal.ts';
 export type { Edges, Sprite, SpriteDef, SpriteFit } from './runtime/sprite.ts';
 export { type StateDef, StateMachine } from './runtime/state-machine.ts';
+export type { Text, TextDef } from './runtime/text.ts';
+export type { TextAlign } from './runtime/text-block.ts';
+export type { Cell, Tile, Tilemap, TilemapDef, TilePlacement } from './runtime/tilemap.ts';
 export { Time, type Timer } from './runtime/time.ts';
+export type { Trail, TrailDef } from './runtime/trail.ts';
 export type { Transition } from './runtime/transitions.ts';
 export { type Tween, type TweenOptions, Tweens, type TweenStep, type TweenValues } from './runtime/tween.ts';

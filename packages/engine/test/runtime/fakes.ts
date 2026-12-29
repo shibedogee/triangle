@@ -215,6 +215,27 @@ export class FakeWindow extends EventTarget {
   }
 }
 
+/** Writes with letters that are half as wide as they are high, and remembers what it wrote. */
+export class FakeTextCanvas {
+  width = 1;
+  height = 1;
+  readonly written: string[] = [];
+  readonly #context = {
+    font: '10px x',
+    measureText: (text: string) => {
+      const size = Number.parseFloat(this.#context.font);
+      return { width: text.length * size * 0.5, fontBoundingBoxAscent: size * 0.9, fontBoundingBoxDescent: size * 0.3 };
+    },
+    fillText: (text: string) => this.written.push(text),
+    strokeText: (text: string) => this.written.push(`outline ${text}`),
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({ width, height, data: new Uint8Array(0) }),
+  };
+
+  getContext(): OffscreenCanvasRenderingContext2D {
+    return this.#context as unknown as OffscreenCanvasRenderingContext2D;
+  }
+}
+
 /** A canvas whose CSS size is given, or follows its buffer as one without CSS does. */
 export class FakeCanvas {
   readonly style: Record<string, string> = {};
@@ -371,6 +392,7 @@ export function createPlatform(setup: TestSetup) {
       return renderer;
     },
     loadFont: async (family) => ({ family, remove: () => {} }),
+    createCanvas: () => new FakeTextCanvas(),
     openSaves: () => new MemorySaves(),
     settings: new MemorySettings(),
     createPhysicsWorld: async (options: PhysicsWorldOptions) => {
@@ -406,6 +428,8 @@ export async function startTestGame(setup: TestSetup = {}): Promise<TestGame> {
   if (!setup.running) game.pause();
   const [renderer] = renderers;
   const [world] = worlds;
-  if (renderer === undefined || world === undefined) throw new Error('The game made no parts');
-  return { game, renderer, world, worlds, clock, window, canvas, errors, requests };
+  // A test can also use the real physics, and then there is no fake world.
+  const isReal = setup.platform?.createPhysicsWorld !== undefined;
+  if (renderer === undefined || (world === undefined && !isReal)) throw new Error('The game made no parts');
+  return { game, renderer, world: world!, worlds, clock, window, canvas, errors, requests };
 }

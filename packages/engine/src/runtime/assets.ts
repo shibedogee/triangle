@@ -8,7 +8,9 @@ import { readSheet, type SheetFile } from './files/sheet-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
 import { Node2D } from './node.ts';
+import { soundsOf } from './animator.ts';
 import { filesOf } from './parts.ts';
+import type { TextCanvas } from './text-block.ts';
 
 /** The class that a script file exports. */
 export type ScriptClass = new () => Node2D;
@@ -27,6 +29,8 @@ export interface AssetSources {
   readonly loadScript: LoadScript;
   readonly loadFont: (family: string, bytes: ArrayBuffer) => Promise<LoadedFont>;
   readonly loadSound: (path: string) => Promise<void>;
+  /** Makes a canvas for writing text. */
+  readonly createCanvas: () => TextCanvas;
 }
 
 export type FileKind =
@@ -122,6 +126,8 @@ export class Assets {
   readonly #paths = new Map<Texture, string>();
   /** Textures that scripts made. */
   readonly #made = new Set<Texture>();
+  #canvas: TextCanvas | null = null;
+  #softDot: Texture | null = null;
   #destroyed = false;
 
   constructor(sources: AssetSources, renderer: Renderer, options: AssetOptions) {
@@ -271,8 +277,11 @@ export class Assets {
         const scene = readScene(parseJson(await response.text(), path), path);
         return { value: scene, needs: this.#usesOf(scene.nodes, `${path}: nodes`) };
       }
-      case 'sheet':
-        return { value: readSheet(parseJson(await response.text(), path), path) };
+      case 'sheet': {
+        const sheet = readSheet(parseJson(await response.text(), path), path);
+        const sounds = [...soundsOf(sheet.animations)];
+        return { value: sheet, needs: new Map(sounds.map(([sound, name]) => [sound, [`${path}: ${name}`]])) };
+      }
       case 'json': {
         const value = parseJson(await response.text(), path);
         return { value, needs: tileFiles(path, value) };
@@ -429,6 +438,26 @@ export class Assets {
     return this.#renderer.createTexture(source, { filter });
   }
 
+  /** One canvas is enough for all texts, because each is copied into a texture at once. */
+  get textCanvas(): TextCanvas {
+    return (this.#canvas ??= this.#sources.createCanvas());
+  }
+
+  /** A white circle that fades out to its edge, for lights and particles. */
+  get softDot(): Texture {
+    if (this.#softDot !== null) return this.#softDot;
+    const size = 128;
+    const data = new Uint8Array(size * size * 4).fill(255);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const far = Math.min(((x + 0.5 - size / 2) ** 2 + (y + 0.5 - size / 2) ** 2) / (size / 2) ** 2, 1);
+        data[(y * size + x) * 4 + 3] = Math.round((1 - far) ** 2 * 255);
+      }
+    }
+    this.#softDot = this.#renderer.createTexture({ width: size, height: size, data }, { filter: 'linear' });
+    return this.#softDot;
+  }
+
   release(paths: readonly string[]): void {
     for (const name of paths) {
       const path = this.resolve(name);
@@ -442,6 +471,7 @@ export class Assets {
     this.#destroyed = true;
     for (const { free } of this.#loaded.values()) free?.();
     for (const texture of this.#made) texture.destroy();
+    this.#softDot?.destroy();
     this.#loaded.clear();
     this.#made.clear();
   }

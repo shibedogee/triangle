@@ -320,7 +320,7 @@ function prepareGeometry(def: ShapeDef | ShapeGeometry, name: string): AddShape 
     }
     case 'chain': {
       const loop = def.loop ?? false;
-      const points = checkPoints(def.points, name, { atLeast: 4, atMost: Infinity, closed: loop });
+      const points = checkPoints(def.points, name, { atLeast: loop ? 3 : 2, atMost: Infinity, closed: loop });
       return (box2d, world, slot, index) => {
         writePoints(box2d, points);
         return box2d.api.addChain(world, slot, index, x, y, angle, points.length, loop ? 1 : 0);

@@ -62,8 +62,8 @@ describePhysics('a mistake in a shape', (createWorld) => {
 
   it('is a chain with too few points, or points that are too close', () => {
     const wall = { type: 'static' } as const;
-    expect(errorOf(chain([0, 0], [1, 0], [2, 0]), wall)).toMatch(
-      /shapes\[1\] \(chain\) needs at least 4 points, but has 3/,
+    expect(errorOf(chain([0, 0]), wall)).toMatch(
+      /shapes\[1\] \(chain\) needs at least 2 points, but has 1/,
     );
     expect(errorOf(chain([0, 0], [1, 0], [1, 0], [2, 0]), wall)).toMatch(
       /points\[1\] and points\[2\] must be more than 0.005 meters apart/,

@@ -22,6 +22,10 @@ function listUp(state: NodeState, list: NodeState[] = []): NodeState[] {
   return list;
 }
 
+function isVisible(state: NodeState): boolean {
+  return state.visible && state.isOn && (state.parent === null || isVisible(state.parent));
+}
+
 /** Destroys the node's body. Whoever still holds the node finds it where the body was last. */
 function leaveBehind(state: NodeState): void {
   refresh(state);
@@ -36,7 +40,8 @@ function leaveBehind(state: NodeState): void {
 export class SceneTree {
   readonly root = new Node2D('Root');
   readonly #scene: () => Scene;
-  readonly #world: PhysicsWorld<Node2D>;
+  /** For the parts of nodes. */
+  readonly world: PhysicsWorld<Node2D>;
   readonly #errors: ScriptErrors;
 
   /** Nodes that have the hook or a body, parents first. Made again when the tree has changed. */
@@ -46,6 +51,7 @@ export class SceneTree {
   #ticked: NodeState[] = [];
   #withBody: NodeState[] = [];
   #cameras: NodeState[] = [];
+  #lit: NodeState[] = [];
   #camera: NodeState | null = null;
   #listed = false;
 
@@ -55,7 +61,7 @@ export class SceneTree {
   /** `scene` is a function because the scene needs the tree first. */
   constructor(scene: () => Scene, world: PhysicsWorld<Node2D>, errors: ScriptErrors) {
     this.#scene = scene;
-    this.#world = world;
+    this.world = world;
     this.#errors = errors;
     stateOf(this.root).tree = this;
   }
@@ -68,6 +74,12 @@ export class SceneTree {
   get cameras(): readonly NodeState[] {
     this.#makeLists();
     return this.#cameras;
+  }
+
+  /** The nodes that can be seen and make light or shadows. */
+  get lit(): readonly NodeState[] {
+    this.#makeLists();
+    return this.#lit.filter(isVisible);
   }
 
   /** The node whose camera makes the picture: the chosen one, or else the first. */
@@ -156,7 +168,7 @@ export class SceneTree {
       refreshRunning(state);
       for (const each of listDown(state)) {
         each.tree = this;
-        if (each.body?.alive) this.#world.adopt(each.body);
+        if (each.body?.alive) this.world.adopt(each.body);
       }
     }
     this.orderChanged();
@@ -178,7 +190,7 @@ export class SceneTree {
     const { tx: x, ty: y } = worldMatrix(state);
     const rotation = angleToWorld(parentMatrix(state), state.rotation);
     try {
-      const body = this.#world.createBody(state.bodyDef, state.node, { x, y, rotation });
+      const body = this.world.createBody(state.bodyDef, state.node, { x, y, rotation });
       if (!state.isOn) body.enabled = false;
       this.#guardListeners(state, body);
       adoptBody(state, body);
@@ -211,6 +223,7 @@ export class SceneTree {
     this.#ticked = [];
     this.#withBody = [];
     this.#cameras = [];
+    this.#lit = [];
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
       if (state.node.onUpdate !== Node2D.prototype.onUpdate) this.#updated.push(state);
@@ -221,6 +234,7 @@ export class SceneTree {
       if (state.hooks.some(({ tick }) => tick !== undefined)) this.#ticked.push(state);
       if (state.body !== null) this.#withBody.push(state);
       if (state.camera !== null) this.#cameras.push(state);
+      if (state.light !== null || state.occluder !== null) this.#lit.push(state);
     }
   }
 

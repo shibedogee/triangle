@@ -36,6 +36,7 @@ export function startGame(options: GameOptions): Promise<Game> {
       document.fonts.add(font);
       return { family, remove: () => document.fonts.delete(font) };
     },
+    createCanvas: () => new OffscreenCanvas(1, 1),
     openSaves: (game) => new IndexedDbSaves(game, indexedDB),
     settings: openSettings(),
     createRenderer,

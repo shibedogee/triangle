@@ -239,6 +239,21 @@ describePhysics('a one-way platform', (createWorld) => {
   });
 });
 
+describePhysics('a thick one-way platform', (createWorld) => {
+  it('holds bodies however fast they fall, and lets them jump off', () => {
+    const world = createWorld();
+    world.createBody({ type: 'static', shapes: [{ kind: 'box', width: 200, height: 1, oneWay: true }] }, 'platform', { y: 0.5 });
+    const bodies = Array.from({ length: 60 }, (_, index) =>
+      world.createBody({ shapes: [index % 2 === 0 ? box : ball] }, `body ${index}`, { x: index * 2 - 60, y: -0.6 - index * 0.13 }),
+    );
+    run(world, 180);
+    for (const body of bodies) expect(body.position.y).toBeCloseTo(-0.5, 1);
+    for (const body of bodies) body.velocity.y = -5;
+    run(world, 20);
+    for (const body of bodies) expect(body.position.y).toBeLessThan(-1.4);
+  });
+});
+
 describePhysics('another world', (createWorld) => {
   it('takes a body as it is', () => {
     const first = createWorld();

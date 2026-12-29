@@ -333,12 +333,49 @@ static float getRise( b2ShapeId platform, b2ShapeId other, b2Pos point, b2Vec2 u
 	return b2Dot( b2Sub( velocity, base ), up );
 }
 
+// How long the present step takes, and which one it is.
+static float stepTime = 0.0f;
+static int stepNumber = 0;
+
+// Which bodies stood on which one-way platforms, by the hash of both shapes, and in which step.
+// Two pairs with the same place are rare, and the later one then only loses the memory of the other.
+typedef struct Held
+{
+	uint64_t platform;
+	uint64_t other;
+	int step;
+} Held;
+enum
+{
+	heldCapacity = 4096,
+};
+static Held held[heldCapacity];
+
+static Held* getHeld( b2ShapeId platform, b2ShapeId other )
+{
+	uint64_t hash = ( b2StoreShapeId( platform ) * 31 + b2StoreShapeId( other ) ) * 0x9E3779B97F4A7C15ull;
+	return held + ( hash >> 52 );
+}
+
 // Something that comes from above lands on the platform. Everything else goes through it, and so
-// does what is inside already.
+// does what is inside already. What falls fast can get into it within one step, and is then pushed
+// out over some more.
 static bool holds( b2ShapeId platform, b2ShapeId other, b2Pos point, b2Vec2 normal, float separation )
 {
 	b2Vec2 up = getUp( platform );
-	return b2Dot( normal, up ) > 0.5f && separation > -0.05f && getRise( platform, other, point, up ) < 0.1f;
+	float rise = getRise( platform, other, point, up );
+	Held* memory = getHeld( platform, other );
+	bool wasHeld = memory->step >= stepNumber - 1 && memory->platform == b2StoreShapeId( platform ) &&
+				   memory->other == b2StoreShapeId( other );
+	float depth = 0.05f - 1.1f * stepTime * b2MinFloat( rise, 0.0f );
+	// What was pushed out of the platform still rises a little, which is not a jump.
+	bool result = b2Dot( normal, up ) > 0.5f && rise < ( wasHeld && separation < -0.01f ? 4.0f : 0.1f ) &&
+				  ( wasHeld || separation > -depth );
+	if ( result )
+	{
+		*memory = (Held){ b2StoreShapeId( platform ), b2StoreShapeId( other ), stepNumber };
+	}
+	return result;
 }
 
 static void onPreSolve( b2ShapeId shapeA, b2ShapeId shapeB, b2Manifold* manifold, void* context )
@@ -1572,6 +1609,8 @@ int EXPORT( step )( World* world, float seconds, int subSteps )
 		state->previousRotation = state->rotation;
 	}
 
+	stepTime = seconds;
+	stepNumber += 1;
 	b2World_Step( world->id, seconds, subSteps );
 
 	readMovedBodies( world );

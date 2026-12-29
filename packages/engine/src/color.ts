@@ -73,6 +73,15 @@ export const Color = Object.freeze({
   toText: (color: Color): string => `#${color.toString(16).padStart(6, '0').toUpperCase()}`,
 });
 
+/** What a picture in one color looks like with another one as its tint. */
+export function multiplyColors(one: Color, other: Color): Color {
+  if (one === 0xffffff) return other;
+  if (other === 0xffffff) return one;
+  const channel = (shift: number): number =>
+    Math.round((((one >> shift) & 0xff) * ((other >> shift) & 0xff)) / 255) << shift;
+  return channel(16) | channel(8) | channel(0);
+}
+
 /** The color of a list, spread evenly, at `t` from 0 to 1. */
 export function colorAt(colors: Color | readonly Color[], t: number): Color {
   if (typeof colors === 'number') return colors;

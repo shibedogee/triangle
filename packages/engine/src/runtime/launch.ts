@@ -1,7 +1,7 @@
 import type { AudioOptions, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
 import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
-import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
+import { Assets, type AssetSources, fetchFile, fetchJson, kindOf, type LoadScript, urlOf } from './assets.ts';
 import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './dom-input.ts';
@@ -44,6 +44,7 @@ export interface Platform {
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
   readonly loadFont: AssetSources['loadFont'];
+  readonly createCanvas: AssetSources['createCanvas'];
   /** Where the game with this id keeps its saved games. */
   readonly openSaves: (id: string) => SaveStore;
   readonly settings: SettingStore;
@@ -98,7 +99,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     cleanup.push(() => renderer.destroy());
     const assets = new Assets(
       {
-        ...{ fetch, decodeImage, loadScript, loadFont: platform.loadFont },
+        ...{ fetch, decodeImage, loadScript, loadFont: platform.loadFont, createCanvas: platform.createCanvas },
         // The mixer loads the sounds that the project lists by itself.
         loadSound: async () => {},
       },
@@ -114,7 +115,10 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
         loadFile: async (path) =>
           (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
       }),
-      assets.loadScene(project.startScene),
+      Promise.all([
+        assets.loadScene(project.startScene),
+        ['font', 'bitmapFont'].includes(kindOf(project.text.font)) ? assets.load([project.text.font]) : undefined,
+      ]),
     ]);
     if (worldResult.status === 'fulfilled') cleanup.push(() => worldResult.value.destroy());
     if (audioResult.status === 'fulfilled') cleanup.push(() => audioResult.value.destroy());

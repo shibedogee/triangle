@@ -12,7 +12,7 @@ export type ShapeGeometry =
   /** Convex, 3 to 8 points. */
   | { readonly kind: 'polygon'; readonly points: readonly (readonly [number, number])[] }
   /**
-   * A line of one-sided segments for ground, at least 4 points. Going from left to right,
+   * A line of one-sided segments for ground. Going from left to right,
    * the solid side is below the line.
    */
   | {
@@ -82,6 +82,8 @@ export interface Shape<T> {
   category: string;
   /** Null is all. */
   collidesWith: readonly string[] | null;
+  /** Around the shape, in meters from the body. The last point is the first again, except of an open chain. */
+  readonly outline: readonly Readonly<Vec2>[];
   /** Whether a point in the world is inside. A chain has no inside. */
   contains(x: number, y: number): boolean;
   /** The point of the shape that is nearest to a place in the world. */

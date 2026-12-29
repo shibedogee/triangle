@@ -62,15 +62,15 @@ const shapes: Record<ShapeKind, Check> = {
   }),
   chain: object<ShapeOfKind<'chain'>>({
     kind: text,
-    points: arrayOf(pair(number), 4),
+    points: arrayOf(pair(number), 2),
     loop: optional(boolean),
     ...commonShape,
   }),
 };
 
-export const checkBody = object<BodyDef>({
+const checkFields = object<BodyDef>({
   type: optional(oneOf('static', 'kinematic', 'dynamic')),
-  shapes: arrayOf(byKind(shapes), 1),
+  shapes: arrayOf(byKind(shapes)),
   fixedRotation: optional(boolean),
   bullet: optional(boolean),
   gravityScale: optional(number),
@@ -78,3 +78,10 @@ export const checkBody = object<BodyDef>({
   angularDamping: optional(notNegative),
   canSleep: optional(boolean),
 });
+
+export const checkBody: Check = (value, at) => {
+  checkFields(value, at);
+  const { type = 'dynamic', shapes } = value as BodyDef;
+  // The solid tiles of a node are added to its body.
+  if (type === 'dynamic' && shapes.length === 0) at.key('shapes').fail('must have at least 1 item');
+};

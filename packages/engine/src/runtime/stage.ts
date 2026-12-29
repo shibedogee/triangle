@@ -7,7 +7,7 @@ import { DrawList, type Eye } from './draw-list.ts';
 import { parseColor, Place } from './files/check.ts';
 import type { SceneFile } from './files/scene-file.ts';
 import type { LayerState } from './graphics.ts';
-import { LightingState } from './lighting.ts';
+import { collectLight, LightingState } from './lighting.ts';
 import { type Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
@@ -97,6 +97,7 @@ export class Stage {
       return {
         camera: camera.lookAt,
         items: list.items,
+        light: collectLight(this.lighting, this.tree.lit, list.eye, () => this.#context.assets.softDot),
         viewport: camera.viewport,
         effects: camera.effects.active,
         cover: camera.cover,

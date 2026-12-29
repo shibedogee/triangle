@@ -69,10 +69,18 @@ export class NodeState implements Placement, PartFields {
   readonly seen: SeenPose = { x: 0, y: 0, rotation: 0, parent: createAffine() };
 
   sprite: Parts['sprite'] | null = null;
+  text: Parts['text'] | null = null;
   drawing: Parts['drawing'] | null = null;
+  animator: Parts['animator'] | null = null;
+  mover: Parts['mover'] | null = null;
   camera: Parts['camera'] | null = null;
+  particles: Parts['particles'] | null = null;
+  trail: Parts['trail'] | null = null;
+  tilemap: Parts['tilemap'] | null = null;
   parallax: Parts['parallax'] | null = null;
-  tilemap: Visual | null = null;
+  light: Parts['light'] | null = null;
+  occluder: Parts['occluder'] | null = null;
+  agent: Parts['agent'] | null = null;
   ui: object | null = null;
   /** The parts above that can be seen, from back to front, and those that do something. */
   visuals: readonly Visual[] = [];

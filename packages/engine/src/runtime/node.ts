@@ -492,6 +492,16 @@ export class Node2D {
     return this.#part('sprite');
   }
 
+  /** The node's text. */
+  get text(): Parts['text'] {
+    return this.#part('text');
+  }
+
+  /** The animations of the node's image. */
+  get animator(): Parts['animator'] {
+    return this.#part('animator');
+  }
+
   /** The lines and shapes that scripts draw at the node. */
   get drawing(): Parts['drawing'] {
     return this.#part('drawing');
@@ -500,6 +510,41 @@ export class Node2D {
   /** The node's physics body. Bodies exist from `onReady` on. */
   get body(): Parts['body'] {
     return this.#part('body');
+  }
+
+  /** Moves the node along the ground and walls. */
+  get mover(): Parts['mover'] {
+    return this.#part('mover');
+  }
+
+  /** The small pictures that the node sends out. */
+  get particles(): Parts['particles'] {
+    return this.#part('particles');
+  }
+
+  /** The ribbon that follows the node. */
+  get trail(): Parts['trail'] {
+    return this.#part('trail');
+  }
+
+  /** The node's grid of tiles. */
+  get tilemap(): Parts['tilemap'] {
+    return this.#part('tilemap');
+  }
+
+  /** The light at the node. */
+  get light(): Parts['light'] {
+    return this.#part('light');
+  }
+
+  /** The shadow that the node casts. */
+  get occluder(): Parts['occluder'] {
+    return this.#part('occluder');
+  }
+
+  /** Walks the node to a place by itself. */
+  get agent(): Parts['agent'] {
+    return this.#part('agent');
   }
 
   /** The node's camera. */

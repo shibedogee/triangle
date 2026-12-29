@@ -184,7 +184,13 @@ export function syncBody(state: NodeState): void {
 export function placeDrawn(state: NodeState, parent: Readonly<Affine>, alpha: number): Affine {
   let at: Readonly<Placement> = state;
   const body = liveBody(state);
-  if (body !== null && body.type !== 'static') {
+  const moved = state.mover === null ? null : state.mover.drawnAt(alpha, worldMatrix(state));
+  if (moved !== null) {
+    if (poseToLocal(local, parent, { ...moved, rotation: 0 })) {
+      local.rotation = state.rotation;
+      at = local;
+    }
+  } else if (body !== null && body.type !== 'static') {
     body.interpolate(alpha, pose);
     if (poseToLocal(local, parent, pose)) at = local;
   }
