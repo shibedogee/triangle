@@ -7,7 +7,9 @@ import type { ProjectFile } from './runtime/files/project-file.ts';
 import type { NodeDef } from './runtime/files/scene-file.ts';
 import { SceneView } from './runtime/scene-view.ts';
 
+export { createAudio } from './audio/index.ts';
 export { EFFECT_SETTINGS } from './audio/effects.ts';
+export type { AudioSystem, BusDef, ClipDef, EffectDef, MixerDef, Voice } from './audio/types.ts';
 export type { Affine } from './runtime/affine.ts';
 export { exposedOptions } from './runtime/expose.ts';
 export type { ExposeOptions } from './runtime/expose.ts';
@@ -15,6 +17,7 @@ export { DIRECTIONS } from './runtime/files/tile-files.ts';
 export { pictureInGrid } from './runtime/files/sheet-file.ts';
 export { readShader } from './runtime/files/shader-file.ts';
 export { effectModule } from './render/effects/module.ts';
+export { type BindingDef, nameOf as nameOfBinding } from './runtime/input/bindings.ts';
 export { apply, cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
 export * as incline from './incline.ts';
 

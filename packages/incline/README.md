@@ -151,6 +151,8 @@ New:
   `gap`, `columns`, `align`, `font`, `corner`, `placeholder`, `maxLength`, `stepSize`, `scrollX` and
   `scrollY`.
 - Exposed fields of the type `'shader'`, which loads the shader with the scene.
+- Settings of a shader can have a usual value and a range, in a comment: `strength: f32, // = 0.5 [0, 1]`.
+  A `ShaderEffect` begins with these values. This is the same in TypeScript, JavaScript and CoffeeScript.
 
 ## Notes for the engine
 

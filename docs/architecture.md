@@ -8,7 +8,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 - The same scene looks the same on WebGPU and on WebGL2.
 - Physics is Box2D's own C code, compiled to WebAssembly.
 - A game is data plus scripts: `project.triangle`, `.scene` and `.prefab` files, images, sounds,
-  shaders and script files. The visual editor will write the same files that the player reads.
+  shaders and script files. The visual editor writes the same files that the player reads.
 - Scripts are TypeScript, JavaScript or CoffeeScript, and see only Incline.
 
 ## Parts
@@ -16,7 +16,7 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | Folder | What it does | May import |
 |---|---|---|
 | `packages/box2d` | Upstream Box2D as WebAssembly, with a small C layer on top. | nothing |
-| `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, with naga. Only used while building. | nothing |
+| `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, with naga. Used while building, and by the editor. | nothing |
 | `packages/engine/src/render` | Draws lists of pictures, meshes, groups and effects on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
 | `packages/engine/src/physics` | Bodies, shapes, contacts, joints and queries, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
@@ -24,12 +24,13 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/engine/src/runtime/files` | The checks for every kind of game file, and which other files each uses. The export uses it too. | `math.ts` and the like |
 | `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` describes them. | `triangle/incline` |
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
+| `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
 | `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
 
 The engine has these entrances: `triangle/player` starts a game, `triangle/page` is the ready-made
-page of an exported game, `triangle/files` reads game files without a browser, and
-`triangle/incline` is what `incline` passes on.
+page of an exported game, `triangle/files` reads game files without a browser, `triangle/incline` is what
+`incline` passes on, and `triangle/editor` has what only the editor needs, such as the scene view.
 
 `render/types.ts`, `physics/types.ts` and `audio/types.ts` are the contracts between the parts.
 

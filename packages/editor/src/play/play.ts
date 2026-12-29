@@ -7,7 +7,7 @@ import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
 import { beforeClose } from '../files.ts';
 import type { OpenProject } from '../project/project.ts';
-import { dockTab, kept, messageOf, project, scenePath, workspace } from '../state.ts';
+import { dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
 import { build, type Built, type Place, Places, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {
@@ -93,10 +93,21 @@ export async function fetchFor(open: OpenProject, url: string): Promise<Response
   return new Response(shaderToGlsl(wgsl));
 }
 
-export async function start(fromScene = false): Promise<void> {
+/** Takes the scripts out of a scene or prefab, to see how its bodies move by themselves. */
+function withoutScripts(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutScripts);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'script').map(([key, each]) => [key, withoutScripts(each)]));
+}
+
+let backTo: Workspace | null = null;
+
+/** `physics` runs the scene that is open without its scripts, and shows its colliders. */
+export async function start(fromScene = false, physics = false): Promise<void> {
   const open = project.peek();
   if (open === null || state.peek() === 'starting') return;
   stop();
+  backTo = physics ? 'Physics' : null;
   const own = (run += 1);
   batch(() => {
     state.value = 'starting';
@@ -123,7 +134,11 @@ export async function start(fromScene = false): Promise<void> {
     const scene = scenePath.peek();
     const started = await startGame({
       canvas, project: fromScene && scene !== null && kindOf(scene) === 'scene' ? { ...file, startScene: scene } : file,
-      baseUrl: 'https://project.invalid/', fetch: (url) => fetchFor(open, url), loadScript: built.loadScript,
+      baseUrl: 'https://project.invalid/',
+      fetch: async (url) => {
+        const response = await fetchFor(open, url);
+        return physics && response.ok && /\.(scene|prefab)$/.test(new URL(url).pathname) ? Response.json(withoutScripts(await response.json())) : response;
+      }, loadScript: built.loadScript,
       renderer: renderer.peek() === 'auto' ? (file.rendering?.renderer ?? 'auto') : renderer.peek(),
       onProgress: (value) => { if (own === run) progress.value = value; },
       onError: reportError,
@@ -131,7 +146,7 @@ export async function start(fromScene = false): Promise<void> {
     });
     if (own !== run) return started.destroy();
     started.audio.master.muted = isMuted.peek();
-    started.debug.showColliders = showColliders.peek();
+    started.debug.showColliders = physics || showColliders.peek();
     frames.length = 0;
     batch(() => {
       game.value = started;
@@ -190,6 +205,8 @@ export function stop(): void {
   });
   running?.destroy();
   holder.peek()?.replaceChildren();
+  if (backTo !== null && workspace.peek() === 'Scene') workspace.value = backTo;
+  backTo = null;
 }
 
 export function togglePause(): void {

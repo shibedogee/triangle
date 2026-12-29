@@ -1,0 +1,153 @@
+/** The project settings, which are all in project.triangle. */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { nameOfBinding } from 'triangle/editor';
+import type { ProjectFile } from 'triangle/files';
+import { withKey } from '../project/nodes.ts';
+import { hotReload } from '../play/play.ts';
+import { askName, editNodes, project, scene } from '../state.ts';
+import { Button, Check, ColorField, NumberField, Select, TextField } from '../ui/controls.tsx';
+import { openMenu } from '../ui/overlays.tsx';
+
+type Action = NonNullable<NonNullable<ProjectFile['input']>['actions']>[string];
+type Binding = NonNullable<Extract<Action, { kind: 'button' }>['bindings']>[number];
+
+const Line = ({ label, about, children }: { label: string; about?: string; children: ComponentChildren }) => (
+  <div style="display: grid; grid-template-columns: 190px minmax(0, 420px); gap: 4px 16px; align-items: center; min-height: 30px"><span class="mut">{label}</span><div style="display: flex; gap: 8px; align-items: center">{children}</div>{about && <><span /><span class="mut" style="margin-bottom: 4px">{about}</span></>}</div>
+);
+
+const SECTIONS = ['General', 'Display', 'Rendering', 'Physics', 'Input actions', 'Layers', 'Editor'];
+
+export function SettingsSheet() {
+  const open = project.value!;
+  const { settings, history } = open;
+  const file = settings.value.value;
+  const set = <K extends keyof ProjectFile>(part: K, name: string | null, value: unknown, key: string | null = null): void => {
+    const now = settings.value.peek();
+    const next = name === null ? withKey(now, part, value) : withKey(now, part, withKey((now[part] ?? {}) as object, name, value));
+    history.change(settings, `Change ${name ?? part}`, next, key);
+  };
+  const { width = 1280, height = 720, background = '#000000' } = file.display ?? {};
+  const perMeter = file.world?.pixelsPerMeter ?? 32;
+  const [gx, gy] = file.world?.gravity ?? [0, 9.81];
+  const renderer = file.rendering?.renderer ?? 'auto';
+  return (
+    <div class="body">
+      <div class="panel" style="width: 220px"><div class="head">Project settings</div>
+        {SECTIONS.map((name) => <div key={name} class="item" role="link" tabIndex={0} onClick={() => document.getElementById(`settings-${name}`)?.scrollIntoView({ behavior: 'smooth' })} onKeyDown={(event) => { if (event.key === 'Enter') document.getElementById(`settings-${name}`)?.scrollIntoView(); }}>{name}</div>)}
+        <div class="row mut" style="padding-top: 12px">Kept in project.triangle. Undo works here too.</div></div>
+      <div class="page">
+        <h1 id="settings-General">General</h1>
+        <Line label="Name"><TextField label="Name" value={file.name} onChange={(value) => set('name', null, value.trim() || file.name)} /></Line>
+        <Line label="Version"><TextField label="Version" value={file.version ?? '1.0'} onChange={(value) => set('version', null, value.trim() || undefined)} /></Line>
+        <Line label="Id for saved games" about="Keeps the saves of this game apart from others on the same site. Without one, they are lost when the name changes."><TextField label="Id" placeholder={file.name} value={file.id ?? ''} onChange={(value) => set('id', null, value.trim() || undefined)} /></Line>
+        <Line label="First scene"><Select label="First scene" value={file.startScene} options={open.filesOfKind('scene')} onChange={(value) => set('startScene', null, value)} /></Line>
+        <Line label="Font of texts" about="A font file of the project, or a font that every browser knows."><TextField label="Font" list={[...open.filesOfKind('font', 'bitmapFont'), 'sans-serif', 'serif', 'monospace']} placeholder="sans-serif" value={file.text?.font ?? ''} onChange={(value) => set('text', 'font', value.trim() || undefined)} /></Line>
+
+        <h2 id="settings-Display">Display</h2>
+        <Line label="Resolution of the game"><NumberField label="Width" unit="px" step={16} min={16} max={8192} value={width} onChange={(value) => set('display', 'width', Math.round(value ?? 1280), 'width')} /><NumberField label="Height" unit="px" step={16} min={16} max={8192} value={height} onChange={(value) => set('display', 'height', Math.round(value ?? 720), 'height')} /></Line>
+        <Line label="Pixels to a meter" about={`The camera shows ${Number((width / perMeter).toFixed(2))} × ${Number((height / perMeter).toFixed(2))} m at zoom 1.`}><NumberField label="Pixels per meter" unit="px" step={1} min={1} value={perMeter} onChange={(value) => set('world', 'pixelsPerMeter', value ?? 32, 'perMeter')} /></Line>
+        <Line label="Background"><ColorField label="Background" value={background} onChange={(value, dragging) => set('display', 'background', value, dragging ? 'background' : null)} /></Line>
+
+        <h2 id="settings-Rendering">Rendering</h2>
+        <div role="radiogroup" aria-label="Graphics API" class="cards" style="max-width: 760px">
+          {([['auto', 'Automatic', 'WebGPU where the browser has it, or else WebGL2. Runs in the most browsers.'], ['webgpu', 'WebGPU only', 'Players without WebGPU see a message in place of the game.'], ['webgl2', 'WebGL2 only', 'Uses WebGL2 even where WebGPU is there.']] as const).map(([id, title, about]) => <button key={id} type="button" role="radio" aria-checked={renderer === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${renderer === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => set('rendering', 'renderer', id === 'auto' ? undefined : id)}><b>{title}</b><span class="mut">{about}</span></button>)}
+        </div>
+        <Line label="Texture filter"><Select label="Texture filter" value={file.rendering?.textureFilter ?? 'nearest'} options={[{ value: 'nearest', label: 'Nearest (pixel art)' }, { value: 'linear', label: 'Linear (smooth)' }]} onChange={(value) => set('rendering', 'textureFilter', value === 'nearest' ? undefined : value)} /></Line>
+
+        <h2 id="settings-Physics">Physics</h2>
+        <Line label="Gravity" about="X and Y, where Y points down."><NumberField label="Gravity X" unit="m/s²" value={gx} onChange={(value, dragging) => set('world', 'gravity', [value ?? 0, gy], dragging ? 'gravity' : null)} /><NumberField label="Gravity Y" unit="m/s²" value={gy} onChange={(value, dragging) => set('world', 'gravity', [gx, value ?? 9.81], dragging ? 'gravity' : null)} /></Line>
+        <Line label="Sub-steps"><NumberField label="Sub-steps" step={1} min={1} max={16} value={file.world?.subSteps ?? 4} onChange={(value) => set('world', 'subSteps', Math.round(value ?? 4), 'subSteps')} /></Line>
+
+        <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Input actions">Input actions</h2>
+          <Button small onClick={(event) => openMenu(event.currentTarget, (['button', 'axis'] as const).map((kind) => ({ label: kind === 'button' ? 'Button: pressed or not' : 'Axis: from -1 to 1', run: () => void askName('New action', 'Name, as scripts ask for it', kind === 'button' ? 'fire' : 'move_y', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : file.input?.actions?.[text.trim()] ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('input', 'actions', { ...file.input?.actions, [name]: { kind } }); }) })))}>+ Action</Button></div>
+        {Object.entries(file.input?.actions ?? {}).map(([name, action]) => <ActionRow key={name} name={name} action={action} onChange={(next) => set('input', 'actions', next === null ? withKey(file.input!.actions!, name, undefined) : { ...file.input!.actions, [name]: next })} onRename={(next) => set('input', 'actions', Object.fromEntries(Object.entries(file.input!.actions!).map(([each, value]) => [each === name ? next : each, value])))} taken={Object.keys(file.input!.actions!)} />)}
+        {Object.keys(file.input?.actions ?? {}).length === 0 && <span class="mut">Scripts ask for actions such as “jump” instead of keys, so players can use any of the bindings.</span>}
+
+        <LayerList />
+
+        <h2 id="settings-Editor">Editor</h2>
+        <Line label="While playing"><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }}>Put saved scripts into the running game</Check></Line>
+      </div>
+    </div>
+  );
+}
+
+const read = (binding: Binding): string => nameOfBinding(typeof binding === 'string' ? { key: binding } : binding, null);
+
+function ActionRow({ name, action, onChange, onRename, taken }: { name: string; action: Action; onChange: (next: Action | null) => void; onRename: (name: string) => void; taken: readonly string[] }) {
+  const sides = action.kind === 'button' ? (['bindings'] as const) : (['negative', 'positive', 'analog'] as const);
+  const titles = { bindings: '', negative: 'to −1', positive: 'to 1', analog: 'any value' };
+  return (
+    <div class="card" style="padding: 10px 14px; display: grid; gap: 6px; max-width: 760px; overflow: visible">
+      <div style="display: flex; gap: 10px; align-items: center"><span style="width: 170px"><TextField mono label="Name of the action" value={name} onChange={(next) => { const wanted = next.trim(); if (wanted !== '' && !taken.includes(wanted)) onRename(wanted); }} /></span><span class="mut grow">{action.kind === 'button' ? 'Button' : 'Axis'}</span><Button small flat title="Take the action out" onClick={() => onChange(null)}>✕</Button></div>
+      {sides.map((side) => {
+        const list = ((action as unknown as Record<string, readonly Binding[] | undefined>)[side] ?? []);
+        const set = (next: readonly Binding[]): void => onChange(withKey(action, side, next.length === 0 ? undefined : next));
+        return (
+          <div key={side} style="display: flex; flex-wrap: wrap; gap: 5px; align-items: center">
+            {titles[side] !== '' && <span class="mut" style="width: 70px">{titles[side]}</span>}
+            {list.map((each, index) => <button key={index} type="button" class="chip" title="Click to take it out" onClick={() => set(list.toSpliced(index, 1))}>{read(each)} <span class="mut">×</span></button>)}
+            <AddBinding analog={side === 'analog'} onAdd={(binding) => { if (!list.some((each) => JSON.stringify(each) === JSON.stringify(binding))) set([...list, binding]); }} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Waits for a key, a mouse button or a gamepad. */
+function AddBinding({ analog, onAdd }: { analog: boolean; onAdd: (binding: Binding) => void }) {
+  const [isWaiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!isWaiting) return;
+    const done = (binding: Binding | null): void => { setWaiting(false); if (binding !== null) onAdd(binding); };
+    const key = (event: KeyboardEvent): void => { event.preventDefault(); event.stopImmediatePropagation(); done(event.code); };
+    const mouse = (event: PointerEvent): void => { event.preventDefault(); event.stopImmediatePropagation(); done({ mouse: event.button } as Binding); };
+    const pads = setInterval(() => {
+      for (const pad of navigator.getGamepads?.() ?? []) {
+        const button = pad?.buttons.findIndex(({ pressed }) => pressed) ?? -1;
+        if (button >= 0) return done({ gamepadButton: button } as Binding);
+      }
+    }, 50);
+    addEventListener('keydown', key, true);
+    addEventListener('pointerdown', mouse, true);
+    return () => { clearInterval(pads); removeEventListener('keydown', key, true); removeEventListener('pointerdown', mouse, true); };
+  }, [isWaiting]);
+  if (analog) return <Button small flat onClick={(event) => openMenu(event.currentTarget, [0, 1, 2, 3].map((axis) => ({ label: read({ gamepadAxis: axis } as Binding), run: () => onAdd({ gamepadAxis: axis } as Binding) })))}>+ Stick</Button>;
+  return (
+    <>
+      <Button small on={isWaiting} onClick={() => setWaiting(true)}>{isWaiting ? 'Press a key or button…' : '+ Key'}</Button>
+      <Button small flat title="Others" onClick={(event) => openMenu(event.currentTarget, [
+        ...['left', 'right'].map((side) => ({ label: `Tap on the ${side} half`, run: () => onAdd({ touch: side } as Binding) })), null,
+        ...[0, 1, 2, 3, 9, 12, 13, 14, 15].map((button) => ({ label: `Gamepad: ${read({ gamepadButton: button } as Binding)}`, run: () => onAdd({ gamepadButton: button } as Binding) })),
+      ])}>▾</Button>
+    </>
+  );
+}
+
+function LayerList() {
+  const { settings, history } = project.value!;
+  const layers = settings.value.value.layers ?? [];
+  const set = (label: string, next: NonNullable<ProjectFile['layers']>, key: string | null = null): void => history.change(settings, label, { ...settings.value.peek(), layers: next }, key);
+  return (
+    <>
+      <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }]); })}>+ Layer</Button></div>
+      <span class="mut">Nodes on a layer with a higher z are drawn over those on lower ones.</span>
+      {layers.map((layer, index) => (
+        <div key={index} style="display: flex; gap: 8px; align-items: center; max-width: 560px">
+          <TextField label="Name of the layer" value={layer.name} onChange={(value) => {
+            const name = value.trim();
+            if (name === '' || layers.some((each) => each.name === name)) return;
+            set('Rename layer', layers.with(index, { ...layer, name }));
+            // The open scene follows. Others say that the layer is missing when they are opened.
+            if (scene.peek() !== null) editNodes('Rename layer', (nodes) => nodes.map(function change(node): typeof node { return { ...node, def: node.def.layer === layer.name ? { ...node.def, layer: name } : node.def, children: node.children.map(change) }; }));
+          }} />
+          <span style="width: 90px"><NumberField label="Z of the layer" step={1} value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
+          <span style="width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'Ordered by z' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>
+          <Button small flat title="Take it out" onClick={() => set('Remove layer', layers.toSpliced(index, 1))}>✕</Button>
+        </div>
+      ))}
+    </>
+  );
+}

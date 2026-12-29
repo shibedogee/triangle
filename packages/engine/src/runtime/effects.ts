@@ -107,6 +107,7 @@ export class ShaderEffect implements Effect, EffectDraw {
   /** The file has to be loaded. `values` fills in the settings by name. */
   constructor(shader: string, values: Readonly<Record<string, ShaderValue>> = {}) {
     this.source = current('ShaderEffect').assets.shader(shader);
+    for (const { name, first } of this.source.settings) if (first !== undefined) this.values.set(name, first);
     for (const [name, value] of Object.entries(values)) this.set(name, value);
   }
 

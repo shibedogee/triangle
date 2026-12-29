@@ -15,6 +15,20 @@ const TYPES: Readonly<Record<string, readonly [count: number, align: number]>> =
 const withoutComments = (wgsl: string): string =>
   wgsl.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
+/** Reads `// = 0.5 [0, 1]` or `// = #FFD24A` after a setting, which is its usual value and its range. */
+function usualOf(wgsl: string, name: string, count: number): Pick<ShaderSetting, 'first' | 'range'> {
+  const number = String.raw`-?[\d.]+`;
+  const [, text, least, most] = new RegExp(String.raw`\b${name}\s*:[^\n/]*//\s*=\s*(#[\da-f]{6}|${number}(?:\s*,\s*${number})*)(?:\s*\[\s*(${number})\s*,\s*(${number})\s*\])?`, 'i').exec(wgsl) ?? [];
+  const range = least === undefined ? undefined : ([Number(least), Number(most)] as const);
+  if (text === undefined) return { first: undefined, range };
+  const color = Number.parseInt(text.slice(1), 16);
+  const parts = text.startsWith('#') ? [color >> 16, (color >> 8) & 255, color & 255].map((part) => part / 255) : text.split(',').map(Number);
+  // An alpha that isn't given is 1.
+  if (text.startsWith('#') && count === 4) parts.push(1);
+  if (parts.length !== count || parts.some(Number.isNaN)) return { first: undefined, range };
+  return { first: count === 1 ? parts[0]! : parts, range };
+}
+
 const VARIABLE = /@group\(\s*(\d+)\s*\)\s*@binding\(\s*(\d+)\s*\)\s*var\s*(?:<\s*uniform\s*>)?\s*(\w+)\s*:\s*([\w<>]+)/g;
 
 /**
@@ -35,7 +49,7 @@ export function readShader(path: string, wgsl: string, glsl: string | null): Sha
     const [, name = '', type = ''] = /^\s*(\w+)\s*:\s*([\w<>]+)\s*$/.exec(field.replace(/\s*<\s*f32\s*>/, '<f32>')) ?? [];
     const [count, align] = TYPES[type] ?? at.fail(`has a setting "${field.trim()}", but settings are f32, vec2f, vec3f or vec4f`);
     offset = Math.ceil(offset / align) * align;
-    settings.push({ name, offset, count });
+    settings.push({ name, offset, count, ...usualOf(wgsl, name, count) });
     offset += count;
   }
   const variables = [...code.matchAll(VARIABLE)].map(([, group, binding, name, type]) => ({

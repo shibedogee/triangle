@@ -12,6 +12,7 @@ import {
   active, ask, askName, attempt, checkPath, chosenFile, confirm, dockTab, editNodes, openScene, openScript, openShader, project,
   scenePath, selection, toast, workspace,
 } from './state.ts';
+import { SAMPLES, writeGraph } from './shader/graph.ts';
 
 /** Things to do before a project is closed, such as stopping the game. */
 export const beforeClose: (() => void)[] = [];
@@ -301,12 +302,16 @@ function editNodesScript(id: string, file: string): void {
   }));
 }
 
-export async function newShader(): Promise<string | null> {
-  const wgsl = `struct Settings {\n  strength: f32,\n}\n@group(1) @binding(0) var<uniform> settings: Settings;\n\nfn apply(color: vec4f, uv: vec2f) -> vec4f {\n  let gray = dot(color.rgb, vec3f(0.299, 0.587, 0.114));\n  return vec4f(mix(color.rgb, vec3f(gray), settings.strength), color.a);\n}\n`;
-  const path = await createFile('New shader', freePath('shaders/', 'effect', 'wgsl'), wgsl);
+const PLAIN_SHADER = `struct Settings {\n  strength: f32, // = 1 [0, 1]\n}\n@group(1) @binding(0) var<uniform> settings: Settings;\n\nfn apply(color: vec4f, uv: vec2f) -> vec4f {\n  let gray = dot(color.rgb, vec3f(0.299, 0.587, 0.114));\n  return vec4f(mix(color.rgb, vec3f(gray), settings.strength), color.a);\n}\n`;
+
+export async function createShader(name = 'effect', wgsl = PLAIN_SHADER): Promise<string | null> {
+  const path = await createFile('New shader', freePath('shaders/', name, 'wgsl'), wgsl);
   if (path !== null) openFile(path);
   return path;
 }
+
+/** A new shader begins as a graph, which can be turned into text. */
+export const newShader = (): Promise<string | null> => createShader('effect', writeGraph(SAMPLES['Plain']!.graph));
 
 /** Puts the selected node into a file of its own, and the file in its place. */
 export async function saveAsPrefab(): Promise<void> {

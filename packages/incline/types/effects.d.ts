@@ -142,8 +142,14 @@ export type ShaderValue = number | readonly number[] | Texture;
  * of the picture in meters. The settings are a struct at `@group(1) @binding(0)`. An image takes
  * two bindings, one for the texture and the next one for its sampler.
  *
+ * A setting is 0 until a script sets it, unless the shader gives another value in a comment right
+ * after it: `// = 0.5`, `// = 1, 0.5` or, for colors, `// = #FFD24A`. The comment can also say how
+ * far the slider goes in the editor: `// = 0.5 [0, 1]`.
+ *
  *     // shaders/fade.wgsl
- *     struct Settings { strength: f32 }
+ *     struct Settings {
+ *       strength: f32, // = 0.5 [0, 1]
+ *     }
  *     @group(1) @binding(0) var<uniform> settings: Settings;
  *     fn apply(color: vec4f, uv: vec2f) -> vec4f {
  *       return vec4f(color.rgb * settings.strength, color.a);

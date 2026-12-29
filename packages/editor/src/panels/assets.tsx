@@ -1,0 +1,96 @@
+/** The Assets sheet: all files, and a closer look at the chosen one. */
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { kindOf } from 'triangle/files';
+import { deleteFile, download, openFile, renameFile } from '../files.ts';
+import { decode, nameOf, PROJECT_FILE } from '../project/project.ts';
+import { attempt, chosenFile, project, view, workspace } from '../state.ts';
+import { Button, Empty, Row, Select, Split } from '../ui/controls.tsx';
+import { imageNow, SheetEditor, useImage } from './animation.tsx';
+import { playClip } from './audio.tsx';
+import { FileBrowser } from './files.tsx';
+
+const KINDS: Readonly<Record<string, string>> = { texture: 'Image', sheet: 'Parts and animations of an image', sound: 'Sound', font: 'Font', bitmapFont: 'Bitmap font', script: 'Script', scene: 'Scene', prefab: 'Prefab', shader: 'Shader', json: 'JSON', text: 'Text', bytes: 'File' };
+const sizeOf = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes < 1_048_576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
+
+export function AssetsSheet() {
+  const open = project.value!;
+  const file = chosenFile.value !== null && open.paths.value.includes(chosenFile.value) ? chosenFile.value : null;
+  const image = file !== null && ['texture', 'sheet'].includes(kindOf(file)) ? imageNow() : null;
+  return (
+    <div class="body">
+      <div class="panel" style={`width: ${Math.max(view.left.value, 220) + 60}px`}><div class="head">Project files</div><FileBrowser /></div>
+      <Split size={view.left} side="left" />
+      <div class="main"><div class="panel" style="flex: 1; min-height: 0">
+        {file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <SheetEditor key={image} image={image} tall /> : <Look key={file} path={file} />}
+      </div></div>
+      <Split size={view.right} side="right" />
+      <div class="panel" style={`width: ${view.right.value || 304}px`}>{file !== null && <Details key={file} path={file} />}</div>
+    </div>
+  );
+}
+
+function Look({ path }: { path: string }) {
+  const open = project.value!;
+  const kind = kindOf(path);
+  switch (kind) {
+    case 'scene': case 'prefab': case 'script': case 'shader': return <Empty title={nameOf(path)}><Button kind="primary" onClick={() => openFile(path)}>Open</Button></Empty>;
+    case 'sound': return <Empty title={nameOf(path)}><div style="display: flex; gap: 8px"><Button kind="primary" onClick={() => void attempt('Could not play it', () => playClip(path))}>▶ Play</Button><Button onClick={() => { workspace.value = 'Audio'; }}>Open in Audio</Button></div></Empty>;
+    case 'font': return <FontLook path={path} />;
+    case 'json': case 'text': case 'bitmapFont': return <TextLook path={path} />;
+    default: return <Empty title={nameOf(path)}><span>{sizeOf(open.bytes(path)?.length ?? 0)}. The editor has no view for this kind of file. Scripts can load it with Assets.</span></Empty>;
+  }
+}
+
+function FontLook({ path }: { path: string }) {
+  const family = `look-${path.replace(/\W/g, '')}`;
+  const [isReady, setReady] = useState(false);
+  const [text, setText] = useState('Sphinx of black quartz, judge my vow. 0123456789');
+  useEffect(() => {
+    const face = new FontFace(family, `url(${project.peek()!.url(path)})`);
+    void attempt('Could not read the font', async () => { await face.load(); document.fonts.add(face); setReady(true); });
+    return () => void document.fonts.delete(face);
+  }, []);
+  return <div class="scroll" style="padding: 20px; display: grid; gap: 16px; align-content: start"><input class="field" aria-label="Sample text" value={text} onInput={(event) => setText(event.currentTarget.value)} />{isReady && [16, 24, 40, 72].map((size) => <div key={size} style={`font: ${size}px/1.2 '${family}'; overflow-wrap: anywhere`}>{text}</div>)}</div>;
+}
+
+function TextLook({ path }: { path: string }) {
+  const open = project.value!;
+  const data = open.bytes(path);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const isLarge = (data?.length ?? 0) > 400_000;
+  const [text] = useState(() => (data === null || isLarge ? '' : decode(data)));
+  if (isLarge) return <Empty title={nameOf(path)}><span>This file is too large to show.</span></Empty>;
+  const isProject = path === PROJECT_FILE;
+  return (
+    <>
+      <div class="tool"><span class="grow mut">{isProject ? 'Change this in the project settings' : path.endsWith('.tileset') || path.endsWith('.tilemap') ? 'Select a node with this map to paint in it, or change the text here' : 'Plain text'}</span>
+        {!isProject && <Button small onClick={() => void attempt('This is no valid JSON', async () => { const next = field.current!.value; if (kindOf(path) === 'json') JSON.parse(next); await open.write(path, next); })}>Save text</Button>}</div>
+      <textarea ref={field} class="field mono" style="flex: 1; border: 0; border-radius: 0; resize: none; padding: 12px" readOnly={isProject} aria-label={path} defaultValue={text} spellcheck={false} />
+    </>
+  );
+}
+
+function Details({ path }: { path: string }) {
+  const open = project.value!;
+  const kind = kindOf(path);
+  const image = useImage(kind === 'texture' ? path : undefined);
+  const users = open.usersOf(path);
+  const { settings, history } = open;
+  const perMeter = settings.value.value.world?.pixelsPerMeter ?? 32;
+  return (
+    <>
+      <div class="head"><span class="cut">{nameOf(path)}</span></div>
+      <div class="scroll">
+        <Row label="Kind"><span>{KINDS[kind]}</span></Row>
+        <Row label="Size"><span class="mono">{sizeOf(open.bytes(path)?.length ?? 0)}</span></Row>
+        {image && <><Row label="Pixels"><span class="mono">{image.width} × {image.height}</span></Row><Row label="In the world"><span class="mono">{Number((image.width / perMeter).toFixed(3))} × {Number((image.height / perMeter).toFixed(3))} m</span></Row>
+          <Row label="Filter" title="For all images of the project"><Select label="Texture filter" value={settings.value.value.rendering?.textureFilter ?? 'nearest'} options={[{ value: 'nearest', label: 'Nearest (pixel art)' }, { value: 'linear', label: 'Linear (smooth)' }]} onChange={(value) => history.change(settings, 'Change filter', { ...settings.value.peek(), rendering: { ...settings.value.peek().rendering, textureFilter: value as 'nearest' } })} /></Row></>}
+        <Row label="Path"><span class="mono" style="overflow-wrap: anywhere; user-select: all">{path}</span></Row>
+        <div class="section">Used by</div>
+        {users.map((each) => <div key={each} class="row"><a class="cut" onClick={() => openFile(each)}>{each}</a></div>)}
+        {users.length === 0 && <div class="row mut">Nothing names it. Scripts may still put its name together.</div>}
+        {path !== PROJECT_FILE && <div class="row" style="flex-wrap: wrap; padding-top: 12px"><Button small onClick={() => void renameFile(path)}>Rename or move…</Button><Button small onClick={() => download(nameOf(path), open.bytes(path)!)}>Download</Button><Button small kind="danger" onClick={() => void deleteFile(path)}>Delete…</Button></div>}
+      </div>
+    </>
+  );
+}

@@ -46,12 +46,20 @@ The code was never reviewed as a whole.
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
 folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-Works, tried in Chrome with WebGL2: make a project from a template, look around, select and move nodes, undo,
-save, open again, the inspector with the fields of scripts, play in the page, look at and change running nodes.
+All 13 sheets of the design are there. Tried in Chrome:
 
-Written, not tried yet: animation and tile palette docks, prefabs, folder and zip import.
+- Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
+  inspector with the fields of scripts, play in the page, look at and change running nodes.
+- Script: completion, help, errors, outline and exposed fields in TypeScript, errors in CoffeeScript.
+- Physics: the list of bodies, the table of what collides, shapes with handles.
+- Audio: clips, playing through the mixer of the project, meters. Assets: files, slicing, details.
+- Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
+- Settings, Export (the check and the sizes), Credits.
 
-Not there yet: the Script, Physics, Audio, Assets, Shaders, Settings, Export and Credits sheets.
+Written, not tried yet: animation and tile palette docks, prefabs, folder and zip import, drag and drop.
+
+A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
+engine doesn't know about graphs. Joints have no place in scene files, so only scripts can make them.
 
 What the editor builds on:
 
@@ -60,7 +68,7 @@ What the editor builds on:
 - `buildScripts` in `packages/scripts` compiles scripts, and `game.reloadScripts` puts them into a
   running game. In the editor, `incline` is a module that hands on the engine of the page.
 - `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
-  browser too. It was only run in Node.
+  browser too, which the Export sheet does.
 
 Known gaps in the engine:
 

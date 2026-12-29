@@ -5,6 +5,7 @@ import { pictureInGrid } from 'triangle/editor';
 import { kindOf } from 'triangle/files';
 import { sheetFor } from '../files.ts';
 import { freeName } from '../project/nodes.ts';
+import { nameOf } from '../project/project.ts';
 import { active, attempt, askName, chosenFile, editDef, project } from '../state.ts';
 import { Button, Check, Empty, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
@@ -59,7 +60,7 @@ export function SheetEditor({ image, tall = false }: { image: string; tall?: boo
   const path = image.replace(/\.[^.]+$/, '.sheet');
   const picture = useImage(image);
   if (!open.paths.value.includes(path)) {
-    return <Empty title="One picture"><span>This image isn’t divided into parts yet.</span><Button kind="primary" onClick={() => void attempt('Could not make the sheet', () => sheetFor(image))}>Divide it, or add animations</Button></Empty>;
+    return <Empty title="One picture">{tall && picture && <img src={picture.src} alt={nameOf(image)} style={`image-rendering: pixelated; width: ${picture.width * Math.max(Math.min(Math.floor(560 / picture.width), Math.floor(360 / picture.height)), 1)}px; max-width: 100%; object-fit: contain`} />}<span>This image isn’t divided into parts yet.</span><Button kind="primary" onClick={() => void attempt('Could not make the sheet', () => sheetFor(image))}>Divide it, or add animations</Button></Empty>;
   }
   const doc = open.json<Sheet>(path);
   const sheet = doc.value.value;

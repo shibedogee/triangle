@@ -126,6 +126,10 @@ export interface ShaderSetting {
   readonly name: string;
   readonly offset: number;
   readonly count: number;
+  /** What it is until a script sets it. It is written after the setting, as `// = 0.5 [0, 1]`. */
+  readonly first: number | readonly number[] | undefined;
+  /** How far a slider goes in the editor. */
+  readonly range: readonly [least: number, most: number] | undefined;
 }
 
 /** A texture that a shader has a name for. Both are in group 1. */
