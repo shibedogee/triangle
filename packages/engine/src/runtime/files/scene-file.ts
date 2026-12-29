@@ -1,79 +1,48 @@
-import type { BodyDef, ShapeDef } from '../../physics/types.ts';
-import type { Frame } from '../../render/types.ts';
-import type { Rect } from '../camera.ts';
+import { PART_NAMES, checkOf, type PartDefs } from '../parts.ts';
 import {
   arrayOf,
   boolean,
-  byKind,
   type Check,
   type Checks,
-  color,
   fraction,
-  notNegative,
   number,
   object,
   oneOf,
   optional,
   pair,
   Place,
-  positive,
   record,
   text,
 } from './check.ts';
 
-export interface SpriteDef {
-  /** Path of the image. */
-  readonly texture: string;
-  /** The part of the image to show, in pixels. Default all of it. */
-  readonly frame?: Frame;
-  /** Width and height in meters. By default the size in pixels / `pixelsPerMeter`. */
-  readonly size?: readonly [number, number];
-  /** The point of the image that sits at the node, 0 to 1. Default [0.5, 0.5]. */
-  readonly anchor?: readonly [number, number];
-  readonly flipX?: boolean;
-  readonly flipY?: boolean;
-  /** `#RRGGBB`. Default white, which leaves the image as it is. */
-  readonly tint?: string;
-  /** 0 to 1. */
-  readonly alpha?: number;
-}
-
-export interface CameraDef {
-  /** Default 1. */
-  readonly zoom?: number;
-  /** Name or path of the node to keep in the center. A path starts at the top of the scene. */
-  readonly follow?: string;
-  /** Seconds. Default 0: no delay. */
-  readonly smoothing?: number;
-  /** The part of the world that the picture stays inside, in meters. */
-  readonly limits?: Rect;
-}
-
 export interface ScriptDef {
   /** Path of the script. */
   readonly file: string;
-  /** Values for the fields that the script marks with `@expose`. */
+  /** Values for the fields that the script exposes. */
   readonly props?: Readonly<Record<string, unknown>>;
 }
 
 /** One node of a scene, with the nodes below it. */
-export interface NodeDef {
+export interface NodeDef extends Partial<Readonly<PartDefs>> {
   readonly name: string;
   readonly tags?: readonly string[];
   /** Meters from the parent. */
-  readonly position?: readonly [number, number];
+  readonly position?: readonly [x: number, y: number];
   /** Radians, clockwise on screen. */
   readonly rotation?: number;
   /** Must be left out on a node with a body, because shapes are not scaled. */
-  readonly scale?: readonly [number, number];
+  readonly scale?: readonly [x: number, y: number];
   /** A layer of the project. The node's z starts at that of the layer, not of the parent. */
   readonly layer?: string;
   readonly z?: number;
   readonly visible?: boolean;
-  readonly sprite?: SpriteDef;
-  readonly body?: BodyDef;
-  readonly camera?: CameraDef;
+  /** 0 to 1, for the node and all below it. */
+  readonly opacity?: number;
+  readonly enabled?: boolean;
+  readonly runsWhenPaused?: boolean;
   readonly script?: ScriptDef;
+  /** Makes this node from a prefab. What else is given here replaces what the prefab says. */
+  readonly prefab?: string;
   readonly children?: readonly NodeDef[];
 }
 
@@ -82,63 +51,19 @@ export interface SceneFile {
   readonly format: 1;
   readonly name: string;
   readonly nodes: readonly NodeDef[];
+  /** The light of the scene. Without it, everything has its full brightness. */
+  readonly lighting?: { readonly ambient: string };
 }
 
-type ShapeKind = ShapeDef['kind'];
-type ShapeOfKind<K extends ShapeKind> = Extract<ShapeDef, { kind: K }>;
-type CommonShape = Omit<ShapeOfKind<'circle'>, 'kind' | 'radius'>;
-
-const commonShape: Checks<CommonShape> = {
-  offset: optional(pair(number)),
-  angle: optional(number),
-  density: optional(notNegative),
-  friction: optional(notNegative),
-  bounce: optional(notNegative),
-  trigger: optional(boolean),
-  category: optional(text),
-  collidesWith: optional(arrayOf(text)),
+const checkName: Check = (value, at) => {
+  text(value, at);
+  if ((value as string).includes('/')) at.fail('must not contain "/", which separates names');
 };
 
-const capsule = object<ShapeOfKind<'capsule'>>({
-  kind: text,
-  radius: positive,
-  height: positive,
-  ...commonShape,
-});
+type OwnKeys = Omit<NodeDef, keyof PartDefs>;
 
-const shapes: Record<ShapeKind, Check> = {
-  box: object<ShapeOfKind<'box'>>({
-    kind: text,
-    width: positive,
-    height: positive,
-    ...commonShape,
-  }),
-  circle: object<ShapeOfKind<'circle'>>({ kind: text, radius: positive, ...commonShape }),
-  capsule: (value, at) => {
-    capsule(value, at);
-    const { radius, height } = value as ShapeOfKind<'capsule'>;
-    if (height < 2 * radius) {
-      at.key('height').fail('must be at least twice the radius: it includes the round ends');
-    }
-  },
-  polygon: object<ShapeOfKind<'polygon'>>({
-    kind: text,
-    points: arrayOf(pair(number), 3, 8),
-    ...commonShape,
-  }),
-  chain: object<ShapeOfKind<'chain'>>({
-    kind: text,
-    points: arrayOf(pair(number), 4),
-    loop: optional(boolean),
-    ...commonShape,
-  }),
-};
-
-const checkNodeKeys = object<NodeDef>({
-  name: (value, at) => {
-    text(value, at);
-    if ((value as string).includes('/')) at.fail('must not contain "/", which separates names');
-  },
+const ownChecks: Checks<OwnKeys> = {
+  name: checkName,
   tags: optional(arrayOf(text)),
   position: optional(pair(number)),
   rotation: optional(number),
@@ -146,53 +71,50 @@ const checkNodeKeys = object<NodeDef>({
   layer: optional(text),
   z: optional(number),
   visible: optional(boolean),
-  sprite: optional(
-    object<SpriteDef>({
-      texture: text,
-      frame: optional(
-        object<Frame>({
-          x: notNegative,
-          y: notNegative,
-          width: positive,
-          height: positive,
-        }),
-      ),
-      size: optional(pair(positive)),
-      anchor: optional(pair(fraction)),
-      flipX: optional(boolean),
-      flipY: optional(boolean),
-      tint: optional(color),
-      alpha: optional(fraction),
-    }),
-  ),
-  body: optional(
-    object<BodyDef>({
-      type: optional(oneOf('static', 'kinematic', 'dynamic')),
-      shapes: arrayOf(byKind(shapes), 1),
-      fixedRotation: optional(boolean),
-      bullet: optional(boolean),
-      gravityScale: optional(number),
-      linearDamping: optional(notNegative),
-      angularDamping: optional(notNegative),
-      canSleep: optional(boolean),
-    }),
-  ),
-  camera: optional(
-    object<CameraDef>({
-      zoom: optional(positive),
-      follow: optional(text),
-      smoothing: optional(notNegative),
-      limits: optional(object<Rect>({ x: number, y: number, width: positive, height: positive })),
-    }),
-  ),
+  opacity: optional(fraction),
+  enabled: optional(boolean),
+  runsWhenPaused: optional(boolean),
   script: optional(object<ScriptDef>({ file: text, props: optional(record(() => {})) })),
+  prefab: optional(text),
   children: optional((value, at) => {
     checkNodes(value, at);
   }),
+};
+
+/** `partCheck` is for each part. */
+function nodeCheck(partCheck: (name: keyof PartDefs) => Check): Check {
+  // Asked for when it is needed, because the parts and this file need each other.
+  let check: Check | null = null;
+  return (value, at) => {
+    check ??= object<NodeDef>({
+      ...ownChecks,
+      ...(Object.fromEntries(
+        PART_NAMES.map((name) => [name, optional(partCheck(name))]),
+      ) as unknown as Checks<Partial<PartDefs>>),
+    } as Checks<NodeDef>);
+    check(value, at);
+  };
+}
+
+const checkKeys = nodeCheck(checkOf);
+
+/** What a node made from a prefab says can be a part of a sprite. It is checked once put together. */
+const checkChanges = nodeCheck(() => (value, at) => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) at.fail('must be an object');
 });
 
-function checkNode(value: unknown, at: Place): void {
-  checkNodeKeys(value, at);
+export function checkNode(value: unknown, at: Place): void {
+  const isChange = typeof value === 'object' && value !== null && 'prefab' in value;
+  if (isChange) {
+    const { script, children, ...rest } = value as NodeDef;
+    checkChanges(rest, at);
+    children?.forEach((child, index) => {
+      checkChanges({ ...child, script: undefined }, at.key('children').index(index));
+    });
+    if (script !== undefined && typeof script !== 'object') at.key('script').fail('must be an object');
+    return;
+  }
+  checkKeys(value, at);
   const { body, scale } = value as NodeDef;
   if (body !== undefined && scale !== undefined && (scale[0] !== 1 || scale[1] !== 1)) {
     at.key('scale').fail(
@@ -204,7 +126,12 @@ function checkNode(value: unknown, at: Place): void {
 
 const checkNodes = arrayOf(checkNode);
 
-const checkSceneKeys = object<SceneFile>({ format: oneOf(1), name: text, nodes: checkNodes });
+const checkSceneKeys = object<SceneFile>({
+  format: oneOf(1),
+  name: text,
+  nodes: checkNodes,
+  lighting: optional(object<NonNullable<SceneFile['lighting']>>({ ambient: text })),
+});
 
 export function readScene(json: unknown, file: string): SceneFile {
   checkSceneKeys(json, new Place(file));

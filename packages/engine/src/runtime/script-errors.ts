@@ -5,8 +5,17 @@ export type HookName =
   | 'onUpdate'
   | 'onFixedUpdate'
   | 'onDestroy'
+  | 'onHotReload'
   | 'onContact'
-  | 'onContactEnd';
+  | 'onContactEnd'
+  | 'onHit'
+  | 'a listener'
+  | 'a timer'
+  | 'a tween'
+  | 'an animation event'
+  | 'a watched value';
+
+type LifeHook = 'onReady' | 'onDestroy' | 'onHotReload' | 'onUpdate' | 'onFixedUpdate';
 
 /** An error that a script threw. `cause` is what it threw. */
 export class ScriptError extends Error {
@@ -35,33 +44,55 @@ function originOf(error: unknown): string {
 export class ScriptErrors {
   readonly #report: (error: ScriptError) => void;
   readonly #seen = new Set<string>();
+  /** The node whose code runs now, or null between hooks. */
+  active: NodeState | null = null;
 
   constructor(report: (error: ScriptError) => void) {
     this.#report = report;
   }
 
-  run(state: NodeState, hook: 'onReady' | 'onDestroy'): void;
-  run(state: NodeState, hook: 'onUpdate' | 'onFixedUpdate', dt: number): void;
-  run(state: NodeState, hook: 'onReady' | 'onDestroy' | 'onUpdate' | 'onFixedUpdate', dt = 0): void {
+  run(state: NodeState, hook: LifeHook, dt = 0): void {
+    const before = this.active;
+    this.active = state;
     try {
       const result: unknown = state.node[hook](dt);
-      // A hook can be an async function, whose errors arrive later.
-      if (result instanceof Promise) {
-        result.catch((error: unknown) => {
-          this.add(state, hook, error);
-        });
-      }
+      if (result instanceof Promise) this.#watch(state, hook, result);
     } catch (error) {
       this.add(state, hook, error);
+    } finally {
+      this.active = before;
     }
   }
 
+  /** Calls something that a script handed over. `state` is the node that did, if it is known. */
+  call(state: NodeState | null, hook: HookName, run: () => unknown): void {
+    const before = this.active;
+    this.active = state;
+    try {
+      const result = run();
+      if (result instanceof Promise) this.#watch(state, hook, result);
+    } catch (error) {
+      this.add(state, hook, error);
+    } finally {
+      this.active = before;
+    }
+  }
+
+  /** A hook can be an async function, whose errors arrive later. */
+  #watch(state: NodeState | null, hook: HookName, result: Promise<unknown>): void {
+    result.catch((error: unknown) => {
+      this.add(state, hook, error);
+    });
+  }
+
   /** Reports an error, unless the same line has failed in the same hook and node before. */
-  add(state: NodeState, hook: HookName, error: unknown): void {
-    const key = [state.script, state.name, hook, originOf(error)].join('\n');
+  add(state: NodeState | null, hook: HookName, error: unknown): void {
+    const script = state?.script ?? null;
+    const name = state?.name ?? 'the game';
+    const key = [script, name, hook, originOf(error)].join('\n');
     if (this.#seen.has(key)) return;
     this.#seen.add(key);
-    this.#report(new ScriptError(state.script, state.name, hook, error));
+    this.#report(new ScriptError(script, name, hook, error));
   }
 
   /** Lets errors that were reported before be reported again. */

@@ -1,14 +1,15 @@
-import type { Body, ContactListener, PhysicsWorld } from '../physics/types.ts';
+import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
 import { FileError } from './files/check.ts';
 import { detach, Node2D, stateOf } from './node.ts';
-import type { NodeState } from './node-state.ts';
+import { type NodeState, refreshRunning } from './node-state.ts';
 import type { Scene } from './scene.ts';
 import type { ScriptErrors } from './script-errors.ts';
+import { type FrameTime, timeFor } from './time.ts';
 import { adoptBody, parentMatrix, refresh, syncBody, worldMatrix } from './transform.ts';
 
 /** The node and all nodes below it, parents first. */
-function listDown(state: NodeState, list: NodeState[] = []): NodeState[] {
+export function listDown(state: NodeState, list: NodeState[] = []): NodeState[] {
   list.push(state);
   for (const child of state.children) listDown(child, list);
   return list;
@@ -41,7 +42,10 @@ export class SceneTree {
   /** Nodes that have the hook or a body, parents first. Made again when the tree has changed. */
   #updated: NodeState[] = [];
   #fixedUpdated: NodeState[] = [];
+  #stepped: NodeState[] = [];
+  #ticked: NodeState[] = [];
   #withBody: NodeState[] = [];
+  #cameras: NodeState[] = [];
   #camera: NodeState | null = null;
   #listed = false;
 
@@ -60,13 +64,26 @@ export class SceneTree {
     return this.#scene();
   }
 
-  /** The node with the first camera, if there is one. */
-  get camera(): NodeState | null {
+  /** The nodes with a camera. */
+  get cameras(): readonly NodeState[] {
     this.#makeLists();
-    return this.#camera;
+    return this.#cameras;
   }
 
-  /** Call when a node got another parent. */
+  /** The node whose camera makes the picture: the chosen one, or else the first. */
+  get camera(): NodeState | null {
+    const chosen = this.#camera;
+    if (chosen !== null && !chosen.destroyed && chosen.tree === this && chosen.camera !== null) {
+      return chosen;
+    }
+    return this.cameras[0] ?? null;
+  }
+
+  set camera(state: NodeState) {
+    this.#camera = state;
+  }
+
+  /** Call when a node got another parent or other parts. */
   orderChanged(): void {
     this.#listed = false;
   }
@@ -76,10 +93,17 @@ export class SceneTree {
    * `onReady`. If it throws, they are taken out again.
    */
   enter(parent: NodeState, states: readonly NodeState[]): void {
+    this.prepare(parent, states);
+    this.wake(states);
+  }
+
+  /** The first half of `enter`: everything that can fail, and nothing that scripts notice. */
+  prepare(parent: NodeState, states: readonly NodeState[]): void {
     if (this.#phase === 'closed') throw new Error(`The scene "${this.scene.name}" has ended`);
     for (const state of states) {
       state.parent = parent;
       parent.children.push(state);
+      refreshRunning(state);
     }
     this.orderChanged();
     const entering = states.flatMap((state) => listDown(state));
@@ -87,7 +111,7 @@ export class SceneTree {
     try {
       for (const state of entering) {
         this.#findCameraTarget(state);
-        this.#createBody(state);
+        this.createBody(state);
       }
     } catch (error) {
       for (const state of entering) {
@@ -98,7 +122,15 @@ export class SceneTree {
       states.forEach(detach);
       throw error;
     }
+  }
+
+  /** The second half: starts the parts and scripts of nodes that are new. */
+  wake(states: readonly NodeState[]): void {
     if (this.#phase !== 'open') return;
+    for (const state of states.flatMap((entered) => listDown(entered))) {
+      if (state.destroyed || state.ready) continue;
+      for (const part of state.hooks) part.enter?.();
+    }
     for (const state of states.flatMap((entered) => listUp(entered))) {
       if (state.destroyed || state.ready) continue;
       state.ready = true;
@@ -106,18 +138,42 @@ export class SceneTree {
     }
   }
 
-  #findCameraTarget(state: NodeState): void {
-    if (state.cameraFollow === null || state.camera === null) return;
-    state.camera.follow = this.root.find(state.cameraFollow);
-    if (state.camera.follow === null) {
-      throw new FileError(
-        `${state.origin}.camera.follow: there is no node "${state.cameraFollow}" in the scene`,
-      );
+  /** Takes living nodes out without ending them, to put them into another scene with `adopt`. */
+  release(states: readonly NodeState[]): void {
+    for (const state of states) {
+      for (const each of listDown(state)) refresh(each);
+      detach(state);
     }
-    state.cameraFollow = null;
+    this.orderChanged();
   }
 
-  #createBody(state: NodeState): void {
+  /** Puts nodes that were released from another scene at the top of this one. */
+  adopt(states: readonly NodeState[]): void {
+    const root = stateOf(this.root);
+    for (const state of states) {
+      state.parent = root;
+      root.children.push(state);
+      refreshRunning(state);
+      for (const each of listDown(state)) {
+        each.tree = this;
+        if (each.body?.alive) this.#world.adopt(each.body);
+      }
+    }
+    this.orderChanged();
+  }
+
+  #findCameraTarget({ camera, origin }: NodeState): void {
+    if (camera === null || camera.followName === null) return;
+    camera.follow = this.root.find(camera.followName);
+    if (camera.follow === null) {
+      throw new FileError(
+        `${origin}.camera.follow: there is no node "${camera.followName}" in the scene`,
+      );
+    }
+    camera.followName = null;
+  }
+
+  createBody(state: NodeState): void {
     if (state.bodyDef === null) return;
     const { tx: x, ty: y } = worldMatrix(state);
     const rotation = angleToWorld(parentMatrix(state), state.rotation);
@@ -127,7 +183,7 @@ export class SceneTree {
       adoptBody(state, body);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new FileError(`${state.origin}.body: ${reason}`, { cause: error });
+      throw new FileError(`${state.origin ?? `"${state.name}"`}.body: ${reason}`, { cause: error });
     }
   }
 
@@ -136,16 +192,11 @@ export class SceneTree {
    * contacts of a step in a row, so one that throws would take the others down with it.
    */
   #guardListeners(state: NodeState, body: Body<Node2D>): void {
-    for (const event of ['onContact', 'onContactEnd'] as const) {
-      const subscribe = body[event].bind(body);
-      body[event] = (listener: ContactListener<Node2D>) =>
-        subscribe((other, contact) => {
-          if (state.destroyed) return;
-          try {
-            listener(other, contact);
-          } catch (error) {
-            this.#errors.add(state, event, error);
-          }
+    for (const event of ['onContact', 'onContactEnd', 'onHit'] as const) {
+      const subscribe = body[event].bind(body) as Body<Node2D>['onHit'];
+      body[event] = (listener: Parameters<Body<Node2D>['onHit']>[0]) =>
+        subscribe((other, hit) => {
+          if (!state.destroyed) this.#errors.call(state, event, () => listener(other, hit));
         });
     }
   }
@@ -155,24 +206,35 @@ export class SceneTree {
     this.#listed = true;
     this.#updated = [];
     this.#fixedUpdated = [];
+    this.#stepped = [];
+    this.#ticked = [];
     this.#withBody = [];
-    this.#camera = null;
+    this.#cameras = [];
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
       if (state.node.onUpdate !== Node2D.prototype.onUpdate) this.#updated.push(state);
       if (state.node.onFixedUpdate !== Node2D.prototype.onFixedUpdate) {
         this.#fixedUpdated.push(state);
       }
+      if (state.hooks.some(({ step }) => step !== undefined)) this.#stepped.push(state);
+      if (state.hooks.some(({ tick }) => tick !== undefined)) this.#ticked.push(state);
       if (state.body !== null) this.#withBody.push(state);
-      if (state.camera !== null) this.#camera ??= state;
+      if (state.camera !== null) this.#cameras.push(state);
     }
   }
 
   /** Calls the hook on every node, parents first. Nodes that are added meanwhile wait a turn. */
-  update(dt: number): void {
+  update(time: FrameTime): void {
     this.#makeLists();
     for (const state of this.#updated) {
-      if (!state.destroyed) this.#errors.run(state, 'onUpdate', dt);
+      if (state.destroyed || !state.isOn || (time.paused && !state.isUnpaused)) continue;
+      this.#errors.run(state, 'onUpdate', timeFor(state, time));
+    }
+    this.removeDestroyed();
+    this.#makeLists();
+    for (const state of this.#ticked) {
+      const dt = timeFor(state, time);
+      for (const part of state.hooks) if (!state.destroyed && dt > 0) part.tick?.(dt);
     }
     this.removeDestroyed();
   }
@@ -180,7 +242,13 @@ export class SceneTree {
   fixedUpdate(dt: number): void {
     this.#makeLists();
     for (const state of this.#fixedUpdated) {
-      if (!state.destroyed) this.#errors.run(state, 'onFixedUpdate', dt);
+      if (!state.destroyed && state.isOn) this.#errors.run(state, 'onFixedUpdate', dt);
+    }
+    this.removeDestroyed();
+    this.#makeLists();
+    for (const state of this.#stepped) {
+      if (!state.isOn) continue;
+      for (const part of state.hooks) if (!state.destroyed) part.step?.(dt);
     }
     this.removeDestroyed();
   }
@@ -198,6 +266,7 @@ export class SceneTree {
   }
 
   removeDestroyed(): void {
+    if (this.#leaving.length === 0) return;
     // Hooks and listeners that run here can destroy more nodes, which makes the list longer.
     for (const state of this.#leaving) this.#remove(state);
     this.#leaving.length = 0;
@@ -209,13 +278,18 @@ export class SceneTree {
     leaving.forEach(leaveBehind);
     detach(state);
     this.orderChanged();
+    state.pool?.giveBack(state);
   }
 
   #endHooks(states: readonly NodeState[]): void {
     for (const state of states) {
-      if (!state.ready) continue;
-      state.ready = false;
-      this.#errors.run(state, 'onDestroy');
+      if (state.ready) {
+        state.ready = false;
+        this.#errors.run(state, 'onDestroy');
+        for (const part of state.hooks) part.leave?.();
+      }
+      // What a constructor left behind ends too.
+      this.#errors.call(state, 'onDestroy', () => state.endOwned());
     }
   }
 

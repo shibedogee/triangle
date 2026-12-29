@@ -1,21 +1,28 @@
 import type { Body, BodyDef } from '../physics/types.ts';
 import { type Affine, createAffine, type Placement } from './affine.ts';
-import type { Camera } from './camera.ts';
+import { checkBody } from './files/body-file.ts';
+import type { Place } from './files/check.ts';
+import type { EffectList } from './effects.ts';
+import type { LayerState } from './graphics.ts';
 import type { Node2D } from './node.ts';
+import type { NodePool } from './node-pool.ts';
+import type { PartHooks, Parts, Visual } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
-import type { Sprite } from './sprite.ts';
 
 /** The last pose taken from or given to a node's body, and the parent it was worked out for. */
 export interface SeenPose extends Placement {
   readonly parent: Affine;
 }
 
+type PartFields = { [K in keyof Parts]: Parts[K] | null };
+
 /**
  * What the engine keeps for a node. It is apart from `Node2D` so that the class that scripts
  * extend shows only what scripts may use, and a script's own fields can't clash with it.
  */
-export class NodeState implements Placement {
-  readonly node: Node2D;
+export class NodeState implements Placement, PartFields {
+  /** Another one after the script was changed while the game plays. */
+  node: Node2D;
   name: string;
   readonly tags = new Set<string>();
 
@@ -27,6 +34,15 @@ export class NodeState implements Placement {
   destroyed = false;
   /** True between the calls of `onReady` and `onDestroy`. */
   ready = false;
+  enabled = true;
+  runsWhenPaused = false;
+  /** The same two together with the nodes above. See `refreshRunning`. */
+  isOn = true;
+  isUnpaused = false;
+  /** What ends together with the node. */
+  owned: Set<object> | null = null;
+  /** The pool that gets the node back, if it came from one. */
+  pool: NodePool | null = null;
 
   /** Position, rotation and scale inside the parent. See transform.ts for how bodies change it. */
   x = 0;
@@ -40,19 +56,25 @@ export class NodeState implements Placement {
   readonly drawn = createAffine();
 
   z = 0;
-  /** The z of the node's layer. It replaces the z that comes from the parent. */
-  layerZ: number | null = null;
+  /** Its z replaces the one that comes from the parent. */
+  layer: LayerState | null = null;
   visible = true;
-  sprite: Sprite | null = null;
+  opacity = 1;
+  effects: EffectList | null = null;
+  mask: Node2D | null = null;
 
   /** The body that the node gets when it enters a scene. */
   bodyDef: BodyDef | null = null;
   body: Body<Node2D> | null = null;
   readonly seen: SeenPose = { x: 0, y: 0, rotation: 0, parent: createAffine() };
 
-  camera: Camera | null = null;
-  /** The name or path in `camera.follow` of the scene file, until the node enters a scene. */
-  cameraFollow: string | null = null;
+  sprite: Parts['sprite'] | null = null;
+  drawing: Parts['drawing'] | null = null;
+  camera: Parts['camera'] | null = null;
+  parallax: Parts['parallax'] | null = null;
+  /** The parts above that can be seen, from back to front, and those that do something. */
+  visuals: readonly Visual[] = [];
+  hooks: readonly PartHooks[] = [];
 
   /** The path of the node's script, for error messages. */
   script: string | null = null;
@@ -63,4 +85,48 @@ export class NodeState implements Placement {
     this.node = node;
     this.name = name;
   }
+
+  /** Sets what the node's body is made from when it enters a scene. */
+  setBodyDef(def: unknown, at: Place): void {
+    checkBody(def, at);
+    this.bodyDef = def as BodyDef;
+  }
+
+  own(thing: Owned): void {
+    this.owned ??= new Set();
+    // A node that plays a sound now and then must not collect them for ever.
+    if (this.owned.size >= 64) {
+      for (const each of this.owned) if (isOver(each)) this.owned.delete(each);
+    }
+    this.owned.add(thing);
+  }
+
+  /** Ends what the node owns. */
+  endOwned(): void {
+    const { owned } = this;
+    this.owned = null;
+    for (const thing of owned ?? []) endThing(thing);
+  }
+}
+
+/** Something with an end, which a node can take care of with `node.own(…)`. */
+export type Owned = (() => void) | { stop(): void } | { destroy(): void };
+
+export function endThing(thing: object): void {
+  if (typeof thing === 'function') thing();
+  else if ('stop' in thing) (thing as { stop(): void }).stop();
+  else (thing as { destroy(): void }).destroy();
+}
+
+function isOver(thing: object): boolean {
+  const { active, playing, alive } = thing as { active?: unknown; playing?: unknown; alive?: unknown };
+  return active === false || playing === false || alive === false;
+}
+
+/** Call when `enabled`, `runsWhenPaused` or the parent of a node has changed. */
+export function refreshRunning(state: NodeState): void {
+  const { parent } = state;
+  state.isOn = state.enabled && (parent?.isOn ?? true);
+  state.isUnpaused = state.runsWhenPaused || (parent?.isUnpaused ?? false);
+  for (const child of state.children) refreshRunning(child);
 }

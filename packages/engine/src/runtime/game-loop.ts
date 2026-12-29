@@ -13,8 +13,10 @@ const ROUNDING = 1e-9;
 
 /** What a frame has to do. */
 export interface FrameTiming {
-  /** Seconds since the last frame, never more than the time of the most steps. */
+  /** Seconds of play since the last frame, never more than the time of the most steps. */
   dt: number;
+  /** The same without slow motion, and also while the game stands still. */
+  real: number;
   /** Physics steps to take. */
   steps: number;
   /** How far the time of this frame is between the last two steps, 0 to 1. */
@@ -33,7 +35,8 @@ export class GameLoop {
   readonly #clock: Clock;
   readonly #frame: (timing: Readonly<FrameTiming>) => void;
   readonly #fail: (error: unknown) => void;
-  readonly #timing: FrameTiming = { dt: 0, steps: 0, alpha: 0 };
+  readonly #speed: (real: number) => number;
+  readonly #timing: FrameTiming = { dt: 0, real: 0, steps: 0, alpha: 0 };
   /** Time that has passed but isn't simulated yet. Less than a step. */
   #rest = 0;
   #request: number | null = null;
@@ -42,15 +45,20 @@ export class GameLoop {
   #countedFrames = 0;
   #countedSeconds = 0;
 
-  /** `fail` is told of an error in a frame of the running loop, which stops the loop. */
+  /**
+   * `fail` is told of an error in a frame of the running loop, which stops the loop. `speed` says
+   * how fast the game goes in a frame of so many seconds: 1 is normal, 0 stands still.
+   */
   constructor(
     clock: Clock,
     frame: (timing: Readonly<FrameTiming>) => void,
     fail: (error: unknown) => void,
+    speed: (real: number) => number = () => 1,
   ) {
     this.#clock = clock;
     this.#frame = frame;
     this.#fail = fail;
+    this.#speed = speed;
   }
 
   get running(): boolean {
@@ -111,7 +119,9 @@ export class GameLoop {
   advance(elapsed: number): void {
     if (!(elapsed >= 0)) throw new RangeError(`Can't advance the game by ${elapsed} seconds`);
     const timing = this.#timing;
-    timing.dt = Math.min(elapsed, MAX_STEPS * STEP);
+    timing.real = Math.min(elapsed, MAX_STEPS * STEP);
+    // A game that is made to go faster takes more steps per frame.
+    timing.dt = timing.real * this.#speed(timing.real);
     this.#rest += timing.dt;
     timing.steps = Math.floor((this.#rest + ROUNDING) / STEP);
     this.#rest = Math.max(this.#rest - timing.steps * STEP, 0);

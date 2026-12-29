@@ -9,6 +9,27 @@ const metadataKey: symbol = (() => {
   return symbols.metadata;
 })();
 
+/** How the inspector shows a field, and what it allows. */
+export interface ExposeOptions {
+  /** Shown instead of the field's name. */
+  readonly label?: string;
+  readonly tooltip?: string;
+  /** Fields with the same group are shown together under this heading. */
+  readonly group?: string;
+  /** Shown after the number, such as `m/s`. */
+  readonly unit?: string;
+  readonly min?: number;
+  /** With `min` it makes the field a slider. */
+  readonly max?: number;
+  readonly step?: number;
+  /** Offers only these values. */
+  readonly choices?: readonly (string | number)[];
+  /** What the field holds, where its first value doesn't show it. */
+  readonly type?:
+    | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation'
+    | 'color' | 'angle' | 'point' | 'multiline';
+}
+
 /**
  * What `static exposed` of a script holds: the names of fields, or an object with a key for each
  * field and settings for the inspector as its value.
@@ -18,17 +39,14 @@ const metadataKey: symbol = (() => {
 export type Exposed = readonly string[] | Readonly<Record<string, object>>;
 
 /** The fields that each class exposes with `@expose`, by the metadata object of the class. */
-const ownFields = new WeakMap<object, string[]>();
+const ownFields = new WeakMap<object, Map<string, ExposeOptions>>();
 
-/**
- * Lets the scene file set a field of a script, and the inspector show it:
- *
- *     @expose speed = 6.9;
- */
-export function expose<This extends Node2D, Value>(
-  _value: undefined,
+type ExposeField = <This, Value>(
+  value: undefined,
   context: ClassFieldDecoratorContext<This, Value>,
-): void {
+) => void;
+
+function exposeField(context: ClassFieldDecoratorContext, options: ExposeOptions): void {
   const { kind, name } = context;
   if (kind !== 'field' || context.static || context.private || typeof name === 'symbol') {
     throw new TypeError(
@@ -37,36 +55,54 @@ export function expose<This extends Node2D, Value>(
     );
   }
   const fields = ownFields.get(context.metadata);
-  if (fields === undefined) ownFields.set(context.metadata, [name]);
-  else fields.push(name);
+  if (fields === undefined) ownFields.set(context.metadata, new Map([[name, options]]));
+  else fields.set(name, options);
 }
 
 /**
- * The names of the fields that a script class exposes, in the order they are written, with those
- * of the classes it extends first. `new Script()[name]` gives the initial value of one.
+ * Lets the scene file set a field of a script, and the inspector show it:
+ *
+ *     @expose speed = 6.9;
+ *     @expose({ min: 0, max: 30, unit: 'N s' }) jumpForce = 15;
  */
-export function exposedFields(script: typeof Node2D): readonly string[] {
-  const names = new Set<string>();
+export const expose = ((first: ExposeOptions | undefined, context?: ClassFieldDecoratorContext) => {
+  if (context !== undefined) return exposeField(context, {});
+  const options = first ?? {};
+  return (_value: undefined, field: ClassFieldDecoratorContext) => exposeField(field, options);
+}) as ExposeField & ((options: ExposeOptions) => ExposeField);
+
+/**
+ * The fields that a script class exposes with their options, in the order they are written, with
+ * those of the classes it extends first. `new Script()[name]` gives the initial value of one.
+ */
+export function exposedOptions(script: typeof Node2D | (new () => Node2D)): ReadonlyMap<string, ExposeOptions> {
+  const fields = new Map<string, ExposeOptions>();
   const collect = (script: typeof Node2D | null): void => {
     if (script === null) return;
     collect(Object.getPrototypeOf(script) as typeof Node2D | null);
     // Both are also inherited, so what a class doesn't have itself is skipped.
     if (Object.hasOwn(script, metadataKey)) {
       const metadata = (script as unknown as Record<symbol, object>)[metadataKey]!;
-      for (const name of ownFields.get(metadata) ?? []) names.add(name);
+      for (const [name, options] of ownFields.get(metadata) ?? []) fields.set(name, options);
     }
     if (Object.hasOwn(script, 'exposed')) {
-      for (const name of listed(script)) names.add(name);
+      for (const [name, options] of listed(script)) fields.set(name, options);
     }
   };
-  collect(script);
-  return [...names];
+  collect(script as typeof Node2D);
+  return fields;
 }
 
-function listed({ name, exposed = [] }: typeof Node2D): readonly string[] {
-  const names: unknown = Array.isArray(exposed) ? exposed : Object.keys(Object(exposed));
-  if ((names as unknown[]).every((field) => typeof field === 'string') && typeof exposed === 'object') {
-    return names as readonly string[];
+/** The names of the fields that a script class exposes. */
+export function exposedFields(script: typeof Node2D | (new () => Node2D)): readonly string[] {
+  return [...exposedOptions(script).keys()];
+}
+
+function listed({ name, exposed = [] }: typeof Node2D): (readonly [string, ExposeOptions])[] {
+  if (Array.isArray(exposed)) {
+    if (exposed.every((field) => typeof field === 'string')) return exposed.map((field) => [field, {}]);
+  } else if (typeof exposed === 'object' && exposed !== null) {
+    return Object.entries(exposed as Record<string, ExposeOptions>);
   }
   throw new TypeError(
     `"static exposed" of ${name} must be a list of field names, or an object with them as keys`,

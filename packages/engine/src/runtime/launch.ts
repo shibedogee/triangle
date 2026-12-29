@@ -1,15 +1,17 @@
 import type { AudioOptions, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
 import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
-import { Assets, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
+import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
+import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './dom-input.ts';
+import type { LogTarget } from './debug.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
-import { readScene } from './files/scene-file.ts';
 import { Game } from './game.ts';
 import type { Clock } from './game-loop.ts';
-import { InputState, unbindInput } from './input.ts';
+import { InputState } from './input.ts';
 import type { Node2D } from './node.ts';
+import { type SaveStore, type SettingStore, Storage } from './save.ts';
 
 export interface GameOptions {
   /** Its CSS size decides how large the game is shown, with the game's aspect ratio kept. */
@@ -27,6 +29,10 @@ export interface GameOptions {
    * same one is reported only once. By default they go to the console.
    */
   readonly onError?: (error: Error) => void;
+  /** False in a release: `Debug` then does nothing. Default true. */
+  readonly debug?: boolean;
+  /** Told of what scripts write with `Debug`. By default it goes to the console. */
+  readonly onLog?: LogTarget;
 }
 
 /** What the game needs of the browser and of the other parts of the engine. */
@@ -37,6 +43,10 @@ export interface Platform {
   readonly pageUrl: string;
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
+  readonly loadFont: AssetSources['loadFont'];
+  /** Where the game with this id keeps its saved games. */
+  readonly openSaves: (id: string) => SaveStore;
+  readonly settings: SettingStore;
   readonly createRenderer: (
     canvas: HTMLCanvasElement,
     preference: RendererPreference,
@@ -55,6 +65,8 @@ function reportToConsole(error: Error): void {
   console.error(error);
 }
 
+const logToConsole: LogTarget = (level, values) => console[level](...values);
+
 /** Loads a game and starts it. If anything fails, everything made until then is freed. */
 export async function launchGame(options: GameOptions, platform: Platform): Promise<Game> {
   const { canvas, loadScript, onError = reportToConsole } = options;
@@ -71,10 +83,6 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     options.baseUrl === undefined
       ? new URL('.', projectUrl).href
       : folderUrl(options.baseUrl, pageUrl);
-  const startScene = readScene(
-    await fetchJson(fetch, urlOf(project.startScene, baseUrl), project.startScene),
-    project.startScene,
-  );
   const input = new InputState(project.actions);
 
   const { gravity, subSteps } = project.world;
@@ -89,10 +97,13 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     );
     cleanup.push(() => renderer.destroy());
     const assets = new Assets(
-      { fetch, decodeImage, loadScript },
-      baseUrl,
+      {
+        ...{ fetch, decodeImage, loadScript, loadFont: platform.loadFont },
+        // The mixer loads the sounds that the project lists by itself.
+        loadSound: async () => {},
+      },
       renderer,
-      project.rendering.textureFilter,
+      { baseUrl, filter: project.rendering.textureFilter, files: project.files },
     );
     cleanup.push(() => assets.destroy());
 
@@ -103,7 +114,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
         loadFile: async (path) =>
           (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
       }),
-      assets.loadFor(startScene.nodes, `${project.startScene}: nodes`),
+      assets.loadScene(project.startScene),
     ]);
     if (worldResult.status === 'fulfilled') cleanup.push(() => worldResult.value.destroy());
     if (audioResult.status === 'fulfilled') cleanup.push(() => audioResult.value.destroy());
@@ -112,14 +123,12 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (audioResult.status === 'rejected') throw audioResult.reason;
 
     const connection = connectInput(input, window);
-    cleanup.push(() => {
-      connection.disconnect();
-      unbindInput(input);
-    });
+    cleanup.push(() => connection.disconnect());
+    const page = createPage(canvas, window);
+    cleanup.push(() => page.disconnect());
     let stopFollowing = (): void => {};
     const game = new Game({
       project,
-      startScene,
       renderer,
       world: worldResult.value,
       createWorld,
@@ -127,7 +136,11 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       assets,
       input,
       pollInput: () => connection.poll(),
+      page,
+      storage: new Storage(project.id, project.version, platform.openSaves(project.id), platform.settings),
       clock,
+      debug: options.debug ?? true,
+      onLog: options.onLog ?? logToConsole,
       onError,
       disconnect: () => {
         connection.disconnect();

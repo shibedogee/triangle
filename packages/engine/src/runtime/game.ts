@@ -1,47 +1,47 @@
 import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
+import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
-import type { Renderer, RendererBackend } from '../render/types.ts';
+import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
 import type { Assets } from './assets.ts';
-import { bindAudio, unbindAudio } from './audio.ts';
-import { CameraOperator } from './camera.ts';
+import { worldBounds } from './bounds.ts';
+import { DebugTools, type GameStats, type LogTarget } from './debug.ts';
+import { DisplayState, type Page } from './display.ts';
 import { DrawList } from './draw-list.ts';
+import { EventHub } from './events.ts';
 import type { Project } from './files/project-file.ts';
-import type { SceneFile } from './files/scene-file.ts';
 import { type Clock, type FrameTiming, GameLoop, STEP } from './game-loop.ts';
-import { bindInput, type InputState, unbindInput } from './input.ts';
+import { GraphicsState } from './graphics.ts';
+import type { InputState } from './input.ts';
 import { type Node2D, stateOf } from './node.ts';
-import { bindPhysics, unbindPhysics } from './physics.ts';
-import { openScene, Scene } from './scene.ts';
-import { SceneTree } from './scene-tree.ts';
+import { PlayState } from './play-state.ts';
+import { bind, type Services, unbind } from './running.ts';
+import type { Storage } from './save.ts';
+import type { Scene } from './scene.ts';
+import { SceneStack } from './scenes.ts';
 import { ScriptErrors } from './script-errors.ts';
+import { GameTime } from './time.ts';
+import { TweenList } from './tween.ts';
 
-/** Of the last frame, except `fps`, which is an average. Times are in milliseconds. */
-export interface GameStats {
-  fps: number;
-  /** All the work of the engine and the scripts, without what the browser and the GPU do. */
-  frameMs: number;
-  /** Hooks, contact listeners, and taking nodes to their bodies. */
-  scriptsMs: number;
-  physicsMs: number;
-  renderMs: number;
-  drawCalls: number;
-  sprites: number;
-  bodies: number;
-}
+export type { GameStats } from './debug.ts';
 
 export interface GameParts {
   readonly project: Project;
-  readonly startScene: SceneFile;
   readonly renderer: Renderer;
   readonly world: PhysicsWorld<Node2D>;
-  /** Makes another empty world, for a restart. */
+  /** Makes another empty world, for another scene. */
   readonly createWorld: () => Promise<PhysicsWorld<Node2D>>;
   readonly audio: AudioSystem;
+  /** Has the first scene and what it uses. */
   readonly assets: Assets;
   readonly input: InputState;
   /** Reads devices that have no events. Called at the start of each frame. */
   readonly pollInput: () => void;
+  readonly page: Page;
+  readonly storage: Storage;
   readonly clock: Clock;
+  /** Whether help lines and the like are shown, as they are not in a release. */
+  readonly debug: boolean;
+  readonly onLog: LogTarget;
   readonly onError: (error: Error) => void;
   /** Called when the game ends, to stop listening to the page. */
   readonly disconnect: () => void;
@@ -50,75 +50,69 @@ export interface GameParts {
 /** A running game. It owns the renderer, the world, the sound and the assets that it was given. */
 export class Game {
   readonly #parts: GameParts;
-  readonly #errors: ScriptErrors;
+  readonly #services: Services;
   readonly #loop: GameLoop;
-  readonly #camera: CameraOperator;
-  readonly #drawList = new DrawList();
-  readonly #stats: GameStats = {
-    fps: 0,
-    frameMs: 0,
-    scriptsMs: 0,
-    physicsMs: 0,
-    renderMs: 0,
-    drawCalls: 0,
-    sprites: 0,
-    bodies: 0,
-  };
-  #world: PhysicsWorld<Node2D>;
-  #tree!: SceneTree;
-  #scene!: Scene;
-  #restarting: Promise<void> | null = null;
+  #picture = 0;
+  #shown: Picture;
   /** True while scripts may be running, when nothing that they use can be taken away. */
   #busy = false;
   #state: 'alive' | 'ending' | 'destroyed' = 'alive';
 
   constructor(parts: GameParts) {
     this.#parts = parts;
-    this.#world = parts.world;
-    const { project, renderer, onError } = parts;
-    const { width, height } = project.display;
-    const { pixelsPerMeter } = project.world;
-    this.#errors = new ScriptErrors(onError);
-    this.#camera = new CameraOperator(width / pixelsPerMeter, height / pixelsPerMeter);
-    this.#loop = new GameLoop(parts.clock, this.#frame, (error) => {
-      parts.audio.pause();
-      onError(new Error('The game has stopped because of an error', { cause: error }));
+    const { project, renderer, audio, assets, input, storage, page, onError } = parts;
+    const graphics = new GraphicsState(project, renderer, {
+      screenshot: () => this.#screenshot(),
+      capture: (node, area) => this.#capture(node, area),
     });
+    this.#shown = { views: [], background: graphics.background };
+    const errors = new ScriptErrors(onError);
+    const time = new GameTime();
+    const play = new PlayState(project.name, project.version);
+    const context = { assets, project, layers: graphics.layers };
+    const scenes = new SceneStack(project.startScene, context, errors, {
+      isAlive: () => this.#state === 'alive',
+      isMoving: () => this.#loop.running,
+      createWorld: parts.createWorld,
+      undisturbed: (run) => this.#undisturbed(run),
+      restarted: () => this.#startOver(),
+    });
+    this.#services = {
+      ...{ project, assets, audio, errors, graphics, input, play, scenes, storage, time },
+      debug: new DebugTools(parts.debug, parts.onLog),
+      display: new DisplayState(project.display, page),
+      events: new EventHub(),
+      tweens: new TweenList(),
+    };
+    this.#loop = new GameLoop(
+      parts.clock,
+      this.#frame,
+      (error) => {
+        audio.pause();
+        onError(new Error('The game has stopped because of an error', { cause: error }));
+      },
+      (real) => (play.paused ? 0 : time.takeSpeed(real)),
+    );
     renderer.onLost = (reason) => {
       this.pause();
       onError(new Error(`The game has stopped because the browser took the GPU away: ${reason}`));
     };
-    this.#open();
-  }
-
-  #open(): void {
-    const { project, startScene, assets } = this.#parts;
-    this.#bind();
-    const context = { assets, project };
-    this.#tree = new SceneTree(() => this.#scene, this.#world, this.#errors);
-    this.#scene = new Scene(startScene.name, this.#tree, this.#world, context);
-    this.#undisturbed(() => {
-      openScene(this.#tree, startScene, project.startScene, context);
-      this.#tree.removeDestroyed();
-      this.#look(0, 0);
-    });
-  }
-
-  /** Makes what scripts import, such as `Input`, mean this game. */
-  #bind(): void {
-    bindInput(this.#parts.input);
-    bindPhysics(this.#world);
-    bindAudio(this.#parts.audio);
+    page.onChange = () => this.#pageChanged();
+    scenes.begin(parts.world);
+    this.#undisturbed(() => this.#look(0, 0));
   }
 
   /** Runs something that calls scripts. If they end the game, that waits until it is done. */
   #undisturbed(run: () => void): void {
+    const wasBusy = this.#busy;
     this.#busy = true;
+    // Makes what scripts import, such as `Input`, mean this game.
+    bind(this.#services);
     try {
       run();
     } finally {
-      this.#busy = false;
-      if (this.#state === 'ending') this.#end();
+      this.#busy = wasBusy;
+      if (this.#state === 'ending' && !wasBusy) this.#end();
     }
   }
 
@@ -128,53 +122,78 @@ export class Game {
     });
   };
 
-  #simulateAndDraw({ dt, steps, alpha }: Readonly<FrameTiming>): void {
-    const { clock, input, pollInput } = this.#parts;
+  #simulateAndDraw({ dt, real, steps, alpha }: Readonly<FrameTiming>): void {
+    const { clock, pollInput } = this.#parts;
+    const { input, time, tweens, play, scenes, audio, debug } = this.#services;
     const started = clock.now();
-    this.#bind();
     pollInput();
     input.beginFrame();
+    debug.measured.clear();
     let physicsMs = 0;
+    time.delta = STEP;
     for (let step = 0; step < steps; step++) {
       input.beginStep();
-      this.#tree.fixedUpdate(STEP);
-      this.#world.step(STEP);
-      physicsMs += this.#world.stats.stepMs;
-      this.#tree.syncBodies();
+      for (const { tree, world } of scenes.stages) {
+        if (world.paused) continue;
+        tree.fixedUpdate(STEP);
+        world.step(STEP);
+        physicsMs += world.stats.stepMs;
+        tree.syncBodies();
+      }
       input.endStep();
     }
-    this.#tree.update(dt);
+    const frame = { play: dt, real, paused: play.paused };
+    time.fps = this.#loop.fps;
+    time.advance(frame);
+    tweens.advance(frame);
+    for (const { tree } of scenes.stages) tree.update(frame);
+    scenes.curtain.advance(real);
     const simulated = clock.now();
-    this.#look(dt, alpha);
-    this.#parts.audio.update(this.#camera.view);
+    this.#look(play.paused ? 0 : dt, alpha);
+    audio.update(scenes.main.camera.lookAt);
     this.#draw();
     const drawn = clock.now();
 
-    const stats = this.#stats;
+    const { stats } = debug;
     stats.fps = this.#loop.fps;
     stats.frameMs = drawn - started;
     stats.physicsMs = physicsMs;
     stats.scriptsMs = Math.max(simulated - started - physicsMs, 0);
     stats.renderMs = drawn - simulated;
-    stats.bodies = this.#world.stats.bodies;
+    stats.bodies = scenes.stages.reduce((sum, { world }) => sum + world.stats.bodies, 0);
   }
 
   /** Decides what the picture shows. */
   #look(dt: number, alpha: number): void {
-    this.#camera.update(this.#tree.camera, dt, alpha);
-    this.#drawList.collect(stateOf(this.#tree.root), alpha);
+    const { scenes, graphics, debug, display, time } = this.#services;
+    this.#picture += 1;
+    const density = this.#parts.renderer.canvas.width / display.width;
+    const views: View[] = [];
+    for (const stage of scenes.stages) {
+      stage.look(this.#picture, dt, alpha, density);
+      views.push(...stage.views);
+      const help = stage === scenes.main ? debug.view(stage, time.now) : null;
+      if (help !== null) views.push(help);
+    }
+    this.#shown = {
+      views,
+      background: graphics.background,
+      effects: scenes.curtain.effects,
+      time: time.now,
+    };
   }
 
   #draw(): void {
-    const { renderer, project } = this.#parts;
-    renderer.render(this.#drawList.sprites, this.#camera.view, project.display.background);
-    this.#stats.drawCalls = renderer.stats.drawCalls;
-    this.#stats.sprites = renderer.stats.sprites;
+    const { renderer } = this.#parts;
+    const { stats } = this.#services.debug;
+    renderer.render(this.#shown);
+    stats.drawCalls = renderer.stats.drawCalls;
+    stats.sprites = renderer.stats.sprites;
   }
 
   /** One object that changes with each frame. */
   get stats(): Readonly<GameStats> {
-    return this.#stats;
+    return this.#services.debug.stats;
   }
 
   /** The graphics API that draws the game. */
@@ -182,9 +201,9 @@ export class Game {
     return this.#parts.renderer.backend;
   }
 
-  /** Another one after a restart. */
+  /** The scene that is running. It is another one after a restart or a change of scene. */
   get scene(): Scene {
-    return this.#scene;
+    return this.#services.scenes.current;
   }
 
   /** The mixer, for example for a page that has a button to mute the game. */
@@ -192,6 +211,12 @@ export class Game {
     return this.#parts.audio;
   }
 
+  /** What `Debug.watch` shows, and the times that `Debug.measure` took, for the editor. */
+  get debug(): Pick<DebugTools, 'watched' | 'measured' | 'showColliders'> {
+    return this.#services.debug;
+  }
+
+  /** Whether the page has paused the game. Scripts pause it in a way of their own. */
   get paused(): boolean {
     return !this.#loop.running;
   }
@@ -206,8 +231,17 @@ export class Game {
   resume(): void {
     if (this.#state !== 'alive' || !this.paused) return;
     this.#parts.input.forgetChanges();
-    this.#parts.audio.resume();
+    if (this.#parts.page.visible) this.#parts.audio.resume();
     this.#loop.start();
+  }
+
+  /** The browser makes no frames for a page that nobody sees, so the sound has to wait too. */
+  #pageChanged(): void {
+    if (this.#state !== 'alive') return;
+    const { audio, page } = this.#parts;
+    if (!page.visible) audio.pause();
+    else if (!this.paused) audio.resume();
+    this.#undisturbed(() => this.#services.display.refresh());
   }
 
   /**
@@ -223,31 +257,19 @@ export class Game {
    * present scene goes on until the new world is there.
    */
   restart(): Promise<void> {
-    this.#restarting ??= this.#restart().finally(() => {
-      this.#restarting = null;
-    });
-    return this.#restarting;
+    return this.#services.scenes.restart();
   }
 
-  async #restart(): Promise<void> {
-    const world = await this.#parts.createWorld();
-    // The game can end while it waits, and also by what the page does in answer to an error here.
-    if (this.#state === 'alive') {
-      this.#undisturbed(() => {
-        this.#tree.close();
-      });
-    }
-    if (this.#state !== 'alive') {
-      world.destroy();
-      return;
-    }
-    this.#parts.audio.stopAll();
-    this.#world.destroy();
-    this.#world = world;
-    this.#errors.forget();
-    this.#parts.input.forgetChanges();
+  #startOver(): void {
+    const { audio, errors, input, play, time, tweens, events } = this.#services;
+    audio.stopAll();
+    errors.forget();
+    input.forgetChanges();
+    play.reset();
+    time.reset();
+    tweens.reset();
+    events.clear();
     this.#loop.reset();
-    this.#open();
   }
 
   /** Lets the page drive an input action. See `InputState.setVirtual`. */
@@ -264,13 +286,40 @@ export class Game {
   }
 
   /** The last picture: RGBA, top row first. */
-  capture(): ReturnType<Renderer['capture']> {
-    const { renderer, project } = this.#parts;
-    return renderer.capture(
-      this.#drawList.sprites,
-      this.#camera.view,
-      project.display.background,
+  capture(): Promise<CapturedPicture> {
+    return this.#parts.renderer.capture(this.#shown);
+  }
+
+  async #screenshot(): Promise<Blob> {
+    const { width, height, data } = await this.capture();
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data.buffer), width, height), 0, 0);
+    return canvas.convertToBlob({ type: 'image/png' });
+  }
+
+  async #capture(node: Node2D, area: Rect | undefined): Promise<Texture> {
+    const { project, renderer, assets } = this.#parts;
+    const state = stateOf(node);
+    const region = area ?? worldBounds(state, true);
+    if (region === null || region.width <= 0 || region.height <= 0) {
+      throw new Error(`"${node.name}" shows nothing that could be captured`);
+    }
+    const x = region.x + region.width / 2;
+    const y = region.y + region.height / 2;
+    const { width, height } = region;
+    const { pixelsPerMeter } = project.world;
+    const list = new DrawList();
+    list.collect(state, 1, { x, y, width, height, sharpness: pixelsPerMeter, layers: null });
+    const view: View = { camera: { x, y, width, height, rotation: 0 }, items: list.items };
+    const pixels = await renderer.capture(
+      { views: [view], background: 0 },
+      {
+        width: Math.max(Math.round(width * pixelsPerMeter), 1),
+        height: Math.max(Math.round(height * pixelsPerMeter), 1),
+        transparent: true,
+      },
     );
+    return assets.createTexture(pixels);
   }
 
   /** Ends the scene and frees everything. The game can't be used any more. */
@@ -283,16 +332,16 @@ export class Game {
 
   #end(): void {
     this.#state = 'destroyed';
-    const { renderer, audio, assets, input, disconnect } = this.#parts;
+    const { renderer, audio, assets, page, disconnect } = this.#parts;
     disconnect();
-    this.#tree.close();
-    unbindPhysics(this.#world);
-    this.#world.destroy();
-    unbindAudio(audio);
+    bind(this.#services);
+    this.#services.scenes.end();
+    unbind(this.#services);
     audio.destroy();
     assets.destroy();
+    page.onChange = null;
+    page.disconnect();
     renderer.onLost = null;
     renderer.destroy();
-    unbindInput(input);
   }
 }

@@ -1,20 +1,67 @@
+import type { Ease } from '../easing.ts';
+import { Calc, Rect, type Vec2 } from '../math.ts';
 import type { CameraView } from '../render/types.ts';
 import { IDENTITY, type Placement, poseToLocal } from './affine.ts';
+import { worldBounds } from './bounds.ts';
+import { EffectList } from './effects.ts';
+import { notNegative, number, object, optional, pair, type Place, positive, text } from './files/check.ts';
 import { type Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
+import type { NodeContext } from './parts.ts';
+import { current } from './running.ts';
 import { drawnMatrix, place, refresh } from './transform.ts';
 
-/** `x` and `y` are the top left corner. All values are in meters. */
-export interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
+export interface CameraDef {
+  readonly zoom?: number;
+  /** Name or path of the node to keep in the center. A path starts at the top of the scene. */
+  readonly follow?: string;
+  /** Seconds. */
+  readonly smoothing?: number;
+  /** The part of the world that the picture stays inside, in meters. */
+  readonly limits?: Rect;
+  /** Meters in which the followed node can move before the camera does. Default [0, 0]. */
+  readonly deadZone?: readonly [width: number, height: number];
 }
 
+export const checkCamera = object<CameraDef>({
+  zoom: optional(positive),
+  follow: optional(text),
+  smoothing: optional(notNegative),
+  limits: optional(object<Rect>({ x: number, y: number, width: positive, height: positive })),
+  deadZone: optional(pair(notNegative)),
+});
+
+/** How to shake the camera. */
+export interface ShakeOptions {
+  /** How far, in meters. Default 0.2. */
+  readonly strength?: number;
+  /** Seconds. It gets weaker towards the end. Default 0.3. */
+  readonly duration?: number;
+  /** Shakes per second. Default 25. */
+  readonly frequency?: number;
+}
+
+interface Shake extends Required<ShakeOptions> {
+  time: number;
+  readonly phase: number;
+}
+
+/** The picture of the game at zoom 1. */
+export interface Lens {
+  /** Meters. */
+  readonly width: number;
+  readonly height: number;
+  readonly pixelsPerMeter: number;
+}
+
+const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 };
+
+/** Seconds in which looking ahead gets used to a new speed. */
+const AHEAD_TIME = 0.3;
+
 /**
- * Shows the world around its node. The first camera in the scene is the one that is used. Without
- * a camera, the picture shows the world around (0, 0).
+ * Shows the world around its node. The first camera in the scene is used unless another one is
+ * made current. Without a camera, the picture shows the world around (0, 0).
  */
 export class Camera {
   /** The node to keep in the center. The camera's own node is moved along. */
@@ -24,9 +71,57 @@ export class Camera {
    * way to a node that stands still. 0 keeps the node in the center all the time.
    */
   smoothing = 0;
+  /** Meters in which the followed node can move before the camera does. */
+  readonly deadZone: Vec2 = { x: 0, y: 0 };
+  /** Shows a place this many seconds ahead of a moving node. */
+  lookAhead = 0;
+  /** Moves the picture away from the node, in meters. */
+  readonly offset: Vec2 = { x: 0, y: 0 };
   /** The picture stays inside this part of the world. */
   limits: Rect | null = null;
+  /** The layers that this camera draws, or null for all. */
+  layers: readonly string[] | null = null;
+  /** The part of the screen to fill, each number 0 to 1. Null is all of it. */
+  viewport: Rect | null = null;
+  /** Draws this camera as well as the current one, for a split screen or a small map. */
+  split = false;
+  /** Changes how the whole picture looks. */
+  readonly effects = new EffectList();
+
+  readonly #lens: Lens;
+  readonly #owner: NodeState | null;
   #zoom = 1;
+  readonly #view: { -readonly [K in keyof CameraView]: CameraView[K] };
+  readonly #local: Placement = { x: 0, y: 0, rotation: 0 };
+  readonly #cover = { color: 0, alpha: 0 };
+  #shakes: Shake[] = [];
+
+  /** The name of the node to follow, until the scene has all its nodes. */
+  followName: string | null = null;
+  /** The picture for which `update` was called last. After a gap, the camera starts afresh. */
+  #picture = -2;
+  #target: Node2D | null = null;
+  readonly #seen: Vec2 = { x: 0, y: 0 };
+  /** Where it wants to go, and wanted to go for the last picture. */
+  readonly #aim: Vec2 = { x: 0, y: 0 };
+  readonly #ahead: Vec2 = { x: 0, y: 0 };
+
+  /** Without an owner it stays at (0, 0). */
+  constructor(lens: Lens, owner: NodeState | null) {
+    this.#lens = lens;
+    this.#owner = owner;
+    this.#view = { x: 0, y: 0, width: lens.width, height: lens.height, rotation: 0 };
+  }
+
+  /** Whether this camera makes the picture now. */
+  get current(): boolean {
+    return this.#owner !== null && this.#owner.tree?.camera === this.#owner;
+  }
+
+  /** Uses this camera from now on. */
+  makeCurrent(): void {
+    if (this.#owner?.tree != null) this.#owner.tree.camera = this.#owner;
+  }
 
   /** 2 shows everything twice as large, so half as many meters. */
   get zoom(): number {
@@ -38,6 +133,203 @@ export class Camera {
       throw new RangeError(`The zoom of a camera must be a positive number, not ${zoom}`);
     }
     this.#zoom = zoom;
+  }
+
+  /** Changes the zoom smoothly. The promise is done when it has arrived. */
+  zoomTo(zoom: number, duration: number, ease: Ease = 'quadInOut'): Promise<void> {
+    const { tweens } = current('Camera');
+    tweens.stopAll(this);
+    return tweens.to(this as { zoom: number }, { zoom }, { duration, ease }, this.#owner).finished;
+  }
+
+  /** Shakes the picture. Several shakes add up. */
+  shake({ strength = 0.2, duration = 0.3, frequency = 25 }: ShakeOptions = {}): void {
+    if (duration <= 0) return;
+    this.#shakes.push({ strength, duration, frequency, time: 0, phase: Math.random() * 100 });
+  }
+
+  /** Covers the picture with a color, bit by bit. The promise is done when it is covered. */
+  fadeOut(duration: number, color = 0x000000): Promise<void> {
+    this.#cover.color = color;
+    return this.#fade(1, duration);
+  }
+
+  /** Uncovers the picture again. */
+  fadeIn(duration: number): Promise<void> {
+    return this.#fade(0, duration);
+  }
+
+  #fade(alpha: number, duration: number): Promise<void> {
+    const { tweens } = current('Camera');
+    tweens.stopAll(this.#cover);
+    return tweens.to(this.#cover, { alpha }, { duration, ease: 'linear' }, this.#owner).finished;
+  }
+
+  /** The color over the picture, for the engine. */
+  get cover(): { readonly color: number; readonly alpha: number } | null {
+    return this.#cover.alpha > 0 ? this.#cover : null;
+  }
+
+  /** What the renderer needs. It is one object that changes. */
+  get lookAt(): CameraView {
+    return this.#view;
+  }
+
+  /** Pixels of the game's resolution per meter. */
+  get pixelsPerMeter(): number {
+    return this.#lens.pixelsPerMeter * this.#zoom;
+  }
+
+  /** The part of the world in the picture now, in meters. A turned camera shows a bit less. */
+  get view(): Rect {
+    const { x, y, width, height } = this.#view;
+    return Rect.around(x, y, width, height);
+  }
+
+  /** Whether any part of a node's picture or body is in view. */
+  sees(node: Node2D): boolean {
+    const bounds = worldBounds(stateOf(node), false);
+    if (bounds === null) return false;
+    const { x, y, width, height, rotation } = this.#view;
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
+    return Rect.overlaps(bounds, Rect.around(x, y, width * cos + height * sin, width * sin + height * cos));
+  }
+
+  /** Where a point of the game's picture is in the world. Pixels of the game's resolution. */
+  toWorld(screenX: number, screenY: number): Vec2 {
+    const { x, y, rotation } = this.#view;
+    const middle = this.#middle();
+    const right = (screenX - middle.x) / this.pixelsPerMeter;
+    const down = (screenY - middle.y) / this.pixelsPerMeter;
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    return { x: x + right * cos - down * sin, y: y + right * sin + down * cos };
+  }
+
+  /** Where a point in the world is in the game's picture. */
+  toScreen(x: number, y: number): Vec2 {
+    const { rotation } = this.#view;
+    const dx = x - this.#view.x;
+    const dy = y - this.#view.y;
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const middle = this.#middle();
+    return {
+      x: middle.x + (dx * cos + dy * sin) * this.pixelsPerMeter,
+      y: middle.y + (dy * cos - dx * sin) * this.pixelsPerMeter,
+    };
+  }
+
+  /** Whether a point of the picture is in the part that this camera fills. */
+  fills(screenX: number, screenY: number): boolean {
+    const { width, height, pixelsPerMeter } = this.#lens;
+    const { viewport } = this;
+    return (
+      viewport === null ||
+      Rect.contains(viewport, screenX / (width * pixelsPerMeter), screenY / (height * pixelsPerMeter))
+    );
+  }
+
+  #middle(): Vec2 {
+    const { width, height, pixelsPerMeter } = this.#lens;
+    const part = this.viewport ?? WHOLE;
+    return {
+      x: (part.x + part.width / 2) * width * pixelsPerMeter,
+      y: (part.y + part.height / 2) * height * pixelsPerMeter,
+    };
+  }
+
+  /** `picture` counts the pictures. `alpha` is how far to draw moving bodies between two steps. */
+  update(picture: number, dt: number, alpha: number): void {
+    const view = this.#view;
+    const part = this.viewport ?? WHOLE;
+    view.width = (this.#lens.width * part.width) / this.#zoom;
+    view.height = (this.#lens.height * part.height) / this.#zoom;
+    const state = this.#owner;
+    if (state === null) return;
+
+    if (this.follow?.alive) this.#follow(state, this.follow, dt, alpha, picture - this.#picture > 1);
+    else this.#target = null;
+    this.#picture = picture;
+    const drawn = drawnMatrix(state, alpha);
+    view.x = drawn.tx + this.offset.x;
+    view.y = drawn.ty + this.offset.y;
+    // The limits don't take rotation into account: they hold for a camera that isn't turned.
+    view.rotation = Math.atan2(drawn.b, drawn.a);
+    this.#limit();
+    this.#shakeBy(dt);
+  }
+
+  #follow(state: NodeState, target: Node2D, dt: number, alpha: number, isFresh: boolean): void {
+    const view = this.#view;
+    const { tx, ty } = drawnMatrix(stateOf(target), alpha);
+    const aim = this.#aim;
+    const wasKnown = this.#target === target && !isFresh;
+    this.#lookAhead(tx, ty, wasKnown ? dt : 0);
+    const goalX = tx + this.#ahead.x;
+    const goalY = ty + this.#ahead.y;
+    const reachX = this.deadZone.x / 2;
+    const reachY = this.deadZone.y / 2;
+    view.x = wasKnown ? Calc.clamp(aim.x, goalX - reachX, goalX + reachX) : goalX;
+    view.y = wasKnown ? Calc.clamp(aim.y, goalY - reachY, goalY + reachY) : goalY;
+    // Following a target that is itself kept inside the limits lets the camera slow down before
+    // it reaches them, and leave them without delay.
+    this.#limit();
+    const { x, y } = view;
+    if (!isFresh) {
+      const fromX = wasKnown ? aim.x : x;
+      const fromY = wasKnown ? aim.y : y;
+      const center = drawnMatrix(state, alpha);
+      view.x = smooth(center.tx, fromX, x, dt, this.smoothing);
+      view.y = smooth(center.ty, fromY, y, dt, this.smoothing);
+    }
+    this.#limit();
+    this.#target = target;
+    aim.x = x;
+    aim.y = y;
+
+    // The parent as it is drawn, or a camera below a moving body would shake.
+    const parent = state.parent === null ? IDENTITY : drawnMatrix(state.parent, alpha);
+    const local = this.#local;
+    if (!poseToLocal(local, parent, view)) return;
+    refresh(state);
+    place(state, local.x, local.y, state.rotation);
+  }
+
+  #lookAhead(x: number, y: number, dt: number): void {
+    const { lookAhead } = this;
+    const ahead = this.#ahead;
+    const seen = this.#seen;
+    if (lookAhead === 0) ahead.x = ahead.y = 0;
+    else if (dt > 0) {
+      ahead.x = Calc.damp(ahead.x, ((x - seen.x) / dt) * lookAhead, AHEAD_TIME, dt);
+      ahead.y = Calc.damp(ahead.y, ((y - seen.y) / dt) * lookAhead, AHEAD_TIME, dt);
+    }
+    seen.x = x;
+    seen.y = y;
+  }
+
+  #limit(): void {
+    const { limits } = this;
+    if (limits === null) return;
+    const view = this.#view;
+    view.x = keepInside(view.x, view.width, limits.x, limits.width);
+    view.y = keepInside(view.y, view.height, limits.y, limits.height);
+  }
+
+  #shakeBy(dt: number): void {
+    if (this.#shakes.length === 0) return;
+    for (const shake of this.#shakes) {
+      shake.time += dt;
+      const left = 1 - shake.time / shake.duration;
+      if (left <= 0) continue;
+      const turn = shake.time * shake.frequency * 2 * Math.PI + shake.phase;
+      // Two waves that don't fit together look like chance, but are the same at each frame rate.
+      this.#view.x += shake.strength * left * (0.7 * Math.sin(turn) + 0.3 * Math.sin(turn * 1.73));
+      this.#view.y += shake.strength * left * (0.7 * Math.cos(turn * 1.21) + 0.3 * Math.sin(turn * 2.37));
+    }
+    this.#shakes = this.#shakes.filter(({ time, duration }) => time < duration);
   }
 }
 
@@ -59,90 +351,18 @@ function smooth(value: number, from: number, to: number, dt: number, smoothing: 
   return to - lag + (value - from + lag) * Math.exp(-dt / smoothing);
 }
 
-/** Works out what part of the world to draw. */
-export class CameraOperator {
-  /** The size of the picture at zoom 1, in meters. */
-  readonly #width: number;
-  readonly #height: number;
-  readonly #view: { -readonly [K in keyof CameraView]: CameraView[K] };
-  readonly #local: Placement = { x: 0, y: 0, rotation: 0 };
+export function lensOf({ project }: Pick<NodeContext, 'project'>): Lens {
+  const { pixelsPerMeter } = project.world;
+  const { width, height } = project.display;
+  return { width: width / pixelsPerMeter, height: height / pixelsPerMeter, pixelsPerMeter };
+}
 
-  #active: NodeState | null = null;
-  #target: Node2D | null = null;
-  #targetX = 0;
-  #targetY = 0;
-
-  constructor(width: number, height: number) {
-    this.#width = width;
-    this.#height = height;
-    this.#view = { x: 0, y: 0, width, height, rotation: 0 };
-  }
-
-  /** The result of the last update. It is one object that changes. */
-  get view(): CameraView {
-    return this.#view;
-  }
-
-  /** `alpha` is how far to draw moving bodies between the last two steps. */
-  update(state: NodeState | null, dt: number, alpha: number): void {
-    const view = this.#view;
-    const zoom = state?.camera?.zoom ?? 1;
-    view.width = this.#width / zoom;
-    view.height = this.#height / zoom;
-    if (state === null || state.camera === null) {
-      this.#active = null;
-      view.x = 0;
-      view.y = 0;
-      view.rotation = 0;
-      return;
-    }
-
-    const { follow } = state.camera;
-    if (follow?.alive) this.#follow(state, state.camera, follow, dt, alpha);
-    else this.#target = null;
-    const drawn = drawnMatrix(state, alpha);
-    view.x = drawn.tx;
-    view.y = drawn.ty;
-    // The limits don't take rotation into account: they hold for a camera that isn't turned.
-    view.rotation = Math.atan2(drawn.b, drawn.a);
-    this.#limit(state.camera);
-    this.#active = state;
-  }
-
-  #follow(state: NodeState, camera: Camera, target: Node2D, dt: number, alpha: number): void {
-    const view = this.#view;
-    const { tx, ty } = drawnMatrix(stateOf(target), alpha);
-    // Following a target that is itself kept inside the limits lets the camera slow down before
-    // it reaches them, and leave them without delay.
-    view.x = tx;
-    view.y = ty;
-    this.#limit(camera);
-    const { x, y } = view;
-    if (this.#active === state) {
-      const known = this.#target === target;
-      const fromX = known ? this.#targetX : x;
-      const fromY = known ? this.#targetY : y;
-      const center = drawnMatrix(state, alpha);
-      view.x = smooth(center.tx, fromX, x, dt, camera.smoothing);
-      view.y = smooth(center.ty, fromY, y, dt, camera.smoothing);
-    }
-    this.#limit(camera);
-    this.#target = target;
-    this.#targetX = x;
-    this.#targetY = y;
-
-    // The parent as it is drawn, or a camera below a moving body would shake.
-    const parent = state.parent === null ? IDENTITY : drawnMatrix(state.parent, alpha);
-    const local = this.#local;
-    if (!poseToLocal(local, parent, view)) return;
-    refresh(state);
-    place(state, local.x, local.y, state.rotation);
-  }
-
-  #limit({ limits }: Camera): void {
-    if (limits === null) return;
-    const view = this.#view;
-    view.x = keepInside(view.x, view.width, limits.x, limits.width);
-    view.y = keepInside(view.y, view.height, limits.y, limits.height);
-  }
+export function makeCamera(def: CameraDef, owner: NodeState, _at: Place, context: NodeContext): Camera {
+  const camera = new Camera(lensOf(context), owner);
+  camera.zoom = def.zoom ?? 1;
+  camera.smoothing = def.smoothing ?? 0;
+  camera.limits = def.limits ?? null;
+  if (def.deadZone) [camera.deadZone.x, camera.deadZone.y] = def.deadZone;
+  camera.followName = def.follow ?? null;
+  return camera;
 }

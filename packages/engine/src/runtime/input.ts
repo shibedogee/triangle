@@ -1,4 +1,5 @@
 import type { InputAction } from './files/project-file.ts';
+import { current } from './running.ts';
 
 /** What the game reads of a gamepad. The browser's `Gamepad` fits. */
 export interface GamepadState {
@@ -267,33 +268,19 @@ function wrongKind(name: string, kind: string, instead: string): Error {
   return new Error(`The input action "${name}" is ${kind}. Use Input.${instead} for it`);
 }
 
-let running: InputState | null = null;
-
-/** Makes `Input` read from this game. With several games on a page, each does it in its turn. */
-export function bindInput(state: InputState): void {
-  running = state;
-}
-
-export function unbindInput(state: InputState): void {
-  if (running === state) running = null;
-}
-
-function current(): InputState {
-  if (running === null) throw new Error('Input can only be used while a game runs');
-  return running;
-}
+const input = (): InputState => current('Input').input;
 
 /** The player's input, by the names of the actions in the project file. */
 export const Input = Object.freeze({
   /** -1 to 1. The keys count as all or nothing, a stick as anything between. */
-  axis: (name: string): number => current().axis(name),
+  axis: (name: string): number => input().axis(name),
   /** True while the button is held. */
-  down: (name: string): boolean => current().down(name),
+  down: (name: string): boolean => input().down(name),
   /**
    * True in the one frame after the button went down. In `onFixedUpdate` and contact listeners it
    * is true in exactly one physics step instead, however many steps a frame has.
    */
-  pressed: (name: string): boolean => current().pressed(name),
+  pressed: (name: string): boolean => input().pressed(name),
   /** Like `pressed`, for when the button is let go. */
-  released: (name: string): boolean => current().released(name),
+  released: (name: string): boolean => input().released(name),
 });

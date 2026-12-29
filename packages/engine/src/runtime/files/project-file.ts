@@ -47,12 +47,21 @@ export interface LayerDef {
   readonly name: string;
   /** Nodes on a layer start at this z. Higher is drawn later. */
   readonly z: number;
+  /** `y` draws nodes that are lower on the screen later, for games seen from above. Default `z`. */
+  readonly sortBy?: 'z' | 'y';
 }
 
 /** What `project.triangle` holds, as JSON. */
 export interface ProjectFile {
   readonly format: 1;
   readonly name: string;
+  /** Default `1.0`. Saved games remember it. */
+  readonly version?: string;
+  /**
+   * Keeps the saved games of this game apart from those of others on the same site. By default its
+   * name, so a game without an id loses them when it gets another name.
+   */
+  readonly id?: string;
   /** Path of the first scene. Paths in game files start at the folder of the project. */
   readonly startScene: string;
   readonly display?: {
@@ -77,6 +86,8 @@ export interface ProjectFile {
     readonly subSteps?: number;
   };
   readonly layers?: readonly LayerDef[];
+  /** All files of the game. Exports fill it in, so that a file can be found by its name alone. */
+  readonly files?: readonly string[];
   readonly audio?: {
     /** The sounds of the game by path. Scripts can play only these. */
     readonly clips?: Readonly<Record<string, ClipDef>>;
@@ -91,6 +102,8 @@ export interface ProjectFile {
 /** A checked project with nothing left out. */
 export interface Project {
   readonly name: string;
+  readonly version: string;
+  readonly id: string;
   readonly startScene: string;
   readonly display: {
     readonly width: number;
@@ -107,8 +120,8 @@ export interface Project {
     readonly gravity: readonly [number, number];
     readonly subSteps: number;
   };
-  /** The z of each layer. */
-  readonly layers: ReadonlyMap<string, number>;
+  readonly layers: ReadonlyMap<string, Required<Omit<LayerDef, 'name'>>>;
+  readonly files: readonly string[];
   readonly audio: MixerDef;
   readonly actions: Readonly<Record<string, InputAction>>;
 }
@@ -153,6 +166,8 @@ const checkBus = object<BusDef>({
 const checkProject = object<ProjectFile>({
   format: oneOf(1),
   name: text,
+  version: optional(text),
+  id: optional(text),
   startScene: text,
   display: optional(
     object<NonNullable<ProjectFile['display']>>({
@@ -174,7 +189,10 @@ const checkProject = object<ProjectFile>({
       subSteps: optional(integer(1, Infinity)),
     }),
   ),
-  layers: optional(arrayOf(object<LayerDef>({ name: text, z: number }))),
+  layers: optional(
+    arrayOf(object<LayerDef>({ name: text, z: number, sortBy: optional(oneOf('z', 'y')) })),
+  ),
+  files: optional(arrayOf(text)),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
       clips: optional(record(object<ClipDef>({ bus: optional(text) }))),
@@ -233,16 +251,17 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
 export function readProject(json: unknown, file = 'project.triangle'): Project {
   const at = new Place(file);
   checkProject(json, at);
-  const { name, startScene, display, rendering, world, layers, audio, input } = json as ProjectFile;
-  const layerZ = new Map<string, number>();
-  for (const [index, layer] of (layers ?? []).entries()) {
-    if (layerZ.has(layer.name)) {
-      at.key('layers').index(index).key('name').fail(`"${layer.name}" is used twice`);
-    }
-    layerZ.set(layer.name, layer.z);
+  const project = json as ProjectFile;
+  const { name, startScene, display, rendering, world, audio, input } = project;
+  const layers = new Map<string, Required<Omit<LayerDef, 'name'>>>();
+  for (const [index, { name, z, sortBy = 'z' }] of (project.layers ?? []).entries()) {
+    if (layers.has(name)) at.key('layers').index(index).key('name').fail(`"${name}" is used twice`);
+    layers.set(name, { z, sortBy });
   }
   return {
     name,
+    version: project.version ?? '1.0',
+    id: project.id ?? name,
     startScene,
     display: {
       width: display?.width ?? 1280,
@@ -258,7 +277,8 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       gravity: world?.gravity ?? [0, 9.81],
       subSteps: world?.subSteps ?? 4,
     },
-    layers: layerZ,
+    layers,
+    files: project.files ?? [],
     audio: readMixer(audio, at.key('audio')),
     actions: input?.actions ?? {},
   };

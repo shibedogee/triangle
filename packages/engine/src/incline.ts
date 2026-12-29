@@ -1,6 +1,9 @@
 /** What the engine gives to game scripts, which import it as `incline`. */
 export type { Bus, MusicOptions, PlayOptions, Voice } from './audio/types.ts';
-export type { Vec2 } from './math.ts';
+export { Color } from './color.ts';
+export { type Ease, type EaseName, Easing } from './easing.ts';
+export { Calc, type Point, type Ramp, Rect, Vec2 } from './math.ts';
+export { Noise } from './noise.ts';
 export type {
   Body,
   BodyDef,
@@ -10,13 +13,34 @@ export type {
   RayHit,
   ShapeDef,
 } from './physics/types.ts';
-export type { Frame, Texture } from './render/types.ts';
+export { Random, type RandomSource } from './random.ts';
+export type { BlendMode, Frame, GraphicsFeature, PixelSource, ShaderValue, Texture } from './render/types.ts';
+export { AssetFiles as Assets } from './runtime/asset-files.ts';
 export { Audio } from './runtime/audio.ts';
-export type { Camera, Rect } from './runtime/camera.ts';
-export { expose, type Exposed, exposedFields } from './runtime/expose.ts';
-export type { CameraDef, NodeDef, ScriptDef, SpriteDef } from './runtime/files/scene-file.ts';
+export type { Camera, CameraDef, ShakeOptions } from './runtime/camera.ts';
+export { Debug, type DebugStyle, type GameStats } from './runtime/debug.ts';
+export { Device, Display } from './runtime/display.ts';
+export type { Drawing, DrawingDef, DrawStyle } from './runtime/drawing.ts';
+export { type Effect, type EffectList, Effects, ShaderEffect } from './runtime/effects.ts';
+export { Events, type GameEvents } from './runtime/events.ts';
+export { expose, type Exposed, exposedFields, type ExposeOptions } from './runtime/expose.ts';
+export type { NodeDef, ScriptDef } from './runtime/files/scene-file.ts';
+export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
 export { Input } from './runtime/input.ts';
-export { type LivePoint, Node2D, type NodePart } from './runtime/node.ts';
+export { Lighting } from './runtime/lighting.ts';
+export { type LivePoint, Node2D, type NodeFilter } from './runtime/node.ts';
+export { NodePool, type NodePoolOptions } from './runtime/node-pool.ts';
+export type { Owned } from './runtime/node-state.ts';
+export type { Parallax, ParallaxDef } from './runtime/parallax.ts';
+export type { PartDefs as ComponentDefs, PartName as ComponentName, Parts as Components } from './runtime/parts.ts';
 export { Physics, type ScenePhysics } from './runtime/physics.ts';
+export { GameControl as Game, type GameState } from './runtime/play-state.ts';
+export { Save, type SaveInfo, Settings } from './runtime/save.ts';
 export type { Scene, SpawnOptions } from './runtime/scene.ts';
-export type { Sprite } from './runtime/sprite.ts';
+export { type LoadSceneOptions, Scenes } from './runtime/scenes.ts';
+export { Signal, type Unsubscribe } from './runtime/signal.ts';
+export type { Edges, Sprite, SpriteDef, SpriteFit } from './runtime/sprite.ts';
+export { type StateDef, StateMachine } from './runtime/state-machine.ts';
+export { Time, type Timer } from './runtime/time.ts';
+export type { Transition } from './runtime/transitions.ts';
+export { type Tween, type TweenOptions, Tweens, type TweenStep, type TweenValues } from './runtime/tween.ts';

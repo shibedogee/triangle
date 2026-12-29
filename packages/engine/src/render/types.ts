@@ -10,7 +10,7 @@ export type TextureFilter = 'nearest' | 'linear';
 export interface PixelSource {
   readonly width: number;
   readonly height: number;
-  readonly data: Uint8Array<ArrayBuffer> | Uint8ClampedArray<ArrayBuffer>;
+  readonly data: Uint8Array | Uint8ClampedArray;
 }
 
 export type TextureSource = ImageBitmap | PixelSource;
@@ -36,21 +36,38 @@ export interface Frame {
 }
 
 /**
- * One sprite to draw. World space is in meters, with x to the right and y down.
- *
- * The matrix maps the sprite's own space, also in meters, to the world:
- * `worldX = a * x + c * y + tx` and `worldY = b * x + d * y + ty`.
+ * How a picture is mixed with what is behind it. `add` makes light, `multiply` makes shade and
+ * `screen` is a softer `add`.
  */
-export interface SpriteDraw {
-  readonly texture: Texture;
-  /** The part of the texture to show, or null for all of it. */
-  readonly frame: Frame | null;
+export type BlendMode = 'normal' | 'add' | 'multiply' | 'screen' | 'overlay' | 'erase';
+
+/** What sprites and meshes have in common. */
+export interface PlacedDraw {
+  /**
+   * The matrix from the picture's own space, in meters, to the world:
+   * `worldX = a * x + c * y + tx` and `worldY = b * x + d * y + ty`.
+   */
   readonly a: number;
   readonly b: number;
   readonly c: number;
   readonly d: number;
   readonly tx: number;
   readonly ty: number;
+  /** 0xRRGGBB, multiplied with the picture. White leaves it as it is. */
+  readonly tint: number;
+  /** 0 to 1. */
+  readonly alpha: number;
+  /** Default `normal`. */
+  readonly blend?: BlendMode;
+  /** Lower is drawn first. Those with equal z are drawn in the order given. */
+  readonly z: number;
+}
+
+/** One sprite to draw. World space is in meters, with x to the right and y down. */
+export interface SpriteDraw extends PlacedDraw {
+  readonly texture: Texture;
+  /** The part of the texture to show, or null for all of it. */
+  readonly frame: Frame | null;
   /** Size in meters before the matrix is applied. */
   readonly width: number;
   readonly height: number;
@@ -59,12 +76,78 @@ export interface SpriteDraw {
   readonly anchorY: number;
   readonly flipX: boolean;
   readonly flipY: boolean;
-  /** 0xRRGGBB, multiplied with the texture. White leaves it as it is. */
-  readonly tint: number;
-  /** 0 to 1. */
+}
+
+/** Triangles with a picture on them. It can be changed, and `version` tells the renderer. */
+export interface Mesh {
+  /** Null is plain white, for shapes of one color. */
+  readonly texture: Texture | null;
+  readonly vertexCount: number;
+  readonly indexCount: number;
+  /** x and y for each corner, in meters. */
+  readonly positions: Float32Array;
+  /** Where in the texture each corner is, 0 to 1. */
+  readonly uvs: Float32Array;
+  /** Smallest and largest u and v that a corner's triangles may show, so that neighbours in the texture don't bleed in. Null is all of it. */
+  readonly clamps: Float32Array | null;
+  /** 0xAABBGGRR for each corner, not premultiplied. Null is white. */
+  readonly colors: Uint32Array | null;
+  readonly indices: Uint32Array;
+  /** Around all corners. */
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  /** Another number after each change. */
+  readonly version: number;
+}
+
+export interface MeshDraw extends PlacedDraw {
+  readonly mesh: Mesh;
+}
+
+/** Several things that are drawn as one picture. */
+export interface GroupDraw {
+  readonly group: readonly DrawItem[];
   readonly alpha: number;
-  /** Lower is drawn first. Sprites with equal z are drawn in the order given. */
   readonly z: number;
+  /** The first runs first. */
+  readonly effects: readonly EffectDraw[];
+  /** Only what is behind this picture shows. Null shows all. */
+  readonly mask: readonly DrawItem[] | null;
+}
+
+export type DrawItem = SpriteDraw | MeshDraw | GroupDraw;
+
+/** A field of the settings of a shader. The numbers count in steps of 4 bytes. */
+export interface ShaderSetting {
+  readonly name: string;
+  readonly offset: number;
+  readonly count: number;
+}
+
+/** A shader file: `fn apply(color: vec4f, uv: vec2f) -> vec4f` and its settings. */
+export interface ShaderSource {
+  /** For messages. */
+  readonly name: string;
+  readonly wgsl: string;
+  /** For WebGL2, made from the WGSL by `tools/shaders`. */
+  readonly glsl: string | null;
+  readonly settings: readonly ShaderSetting[];
+  /** Of all settings together, in steps of 4 bytes. */
+  readonly size: number;
+  readonly textures: readonly string[];
+}
+
+/** What a script gives to a shader. */
+export type ShaderValue = number | readonly number[] | Texture;
+
+/** A ready-made effect by its `kind`, with its settings in meters, or a shader of the project. */
+export interface EffectDraw {
+  readonly kind: string;
+  readonly enabled: boolean;
+  readonly source?: ShaderSource;
+  readonly values?: ReadonlyMap<string, ShaderValue>;
 }
 
 /** The part of the world that fills the canvas. `width / height` should match the canvas. */
@@ -79,11 +162,52 @@ export interface CameraView {
   readonly rotation: number;
 }
 
+/** The light in a view: the picture is multiplied with it. */
+export interface LightDraw {
+  /** 0xRRGGBB. The light that is everywhere. */
+  readonly ambient: number;
+  /** Added to it. */
+  readonly lights: readonly DrawItem[];
+}
+
+/** What one camera sees. */
+export interface View {
+  readonly camera: CameraView;
+  readonly items: readonly DrawItem[];
+  /** The part of the canvas that it fills, each number 0 to 1. Default all of it. */
+  readonly viewport?: Frame | null;
+  readonly light?: LightDraw | null;
+  readonly effects?: readonly EffectDraw[];
+  /** Drawn over the picture. */
+  readonly cover?: { readonly color: number; readonly alpha: number } | null;
+}
+
+/** Everything that a frame shows. */
+export interface Picture {
+  /** The first is drawn first. */
+  readonly views: readonly View[];
+  /** 0xRRGGBB, behind everything. */
+  readonly background: number;
+  /** On the whole picture. */
+  readonly effects?: readonly EffectDraw[];
+  /** Seconds, for effects that move. Default 0. */
+  readonly time?: number;
+}
+
 export interface RenderStats {
   drawCalls: number;
-  /** Sprites sent to the GPU, after those outside the view are dropped. */
+  /** Sprites and meshes sent to the GPU, after those outside the view are dropped. */
   sprites: number;
 }
+
+export interface CapturedPicture {
+  width: number;
+  height: number;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+/** Things that only some graphics APIs or browsers can do. */
+export type GraphicsFeature = 'compute' | 'floatTextures' | 'msaa';
 
 export interface Renderer {
   readonly backend: RendererBackend;
@@ -91,17 +215,20 @@ export interface Renderer {
   readonly stats: Readonly<RenderStats>;
   /** Called once if the browser takes the GPU away. The renderer draws nothing after that. */
   onLost: ((reason: string) => void) | null;
+  supports(feature: GraphicsFeature): boolean;
   createTexture(source: TextureSource, options?: TextureOptions): Texture;
   /** Sets the size of the canvas's drawing buffer, in physical pixels. */
   resize(width: number, height: number): void;
-  /** Clears the canvas to `background` (0xRRGGBB) and draws the sprites. */
-  render(sprites: readonly SpriteDraw[], camera: CameraView, background: number): void;
-  /** Draws a frame off screen at the canvas's size and returns it: RGBA, top row first. */
+  /** Clears the canvas and draws the picture. */
+  render(picture: Picture): void;
+  /**
+   * Draws a picture off screen and returns it: RGBA, top row first. It has the canvas's size
+   * unless another one is given, and with `transparent` the background is left out.
+   */
   capture(
-    sprites: readonly SpriteDraw[],
-    camera: CameraView,
-    background: number,
-  ): Promise<{ width: number; height: number; data: Uint8Array<ArrayBuffer> }>;
+    picture: Picture,
+    options?: { readonly width?: number; readonly height?: number; readonly transparent?: boolean },
+  ): Promise<CapturedPicture>;
   destroy(): void;
 }
 
