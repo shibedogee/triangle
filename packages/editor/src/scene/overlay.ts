@@ -206,11 +206,13 @@ function drawBones(context: Context, character: EditNode): void {
   const chosen = selection.peek();
   for (const { id, from, to } of boneLines(character)) {
     const isChosen = chosen.includes(id);
+    let dot = 3.5;
     context.strokeStyle = context.fillStyle = isChosen ? SELECT : BONE;
     context.lineWidth = 1.2;
     if (to !== null) {
       const length = Math.hypot(to.x - from.x, to.y - from.y);
       const [x, y] = [(to.x - from.x) / (length || 1), (to.y - from.y) / (length || 1)];
+      dot = Math.min(Math.max(length * 0.15, 1.5), dot);
       const [wide, along] = [Math.min(length * 0.12, 6), Math.min(length * 0.2, 12)];
       const knee = { x: from.x + x * along, y: from.y + y * along };
       path(context, [from, { x: knee.x - y * wide, y: knee.y + x * wide }, to, { x: knee.x + y * wide, y: knee.y - x * wide }], true);
@@ -221,7 +223,7 @@ function drawBones(context: Context, character: EditNode): void {
     }
     context.globalAlpha = 1;
     context.beginPath();
-    context.arc(from.x, from.y, 3.5, 0, 2 * Math.PI);
+    context.arc(from.x, from.y, dot, 0, 2 * Math.PI);
     context.fill();
   }
 }

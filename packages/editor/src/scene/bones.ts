@@ -7,7 +7,8 @@ import { type EditNode, findNode, findParent } from '../project/nodes.ts';
 import { inheritedDef } from './prefabs.ts';
 import { type Point, turnBetween } from './stage.ts';
 
-const isBone = ({ def }: EditNode): boolean => def.ui === undefined;
+/** Hidden parts, such as another mouth for later, would only be in the way. */
+const isBone = (node: EditNode): boolean => node.def.ui === undefined && (node.def.visible ?? inheritedDef(node).visible) !== false;
 const bonesBelow = ({ children }: EditNode): EditNode[] => children.filter(isBone);
 
 const isCharacter = (node: EditNode): boolean => (node.def.drawsAsOne ?? inheritedDef(node).drawsAsOne) === true;

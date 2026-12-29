@@ -150,7 +150,7 @@ export interface Body<T> {
   fixedRotation: boolean;
   bullet: boolean;
   awake: boolean;
-  /** False takes the body out of the world without destroying it. */
+  /** False takes the body out of the world without destroying it. Its node goes along with the one above it. */
   enabled: boolean;
 
   /** Newtons at the center of mass, for the next step. */

@@ -33,6 +33,11 @@ describe('which nodes are bones', () => {
     );
   });
 
+  test('parts that are hidden, such as another mouth, have none', () => {
+    const face = fromDef({ name: 'Face', drawsAsOne: true, children: [{ name: 'Smile' }, { name: 'Gasp', visible: false, children: [{ name: 'Teeth' }] }] });
+    expect(names(bonesOf(face).map(({ node }) => node))).toBe('Smile');
+  });
+
   test('all characters of a scene, but not those that are parts of others', () => {
     const horse = { name: 'Horse', drawsAsOne: true, children: [buddy] };
     expect(names(charactersIn([{ name: 'Group', children: [buddy, { name: 'Tree' }, horse] }].map((def) => fromDef(def as NodeDef))))).toBe('Buddy Horse');

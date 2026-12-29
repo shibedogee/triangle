@@ -18,7 +18,7 @@ export function shownCharacters(): readonly EditNode[] {
 
 const jointOf = (id: string): Point => { const { tx, ty } = stage.matrixOf(id); return { x: tx, y: ty }; };
 
-/** The far end of the picture of a hand, a foot or a head. */
+/** The far end of the picture of a hand, a foot or a head. An eye, which is all around its joint, has none. */
 function tipOf(id: string): Point | null {
   const box = stage.boxOf(id);
   if (box === null) return null;
@@ -26,8 +26,9 @@ function tipOf(id: string): Point | null {
   const sides: readonly (readonly [away: number, x: number, y: number])[] = [
     [-x, x, y + height / 2], [x + width, x + width, y + height / 2], [-y, x + width / 2, y], [y + height, x + width / 2, y + height],
   ];
-  const [, tipX, tipY] = sides.reduce((far, side) => (side[0] > far[0] + 1e-6 ? side : far));
-  return apply(at, tipX, tipY);
+  const far = sides.reduce((best, side) => (side[0] > best[0] ? side : best));
+  const [near] = sides[sides.indexOf(far) ^ 1]!;
+  return far[0] < 1.5 * near ? null : apply(at, far[1], far[2]);
 }
 
 export interface BoneLine {
@@ -68,10 +69,14 @@ export function bonesAt(screen: Point): string[] {
   return [...near].sort(([, a], [, b]) => a - b).map(([id]) => id);
 }
 
+/** Pixels. The handles of shorter bones would cover the character, so there are none until the view is closer. */
+const SHORT = 16;
+
 /** The joints, each of which can be dragged. */
 export function poseHandles(): Handle[] {
   if (tool.peek() !== 'pose') return [];
-  return shownCharacters().flatMap(bonesOf).filter(({ node: { id } }) => !stage.isLocked(id)).map(({ node: { id } }) => ({
+  const long = new Set(shownCharacters().flatMap(boneLines).filter(({ from, to }) => to === null || distance(from, to) >= SHORT).map(({ id }) => id));
+  return shownCharacters().flatMap(bonesOf).filter(({ node: { id } }) => (long.has(id) || active.peek()?.id === id) && !stage.isLocked(id)).map(({ node: { id } }) => ({
     kind: 'point', at: jointOf(id), cursor: 'grab', on: active.peek()?.id === id,
     start: (from) => { select([id]); return startPosing(id, from, false) ?? startMoving(from); },
   }));

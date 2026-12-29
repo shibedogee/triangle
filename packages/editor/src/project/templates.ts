@@ -1,6 +1,9 @@
 /** What a new project starts with. */
 import type { ProjectFile, SceneFile } from 'triangle/files';
 import { formatJson } from './format.ts';
+import buddyScript from './little-buddy/buddy.ts?raw';
+import { pictures as buddyPictures } from './little-buddy/pictures.ts';
+import { nodes as buddyRoom } from './little-buddy/scene.ts';
 import { encode, PROJECT_FILE } from './project.ts';
 import type { Bytes } from './store.ts';
 
@@ -375,6 +378,10 @@ export const TEMPLATES: readonly Template[] = [
         },
       );
     },
+  },
+  {
+    id: 'buddy', name: 'Little Buddy', about: 'A character made of parts, to pick up, swing and throw',
+    make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: buddyRoom }, { 'scripts/buddy.ts': buddyScript, ...(await buddyPictures()) }),
   },
   {
     id: 'fireworks', name: 'Fireworks', about: 'Thousands of particles, moved by the graphics card',

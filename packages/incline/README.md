@@ -100,6 +100,10 @@ Timeline panel of the editor makes them, and scripts play them:
 - Between keys, numbers, pairs `[x, y]` and colors change evenly, or as the `ease` of the first key says.
   `hold` waits, and texts, `true` and `false` always do.
 - Rotations are plain numbers. From 0 to 4π is two full turns.
+- With `fade`, an animation begins by going over from how everything is now, in as many seconds, so that a
+  character doesn't jump from walking to standing: `this.timeline.play('idle', { fade: 0.2 })`. Rotations
+  go the shorter way. What only the animations before it have changed goes back to how it was, unless a
+  script has changed it since. `timeline.fade` is for all animations, and is 0 at first.
 - An animation leaves everything as it is at its end, so an opened door stays open. `stop()` goes back
   to the start.
 - Bodies that aren't static are moved by their velocity, so a lift carries and a press pushes. Starting
@@ -122,6 +126,26 @@ A script can also make animations. This is where the languages look different:
 TypeScript finds a wrong `ease` or a missing `time` while you type. In JavaScript and CoffeeScript `define`
 throws an error that names the key. In all three, a misspelled property shows up in the console when the
 animation is played.
+
+### Characters made of separate pictures
+
+A character is a node with a node for each part. An arm is below the body, a hand is below the arm, and
+each turns around its own place, which is its joint. `drawsAsOne` on the character keeps its parts together
+when they are drawn: it is sorted among the others as one, by its `z` or its height, and the `z` of its
+parts only counts among them. The editor shows its bones, and has a tool to pose it. A script turns a part
+like any node. TypeScript wants to be told with `!` that the part is there:
+
+    // TypeScript
+    this.find('Body/Arm')!.rotation = 0.5;
+    // JavaScript
+    this.find('Body/Arm').rotation = 0.5;
+    # CoffeeScript
+    @find('Body/Arm').rotation = 0.5
+
+For a character that goes limp, give its parts bodies whose `enabled` is false, and hold them together with
+`Physics.join`. A body that is out of the world is carried along by the node above it, so animations
+play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
+same in all three languages.
 
 ## Rules that hold everywhere
 
@@ -224,10 +248,12 @@ New:
 
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
   with values from there.
-- Nodes in files: `enabled`, `runsWhenPaused`, `skew`.
+- Nodes in files: `enabled`, `runsWhenPaused`, `skew`, `drawsAsOne`.
+- `node.drawsAsOne`, for characters made of several pictures.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.
 - `Path` and `Follower`, for lines that nodes go along.
-- `Timeline`, for animations of any property of any node.
+- `Timeline`, for animations of any property of any node, with `fade` from one to the next.
+- A body whose `enabled` is false goes along with the node above it. Before, it stayed where it was.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
 - Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.
 - Particles: `burst` in files, and `spin`, `acceleration`, `shape` and `blend` for scripts.
@@ -247,7 +273,7 @@ New:
 - Upstream Box2D (1b7aa84) has no mouse joint any more. Its motor joint with a spring does the same.
 - The audio design has one level of buses because zvuk has no bus inside a bus.
 - Left out on purpose: networking (scripts can use the browser's `fetch` and `WebSocket`),
-  translation of texts, bones and meshes.
+  translation of texts, and pictures that bend with bones.
 - `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.
 - The CoffeeScript sample isn't checked by `tsc`. `packages/scripts/test` runs scripts in all three
   languages.
