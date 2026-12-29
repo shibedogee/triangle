@@ -1,4 +1,5 @@
-import { expose, type Exposed, exposedFields, Input, Node2D, Physics } from 'incline';
+import { expose, Input, Node2D, Physics } from 'incline';
+import { type Exposed, exposedFields } from '../../src/runtime/expose.ts';
 import { expect, test } from 'vitest';
 import { STEP, startTestGame } from './fakes.ts';
 

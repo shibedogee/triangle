@@ -288,7 +288,7 @@ export class Game {
 
   /**
    * Goes on with new code for all scripts, which `loadScript` returns by path. The nodes keep what
-   * the game has changed in the fields of their scripts, and `onReady` isn't called again. If a
+   * the game has changed in the fields of their scripts, and `onHotReload` is called on them. If a
    * script can't be loaded, the old ones go on and this fails.
    */
   async reloadScripts(loadScript: LoadScript): Promise<void> {
@@ -298,8 +298,10 @@ export class Game {
     const states = this.#services.scenes.stages.flatMap(({ tree }) => listDown(stateOf(tree.root)));
     // Errors of the old code say nothing about the new one.
     this.#services.errors.forget();
-    this.#undisturbed(() => replaceScripts(states, (path) => assets.script(path)));
-    for (const { tree } of this.#services.scenes.stages) tree.orderChanged();
+    this.#undisturbed(() => {
+      replaceScripts(states, (path) => assets.script(path));
+      for (const { tree } of this.#services.scenes.stages) tree.reloaded();
+    });
   }
 
   /** Lets the page drive an input action. See `InputState.setVirtual`. */

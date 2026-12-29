@@ -1,6 +1,6 @@
 import type { NodeState } from './node-state.ts';
 import { STEP } from './game-loop.ts';
-import { activeNode, api, callScript, current } from './running.ts';
+import { api, Author, callScript, current } from './running.ts';
 
 /** Something that happens later, from `after` or `every`. */
 export interface Timer {
@@ -31,8 +31,7 @@ class GameTimer implements Timer {
   readonly interval: number | null;
   readonly callback: () => void;
   readonly owner: NodeState | null;
-  /** The node that set it, for error messages. */
-  readonly author: NodeState | null;
+  readonly author: Author;
 
   constructor(seconds: number, repeats: boolean, callback: () => void, owner: NodeState | null) {
     if (!(seconds >= 0)) throw new RangeError(`A timer needs a number of seconds, not ${seconds}`);
@@ -41,7 +40,7 @@ class GameTimer implements Timer {
     this.interval = repeats ? seconds : null;
     this.callback = callback;
     this.owner = owner;
-    this.author = owner ?? activeNode();
+    this.author = new Author(owner ?? undefined);
   }
 
   stop(): void {
@@ -58,7 +57,7 @@ class GameTimer implements Timer {
         // An interval of 0 is once per frame.
         this.remaining = this.interval === 0 ? 0 : this.remaining + this.interval;
       }
-      callScript(this.author, 'a timer', this.callback);
+      callScript(this.author.node, 'a timer', this.callback);
       if (this.interval === 0) return;
     }
   }
@@ -73,7 +72,7 @@ export class GameTime {
   #scale = 1;
   #frozen = 0;
   #timers: GameTimer[] = [];
-  #nextFrame: { readonly owner: NodeState | null; readonly resolve: () => void }[] = [];
+  #nextFrame: { readonly owner: NodeState | null; readonly author: Author; readonly resolve: () => void }[] = [];
 
   get scale(): number {
     return this.#scale;
@@ -114,7 +113,7 @@ export class GameTime {
 
   nextFrame(owner: NodeState | null): Promise<void> {
     return new Promise((resolve) => {
-      this.#nextFrame.push({ owner, resolve });
+      this.#nextFrame.push({ owner, author: new Author(owner ?? undefined), resolve });
     });
   }
 
@@ -126,7 +125,7 @@ export class GameTime {
     const waiting = this.#nextFrame;
     this.#nextFrame = [];
     for (const entry of waiting) {
-      if (entry.owner?.destroyed) continue;
+      if (entry.owner?.destroyed || entry.author.outdated) continue;
       if (timeFor(entry.owner, time) > 0) entry.resolve();
       else this.#nextFrame.push(entry);
     }
@@ -135,7 +134,7 @@ export class GameTime {
     const timers = this.#timers;
     this.#timers = [];
     for (const timer of timers) {
-      if (timer.owner?.destroyed) timer.active = false;
+      if (timer.owner?.destroyed || timer.author.outdated) timer.active = false;
       if (timer.active && !timer.paused) {
         const dt = timeFor(timer.owner, time);
         if (dt > 0) timer.advance(dt);

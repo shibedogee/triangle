@@ -1,27 +1,13 @@
 /** What the engine gives to game scripts, which import it as `incline`. */
+import type * as physics from './physics/types.ts';
+import type { Node2D } from './runtime/node.ts';
+
 export type { AudioEffect, AudioEffectKind, Bus, MusicOptions, Voice } from './audio/types.ts';
 export { Color } from './color.ts';
 export { type Ease, type EaseName, Easing } from './easing.ts';
 export { Calc, type Point, type Ramp, Rect, Vec2 } from './math.ts';
 export { Noise } from './noise.ts';
-export type {
-  Body,
-  BodyDef,
-  BodyType,
-  Contact,
-  ContactListener,
-  ExplosionDef,
-  Hit,
-  HitListener,
-  Joint,
-  JointDef,
-  QueryFilter,
-  RayHit,
-  Shape,
-  ShapeDef,
-  ShapeGeometry,
-  Spring,
-} from './physics/types.ts';
+export type { BodyDef, BodyType, ExplosionDef, ShapeDef, ShapeGeometry, Spring } from './physics/types.ts';
 export { Random, type RandomSource } from './random.ts';
 export type { BlendMode, Frame, GraphicsFeature, PixelSource, ShaderValue, Texture } from './render/types.ts';
 export type { Agent, AgentDef } from './runtime/agent.ts';
@@ -35,7 +21,7 @@ export { Device, Display } from './runtime/display.ts';
 export type { Drawing, DrawingDef, DrawStyle } from './runtime/drawing.ts';
 export { type Effect, type EffectList, Effects, ShaderEffect } from './runtime/effects.ts';
 export { Events, type GameEvents } from './runtime/events.ts';
-export { expose, type Exposed, exposedFields, type ExposeOptions } from './runtime/expose.ts';
+export { expose, type ExposeOptions } from './runtime/expose.ts';
 export type { NodeDef, ScriptDef } from './runtime/files/scene-file.ts';
 export type { AnimationDef, AnimationEvent } from './runtime/files/sheet-file.ts';
 export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
@@ -53,7 +39,7 @@ export type { Owned } from './runtime/node-state.ts';
 export type { Parallax, ParallaxDef } from './runtime/parallax.ts';
 export type { EmitterShape, Particles, ParticlesDef, Spread } from './runtime/particles.ts';
 export type { PartDefs as ComponentDefs, PartName as ComponentName, Parts as Components } from './runtime/parts.ts';
-export { Physics, type ScenePhysics } from './runtime/physics.ts';
+export { Physics, type ScenePhysics as PhysicsWorld } from './runtime/physics.ts';
 export { GameControl as Game, type GameState } from './runtime/play-state.ts';
 export { Save, type SaveInfo, Settings } from './runtime/save.ts';
 export type { Scene, SpawnOptions } from './runtime/scene.ts';
@@ -71,3 +57,14 @@ export type { Transition } from './runtime/transitions.ts';
 export type { UiAnchor, UiDef, UiElement, UiKind } from './runtime/ui/element.ts';
 export { Ui } from './runtime/ui/interface.ts';
 export { type Tween, type TweenOptions, Tweens, type TweenStep, type TweenValues } from './runtime/tween.ts';
+
+// In scripts, what a body belongs to is always a node.
+export type Body = physics.Body<Node2D>;
+export type Contact = physics.Contact<Node2D>;
+export type ContactListener = physics.ContactListener<Node2D>;
+export type Hit = physics.Hit<Node2D>;
+export type Joint = physics.Joint<Node2D>;
+export type JointDef = physics.JointDef<Node2D>;
+export type RayHit = physics.RayHit<Node2D>;
+export type QueryFilter = physics.QueryFilter<Body>;
+export type Shape = physics.Shape<Node2D>;

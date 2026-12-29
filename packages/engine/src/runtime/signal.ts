@@ -1,5 +1,4 @@
-import type { NodeState } from './node-state.ts';
-import { activeNode, callScript } from './running.ts';
+import { Author, callScript } from './running.ts';
 
 /** Stops a listener. Calling it twice is fine. */
 export type Unsubscribe = () => void;
@@ -7,8 +6,7 @@ export type Unsubscribe = () => void;
 interface Entry<T> {
   readonly listener: (value: T) => void;
   readonly once: boolean;
-  /** The node that listens, for error messages. */
-  readonly owner: NodeState | null;
+  readonly author: Author;
   removed: boolean;
 }
 
@@ -42,14 +40,18 @@ export class Signal<T = void> {
   emit(value: T): void {
     for (const entry of this.#entries) {
       if (entry.removed) continue;
+      if (entry.author.outdated) {
+        this.#remove(entry);
+        continue;
+      }
       if (entry.once) this.#remove(entry);
-      callScript(entry.owner, 'a listener', () => entry.listener(value));
+      callScript(entry.author.node, 'a listener', () => entry.listener(value));
     }
   }
 
   /** Whether anybody listens. */
   get used(): boolean {
-    return this.#entries.length > 0;
+    return this.#entries.some(({ author }) => !author.outdated);
   }
 
   /** Removes all listeners. */
@@ -60,7 +62,7 @@ export class Signal<T = void> {
 
   #add(listener: (value: T) => void, once: boolean): Unsubscribe {
     if (typeof listener !== 'function') throw new TypeError('A listener must be a function');
-    const entry: Entry<T> = { listener, once, owner: activeNode(), removed: false };
+    const entry: Entry<T> = { listener, once, author: new Author(), removed: false };
     this.#entries = [...this.#entries, entry];
     return () => this.#remove(entry);
   }

@@ -23,6 +23,8 @@ type PartFields = { [K in keyof Parts]: Parts[K] | null };
 export class NodeState implements Placement, PartFields {
   /** Another one after the script was changed while the game plays. */
   node: Node2D;
+  /** Counts how often that happened. */
+  version = 0;
   name: string;
   readonly tags = new Set<string>();
 

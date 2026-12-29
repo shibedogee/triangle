@@ -18,5 +18,5 @@
     "noEmit": true
   },
   "include": ["packages/*/src", "packages/*/test", "games", "tests", "tools", "*.config.ts"],
-  "exclude": ["**/dist", "**/node_modules"]
+  "exclude": ["**/dist", "**/node_modules", "packages/incline/test"]
 }

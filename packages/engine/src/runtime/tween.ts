@@ -1,7 +1,7 @@
 import { Color } from '../color.ts';
 import { type Ease, easeOf } from '../easing.ts';
 import type { NodeState } from './node-state.ts';
-import { activeNode, callScript, current } from './running.ts';
+import { Author, callScript, current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import { type FrameTime, timeFor } from './time.ts';
 
@@ -166,7 +166,7 @@ class Pause implements Piece {
 
 class Call implements Piece {
   readonly #call: () => void;
-  readonly #author = activeNode();
+  readonly #author = new Author();
   progress = 0;
 
   constructor(call: () => void) {
@@ -181,7 +181,7 @@ class Call implements Piece {
   finish(): void {
     if (this.progress === 1) return;
     this.progress = 1;
-    callScript(this.#author, 'a tween', this.#call);
+    callScript(this.#author.node, 'a tween', this.#call);
   }
 
   rewind(): void {
@@ -283,7 +283,7 @@ class InTurn implements Piece {
 class RunningTween implements Tween {
   readonly piece: Piece;
   readonly owner: NodeState | null;
-  readonly author: NodeState | null;
+  readonly author: Author;
   readonly #updated = new Signal<number>();
   #promise: Promise<void> | null = null;
   #resolve: (() => void) | null = null;
@@ -293,7 +293,7 @@ class RunningTween implements Tween {
   constructor(piece: Piece, owner: NodeState | null) {
     this.piece = piece;
     this.owner = owner;
-    this.author = owner ?? activeNode();
+    this.author = new Author(owner ?? undefined);
   }
 
   get progress(): number {
@@ -315,7 +315,7 @@ class RunningTween implements Tween {
   advance(dt: number): void {
     let left = RUNNING;
     // Setting a property of a script can run any code.
-    callScript(this.author, 'a tween', () => {
+    callScript(this.author.node, 'a tween', () => {
       left = 0;
       left = this.piece.advance(dt);
     });
@@ -394,6 +394,8 @@ export class TweenList {
     this.#tweens = [];
     for (const tween of tweens) {
       if (tween.owner?.destroyed) tween.stop();
+      // Not stopped, or old code that waits for its end would go on.
+      if (tween.author.outdated) tween.active = false;
       if (!tween.active || tween.paused) continue;
       const dt = timeFor(tween.owner, time);
       if (dt > 0) tween.advance(dt);

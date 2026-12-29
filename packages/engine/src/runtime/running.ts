@@ -66,6 +66,22 @@ export function activeNode(): NodeState | null {
   return running?.errors.active ?? null;
 }
 
+/** Who has left something behind that is called later, such as a listener or a timer. */
+export class Author {
+  readonly node: NodeState | null;
+  readonly #version: number;
+
+  constructor(node: NodeState | null = activeNode()) {
+    this.node = node;
+    this.#version = node?.version ?? 0;
+  }
+
+  /** True once the script has new code. What the old code has left behind then does nothing more. */
+  get outdated(): boolean {
+    return this.node !== null && this.node.version !== this.#version;
+  }
+}
+
 /** Calls something that a script handed over. An error in it is reported and goes no further. */
 export function callScript(owner: NodeState | null, what: HookName, call: () => unknown): void {
   if (running === null) {

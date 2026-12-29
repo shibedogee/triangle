@@ -2,6 +2,7 @@ import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
 import { FileError } from './files/check.ts';
 import { detach, Node2D, stateOf } from './node.ts';
+import { Author } from './running.ts';
 import { type NodeState, refreshRunning } from './node-state.ts';
 import type { Scene } from './scene.ts';
 import type { ScriptErrors } from './script-errors.ts';
@@ -164,6 +165,14 @@ export class SceneTree {
     }
   }
 
+  /** After the scripts of all nodes have new code. */
+  reloaded(): void {
+    this.orderChanged();
+    for (const state of listUp(stateOf(this.root))) {
+      if (state.ready && !state.destroyed && state.script !== null) this.#errors.run(state, 'onHotReload');
+    }
+  }
+
   /** Takes living nodes out without ending them, to put them into another scene with `adopt`. */
   release(states: readonly NodeState[]): void {
     for (const state of states) {
@@ -221,10 +230,12 @@ export class SceneTree {
   #guardListeners(state: NodeState, body: Body<Node2D>): void {
     for (const event of ['onContact', 'onContactEnd', 'onHit'] as const) {
       const subscribe = body[event].bind(body) as Body<Node2D>['onHit'];
-      body[event] = (listener: Parameters<Body<Node2D>['onHit']>[0]) =>
-        subscribe((other, hit) => {
-          if (!state.destroyed) this.#errors.call(state, event, () => listener(other, hit));
+      body[event] = (listener: Parameters<Body<Node2D>['onHit']>[0]) => {
+        const author = new Author();
+        return subscribe((other, hit) => {
+          if (!state.destroyed && !author.outdated) this.#errors.call(state, event, () => listener(other, hit));
         });
+      };
     }
   }
 

@@ -49,8 +49,8 @@ function pristine(node: Node2D): Fields {
 }
 
 /**
- * What the game has changed stays, and so does what the script made for itself in its hooks. What
- * still has its first value gets the one of the new code.
+ * What the game has changed stays, and so does what the script has set in its hooks. What still has
+ * its first value gets the one of the new code.
  */
 function carryOver(old: Node2D, fresh: Node2D): void {
   const before = pristine(old);
@@ -65,7 +65,7 @@ function carryOver(old: Node2D, fresh: Node2D): void {
 
 /**
  * Replaces the script instances of these nodes. `scriptOf` returns the new class for a path.
- * `onReady` isn't called again. Listeners and timers that the old code started go on with it.
+ * Listeners, timers and whatever else the old code has started end with it.
  */
 export function replaceScripts(
   states: readonly NodeState[],
@@ -86,7 +86,10 @@ export function replaceScripts(
     return [{ state, fresh }];
   });
   for (const { state, fresh } of made) {
+    // The new code starts again what it needs, so two of each would play or listen.
+    state.endOwned();
     replaceInstance(state, fresh);
+    state.version += 1;
     if (state.body !== null) (state.body as { owner: Node2D }).owner = fresh;
   }
   // Now that all new ones are there, those that held an old one get the new one.
