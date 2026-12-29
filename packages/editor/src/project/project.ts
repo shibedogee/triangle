@@ -3,6 +3,7 @@ import { batch, computed, signal, type ReadonlySignal, type Signal } from '@prea
 import { kindOf, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
+import { canName, isQuotedIn, Moves } from './references.ts';
 import type { Bytes, FileStore, ProjectInfo } from './store.ts';
 
 export const PROJECT_FILE = 'project.triangle';
@@ -45,6 +46,20 @@ export class Doc<T> {
     });
   }
 
+  /**
+   * For what undo doesn't take back: changes what is in it and what was saved of it alike. Gives the
+   * text to save, or null if that stays the same.
+   */
+  rewrite(change: (value: T) => T): string | null {
+    const [value, saved] = [change(this.value.peek()), change(this.#saved.peek())];
+    const isSame = saved === this.#saved.peek();
+    batch(() => {
+      this.#saved.value = saved;
+      this.value.value = value;
+    });
+    return isSame ? null : this.#write(saved);
+  }
+
   /** `value` is what was written. What has changed since then is still to be saved. */
   markSaved(value: T): void {
     this.#saved.value = value;
@@ -54,7 +69,7 @@ export class Doc<T> {
 interface Change {
   readonly label: string;
   readonly doc: Doc<unknown>;
-  readonly before: unknown;
+  before: unknown;
   after: unknown;
   readonly key: string | null;
   time: number;
@@ -117,6 +132,11 @@ export class History {
 
   get canRedo(): boolean {
     return this.version.value >= 0 && this.#undone.length > 0;
+  }
+
+  /** Changes all steps alike, so that none of them leads back to how it was before. */
+  rewrite(change: (doc: Doc<unknown>, value: unknown) => unknown): void {
+    for (const step of [...this.#done, ...this.#undone]) Object.assign(step, { before: change(step.doc, step.before), after: change(step.doc, step.after) });
   }
 
   /** After a file is gone, there is no way back to it. */
@@ -311,38 +331,86 @@ export class OpenProject {
     await this.#queue(() => this.#store.remove(path));
   }
 
-  /** Gives a file another path, and writes that into every file that names it. Returns those. */
-  async rename(from: string, to: string): Promise<readonly string[]> {
-    if (from === to) return [];
-    if (this.#files.has(to)) throw new Error(`There is a file ${to} already`);
-    const data = this.bytes(from)!;
-    const sheet = kindOf(from) === 'texture' ? from.replace(/\.[^.]+$/, '.sheet') : from;
-    await this.write(to, data);
-    await this.remove(from);
+  /**
+   * Gives a file another path, and writes that into every file that names it, which are `changed`. All
+   * of that is saved at once, and undo keeps the new name. `named` are the scripts whose code still
+   * has the old one.
+   */
+  async rename(from: string, to: string): Promise<{ readonly changed: readonly string[]; readonly named: readonly string[] }> {
+    if (from === to) return { changed: [], named: [] };
+    const paths = this.paths.peek();
+    const moved = new Map([[from, to]]);
+    const sheet = from.replace(/\.[^.]+$/, '.sheet');
+    if (kindOf(from) === 'texture' && this.has(sheet)) moved.set(sheet, to.replace(/\.[^.]+$/, '.sheet'));
+    for (const path of moved.values()) if (this.#files.has(path)) throw new Error(`There is a file ${path} already`);
+    const moves = new Moves(moved, paths);
+    const named = paths.filter((path) => path !== from && kindOf(path) === 'script' && isQuotedIn(this.text(path)!, from, paths));
     const changed: string[] = [];
-    for (const path of this.paths.peek()) {
-      if (!['scene', 'prefab', 'sheet', 'json'].includes(kindOf(path)) && path !== PROJECT_FILE) continue;
-      const text = this.text(path)!;
-      if (!text.includes(JSON.stringify(from).slice(1, -1))) continue;
-      const doc = kindOf(path) === 'scene' || kindOf(path) === 'prefab' ? this.scene(path) : this.json(path);
-      const next = replaceText(doc.value.peek(), from, to);
-      if (next === doc.value.peek()) continue;
-      this.history.change(doc as Doc<unknown>, `Rename ${nameOf(from)}`, next);
-      changed.push(path);
-    }
-    if (sheet !== from && this.has(sheet)) await this.rename(sheet, to.replace(/\.[^.]+$/, '.sheet'));
-    return changed;
+    const written = new Map<string, Bytes>();
+    batch(() => {
+      this.history.rewrite((doc, value) => moves.in(doc.path, value));
+      for (const path of moved.keys()) written.set(path, this.#files.get(path)!);
+      for (const path of paths.filter(canName)) {
+        const doc = this.#docs.get(path);
+        const before = doc?.value.peek();
+        const text = doc === undefined ? this.#rewritten(path, moves) : doc.rewrite((value) => moves.in(path, value));
+        if (text !== null) written.set(path, encode(text));
+        if ((text !== null || doc?.value.peek() !== before) && !moved.has(path)) changed.push(path);
+      }
+      for (const [path, data] of written) this.#files.set(moved.get(path) ?? path, data);
+      for (const [old, path] of moved) {
+        this.#files.delete(old);
+        const doc = this.#docs.get(old);
+        if (doc === undefined) continue;
+        // It stays open, with its steps of undo.
+        this.#docs.delete(old);
+        this.#docs.set(path, doc);
+        this.#unwatch.set(path, this.#unwatch.get(old)!);
+        this.#unwatch.delete(old);
+        doc.path = path;
+      }
+      this.paths.value = [...this.#files.keys()].sort(comparePaths);
+      // After all of it is done, since what listens to one can look for another.
+      for (const path of written.keys()) this.#changed(moved.get(path) ?? path);
+      for (const old of moved.keys()) this.#changed(old);
+    });
+    await this.#queue(async () => {
+      await this.#store.writeAll(new Map([...written].map(([path, data]) => [moved.get(path) ?? path, data])));
+      for (const old of moved.keys()) await this.#store.remove(old);
+    });
+    return { changed, named };
   }
 
-  /** The files that name this one, without scripts, which put names together as they like. */
+  /** The text of a file that isn't open after others have moved, or null if it stays the same. */
+  #rewritten(path: string, moves: Moves): string | null {
+    try {
+      const value = parsed(path, decode(this.#files.get(path)!));
+      const next = moves.in(path, value);
+      return next === value ? null : typeof next === 'string' ? next : formatJson(next);
+    } catch {
+      // Nobody can read it, so it stays as it is.
+      return null;
+    }
+  }
+
+  /** The files that name this one. Scripts can put names together as they like, which nobody can find. */
   usersOf(path: string): string[] {
-    const quoted = JSON.stringify(path);
-    return this.paths.peek().filter((each) => {
-      if (each === path) return false;
-      const kind = kindOf(each);
-      if (each !== PROJECT_FILE && !['scene', 'prefab', 'sheet', 'json', 'script'].includes(kind)) return false;
-      const text = this.text(each) ?? '';
-      return text.includes(quoted) || (kind === 'script' && text.includes(path));
+    const paths = this.paths.peek();
+    const moves = new Moves(new Map([[path, `${path}?`]]), paths);
+    const word = nameOf(path).replace(/\.[^.]+$/, '');
+    return paths.filter((each) => {
+      if (each === path || !canName(each)) return false;
+      const text = this.text(each)!;
+      if (!text.includes(word)) return false;
+      if (kindOf(each) === 'script' && isQuotedIn(text, path, paths)) return true;
+      try {
+        const value = parsed(each, text);
+        // The project file lists all sounds, which is no use of them.
+        const used = each === PROJECT_FILE ? { ...(value as ProjectFile), audio: {} } : value;
+        return moves.in(each, used) !== used;
+      } catch {
+        return text.includes(JSON.stringify(path));
+      }
     });
   }
 
@@ -384,19 +452,7 @@ function comparePaths(a: string, b: string): number {
   return deepA === deepB ? a.localeCompare(b, 'en', { numeric: true }) : deepA ? -1 : 1;
 }
 
-function replaceText<T>(value: T, from: string, to: string): T {
-  if (value === from) return to as T;
-  if (Array.isArray(value)) {
-    const next = value.map((each) => replaceText(each, from, to));
-    return next.every((each, index) => each === value[index]) ? value : (next as T);
-  }
-  if (typeof value !== 'object' || value === null) return value;
-  let changed = false;
-  const entries = Object.entries(value).map(([key, each]) => {
-    const next = replaceText(each, from, to);
-    const name = key === from ? to : key;
-    changed ||= next !== each || name !== key;
-    return [name, next];
-  });
-  return changed ? (Object.fromEntries(entries) as T) : value;
+/** What is in a file that can name others. */
+function parsed(path: string, text: string): unknown {
+  return ['script', 'bitmapFont'].includes(kindOf(path)) ? text : (JSON.parse(text) as unknown);
 }

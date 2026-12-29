@@ -6,7 +6,7 @@ import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 export { INCLINE_NAMES } from './incline.ts';
-export { isScript } from './paths.ts';
+export { isScript, joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 /** What is used of esbuild. In a browser it is `esbuild-wasm`, after its `initialize`. */
 export type Esbuild = Pick<typeof import('esbuild'), 'build'>;

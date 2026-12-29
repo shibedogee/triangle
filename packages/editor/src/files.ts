@@ -307,8 +307,10 @@ export function openFile(path: string): void {
   });
 }
 
+/** `path` is a suggestion, whose ending has to stay. */
 async function createFile(title: string, path: string, text: string): Promise<string | null> {
-  const name = await askName(title, 'Path in the project', path, 'Create', checkPath);
+  const ending = path.slice(path.lastIndexOf('.'));
+  const name = await askName(title, 'Path in the project', path, 'Create', (typed) => checkPath(typed) ?? (typed.trim().endsWith(ending) ? null : `It has to end in ${ending}`));
   if (name === null) return null;
   await project.peek()!.write(name, text);
   return name;
@@ -376,15 +378,22 @@ export async function saveAsPrefab(): Promise<void> {
 
 export async function renameFile(path: string): Promise<void> {
   const open = project.peek()!;
-  const to = await askName(`Rename ${nameOf(path)}`, 'Path in the project', path, 'Rename', (text) => (text.trim() === path ? null : checkPath(text)));
+  const ending = /\.[^./]+$/.exec(path)?.[0];
+  const to = await askName(`Rename ${nameOf(path)}`, 'Path in the project', path, 'Rename', (text) => {
+    if (text.trim() === path) return null;
+    return checkPath(text) ?? (kindOf(text.trim()) === kindOf(path) ? null : ending === undefined ? 'This ending is for another kind of file' : `It has to end in ${ending}, or it is no longer the same kind of file`);
+  });
   if (to === null || to === path) return;
   await attempt('Could not rename the file', async () => {
-    const changed = await open.rename(path, to);
+    let done: ReturnType<typeof open.rename> | null = null;
     batch(() => {
-      for (const each of [chosenFile, openScript, openShader, scenePath]) if (each.peek() === path) each.value = to;
+      // Its first part is done at once, so nothing shows a file that is gone.
+      done = open.rename(path, to);
+      if (!open.has(path)) for (const each of [chosenFile, openScript, openShader, scenePath]) if (each.peek() === path) each.value = to;
     });
-    const scripts = open.usersOf(path).filter((each) => kindOf(each) === 'script');
-    toast(scripts.length > 0 ? 'warn' : 'good', `Renamed to ${nameOf(to)}`, scripts.length > 0 ? `The scripts ${scripts.map(nameOf).join(', ')} still name the old path.` : changed.length > 0 ? `Changed in ${changed.map(nameOf).join(', ')}` : undefined);
+    const { changed, named } = await done!;
+    const text = [changed.length > 0 && `Changed in ${changed.map(nameOf).join(', ')}.`, named.length > 0 && `The code of ${named.map(nameOf).join(', ')} still has the old name.`].filter(Boolean).join(' ');
+    toast(named.length > 0 ? 'warn' : 'good', `Renamed to ${nameOf(to)}`, text || undefined);
   });
 }
 

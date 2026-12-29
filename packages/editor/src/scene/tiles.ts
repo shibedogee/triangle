@@ -3,7 +3,8 @@ import { computed, signal, type Signal } from '@preact/signals';
 import { apply, DIRECTIONS } from 'triangle/editor';
 import { kindOf } from 'triangle/files';
 import { formatJson } from '../project/format.ts';
-import { type Doc, folderOf } from '../project/project.ts';
+import type { Doc } from '../project/project.ts';
+import { fromFile, toFile } from '../project/references.ts';
 import { active, attempt, project, setPartKey, toast } from '../state.ts';
 import { type Point, stage } from './stage.ts';
 import type { Gesture } from './tools.ts';
@@ -31,21 +32,6 @@ export type PaintMode = 'pen' | 'rectangle' | 'fill' | 'erase' | 'pick';
 
 export const brush: Signal<Brush> = signal({ width: 1, cells: [1] });
 export const mode: Signal<PaintMode> = signal('pen');
-
-/** From one file to another that it names. */
-export function fromFile(file: string, path: string): string {
-  const parts = folderOf(file).split('/').slice(0, -1);
-  for (const part of path.split('/')) part === '..' ? parts.pop() : part !== '.' && parts.push(part);
-  return parts.join('/');
-}
-
-/** How `file` has to write the path of another one. */
-export function toFile(file: string, path: string): string {
-  const from = folderOf(file).split('/').slice(0, -1);
-  const to = path.split('/');
-  while (from.length > 0 && from[0] === to[0]) { from.shift(); to.shift(); }
-  return [...from.map(() => '..'), ...to].join('/');
-}
 
 /** The map of the selected node and its tileset. Files from Tiled are shown, but changed in Tiled. */
 export const openMap = computed(() => {
