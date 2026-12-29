@@ -1,5 +1,6 @@
 import type { Box2D } from '@triangle/box2d';
 import type { Vec2 } from '../math.ts';
+import { crossingOf, MOST_CORNERS, splitConvex } from '../outline.ts';
 import type { BodyStore } from './body-store.ts';
 import type { PhysicsBody } from './body.ts';
 import type { Categories, CategoryMask } from './categories.ts';
@@ -20,7 +21,8 @@ export class BodyShape<T> implements Shape<T> {
   readonly number: number;
   readonly #name: string;
   readonly #def: ShapeDef;
-  readonly #add: AddShape;
+  /** One for each piece that it is made of. All have the number of the shape. */
+  readonly #pieces: readonly AddShape[];
   readonly #rollingResistance: number;
   #density: number;
   #friction: number;
@@ -28,8 +30,8 @@ export class BodyShape<T> implements Shape<T> {
   #surfaceSpeed: number;
   #category: string;
   #collidesWith: readonly string[] | null;
-  /** What stands for the shape in Box2D, or 0. */
-  #handle = 0;
+  /** What stands for its pieces in Box2D. Empty while it isn't there. */
+  #handles: readonly number[] = [];
   #outline: readonly Vec2[] | null = null;
 
   /** Throws an error that names the wrong field if the shape can't work. */
@@ -54,7 +56,7 @@ export class BodyShape<T> implements Shape<T> {
     this.#surfaceSpeed = finite(def.surfaceSpeed ?? 0, `${name}: surfaceSpeed`);
     this.#category = def.category ?? 'Default';
     this.#collidesWith = def.collidesWith ?? null;
-    this.#add = prepareGeometry(def, name);
+    this.#pieces = prepareGeometry(def, name);
   }
 
   /** The categories as bits of the world. Throws an error if the world has too many. */
@@ -86,8 +88,9 @@ export class BodyShape<T> implements Shape<T> {
       mask.low,
       mask.high,
     );
-    this.#handle = this.#add(box2d, world, slot, this.number);
-    if (this.#handle === 0) {
+    // Of a shape with dents, a splinter that is too thin for Box2D can be left out.
+    this.#handles = this.#pieces.map((add) => add(box2d, world, slot, this.number)).filter((handle) => handle !== 0);
+    if (this.#handles.length === 0) {
       throw new Error(
         `${this.#name} is too small or too thin. Shapes need at least 1 cm in every direction.`,
       );
@@ -96,9 +99,8 @@ export class BodyShape<T> implements Shape<T> {
 
   /** Takes it out of Box2D, or only forgets it if its body is gone from there. */
   detach({ box2d, world }: BodyStore<T>): void {
-    if (this.#handle === 0) return;
-    box2d.api.destroyShape(world, this.#handle);
-    this.#handle = 0;
+    for (const handle of this.#handles) box2d.api.destroyShape(world, handle);
+    this.#handles = [];
   }
 
   get friction(): number {
@@ -126,7 +128,7 @@ export class BodyShape<T> implements Shape<T> {
   set surfaceSpeed(value: number) {
     this.#surfaceSpeed = finite(value, 'surfaceSpeed');
     this.#setMaterial();
-    if (this.#handle !== 0) this.body.awake = true;
+    if (this.#handles.length > 0) this.body.awake = true;
   }
 
   get density(): number {
@@ -135,9 +137,9 @@ export class BodyShape<T> implements Shape<T> {
 
   set density(value: number) {
     this.#density = notNegative(value, 'density');
-    if (this.#handle === 0) return;
+    if (this.#handles.length === 0) return;
     const { box2d, world } = this.body.store;
-    box2d.api.setShapeDensity(world, this.#handle, value);
+    for (const handle of this.#handles) box2d.api.setShapeDensity(world, handle, value);
     this.body.updateMass();
   }
 
@@ -164,18 +166,21 @@ export class BodyShape<T> implements Shape<T> {
   contains(x: number, y: number): boolean {
     finite(x, 'x');
     finite(y, 'y');
-    if (this.#handle === 0) return false;
     const { box2d, world } = this.body.store;
-    return box2d.api.shapeContains(world, this.#handle, x, y) !== 0;
+    return this.#handles.some((handle) => box2d.api.shapeContains(world, handle, x, y) !== 0);
   }
 
   nearest(x: number, y: number): Vec2 {
     finite(x, 'x');
     finite(y, 'y');
-    if (this.#handle === 0) return { x: this.body.position.x, y: this.body.position.y };
     const { box2d, world } = this.body.store;
-    box2d.api.getNearestPoint(world, this.#handle, x, y);
-    return this.body.store.readPoint();
+    let nearest: Vec2 | null = null;
+    for (const handle of this.#handles) {
+      box2d.api.getNearestPoint(world, handle, x, y);
+      const point = this.body.store.readPoint();
+      if (nearest === null || Math.hypot(point.x - x, point.y - y) < Math.hypot(nearest.x - x, nearest.y - y)) nearest = point;
+    }
+    return nearest ?? { x: this.body.position.x, y: this.body.position.y };
   }
 
   destroy(): void {
@@ -189,24 +194,26 @@ export class BodyShape<T> implements Shape<T> {
   }
 
   #setMaterial(): void {
-    if (this.#handle === 0) return;
     const { box2d, world } = this.body.store;
-    box2d.api.setShapeMaterial(
-      world,
-      this.#handle,
-      this.#friction,
-      this.#bounce,
-      this.#rollingResistance,
-      this.#surfaceSpeed,
-    );
+    for (const handle of this.#handles) {
+      box2d.api.setShapeMaterial(
+        world,
+        handle,
+        this.#friction,
+        this.#bounce,
+        this.#rollingResistance,
+        this.#surfaceSpeed,
+      );
+    }
   }
 
   #setFilter(undo: () => void): void {
     try {
       const { box2d, world, categories } = this.body.store;
       const { category, mask } = this.#filter(categories);
-      if (this.#handle === 0) return;
-      box2d.api.setShapeFilter(world, this.#handle, category.low, category.high, mask.low, mask.high);
+      for (const handle of this.#handles) {
+        box2d.api.setShapeFilter(world, handle, category.low, category.high, mask.low, mask.high);
+      }
     } catch (error) {
       undo();
       throw error;
@@ -216,6 +223,7 @@ export class BodyShape<T> implements Shape<T> {
 
 /** The corners of a shape for a cast, and how much it is rounded around them. */
 export function castPoints(def: ShapeGeometry): { points: Points; radius: number } {
+  if (def.kind === 'polygon') return { points: checkConvex(def.points, def.kind), radius: 0 };
   prepareGeometry(def, def.kind);
   switch (def.kind) {
     case 'circle':
@@ -229,8 +237,6 @@ export function castPoints(def: ShapeGeometry): { points: Points; radius: number
       const y = def.height / 2;
       return { points: [[-x, -y], [x, -y], [x, y], [-x, y]], radius: 0 };
     }
-    case 'polygon':
-      return { points: def.points, radius: 0 };
     case 'chain':
       throw new Error("A chain can't be moved: it has no inside. Use a box, circle, capsule or polygon.");
   }
@@ -263,6 +269,10 @@ function outlineOf(def: ShapeDef): Vec2[] {
       points.push(...def.points.map(([x, y]): [number, number] => [x, y]));
       if (def.loop) points.push(points[0]!);
       break;
+    case 'polygon':
+      points.push(...def.points.map(([x, y]): [number, number] => [x, y]));
+      points.push(points[0]!);
+      break;
     default:
       points.push(...castPoints(def).points.map(([x, y]): [number, number] => [x, y]));
       points.push(points[0]!);
@@ -276,7 +286,8 @@ function outlineOf(def: ShapeDef): Vec2[] {
   }));
 }
 
-function prepareGeometry(def: ShapeDef | ShapeGeometry, name: string): AddShape {
+/** Checks a shape and returns what adds its pieces, of which most kinds have one. */
+function prepareGeometry(def: ShapeDef | ShapeGeometry, name: string): AddShape[] {
   const place: Partial<ShapeDef> = def;
   const x = finite(place.offset?.[0] ?? 0, `${name}: offset[0]`);
   const y = finite(place.offset?.[1] ?? 0, `${name}: offset[1]`);
@@ -286,12 +297,12 @@ function prepareGeometry(def: ShapeDef | ShapeGeometry, name: string): AddShape 
     case 'box': {
       const halfWidth = length(def.width, `${name}: width`) / 2;
       const halfHeight = length(def.height, `${name}: height`) / 2;
-      return ({ api }, world, slot, index) =>
-        api.addBox(world, slot, index, x, y, angle, halfWidth, halfHeight);
+      return [({ api }, world, slot, index) =>
+        api.addBox(world, slot, index, x, y, angle, halfWidth, halfHeight)];
     }
     case 'circle': {
       const radius = length(def.radius, `${name}: radius`);
-      return ({ api }, world, slot, index) => api.addCircle(world, slot, index, x, y, radius);
+      return [({ api }, world, slot, index) => api.addCircle(world, slot, index, x, y, radius)];
     }
     case 'capsule': {
       const radius = length(def.radius, `${name}: radius`);
@@ -305,26 +316,25 @@ function prepareGeometry(def: ShapeDef | ShapeGeometry, name: string): AddShape 
       const halfLength = height / 2 - radius;
       // Box2D has no capsule this short.
       if (halfLength < minLength) {
-        return ({ api }, world, slot, index) => api.addCircle(world, slot, index, x, y, height / 2);
+        return [({ api }, world, slot, index) => api.addCircle(world, slot, index, x, y, height / 2)];
       }
-      return ({ api }, world, slot, index) =>
-        api.addCapsule(world, slot, index, x, y, angle, halfLength, radius);
+      return [({ api }, world, slot, index) =>
+        api.addCapsule(world, slot, index, x, y, angle, halfLength, radius)];
     }
     case 'polygon': {
-      const points = checkPoints(def.points, name, { atLeast: 3, atMost: 8, closed: true });
-      checkConvex(points, name);
-      return (box2d, world, slot, index) => {
-        writePoints(box2d, points);
-        return box2d.api.addPolygon(world, slot, index, x, y, angle, points.length);
-      };
+      const points = checkPoints(def.points, name, { atLeast: 3, atMost: Infinity, closed: true });
+      return convexPieces(points, name).map((piece): AddShape => (box2d, world, slot, index) => {
+        writePoints(box2d, piece);
+        return box2d.api.addPolygon(world, slot, index, x, y, angle, piece.length);
+      });
     }
     case 'chain': {
       const loop = def.loop ?? false;
       const points = checkPoints(def.points, name, { atLeast: loop ? 3 : 2, atMost: Infinity, closed: loop });
-      return (box2d, world, slot, index) => {
+      return [(box2d, world, slot, index) => {
         writePoints(box2d, points);
         return box2d.api.addChain(world, slot, index, x, y, angle, points.length, loop ? 1 : 0);
-      };
+      }];
     }
     default:
       throw new Error(`${name} is not a kind of shape.`);
@@ -370,11 +380,8 @@ function checkPoints(
   return points;
 }
 
-/**
- * Box2D wraps a hull around the points in whatever order they come. Without this check it would
- * fill the dents of the shape, or turn a star into a pentagon, without a word.
- */
-function checkConvex(points: Points, name: string): void {
+/** Whether a polygon has no dents, with its points in order around it. */
+function isConvex(points: Points): boolean {
   // Radians. A corner that turns less than this counts as straight.
   const tolerance = 0.001;
   let left = false;
@@ -395,13 +402,30 @@ function checkConvex(points: Points, name: string): void {
     total += turn;
   });
   // All points are on one line. Box2D refuses that as too thin.
-  if (!left && !right) return;
-
+  if (!left && !right) return true;
   const turnsOnce = Math.abs(Math.abs(total) - 2 * Math.PI) < 0.1;
-  if ((left && right) || !turnsOnce) {
-    throw new Error(
-      `${name} must be convex, with its points in order around the outside. ` +
-        'Split a shape with dents into several polygons.',
-    );
-  }
+  return left !== right && turnsOnce;
+}
+
+/**
+ * Box2D wraps a hull around the points in whatever order they come. Without this it would fill the
+ * dents of the shape, or turn a star into a pentagon, without a word.
+ */
+function convexPieces(points: Points, name: string): readonly Points[] {
+  if (points.length <= MOST_CORNERS && isConvex(points)) return [points];
+  const pieces = splitConvex(points);
+  if (pieces !== null) return pieces;
+  const [one, other] = crossingOf(points) ?? [];
+  const where =
+    one === undefined || other === undefined
+      ? ''
+      : `, as the lines after points[${one}] and points[${other}] do`;
+  throw new Error(`${name} must not cross itself${where}. Its points go around the outside, in order.`);
+}
+
+/** Box2D moves only convex shapes along a line. */
+function checkConvex(points: Points, name: string): Points {
+  checkPoints(points, name, { atLeast: 3, atMost: MOST_CORNERS, closed: true });
+  if (isConvex(points)) return points;
+  throw new Error(`A ${name} for a query must be convex, with its points in order around the outside.`);
 }

@@ -9,7 +9,11 @@ export type ShapeGeometry =
   | { readonly kind: 'circle'; readonly radius: number }
   /** Upright. `height` is the full height, round ends included. */
   | { readonly kind: 'capsule'; readonly radius: number; readonly height: number }
-  /** Convex, 3 to 8 points. */
+  /**
+   * At least 3 points, in order around it. The line must not cross itself, but can have dents. It is one
+   * shape for events and queries, though Box2D gets convex pieces of it. In a query it has to be convex,
+   * with up to 8 points.
+   */
   | { readonly kind: 'polygon'; readonly points: readonly (readonly [number, number])[] }
   /**
    * A line of one-sided segments for ground. Going from left to right,

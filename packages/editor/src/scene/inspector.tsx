@@ -1,7 +1,7 @@
 /** Everything about the selected node. */
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { knotOf } from 'triangle/editor';
+import { crossingOf, knotOf } from 'triangle/editor';
 import { hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
@@ -12,6 +12,7 @@ import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../s
 import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
+import { refit, shapesFor } from './fit.ts';
 import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
@@ -286,51 +287,40 @@ function TimelineTools({ id, timeline, isOwn, prefab }: { id: string; timeline: 
 
 const KINDS: Readonly<Record<string, string>> = { box: 'Box', circle: 'Circle', capsule: 'Capsule', polygon: 'Polygon', chain: 'Chain' };
 
-/** A shape as large as the picture of the node. */
-export function shapeFor(kind: string, id: string): Shape {
-  const box = stage.boxOf(id);
-  const { a, b, c, d } = box?.at ?? { a: 1, b: 0, c: 0, d: 1 };
-  const width = round((box?.rect.width ?? 1) * Math.hypot(a, b), 3);
-  const height = round((box?.rect.height ?? 1) * Math.hypot(c, d), 3);
-  const [x, y] = box === null ? [0, 0] : [round((box.rect.x + box.rect.width / 2) * Math.hypot(a, b), 3), round((box.rect.y + box.rect.height / 2) * Math.hypot(c, d), 3)];
-  const offset = x === 0 && y === 0 ? {} : { offset: [x, y] as const };
-  const [w, h] = [round(width / 2, 3), round(height / 2, 3)];
-  switch (kind) {
-    case 'circle': return { kind, radius: Math.min(w, h), ...offset };
-    case 'capsule': return { kind, radius: Math.min(w, h), height: Math.max(height, 2 * Math.min(w, h)), ...offset };
-    case 'polygon': return { kind, points: [[-w, -h], [w, -h], [w, h], [-w, h]], ...offset };
-    case 'chain': return { kind, points: [[-w, h], [w, h]], ...offset };
-    default: return { kind: 'box', width, height, ...offset };
-  }
-}
-
 export function Shapes({ node: { id, def }, body }: { node: EditNode; body: NonNullable<NodeDef['body']> }) {
   const shapes = body.shapes ?? [];
   const index = Math.min(shapeIndex.value, shapes.length - 1);
   const shape = shapes[index];
   const set = (next: readonly Shape[], label: string): void => editDef(id, label, (each) => ({ ...each, body: { ...each.body, shapes: next } as NonNullable<NodeDef['body']> }));
+  const isLine = shape?.kind === 'polygon' || shape?.kind === 'chain';
+  const change = (kind: string, label: string): void => {
+    const next = refit(shapes, index, kind, id);
+    set(next, label);
+    // Others before it can have gone.
+    shapeIndex.value = Math.max(next.findIndex((each) => !shapes.includes(each)), 0);
+  };
   return (
     <>
       <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">
         {shapes.map((each, at) => <button key={at} type="button" class={`chip ${at === index ? 'on' : ''}`} onClick={() => { shapeIndex.value = at; tool.value = 'collider'; stage.draw(); }}>{KINDS[each.kind]}</button>)}
-        <Button small flat title="Add a shape" onClick={(event) => openMenu(event.currentTarget, Object.entries(KINDS).map(([kind, label]) => ({ label, run: () => { set([...shapes, shapeFor(kind, id)], `Add ${label}`); shapeIndex.value = shapes.length; tool.value = 'collider'; } })))}>+ Shape</Button>
+        <Button small flat title="Add a shape" onClick={(event) => openMenu(event.currentTarget, Object.entries(KINDS).map(([kind, label]) => ({ label, run: () => { set([...shapes, ...shapesFor(kind, id)], `Add ${label}`); shapeIndex.value = shapes.length; tool.value = 'collider'; } })))}>+ Shape</Button>
       </div>
       {shape && (
         <>
           <Row label="Shape">
-            <Select label="Shape" value={shape.kind} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} onChange={(kind) => {
-              const next = shapeFor(kind, id) as object;
-              const { friction, bounce, density, trigger, oneWay, category, collidesWith } = shape;
-              set(shapes.with(index, JSON.parse(JSON.stringify({ ...next, friction, bounce, density, trigger, oneWay, category, collidesWith })) as Shape), 'Change shape');
-            }} />
-            <Button small flat title="As large as the picture" onClick={() => set(shapes.with(index, { ...shape, offset: undefined, ...shapeFor(shape.kind, id) } as Shape), 'Fit to picture')}>Fit</Button>
+            <Select label="Shape" value={shape.kind} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} onChange={(kind) => change(kind, 'Change shape')} />
+            <Button small flat title={isLine ? 'Follows the outline of the picture or the tiles. Others with the same settings go' : 'As large as the picture'} onClick={() => change(shape.kind, 'Fit to picture')}>Fit</Button>
             {shapes.length > 1 && <Button small flat title="Take the shape out" onClick={() => { set(shapes.toSpliced(index, 1), 'Remove shape'); shapeIndex.value = 0; }}>✕</Button>}
           </Row>
           {def.body !== undefined && SHAPE_FIELDS[shape.kind]!.map((field) => (
             <FieldRow key={field.key} field={field} value={(shape as unknown as Record<string, unknown>)[field.key]} onChange={(value, key) => editShape(id, index, (each) => withKey(each, field.key, value), key && `shape.${key}`)} />
           ))}
-          {(shape.kind === 'polygon' || shape.kind === 'chain') && <div class="row mut">Double-click on its line for a new corner, or on a corner to take it out.</div>}
+          {shape.kind === 'polygon' && crossingOf(shape.points) !== null && <div class="note">Its line crosses itself. The game can’t use it like this.</div>}
+          {isLine && <div class="row mut">Double-click on its line for a new corner, or on a corner to take it out.</div>}
         </>
+      )}
+      {def.tilemap !== undefined && (
+        <div class="row mut">{stage.view.value?.hasSolidTiles(id) ? 'Its solid tiles belong to the body too, without a shape here.' : 'Tiles can be solid without a shape: choose them in the tile palette and tick Solid.'}</div>
       )}
     </>
   );
@@ -363,6 +353,10 @@ function MapTools({ node: { id, def } }: { node: EditNode }) {
   return <div class="row"><Button small on={tool.value === 'paint'} onClick={() => { tool.value = 'paint'; }}>Paint tiles</Button>{openMap.value?.foreign && <span class="mut">Made with Tiled</span>}</div>;
 }
 
+/** Tiles stay where they are. Those that are solid need no shapes. */
+const newBody = (id: string, { tilemap }: NodeDef): NonNullable<NodeDef['body']> =>
+  tilemap === undefined ? { shapes: shapesFor('box', id) } : { type: 'static', shapes: stage.view.peek()?.hasSolidTiles(id) ? [] : shapesFor('polygon', id) };
+
 export function pickPart(node: EditNode): void {
   const has = new Set(partsOf(node.def));
   const { id } = node;
@@ -372,7 +366,7 @@ export function pickPart(node: EditNode): void {
     const { create, needs, label } = PARTS[name];
     const put = (file?: string): void => {
       editDef(id, `Add ${label}`, (def) => {
-        const next = { ...def, [name]: name === 'body' ? { shapes: [shapeFor('box', id)] } : create(file) } as NodeDef;
+        const next = { ...def, [name]: name === 'body' ? newBody(id, def) : create(file) } as NodeDef;
         // Bodies can't be scaled, so the picture gets the size that it has now.
         if (name !== 'body') return next;
         const box = stage.boxOf(id);

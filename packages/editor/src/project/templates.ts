@@ -405,7 +405,7 @@ export const TEMPLATES: readonly Template[] = [
           'scripts/lamp.ts': LAMP,
           'sprites/bricks.png': wall, 'sprites/bricks_n.png': wallNormals, 'sprites/stone.png': ball, 'sprites/stone_n.png': ballNormals,
           'sprites/plates.png': plate, 'sprites/plates_n.png': plateNormals,
-          'tiles/plates.tileset': { format: 1, image: '../sprites/plates.png', normalMap: '../sprites/plates_n.png', grid: { width: 64, height: 64 } },
+          'tiles/plates.tileset': { format: 1, image: '../sprites/plates.png', normalMap: '../sprites/plates_n.png', grid: { width: 64, height: 64 }, tiles: { 0: { solid: true }, 1: { solid: true }, 2: { solid: true }, 3: { solid: true } } },
           'tiles/plates.tilemap': {
             format: 1, tileset: 'plates.tileset', tileSize: [2, 2],
             chunks: [{ column: 0, row: 0, width: 12, cells: [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, PIPE_UP, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, PIPE_UP, 2, 3, 3, 1, 4, 3, 3, 4, 1, 3, 3, 2] }],

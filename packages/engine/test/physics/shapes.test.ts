@@ -87,6 +87,76 @@ describePhysics('shapes', (createWorld) => {
   });
 });
 
+describePhysics('polygons with dents', (createWorld) => {
+  /** A cup: 6 m wide and 3 m high, with walls and a floor of 1 m. Its bottom is at y = 0. */
+  const cup = {
+    kind: 'polygon',
+    points: [[-3, -3], [-2, -3], [-2, -1], [2, -1], [2, -3], [3, -3], [3, 0], [-3, 0]],
+  } as const;
+
+  it('hold what lies in them, also turned around', () => {
+    for (const points of [cup.points, cup.points.toReversed()]) {
+      const world = createWorld();
+      world.createBody({ type: 'static', shapes: [{ ...cup, points }] }, 'cup');
+      const inside = world.createBody({ shapes: [ball] }, 'ball', { y: -4 });
+      run(world, 120);
+      expect(inside.position.y).toBeCloseTo(-1.5, 1);
+    }
+  });
+
+  it('are one shape with the mass of their area', () => {
+    const world = createWorld();
+    const body = world.createBody({ shapes: [cup, { kind: 'circle', radius: 1, offset: [9, 0] }] }, 'cup');
+    expect(body.shapes).toHaveLength(2);
+    expect(body.mass).toBeCloseTo(10 + Math.PI, 3);
+    const [shape] = body.shapes;
+    expect(shape!.outline).toHaveLength(9);
+    expect(shape!.contains(0, -0.5)).toBe(true);
+    expect(shape!.contains(-2.5, -2)).toBe(true);
+    expect(shape!.contains(0, -2)).toBe(false);
+    expect(shape!.nearest(0.5, -2)).toEqual({ x: 0.5, y: -1 });
+    expect(shape!.nearest(-1.5, -2)).toEqual({ x: -2, y: -2 });
+    shape!.density = 2;
+    expect(body.mass).toBeCloseTo(20 + Math.PI, 3);
+    shape!.destroy();
+    expect(body.mass).toBeCloseTo(Math.PI, 3);
+    expect(world.raycast(0, -10, 0, 10)).toBeNull();
+  });
+
+  it('report what touches several of their pieces once', () => {
+    const world = createWorld();
+    const log: string[] = [];
+    const wide = { kind: 'box', width: 7, height: 1 } as const;
+    const solid = world.createBody({ type: 'static', shapes: [cup] }, 'solid');
+    record(log, solid);
+    const lid = world.createBody({ shapes: [wide] }, 'lid', { y: -3.6 });
+    run(world, 30);
+    expect(log).toEqual(['solid + lid']);
+    solid.shapes[0]!.collidesWith = [];
+    run(world, 30);
+    expect(log).toEqual(['solid + lid', 'solid - lid']);
+    expect(lid.position.y).toBeGreaterThan(-3);
+    lid.destroy();
+    const area = world.createBody({ type: 'static', shapes: [{ ...cup, trigger: true }] }, 'area', { x: 50 });
+    record(log, area);
+    const falling = world.createBody({ shapes: [wide] }, 'box', { x: 50, y: -4 });
+    run(world, 120);
+    expect(log.slice(2)).toEqual(['area + box', 'area - box']);
+    expect(falling.position.y).toBeGreaterThan(3);
+  });
+
+  it('let a box slide over many corners that are nearly straight', () => {
+    const world = createWorld();
+    // A long hill, whose pieces meet at its corners only.
+    const top = Array.from({ length: 41 }, (_, i): [number, number] => [i - 20, -Math.cos(((i - 20) / 20) * Math.PI) / 4]);
+    world.createBody({ type: 'static', shapes: [{ kind: 'polygon', points: [...top, [20, 3], [-20, 3]], friction: 0 }] }, 'hill');
+    const box = world.createBody({ shapes: [{ kind: 'box', width: 1, height: 0.5, friction: 0 }], canSleep: false }, 'box', { x: -10, y: -0.3 });
+    box.velocity.x = 6;
+    run(world, 180);
+    expect(box.position.x).toBeGreaterThan(5);
+  });
+});
+
 describePhysics('chains', (createWorld) => {
   const addChain = (
     world: World<string>,

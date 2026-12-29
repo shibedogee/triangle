@@ -98,7 +98,6 @@ describe('scene files', () => {
     [{ kind: 'box', width: 1, height: 1, radius: 1 }, ' has an unknown key "radius"'],
     [{ kind: 'capsule', radius: 1, height: 1.5 }, '.height must be at least twice the radius'],
     [{ kind: 'polygon', points: [[0, 0], [1, 1]] }, '.points must have at least 3 items'],
-    [{ kind: 'polygon', points: Array(9).fill([0, 0]) }, '.points must have at most 8 items'],
     [{ kind: 'chain', points: [[0, 0]] }, '.points must have at least 2 items'],
     [{ kind: 'circle', radius: 1, friction: -1 }, '.friction must be 0 or more'],
     [{ kind: 'circle', radius: 1, collidesWith: 'all' }, '.collidesWith must be a list'],
