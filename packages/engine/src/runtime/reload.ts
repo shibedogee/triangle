@@ -2,6 +2,7 @@
 import type { ScriptClass } from './assets.ts';
 import { Node2D, replaceInstance, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
+import { takeFields } from './script-fields.ts';
 
 type Fields = Record<string, unknown>;
 
@@ -78,6 +79,7 @@ export function replaceScripts(
     let fresh: Node2D;
     try {
       fresh = new (scriptOf(script))();
+      takeFields(fresh, Node2D);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new Error(`${script} failed while "${name}" was made again: ${reason}`, { cause: error });

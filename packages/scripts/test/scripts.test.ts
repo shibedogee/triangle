@@ -2,6 +2,7 @@ import * as esbuild from 'esbuild';
 import * as incline from 'incline';
 import { expect, test } from 'vitest';
 import { exposedOptions } from '../../engine/src/runtime/expose.ts';
+import { startTestGame } from '../../engine/test/runtime/fakes.ts';
 import { buildScripts, type BuildOptions, ScriptBuildError } from '../src/index.ts';
 
 type Module = { default: new () => incline.Node2D & Record<string, unknown> };
@@ -112,4 +113,81 @@ test.each([
 test('all mistakes are told at once', async () => {
   const error = await build({ 'scripts/a.ts': 'let x = ;', 'scripts/b.coffee': 'x = (' }).catch((failure: unknown) => failure);
   expect((error as ScriptBuildError).problems.map(({ path }) => path).sort()).toEqual(['scripts/a.ts', 'scripts/b.coffee']);
+});
+
+const boxes = {
+  'scripts/box.ts': `
+    import { Node2D } from 'incline';
+    export default class Box extends Node2D {
+      items: string[] = [];
+      sizes = { small: [1], names: new Set(['a']) };
+      visible = false;
+      z = 4;
+      turned = 0;
+      onUpdate = (dt: number) => { this.turned += dt; };
+    }`,
+  'scripts/box.js': `
+    import { Node2D } from 'incline';
+    export default class Box extends Node2D {
+      items = [];
+      sizes = { small: [1], names: new Set(['a']) };
+      visible = false;
+      z = 4;
+      turned = 0;
+      onUpdate(dt) { this.turned += dt; }
+    }`,
+  'scripts/box.coffee': `
+import { Node2D } from 'incline'
+export default class Box extends Node2D
+  items: []
+  sizes: { small: [1], names: new Set ['a'] }
+  turned: 0
+  constructor: ->
+    super()
+    @visible = false
+    @z = 4
+  onUpdate: (dt) -> @turned += dt
+`,
+};
+
+test.each(Object.keys(boxes))('fields in the class body of %s are the node\'s own', async (file) => {
+  const { loadScript } = await load(boxes);
+  const script = { file };
+  const { game } = await startTestGame({
+    scripts: { [file]: (await loadScript(file)).default },
+    nodes: [{ name: 'A', script }, { name: 'B', script, visible: true, z: 1 }],
+  });
+  type Box = incline.Node2D & { items: string[]; sizes: { small: number[]; names: Set<string> }; turned: number };
+  const [a, b] = ['A', 'B'].map((name) => game.scene.find(name) as Box) as [Box, Box];
+  a.items.push('hat');
+  a.sizes.small.push(2);
+  a.sizes.names.add('b');
+  expect([b.items, b.sizes]).toEqual([[], { small: [1], names: new Set(['a']) }]);
+  expect([a.visible, a.z, b.visible, b.z, Object.hasOwn(a, 'visible')]).toEqual([false, 4, true, 1, false]);
+  game.advance(0.05);
+  expect(a.turned).toBeCloseTo(0.05);
+  game.destroy();
+});
+
+test('a field can\'t take the place of a part or of the position', async () => {
+  const start = async (field: string) => {
+    const { loadScript } = await load({
+      'scripts/a.js': `import { Node2D } from 'incline'; export default class A extends Node2D { ${field} }`,
+    });
+    const scripts = { 'scripts/a.js': (await loadScript('scripts/a.js')).default };
+    return startTestGame({ scripts, nodes: [{ name: 'A', script: { file: 'scripts/a.js' } }] });
+  };
+  await expect(start('body = 3')).rejects.toThrow('"body" can\'t be a field of a script, because every node has it');
+  await expect(start('position = [1, 2]')).rejects.toThrow('in onReady with this.position.set(x, y)');
+});
+
+test('CoffeeScript can\'t set what every node has in a class body, and says what to do', async () => {
+  const { loadScript } = await load({
+    'scripts/a.coffee': "import { Node2D } from 'incline'\nexport default class A extends Node2D\n  visible: false",
+  });
+  const start = startTestGame({
+    options: { loadScript },
+    nodes: [{ name: 'A', script: { file: 'scripts/a.coffee' } }],
+  });
+  await expect(start).rejects.toThrow('such as "visible", can\'t be set in the class body. Set it in onReady');
 });

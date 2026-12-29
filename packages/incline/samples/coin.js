@@ -1,8 +1,7 @@
-import { Audio, Events, Game, Node2D } from 'incline';
+import { Audio, Events, expose, Game, Node2D } from 'incline';
 
 export default class Coin extends Node2D {
-  static exposed = { worth: { min: 1, max: 10 } };
-  worth = 1;
+  @expose({ min: 1, max: 10 }) worth = 1;
 
   onReady() {
     this.tween(this.position, { y: this.position.y - 0.2 }, { duration: 0.6, yoyo: true, repeat: Infinity });

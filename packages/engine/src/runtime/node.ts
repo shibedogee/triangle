@@ -5,87 +5,24 @@ import type { Exposed } from './expose.ts';
 import { Place } from './files/check.ts';
 import { findLayer } from './graphics.ts';
 import { endThing, NodeState, type Owned, refreshRunning } from './node-state.ts';
+import { type LivePoint, Position, Scale } from './live-point.ts';
 import { makePart, type PartDefs, type PartName, type Parts, setPart } from './parts.ts';
 import { current } from './running.ts';
 import type { Scene } from './scene.ts';
 import type { Timer } from './time.ts';
 import type { Tween, TweenOptions, TweenValues } from './tween.ts';
+import { copySharedFields, takeFields } from './script-fields.ts';
 import {
   afterMove,
   beforeMove,
   parentMatrix,
   place,
   refresh,
-  rescale,
   worldMatrix,
   worldRotation,
 } from './transform.ts';
 
-/** A point that acts on its node when it is changed. */
-export interface LivePoint extends Vec2 {
-  set(x: number, y: number): void;
-}
-
-class Position implements LivePoint {
-  readonly #state: NodeState;
-
-  constructor(state: NodeState) {
-    this.#state = state;
-  }
-
-  get x(): number {
-    refresh(this.#state);
-    return this.#state.x;
-  }
-
-  set x(x: number) {
-    refresh(this.#state);
-    place(this.#state, x, this.#state.y, this.#state.rotation);
-  }
-
-  get y(): number {
-    refresh(this.#state);
-    return this.#state.y;
-  }
-
-  set y(y: number) {
-    refresh(this.#state);
-    place(this.#state, this.#state.x, y, this.#state.rotation);
-  }
-
-  set(x: number, y: number): void {
-    refresh(this.#state);
-    place(this.#state, x, y, this.#state.rotation);
-  }
-}
-
-class Scale implements LivePoint {
-  readonly #state: NodeState;
-
-  constructor(state: NodeState) {
-    this.#state = state;
-  }
-
-  get x(): number {
-    return this.#state.scaleX;
-  }
-
-  set x(x: number) {
-    rescale(this.#state, x, this.#state.scaleY);
-  }
-
-  get y(): number {
-    return this.#state.scaleY;
-  }
-
-  set y(y: number) {
-    rescale(this.#state, this.#state.scaleX, y);
-  }
-
-  set(x: number, y: number): void {
-    rescale(this.#state, x, y);
-  }
-}
+export type { LivePoint };
 
 /** Which nodes `findAll` returns. A node has to fit everything that is given. */
 export interface NodeFilter<T extends Node2D = Node2D> {
@@ -134,6 +71,7 @@ export class Node2D {
     this.#state = new NodeState(this, name);
     this.position = new Position(this.#state);
     this.scale = new Scale(this.#state);
+    if (new.target !== Node2D) copySharedFields(this);
   }
 
   /** Called once, when all nodes of the scene exist. Nodes below this one come first. */
@@ -365,6 +303,7 @@ export class Node2D {
     const parent = this.#state;
     const state = stateOf(child);
     if (state.parent === parent) return child;
+    takeFields(child, Node2D);
     for (let above: NodeState | null = parent; above !== null; above = above.parent) {
       if (above === state) {
         throw new Error(`Can't add "${child.name}" to "${this.name}", which is itself or below it`);

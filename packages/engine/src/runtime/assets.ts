@@ -248,7 +248,12 @@ export class Assets {
     try {
       module = await load(path);
     } catch (error) {
-      throw new Error(`${path} could not be loaded: ${messageOf(error)}`, { cause: error });
+      // CoffeeScript sets the fields of a class body on the class, where a node's own properties fail.
+      const hint =
+        path.endsWith('.coffee') && error instanceof TypeError && error.message.includes('private')
+          ? '. A property that every node has, such as "visible", can\'t be set in the class body. Set it in onReady'
+          : '';
+      throw new Error(`${path} could not be loaded: ${messageOf(error)}${hint}`, { cause: error });
     }
     const script = checkScript(module, path);
     return { value: script, needs: exposedFiles(script, path) };

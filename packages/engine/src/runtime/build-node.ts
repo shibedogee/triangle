@@ -5,6 +5,7 @@ import type { NodeDef, ScriptDef } from './files/scene-file.ts';
 import { Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makeParts, type NodeContext } from './parts.ts';
+import { takeFields } from './script-fields.ts';
 
 /**
  * Makes a node, and those below it, from its description. Files that it uses must be loaded. The
@@ -61,7 +62,9 @@ function buildScript(def: ScriptDef, name: string, at: Place, assets: Assets): N
 
 function createScript(Script: ScriptClass, file: string, name: string, at: Place): Node2D {
   try {
-    return new Script();
+    const node = new Script();
+    takeFields(node, Node2D);
+    return node;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     return at.fail(`(${file}) failed while "${name}" was made: ${reason}`, error);

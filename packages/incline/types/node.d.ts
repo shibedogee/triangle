@@ -113,6 +113,10 @@ export interface NodeFilter<T extends Node2D = Node2D> {
  * The parts of a node, such as `sprite` and `body`, are properties. Reading one that the node
  * doesn't have throws an error that names it. `has` checks first.
  *
+ * A field in the class body can also set a property that every node has, such as `z = 5`. What the
+ * scene says about the node replaces it. `position`, `scale` and the parts can't be fields.
+ * (CoffeeScript sets all of these in `onReady`.)
+ *
  * A script that throws doesn't stop the game: the error is reported and the other nodes go on.
  */
 export declare class Node2D {
