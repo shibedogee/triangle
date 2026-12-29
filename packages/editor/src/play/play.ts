@@ -5,6 +5,7 @@ import { init } from 'naga-wasm';
 import nagaUrl from 'naga-wasm/naga_bg.wasm?url';
 import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
+import { type GraphicsApi, missingApi, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import type { OpenProject } from '../project/project.ts';
 import { beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
@@ -24,7 +25,8 @@ export type PlayState = 'stopped' | 'starting' | 'running' | 'paused';
 
 export const state: Signal<PlayState> = signal('stopped');
 export const game: Signal<Game | null> = signal(null);
-export const failure: Signal<{ readonly message: string; readonly place: Place | null } | null> = signal(null);
+/** Why the last start failed. `missing` is the graphics API that the browser doesn't have. */
+export const failure: Signal<{ readonly message: string; readonly place: Place | null; readonly missing: GraphicsApi | null } | null> = signal(null);
 export const progress = signal(0);
 export const logs: Signal<readonly LogLine[]> = signal([]);
 export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto');
@@ -121,12 +123,14 @@ function withoutScripts(value: unknown): unknown {
 }
 
 let backTo: Workspace | null = null;
+let lastStart: Parameters<typeof start> = [];
 
 /** `physics` runs the scene that is open without its scripts, and shows its colliders. */
 export async function start(fromScene = false, physics = false): Promise<void> {
   const open = project.peek();
   if (open === null || state.peek() === 'starting') return;
   stop();
+  lastStart = [fromScene, physics];
   told.clear();
   backTo = physics ? 'Physics' : null;
   const own = (run += 1);
@@ -164,7 +168,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
         const response = await fetchFor(open, url);
         return physics && response.ok && /\.(scene|prefab)$/.test(new URL(url).pathname) ? Response.json(withoutScripts(await response.json())) : response;
       }, loadScript: built.loadScript,
-      renderer: renderer.peek() === 'auto' ? (file.rendering?.renderer ?? 'auto') : renderer.peek(),
+      renderer: renderer.peek() === 'auto' ? rendererOf(file) : renderer.peek(),
       onProgress: (value) => { if (own === run) progress.value = value; },
       onError: reportError,
       onLog: logValues,
@@ -188,10 +192,20 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     const message = messageOf(error);
     log('error', message, place?.path ? place : null);
     batch(() => {
-      failure.value = { message, place: place?.path ? place : null };
+      failure.value = { message, place: place?.path ? place : null, missing: missingApi(error) };
       state.value = 'stopped';
     });
   }
+}
+
+/** Starts what failed to start again, with any graphics API that the browser has if one was missing. */
+export function tryAgain(anyGraphics = false): Promise<void> {
+  const missing = failure.peek()?.missing ?? null;
+  if (anyGraphics && missing !== null) {
+    renderer.value = 'auto';
+    switchToAutomatic(project.peek()!, missing);
+  }
+  return start(...lastStart);
 }
 
 const holderReady = (): Promise<HTMLElement> => new Promise((resolve) => {

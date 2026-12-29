@@ -137,3 +137,22 @@ test('the first playable game can be exported, and says so when a browser is too
   await expect(old.getByRole('alert')).toContainText('neither WebGPU nor WebGL2 works here');
   site.close();
 });
+
+for (const [renderer, name] of [['webgpu', 'WebGPU'], ['webgl2', 'WebGL2']] as const) {
+  test(`a game for ${name} only says so where the browser doesn't have it`, async ({ page }) => {
+    await page.addInitScript((without) => {
+      if (without === 'webgpu') return void delete (Navigator.prototype as { gpu?: unknown }).gpu;
+      HTMLCanvasElement.prototype.getContext = () => null;
+      OffscreenCanvas.prototype.getContext = () => null;
+    }, renderer);
+    const { files } = await exported('first-playable', { renderer });
+    const site = await serve(files);
+    await page.goto(site.address);
+    const message = page.getByRole('alert');
+    await expect(message).toContainText(`This game needs ${name}, which doesn’t work in this browser.`);
+    await expect(message).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('progress')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/pictures/export-no-${renderer}.png` });
+    site.close();
+  });
+}

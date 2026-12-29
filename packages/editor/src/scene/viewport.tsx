@@ -3,6 +3,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
 import { addFiles, filesOfDrop, openFile } from '../files.ts';
+import { AUTOMATIC, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
 import { active, addNode, attempt, editDef, poser, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
@@ -63,9 +64,7 @@ export function Viewport({ open }: { open: OpenProject }) {
   const place = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    let end: (() => void) | undefined;
-    let isOver = false;
-    void stage.mount(host.current!, open).then((done) => { if (isOver) done(); else end = done; });
+    const end = stage.mount(host.current!, open);
     const key = (event: KeyboardEvent): void => {
       if (event.key === 'Escape' && link.peek() !== null) { link.value = null; gesture.current = null; }
       if (event.code === 'Space') space.current = event.type === 'keydown' && !(event.target as HTMLElement).closest('input, textarea, select, button, .cm-editor');
@@ -73,12 +72,11 @@ export function Viewport({ open }: { open: OpenProject }) {
     addEventListener('keydown', key);
     addEventListener('keyup', key);
     return () => {
-      isOver = true;
-      end?.();
+      end();
       removeEventListener('keydown', key);
       removeEventListener('keyup', key);
     };
-  }, [open]);
+  }, [open, rendererOf(open.settings.value.value)]);
   useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value, boneMode.value, link.value]; stage.draw(); }), []);
 
   const hover = (at: Point, element: HTMLElement): void => {
@@ -197,7 +195,14 @@ function Problems() {
   void stage.drawn.value;
   const { error } = stage;
   if (error.value !== null) {
-    return <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{error.value}</span><span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span></div>;
+    const { message, missing } = error.value;
+    return (
+      <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{message}</span>
+        {missing === null
+          ? <span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span>
+          : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
+      </div>
+    );
   }
   if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
   const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, message]) => ({ id, part, message })));

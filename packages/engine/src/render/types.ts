@@ -329,4 +329,11 @@ export interface Renderer {
 /** Thrown when the requested graphics API can't be used here. */
 export class RendererUnavailableError extends Error {
   override readonly name = 'RendererUnavailableError';
+  /** The one that was asked for, where the other may still work. Null if neither does. */
+  readonly api: 'webgpu' | 'webgl2' | null;
+
+  constructor(message: string, api: 'webgpu' | 'webgl2' | null, options?: ErrorOptions) {
+    super(message, options);
+    this.api = api;
+  }
 }

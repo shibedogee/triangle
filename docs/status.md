@@ -90,6 +90,8 @@ All 13 sheets of the design are there. Tried in Chrome:
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
   toolbars of the scene and of Play tries one of them (`src/project/aspect.ts`).
+- Where the browser doesn't have the graphics API that a project insists on, the scene and Play offer "Switch to Automatic"
+  (`src/project/graphics.ts`). An exported game names the one that it needs.
 
 Also tried in Chrome: animations from a sheet, timelines, paths, painting tiles, prefabs, dropping an image into the scene,
 zip out and in, a folder (the browser's private one stood in for a real one), dragging a collider's handles,

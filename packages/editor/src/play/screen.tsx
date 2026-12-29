@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { incline } from 'triangle/editor';
 import { goTo } from '../scripts/goto.ts';
 import { screenBox } from '../project/aspect.ts';
+import { AUTOMATIC } from '../project/graphics.ts';
 import { findNode, type EditNode } from '../project/nodes.ts';
 import { editDef, kept, project, scene, scenePath, toast, view } from '../state.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, useSize } from '../ui/controls.tsx';
@@ -11,7 +12,7 @@ import { ScreenPicker } from '../ui/screens.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
 import { Section } from '../scene/inspector.tsx';
-import { failure, frames, game, holder, inspect, isMuted, progress, renderer, restart, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, start, state, step, stop, tick, togglePause } from './play.ts';
+import { failure, frames, game, holder, inspect, isMuted, progress, renderer, restart, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, start, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
 
 type LiveNode = InstanceType<typeof incline.Node2D>;
 
@@ -70,7 +71,7 @@ function Picture() {
       {failed !== null && (
         <div class="empty" style="position: absolute; inset: 0"><b>The game didn’t start</b>
           <pre style="margin: 0; white-space: pre-wrap; text-align: left; max-width: 700px; font: 12px/1.5 var(--mono); color: var(--bad-text); overflow: auto">{failed.message}</pre>
-          <div style="display: flex; gap: 8px">{failed.place && <Button kind="primary" onClick={() => goTo(failed.place!)}>Open {failed.place.path}</Button>}<Button onClick={() => void start()}>Try again</Button><Button onClick={stop}>Back to the scene</Button></div>
+          <div style="display: flex; gap: 8px">{failed.place && <Button kind="primary" onClick={() => goTo(failed.place!)}>Open {failed.place.path}</Button>}{failed.missing !== null && <Button kind="primary" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}<Button onClick={() => void tryAgain()}>Try again</Button><Button onClick={stop}>Back to the scene</Button></div>
         </div>
       )}
       {state.value === 'paused' && <span class="badge" style="top: 10px; left: 50%; transform: translateX(-50%); color: var(--accent)">Paused</span>}

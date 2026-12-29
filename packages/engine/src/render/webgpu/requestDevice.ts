@@ -9,6 +9,7 @@ export async function requestDevice(): Promise<{ adapter: GPUAdapter; device: GP
       isSecureContext
         ? "This browser doesn't have WebGPU. Update it, or set the renderer to auto or webgl2."
         : 'WebGPU only works on pages that are opened with https:// or from localhost.',
+      'webgpu',
     );
   }
   const adapter = await gpu.requestAdapter();
@@ -16,6 +17,7 @@ export async function requestDevice(): Promise<{ adapter: GPUAdapter; device: GP
     throw new RendererUnavailableError(
       'This browser has WebGPU, but no graphics hardware or driver here can run it. ' +
         'Set the renderer to auto or webgl2.',
+      'webgpu',
     );
   }
   let device: GPUDevice;
@@ -35,6 +37,7 @@ export async function requestDevice(): Promise<{ adapter: GPUAdapter; device: GP
 function deviceError(cause: unknown): RendererUnavailableError {
   return new RendererUnavailableError(
     "WebGPU is there, but the browser couldn't start it. Set the renderer to auto or webgl2.",
+    'webgpu',
     { cause },
   );
 }

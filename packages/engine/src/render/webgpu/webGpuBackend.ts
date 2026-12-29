@@ -15,6 +15,7 @@ export async function createWebGpuBackend(
     device.destroy();
     throw new RendererUnavailableError(
       "WebGPU can't draw on this canvas, because it was already used in another way.",
+      'webgpu',
     );
   }
   const errors = new AbortController();

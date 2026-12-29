@@ -1347,6 +1347,57 @@ test('directional light shines on the scene from the side that its node is turne
   expect(await run(page, 'scene.find("Moon").light.kind')).toBe('"directional"');
 });
 
+test('a project for WebGPU only is switched to Automatic with a click where the browser has no WebGPU', async ({ page }) => {
+  await page.addInitScript(() => { delete (Navigator.prototype as { gpu?: unknown }).gpu; });
+  await page.goto(address);
+  await page.getByRole('radio', { name: 'Platformer' }).click();
+  await page.getByLabel('Graphics').selectOption('webgpu');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  const hidden = page.getByText('The scene can’t be shown');
+  const notStarted = page.getByText('The game didn’t start');
+  const change = page.getByRole('button', { name: 'Switch to Automatic' });
+  await expect(hidden).toBeVisible();
+  await expect(page.getByText('This project is set to WebGPU only')).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-no-webgpu.png' });
+
+  // Both ways to stop lead back to the scene after a start that failed.
+  for (const stop of [() => page.keyboard.press('Shift+F5'), () => page.getByTitle('Stop (Shift+F5)').click()]) {
+    await page.keyboard.press('F5');
+    await expect(notStarted).toBeVisible();
+    await stop();
+    await expect(notStarted).toBeHidden();
+    await expect(hidden).toBeVisible();
+  }
+
+  await change.click();
+  await expect(hidden).toBeHidden();
+  await expect(page.getByText('WebGL2', { exact: true })).toBeVisible();
+  // It is a change like any other.
+  await page.keyboard.press('Control+z');
+  await expect(hidden).toBeVisible();
+
+  await page.keyboard.press('F5');
+  await expect(notStarted).toBeVisible();
+  await page.screenshot({ path: 'test-results/pictures/editor-play-no-webgpu.png' });
+  await change.click();
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.keyboard.press('Shift+F5');
+  await expect(page.getByText('WebGL2', { exact: true })).toBeVisible();
+  await expect(hidden).toBeHidden();
+
+  // Play can ask for WebGPU by itself, and then only that is changed.
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await page.getByLabel('Graphics API').selectOption('webgpu');
+  await expect(notStarted).toBeVisible();
+  await change.click();
+  await expect(page.getByText('● live')).toBeVisible();
+  await expect(page.getByLabel('Graphics API')).toHaveValue('auto');
+
+  expect(problems.filter((each) => !each.includes("This browser doesn't have WebGPU"))).toEqual([]);
+  problems = [];
+});
+
 for (const renderer of ['webgpu', 'webgl2']) {
   test(`particles are moved by the graphics card if their emitter says so, with ${renderer}`, async ({ page }) => {
     await create(page, 'Fireworks', renderer);

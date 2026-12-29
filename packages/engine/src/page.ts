@@ -24,7 +24,10 @@ function optionsFor(files: Readonly<Record<string, string>>): Pick<GameOptions, 
 
 function explain(error: unknown): string {
   if (error instanceof RendererUnavailableError) {
-    return 'This browser can’t show the game, because neither WebGPU nor WebGL2 works here. A newer browser may help, or turning on hardware acceleration in its settings.';
+    const reason = error.api === null
+      ? 'This browser can’t show the game, because neither WebGPU nor WebGL2 works here.'
+      : `This game needs ${error.api === 'webgpu' ? 'WebGPU' : 'WebGL2'}, which doesn’t work in this browser.`;
+    return `${reason} A newer browser may help, or turning on hardware acceleration in its settings.`;
   }
   return `The game could not start. ${error instanceof Error ? error.message : String(error)}`;
 }

@@ -17,6 +17,7 @@ export async function createWebGl2Backend(canvas: HTMLCanvasElement): Promise<Pi
     throw new RendererUnavailableError(
       "This browser can't draw with WebGL2 on this canvas. It may be turned off, or the canvas " +
         'was already used in another way.',
+      'webgl2',
     );
   }
   const renderer = new WebGLRenderer();

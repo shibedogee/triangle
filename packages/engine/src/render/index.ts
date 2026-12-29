@@ -26,6 +26,7 @@ export async function createRenderer(
     throw new RendererUnavailableError(
       'This game needs WebGPU or WebGL2, and this browser offers neither. Update the browser, or ' +
         'turn on hardware acceleration in its settings.',
+      null,
       { cause: error },
     );
   }

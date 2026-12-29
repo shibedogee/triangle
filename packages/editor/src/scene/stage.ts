@@ -3,6 +3,7 @@ import { effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, cornersOf, createSceneView, invert, multiply, type NodeBox, type SceneView } from 'triangle/editor';
 import { isUiType, kindOf, type NodeDef, type ProjectFile } from 'triangle/files';
 import { displayOf, screenBox } from '../project/aspect.ts';
+import { type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
 import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '../project/nodes.ts';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
@@ -21,7 +22,8 @@ const ROOT: Affine = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
 class Stage {
   /** Null until the graphics API is ready. */
   readonly view: Signal<SceneView | null> = signal(null);
-  readonly error: Signal<string | null> = signal(null);
+  /** Why there is no picture. `missing` is the graphics API that the browser doesn't have. */
+  readonly error: Signal<{ readonly message: string; readonly missing: GraphicsApi | null } | null> = signal(null);
   /** Counts pictures, for what shows places and problems. */
   readonly drawn = signal(0);
   /** Layers and nodes that the mouse doesn't reach, only in the editor. */
@@ -42,8 +44,8 @@ class Stage {
   #fitted = '';
   #looks = new Map<string, { x: number; y: number; scale: number }>();
 
-  /** Puts the picture into the page. Called again for another project. */
-  async mount(host: HTMLElement, open: OpenProject): Promise<() => void> {
+  /** Puts the picture into the page. Called again for another project or graphics API. */
+  mount(host: HTMLElement, open: OpenProject): () => void {
     const canvas = document.createElement('canvas');
     const overlay = document.createElement('canvas');
     host.replaceChildren(canvas, overlay);
@@ -52,21 +54,20 @@ class Stage {
     this.error.value = null;
     let isOver = false;
     let stop = (): void => {};
-    try {
+    const show = async (): Promise<void> => {
       const file = open.runnable();
-      const view = await createSceneView({ canvas, project: file, fetch: open.fetch, renderer: file.rendering?.renderer ?? 'auto' });
-      if (isOver) {
-        view.destroy();
-        return () => {};
-      }
+      const view = await createSceneView({ canvas, project: file, fetch: open.fetch, renderer: rendererOf(file) });
+      if (isOver) return view.destroy();
       this.#shownProject = relevant(file);
       this.view.value = view;
       stop = this.#follow(open, view);
       this.resize(this.#width, this.#height);
-    } catch (error) {
+    };
+    show().catch((error: unknown) => {
+      if (isOver) return;
       console.error(error);
-      this.error.value = messageOf(error);
-    }
+      this.error.value = { message: messageOf(error), missing: missingApi(error) };
+    });
     return () => {
       isOver = true;
       stop();

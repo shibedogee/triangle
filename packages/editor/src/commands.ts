@@ -4,7 +4,7 @@ import { closeProject, downloadProject, newScene, newScript, newShader, newTimin
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
 import { liveTexturesOf, newTextureName } from './project/live-textures.ts';
 import { walk } from './project/nodes.ts';
-import { game, restart, start, state, step, stop, togglePause } from './play/play.ts';
+import { failure, game, restart, start, state, step, stop, togglePause } from './play/play.ts';
 import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
 import { elementOf, holderFor } from './scene/prefabs.ts';
@@ -129,7 +129,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'play.pause', title: 'Play: Pause or go on', key: 'F6', always: true, enabled: isRunning, run: togglePause },
     { id: 'play.step', title: 'Play: One frame', key: 'F10', always: true, enabled: isRunning, run: step },
     { id: 'play.restart', title: 'Play: Restart', enabled: isRunning, run: restart },
-    { id: 'play.stop', title: 'Play: Stop', key: 'Shift+F5', always: true, enabled: () => state.value !== 'stopped' || isRunning(), run: stop },
+    { id: 'play.stop', title: 'Play: Stop', key: 'Shift+F5', always: true, enabled: () => state.value !== 'stopped' || isRunning() || failure.value !== null, run: stop },
     { id: 'build.export', title: 'Build: Export…', key: 'Ctrl+Shift+E', always: true, enabled: isOpen, run: go('Export') },
     { id: 'help.shortcuts', title: 'Help: Shortcuts', key: '?', run: shortcuts },
     { id: 'help.credits', title: 'Help: Credits and licenses', run: credits },
