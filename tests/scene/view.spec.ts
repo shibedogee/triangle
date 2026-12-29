@@ -62,6 +62,31 @@ test("the editor's view looks the same on both graphics APIs, also after a file 
   expect(g![1]).toBeGreaterThan(g![0]! * 1.5);
 });
 
+test('a sprite with an animator shows the first frame of what it starts with', async ({ page }) => {
+  const problems: unknown[] = collectProblems(page);
+  await page.goto('/tests/blank.html');
+  const answers = await page.evaluate(async ({ project, png }) => {
+    const path: string = '/packages/engine/src/editor.ts';
+    const { createSceneView } = (await import(path)) as typeof import('../../packages/engine/src/editor.ts');
+    const files: Record<string, BodyInit> = {
+      'hero.png': new Uint8Array(png),
+      'hero.sheet': JSON.stringify({ format: 1, grid: { width: 2, height: 2 }, slices: { all: { x: 0, y: 0, width: 4, height: 1 } }, animations: { walk: { frames: [1, 0] }, lie: { frames: ['all'] } } }),
+    };
+    const canvas = document.createElement('canvas');
+    document.body.append(canvas);
+    const view = await createSceneView({ canvas, project: { ...project, files: Object.keys(files) }, renderer: 'webgl2', fetch: async (path) => new Response(files[path]) });
+    const node = (id: string, animator?: object): ViewNode => ({ id, def: { name: id, sprite: { texture: 'hero.png' }, ...(animator && { animator }) }, children: [] });
+    await view.show([node('plain'), node('walks', { autoplay: 'walk' }), node('lies', { autoplay: 'lie' }), node('waits', {}), node('wrong', { autoplay: 'run' })], null);
+    const size = (id: string): number[] => { const { width, height } = view.boxOf(id, { x: 0, y: 0, width: 20, height: 11.25 })!.rect; return [width * 32, height * 32]; };
+    const result = { sizes: ['plain', 'walks', 'lies', 'waits', 'wrong'].map(size), wrong: [...view.problems].map(([id, each]) => [id, ...each.values()]) };
+    view.destroy();
+    return result;
+  }, { project, png: [...tiles] });
+  expect(answers.sizes).toEqual([[4, 2], [2, 2], [4, 1], [4, 2], [4, 2]]);
+  expect(answers.wrong).toEqual([['wrong', 'There is no animation "run" to start with']]);
+  expect(problems).toEqual([]);
+});
+
 test('the view knows which of two nodes is in front', async ({ page }) => {
   const problems: unknown[] = collectProblems(page);
   await page.goto('/tests/blank.html');

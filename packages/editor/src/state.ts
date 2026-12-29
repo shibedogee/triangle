@@ -40,6 +40,9 @@ export function kept<T>(name: string, first: T): Signal<T> {
   return result;
 }
 
+/** Of the lower part, until someone changes it. */
+export const DOCK_HEIGHT = 220;
+
 export const view = {
   snap: kept('snap', true),
   snapSize: kept('snapSize', 0.5),
@@ -52,7 +55,7 @@ export const view = {
   screen: kept('screen', 'project'),
   left: kept('left', 264),
   right: kept('right', 304),
-  bottom: kept('bottom', 220),
+  bottom: kept('bottom', DOCK_HEIGHT),
 };
 
 // The scene that is being edited

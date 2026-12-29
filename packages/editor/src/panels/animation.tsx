@@ -1,24 +1,32 @@
-/** Divides an image into pictures, and puts them together to animations. All of it is in the .sheet file beside the image. */
-import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+/** Cuts an image into frames, and puts them together to animations. All of it is in the .sheet file beside the image. */
+import { batch, signal } from '@preact/signals';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { pictureInGrid } from 'triangle/editor';
-import { kindOf } from 'triangle/files';
+import { type AnimationDef, kindOf, type SheetFile } from 'triangle/files';
 import { sheetFor } from '../files.ts';
-import { freeName } from '../project/nodes.ts';
+import { changeNode, freeName, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { active, attempt, askName, chosenFile, editDef, project } from '../state.ts';
-import { Button, Check, Empty, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
-import { openMenu } from '../ui/overlays.tsx';
-import { chooseFile, FileField } from '../scene/fields.tsx';
+import { cellsOf, fpsOf, type Grid, isEmpty, type Picture, type Pixels, pixelsOf, type Rect, rowsOf, type Step, stepsOf, suggestGrids, withFps, withSteps } from '../project/sheet.ts';
+import { active, askName, attempt, chosenFile, confirm, editDef, editNodes, project, scene, scenePath, toast, workspace } from '../state.ts';
+import { Button, Empty, NumberField, Select } from '../ui/controls.tsx';
+import { type MenuEntry, openMenu } from '../ui/overlays.tsx';
+import { chosenFrames, Events, Frames, frameKeys, isPlaying, now, Preview, showFrame } from './frames.tsx';
+import { GridLines, plain, type Point, SheetPicture, SlicePanel, SlicePicture, sliceKeys } from './slice.tsx';
 
-interface Frame { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
-type Picture = number | string | Frame;
-interface Event { readonly frame: number; readonly play?: string; readonly call?: string; readonly event?: string }
-interface Animation { readonly frames: readonly Picture[]; readonly fps?: number; readonly durations?: readonly number[]; readonly loop?: boolean | 'pingPong'; readonly events?: readonly Event[] }
-interface Grid { readonly width: number; readonly height: number; readonly spacing?: number; readonly margin?: number }
-interface Sheet { readonly format: 1; readonly grid?: Grid; readonly slices?: Readonly<Record<string, Frame>>; readonly animations?: Readonly<Record<string, Animation>> }
+/** What the parts of the animation editor work with. */
+export interface OpenSheet {
+  readonly image: string;
+  readonly sheet: SheetFile;
+  readonly picture: HTMLImageElement;
+  readonly pixels: Pixels;
+  /** Changes with the same key soon after each other are one step of undo. */
+  readonly change: (label: string, next: SheetFile, key?: string | null) => void;
+  /** Null if the image has no such picture any more. */
+  readonly rectOf: (picture: Picture) => Rect | null;
+}
 
 const chosenAnimation = signal<string | null>(null);
+const isSlicing = signal(false);
 
 /** The image that is worked on: the chosen file, or that of the selected node. */
 export function imageNow(): string | null {
@@ -55,199 +63,286 @@ export function useImage(path: string | undefined): HTMLImageElement | null {
   return image;
 }
 
+function readPixels(picture: HTMLImageElement): Pixels {
+  const { width, height } = picture;
+  const canvas = Object.assign(document.createElement('canvas'), { width, height });
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
+  context.drawImage(picture, 0, 0);
+  return pixelsOf(context.getImageData(0, 0, width, height).data, width, height);
+}
+
 export function SheetEditor({ image, tall = false }: { image: string; tall?: boolean }) {
-  const open = project.value!;
-  const path = image.replace(/\.[^.]+$/, '.sheet');
   const picture = useImage(image);
-  if (!open.paths.value.includes(path)) {
-    return <Empty title="One picture">{tall && picture && <img src={picture.src} alt={nameOf(image)} style={`image-rendering: pixelated; width: ${picture.width * Math.max(Math.min(Math.floor(560 / picture.width), Math.floor(360 / picture.height)), 1)}px; max-width: 100%; object-fit: contain`} />}<span>This image isn’t divided into parts yet.</span><Button kind="primary" onClick={() => void attempt('Could not make the sheet', () => sheetFor(image))}>Divide it, or add animations</Button></Empty>;
+  const pixels = useMemo(() => (picture === null ? null : readPixels(picture)), [picture]);
+  if (picture === null || pixels === null) return <Empty title="Reading the image…" />;
+  const props = { image, picture, pixels, tall };
+  return project.value!.paths.value.includes(image.replace(/\.[^.]+$/, '.sheet')) ? <Editor {...props} /> : <Start {...props} />;
+}
+
+interface EditorProps { readonly image: string; readonly picture: HTMLImageElement; readonly pixels: Pixels; readonly tall: boolean }
+
+const timesOf = ({ width, height }: Grid): string => `${width} × ${height}`;
+
+/** For an image without a .sheet file: shows how it could be cut. */
+function Start({ image, picture, pixels, tall }: EditorProps) {
+  const [grid] = useMemo(() => suggestGrids(pixels), [pixels]);
+  const begin = (slicing: boolean, first: Partial<SheetFile> = {}): Promise<unknown> => attempt('Could not make the sheet', async () => {
+    const written = sheetFor(image);
+    const open = project.peek()!;
+    const doc = open.json<SheetFile>(image.replace(/\.[^.]+$/, '.sheet'));
+    batch(() => {
+      if (Object.keys(first).length > 0) open.history.change(doc, 'Slice the image', { ...doc.value.peek(), ...first });
+      isSlicing.value = slicing;
+    });
+    await written;
+  });
+  return (
+    <div class={`animate ${tall ? 'tall' : ''}`}>
+      <SheetPicture picture={picture} label={nameOf(image)}>{() => grid && <GridLines grid={grid} image={picture} isGuess />}</SheetPicture>
+      <div class="start">
+        <b>{grid ? 'This looks like a sheet of frames' : 'This looks like one picture'}</b>
+        <span class="mut">{grid ? `The lines show how it could be cut: ${cellsOf(grid, picture).length} frames of ${timesOf(grid)} pixels.` : 'If there are several frames in it, slice it first. Then put them together to animations.'}</span>
+        {grid && <Button kind="primary" onClick={() => void begin(true, { grid })}>Slice into {cellsOf(grid, picture).length} frames</Button>}
+        <Button kind={grid ? undefined : 'primary'} onClick={() => void begin(true)}>{grid ? 'Slice it another way…' : 'Slice it…'}</Button>
+        <Button flat onClick={() => void begin(false)}>Use all of it as one frame</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Of nodes in the open scene that start with an animation, the ones with this image start with another or none. */
+function followName(image: string, name: string, next: string | undefined): void {
+  const starts = (def: { readonly sprite?: { readonly texture?: string }; readonly animator?: { readonly autoplay?: string; readonly source?: string } }): boolean =>
+    def.sprite?.texture === image && def.animator?.autoplay === name && def.animator.source === undefined;
+  const label = next === undefined ? 'Change what starts by itself' : 'Rename animation';
+  const own = [...walk(scene.peek()?.nodes ?? [])].filter(({ node }) => starts(node.def)).map(({ node }) => node.id);
+  if (own.length > 0) {
+    editNodes(label, (nodes) => own.reduce((all, id) => changeNode(all, id, (node) => {
+      const { autoplay: _old, ...animator } = node.def.animator!;
+      return { ...node, def: { ...node.def, animator: next === undefined ? animator : { ...animator, autoplay: next } } };
+    }), nodes));
   }
-  const doc = open.json<Sheet>(path);
+  const open = project.peek()!;
+  const others = open.usersOf(image).filter((path) => path !== scenePath.peek() && ['scene', 'prefab'].includes(kindOf(path))).filter((path) => {
+    try { return [...walk(open.scene(path).value.peek().nodes)].some(({ node }) => starts(node.def)); } catch { return false; }
+  });
+  if (others.length > 0) toast('warn', `“${name}” is still in use`, `Nodes in ${others.map(nameOf).join(', ')} start with it. Choose another one there under “Starts with”.`);
+}
+
+function Editor({ image, picture, pixels, tall }: EditorProps) {
+  const open = project.value!;
+  const doc = open.json<SheetFile>(image.replace(/\.[^.]+$/, '.sheet'));
   const sheet = doc.value.value;
-  const { animations = {}, slices = {} } = sheet;
-  const change = (label: string, next: Partial<Record<keyof Sheet, unknown>>, key: string | null = null): void => {
-    const all = { ...doc.value.peek(), ...next };
-    open.history.change(doc, label, Object.fromEntries(Object.entries(all).filter(([, value]) => value !== undefined)) as unknown as Sheet, key);
-  };
-  const name = chosenAnimation.value !== null && Object.hasOwn(animations, chosenAnimation.value) ? chosenAnimation.value : (Object.keys(animations)[0] ?? null);
-  const animation = name === null ? null : animations[name]!;
-  const setAnimation = (next: Animation | undefined, label = 'Change animation', key: string | null = null): void => {
-    const { [name!]: _old, ...others } = animations;
-    change(label, { animations: next === undefined ? others : { ...animations, [name!]: next } }, key);
-  };
-  const rectOf = (frame: Picture): Frame | null => {
+  const { animations = {}, slices = {}, grid } = sheet;
+  const root = useRef<HTMLDivElement>(null);
+  const change = (label: string, next: SheetFile, key: string | null = null): void => open.history.change(doc, label, next, key);
+  const rectOf = (frame: Picture): Rect | null => {
     if (typeof frame === 'object') return frame;
     if (typeof frame === 'string') return slices[frame] ?? null;
-    if (sheet.grid === undefined || picture === null) return null;
-    try { return pictureInGrid(frame, sheet.grid, picture.width); } catch { return null; }
+    if (grid === undefined) return null;
+    const rect = pictureInGrid(frame, grid, picture.width);
+    return rect.y + rect.height <= picture.height && rect.x + rect.width <= picture.width ? rect : null;
   };
-  const addAnimation = async (): Promise<void> => {
-    const wanted = await askName('New animation', 'Name, as scripts play it', freeName('walk', Object.keys(animations)), 'Add', (text) => (text.trim() === '' ? 'It needs a name' : Object.hasOwn(animations, text.trim()) ? 'There is one with this name' : null));
+  const tools: OpenSheet = { image, sheet, picture, pixels, change, rectOf };
+  const names = Object.keys(animations);
+  const name = chosenAnimation.value !== null && Object.hasOwn(animations, chosenAnimation.value) ? chosenAnimation.value : (names[0] ?? null);
+  const animation = name === null ? null : animations[name]!;
+  const isSliced = grid !== undefined || Object.keys(slices).length > 0;
+  const pictures = useMemo(() => picturesOf(sheet, pixels), [grid, slices, pixels]);
+
+  useEffect(() => batch(() => { chosenFrames.value = []; now.value = 0; }), [image, name]);
+
+  const setAnimation = (next: AnimationDef, label = 'Change animation', key: string | null = null): void => change(label, { ...sheet, animations: { ...animations, [name!]: next } }, key);
+  const setSteps = (label: string, steps: readonly Step[], chosen: readonly number[], key: string | null = null): void => batch(() => {
+    setAnimation(withSteps(animation!, steps), label, key);
+    chosenFrames.value = chosen;
+    if (chosen.length > 0) showFrame(chosen.at(-1)!);
+  });
+  const deleteAnimation = (): void => {
+    batch(() => {
+      followName(image, name!, undefined);
+      const { [name!]: _old, ...others } = animations;
+      const { animations: _all, ...rest } = sheet;
+      change('Delete animation', Object.keys(others).length === 0 ? rest : { ...rest, animations: others });
+      chosenFrames.value = [];
+    });
+    // So that the next key isn't one for the scene.
+    root.current?.focus({ preventScroll: true });
+  };
+  /** An animation has at least one frame. So without the last one, there is none. */
+  const deleteOnlyFrame = async (): Promise<void> => {
+    if (await confirm(`Delete “${name}”?`, 'This will delete the animation.', 'Delete', true)) deleteAnimation();
+  };
+
+  const nameCheck = (own: string | null) => (text: string): string | null => (text.trim() === '' ? 'It needs a name' : text.trim() !== own && Object.hasOwn(animations, text.trim()) ? 'There is one with this name' : null);
+  const addAnimation = async (frames: readonly Picture[]): Promise<void> => {
+    const wanted = await askName('New animation', 'Name, as scripts play it', freeName(names.length === 0 ? 'idle' : 'walk', names), 'Add', nameCheck(null));
     if (wanted === null) return;
-    change('Add animation', { animations: { ...animations, [wanted]: { frames: [sheet.grid ? 0 : { x: 0, y: 0, width: picture?.width ?? 1, height: picture?.height ?? 1 }], fps: 10 } } });
-    chosenAnimation.value = wanted;
-    const node = active.peek();
-    if (node?.def.sprite?.texture === image && node.def.animator === undefined) editDef(node.id, 'Add Animator', (def) => ({ ...def, animator: { autoplay: wanted } }));
+    batch(() => {
+      const node = active.peek();
+      if (node?.def.sprite?.texture === image && node.def.animator === undefined) editDef(node.id, 'Add Animator', (def) => ({ ...def, animator: { autoplay: wanted } }));
+      change('Add animation', { ...sheet, animations: { ...animations, [wanted]: { frames, fps: 10 } } });
+      chosenAnimation.value = wanted;
+      isPlaying.value = true;
+    });
   };
+  const whole: Rect = { x: 0, y: 0, width: picture.width, height: picture.height };
+  const rows = rowsOf(pictures);
+  const newEntries = (): readonly MenuEntry[] => (!isSliced
+    ? [{ label: 'With all of the image as one frame', run: () => void addAnimation([whole]) }, { label: 'Slice the image first…', run: () => { isSlicing.value = true; } }]
+    : [
+      { label: `With all ${pictures.length} frames`, disabled: pictures.length === 0, run: () => void addAnimation(rows.flat().map((each) => each.picture)) },
+      ...(rows.length > 1 ? rows.slice(0, 16).map((row, index): MenuEntry => ({ label: `With row ${index + 1} (${row.length} frame${row.length === 1 ? '' : 's'})`, run: () => void addAnimation(row.map((each) => each.picture)) })) : []),
+      { label: 'With the first frame only', disabled: pictures.length === 0, run: () => void addAnimation([rows[0]![0]!.picture]) },
+    ]);
+  /** Puts pictures after the frame that was chosen last, or at the end. */
+  const addFrames = (list: readonly Picture[]): void => {
+    if (list.length === 0) return;
+    if (animation === null) return void addAnimation(list);
+    const steps = stepsOf(animation);
+    const at = chosenFrames.peek().length === 0 ? steps.length : Math.min(Math.max(...chosenFrames.peek()) + 1, steps.length);
+    const length = 1 / fpsOf(animation);
+    setSteps(list.length === 1 ? 'Add frame' : `Add ${list.length} frames`, steps.toSpliced(at, 0, ...list.map((each) => ({ picture: each, length, events: [] }))), chosenFrames.peek().length === 0 ? [] : list.map((_, index) => at + index));
+  };
+  const more = (): readonly MenuEntry[] => [
+    { label: 'Rename…', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
+      if (next === null || next === name) return;
+      batch(() => {
+        followName(image, name!, next);
+        change('Rename animation', { ...sheet, animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each === name ? next : each, value])) });
+        chosenAnimation.value = next;
+      });
+    }) },
+    { label: 'Duplicate', run: () => batch(() => { const next = freeName(name!, names); change('Duplicate animation', { ...sheet, animations: { ...animations, [next]: animation! } }); chosenAnimation.value = next; }) },
+    { label: `Use all ${pictures.length} frames of the image`, disabled: pictures.length === 0, run: () => { const length = 1 / fpsOf(animation!); setSteps('Use all frames', rows.flat().map((each) => ({ picture: each.picture, length, events: [] })), []); } },
+    null, { label: 'Delete', danger: true, run: deleteAnimation },
+  ];
+
+  const frames = animation === null ? null : { tools, animation, name: name!, setSteps, onEmpty: () => void deleteOnlyFrame() };
   return (
-    <div style={`display: flex; flex: 1; min-height: 0; ${tall ? 'flex-direction: column' : ''}`}>
-      <div style={tall ? 'flex: 1; min-height: 160px; display: flex' : 'flex: 1.2; min-width: 0; display: flex'}>
-        <SheetPicture sheet={sheet} picture={picture} rectOf={rectOf} used={animation?.frames ?? []} onPick={(frame) => { if (animation !== null) setAnimation({ ...animation, frames: [...animation.frames, frame] }, 'Add frame'); }} onSlice={(rect) => change('Add part', { slices: { ...slices, [freeName('part', Object.keys(slices))]: rect } })} />
-        <div class="scroll" style="width: 220px; flex: none; border-left: 1px solid var(--line); padding: 6px 0">
-          <Row label="Grid"><Check value={sheet.grid !== undefined} onChange={(value) => change('Change grid', { grid: value ? { width: Math.min(32, picture?.width ?? 32), height: Math.min(32, picture?.height ?? 32) } : undefined })}>Same size</Check></Row>
-          {sheet.grid && (['width', 'height', 'spacing', 'margin'] as const).map((key) => <Row key={key} label={{ width: 'Width', height: 'Height', spacing: 'Gap', margin: 'Edge' }[key]}><NumberField label={`Grid ${key}`} unit="px" step={1} min={key === 'width' || key === 'height' ? 1 : 0} value={sheet.grid![key] ?? 0} onChange={(value) => change('Change grid', { grid: { ...sheet.grid!, [key]: Math.round(value ?? 0) || (key === 'width' || key === 'height' ? 1 : undefined) } }, 'grid')} /></Row>)}
-          <div class="section">Parts</div>
-          {Object.entries(slices).map(([slice, rect]) => (
-            <div key={slice} class="row"><TextField label={`Name of ${slice}`} value={slice} onChange={(next) => { const wanted = next.trim(); if (wanted !== '' && !Object.hasOwn(slices, wanted)) change('Rename part', { slices: Object.fromEntries(Object.entries(slices).map(([each, value]) => [each === slice ? wanted : each, value])), animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each, { ...value, frames: value.frames.map((frame) => (frame === slice ? wanted : frame)) }])) }); }} />
-              <span class="mono mut small" title={`${rect.x}, ${rect.y}`}>{rect.width}×{rect.height}</span><Button small flat title="Take it out" onClick={() => { const { [slice]: _old, ...others } = slices; change('Remove part', { slices: Object.keys(others).length === 0 ? undefined : others }); }}>✕</Button></div>
-          ))}
-          <div class="row mut">Drag over the image with Shift for a new part.</div>
-        </div>
+    <div
+      ref={root} class="sheet-editor" role="group" aria-label="Animation editor" tabIndex={-1}
+      onKeyDown={(event) => {
+        const target = event.target as HTMLElement;
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || (target.tagName === 'BUTTON' && [' ', 'Enter'].includes(event.key))) return;
+        const isDone = isSlicing.peek() ? sliceKeys(event, tools) : frames !== null && frameKeys(event, frames);
+        // Whoever works here doesn't mean the node in the scene.
+        if (!isDone && !['Delete', 'Backspace', ' '].includes(event.key) && !event.key.startsWith('Arrow')) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <div class="tool" style="border-bottom: 1px solid var(--line)">
+        <Button small on={isSlicing.value} title="Cut the image into frames" onClick={() => { isSlicing.value = true; }}>1. Slice</Button>
+        <Button small on={!isSlicing.value} title="Put frames together to animations" onClick={() => { isSlicing.value = false; }}>2. Animate</Button>
+        <span class="bar" />
+        {!isSlicing.value && (
+          <>
+            {animation !== null && <span style="width: 130px"><Select label="Animation" value={name!} options={names} onChange={(value) => { chosenAnimation.value = value; }} /></span>}
+            <Button small kind={animation === null ? 'primary' : undefined} title="New animation" onClick={(event) => openMenu(event.currentTarget, newEntries())}>+ Animation</Button>
+            {animation !== null && (
+              <>
+                <Button small flat title="More about this animation" onClick={(event) => openMenu(event.currentTarget, more())}>⋯</Button>
+                <span style="width: 70px"><NumberField label="Speed in frames per second" unit="fps" step={1} min={0.1} value={fpsOf(animation)} onChange={(value, dragging) => setAnimation(withFps(animation, value ?? 10), 'Change speed', dragging ? 'fps' : null)} /></span>
+                <span style="width: 96px"><Select label="After the last frame" value={String(animation.loop ?? true)} options={[{ value: 'true', label: 'Starts over' }, { value: 'pingPong', label: 'Goes back' }, { value: 'false', label: 'Stops' }]} onChange={(value) => setAnimation({ ...animation, loop: value === 'pingPong' ? value : value === 'true' }, 'Change loop')} /></span>
+              </>
+            )}
+          </>
+        )}
+        {isSlicing.value && <span class="mut cut">{nameOf(image)}, {picture.width} × {picture.height} pixels</span>}
+        <span class="grow" />
+        {!tall && <Button small title="Work on it with more room, in the Assets sheet" onClick={() => batch(() => { chosenFile.value = image; workspace.value = 'Assets'; })}>⤢ Larger</Button>}
       </div>
-      <div style={`flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); ${tall ? 'border-top: 1px solid var(--line)' : ''}`}>
-        <div class="row" style="flex: none; padding: 4px 10px; flex-wrap: wrap">
-          <span style="width: 130px"><Select label="Animation" value={name ?? ''} options={Object.keys(animations)} onChange={(value) => { chosenAnimation.value = value; }} /></span>
-          <Button small onClick={() => void addAnimation()}>+ Animation</Button>
-          {animation !== null && name !== null && (
-            <>
-              <Button small flat title="More" onClick={(event) => openMenu(event.currentTarget, [
-                { label: 'Rename…', run: () => void askName('Rename animation', 'Name', name, 'Rename', (text) => (text.trim() !== name && Object.hasOwn(animations, text.trim()) ? 'There is one with this name' : null)).then((next) => { if (next === null) return; change('Rename animation', { animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each === name ? next : each, value])) }); chosenAnimation.value = next; }) },
-                { label: 'Duplicate', run: () => { const next = freeName(name, Object.keys(animations)); change('Duplicate animation', { animations: { ...animations, [next]: animation } }); chosenAnimation.value = next; } },
-                { label: 'All pictures of the grid', disabled: sheet.grid === undefined || picture === null, run: () => { const count = countOf(sheet.grid!, picture!); setAnimation({ ...animation, frames: Array.from({ length: count }, (_, index) => index) }); } },
-                { label: 'Delete', danger: true, run: () => setAnimation(undefined, 'Delete animation') },
-              ])}>⋯</Button>
-              <span style="width: 70px"><NumberField label="Pictures per second" unit="fps" step={1} min={0.1} value={animation.fps ?? 10} onChange={(value, dragging) => setAnimation({ ...animation, fps: value ?? 10 }, 'Change speed', dragging ? 'fps' : null)} /></span>
-              <span style="width: 96px"><Select label="After the last picture" value={String(animation.loop ?? true)} options={[{ value: 'true', label: 'Starts over' }, { value: 'pingPong', label: 'Goes back' }, { value: 'false', label: 'Stops' }]} onChange={(value) => setAnimation({ ...animation, loop: value === 'pingPong' ? value : value === 'true' })} /></span>
-            </>
-          )}
-        </div>
-        {animation === null ? <Empty title="No animations"><span>Add one, then click pictures to put them in a row.</span></Empty> : (
-          <div class="scroll" style="padding: 8px 10px; display: flex; gap: 12px">
-            <Preview key={name} animation={animation} picture={picture} rectOf={rectOf} />
-            <div style="flex: 1; min-width: 0">
-              <div style="display: flex; flex-wrap: wrap; gap: 4px" aria-label="Frames">
-                {animation.frames.map((frame, index) => (
-                  <span key={index} class="tile" style="width: 52px; cursor: grab" draggable title={`Frame ${index}: ${typeof frame === 'object' ? 'rectangle' : frame}. Drag to move it, click ✕ to take it out`}
-                    onDragStart={(event) => event.dataTransfer!.setData('text/x-frame', String(index))} onDragOver={(event) => { if (event.dataTransfer!.types.includes('text/x-frame')) event.preventDefault(); }}
-                    onDrop={(event) => { const from = Number(event.dataTransfer!.getData('text/x-frame')); event.preventDefault(); const frames = animation.frames.toSpliced(from, 1).toSpliced(index, 0, animation.frames[from]!); setAnimation({ ...animation, frames }, 'Move frame'); }}>
-                    <span class="thumb" style="height: 44px"><Cut picture={picture} rect={rectOf(frame)} size={40} /></span>
-                    <span style="display: flex; justify-content: space-between" class="mono small mut">{index}<button type="button" aria-label={`Take out frame ${index}`} style="border: 0; background: none; padding: 0; cursor: pointer; color: inherit" disabled={animation.frames.length === 1} onClick={() => setAnimation({ ...animation, frames: animation.frames.toSpliced(index, 1), ...(animation.events && { events: animation.events.filter((each) => each.frame !== index).map((each) => (each.frame > index ? { ...each, frame: each.frame - 1 } : each)) }) }, 'Remove frame')}>✕</button></span>
-                  </span>
-                ))}
-              </div>
-              <Events animation={animation} onChange={(events) => { const { events: _old, ...rest } = animation; setAnimation(events.length === 0 ? rest : { ...rest, events }, 'Change events'); }} />
-            </div>
-          </div>
+      <div class={`animate ${tall ? 'tall' : ''}`}>
+        {isSlicing.value ? (
+          <>
+            <SlicePicture tools={tools} />
+            <SlicePanel tools={tools} onDone={() => { isSlicing.value = false; }} />
+          </>
+        ) : (
+          <>
+            <ChoosePicture tools={tools} pictures={pictures} isSliced={isSliced} used={animation?.frames ?? []} onAdd={addFrames} whole={whole} newEntries={newEntries} />
+            {frames === null
+              ? <Empty title="No animations"><span>{isSliced ? 'Click a frame on the image, or drag over several, to make one of them.' : 'Slice the image into frames first, then put them together here.'}</span>{isSliced ? <Button kind="primary" onClick={(event) => openMenu(event.currentTarget, newEntries())}>+ Animation</Button> : <Button kind="primary" onClick={() => { isSlicing.value = true; }}>Slice it…</Button>}</Empty>
+              : <><div class="scroll frames-side"><Frames {...frames} /><Events animation={animation!} onChange={(events) => { const { events: _old, ...rest } = animation!; setAnimation(events.length === 0 ? rest : { ...rest, events }, 'Change events'); }} /></div><Preview key={name} {...frames} /></>}
+          </>
         )}
       </div>
     </div>
   );
 }
 
-const countOf = ({ width, height, spacing = 0, margin = 0 }: Grid, picture: { width: number; height: number }): number =>
-  Math.max(Math.floor((picture.width - 2 * margin + spacing) / (width + spacing)), 0) * Math.max(Math.floor((picture.height - 2 * margin + spacing) / (height + spacing)), 0);
+interface Offered { readonly picture: Picture; readonly rect: Rect }
 
-function Events({ animation, onChange }: { animation: Animation; onChange: (events: readonly Event[]) => void }) {
-  const { events = [], frames } = animation;
+const shareOf = (one: Rect, other: Rect): number => {
+  const [wide, high] = [Math.min(one.x + one.width, other.x + other.width) - Math.max(one.x, other.x), Math.min(one.y + one.height, other.y + other.height) - Math.max(one.y, other.y)];
+  const both = Math.max(wide, 0) * Math.max(high, 0);
+  return both / (one.width * one.height + other.width * other.height - both);
+};
+
+/** What animations can be made of: the parts, and the pictures of the grid that aren't empty or a part too. */
+function picturesOf({ grid, slices = {} }: SheetFile, pixels: Pixels): Offered[] {
+  const parts = Object.entries(slices).map(([picture, rect]): Offered => ({ picture, rect }));
+  if (grid === undefined) return parts;
+  const cells = cellsOf(grid, pixels).map((rect, picture): Offered => ({ picture, rect })).filter(({ rect }) => !isEmpty(pixels, rect) && !parts.some((part) => shareOf(part.rect, rect) > 0.5));
+  // Parts inside of the frames, as Aseprite has them, are mostly for something else.
+  return cells.length > 0 ? cells : parts;
+}
+
+/** The image, from which one takes frames. */
+function ChoosePicture({ tools, pictures, isSliced, used, onAdd, whole, newEntries }: { tools: OpenSheet; pictures: readonly Offered[]; isSliced: boolean; used: readonly Picture[]; onAdd: (list: readonly Picture[]) => void; whole: Rect; newEntries: () => readonly MenuEntry[] }) {
+  const { sheet, picture, rectOf } = tools;
+  const [area, setArea] = useState<Rect | null>(null);
+  const parts = Object.entries(sheet.slices ?? {}).map(([name, rect]): Offered => ({ picture: name, rect }));
+  // The smallest one comes first, which is a part inside of a frame.
+  const all = [...pictures, ...parts.filter((part) => !pictures.some((each) => each.picture === part.picture))].toSorted((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height);
+  const under = ({ x, y }: Point): Offered | undefined => all.find(({ rect }) => x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height);
+  const touched = (rect: Rect): Offered[] => rowsOf(pictures.filter((each) => shareOf(each.rect, rect) > 0)).flat();
   return (
-    <>
-      <div class="section" style="padding: 0; margin-top: 10px"><span class="grow">Events</span>
-        <Button small flat onClick={(event) => openMenu(event.currentTarget, [
-          { label: 'Play a sound…', run: () => chooseFile('Sound', ['sound'], (play) => onChange([...events, { frame: 0, play }])) },
-          { label: 'Call a method of the script', run: () => onChange([...events, { frame: 0, call: 'onStep' }]) }, { label: 'Tell listeners', run: () => onChange([...events, { frame: 0, event: 'step' }]) },
-        ])}>+ Event</Button></div>
-      {events.map((each, index) => {
-        const set = (next: Event): void => onChange(events.with(index, next));
-        return (
-          <div key={index} class="row" style="padding: 0">
-            <span class="mut">Frame</span><span style="width: 48px"><NumberField label="Frame of the event" step={1} min={0} max={frames.length - 1} value={each.frame} onChange={(value) => set({ ...each, frame: Math.round(value ?? 0) })} /></span>
-            {each.play !== undefined ? <FileField label="Sound" kinds={['sound']} value={each.play} onChange={(play) => { if (play !== undefined) set({ frame: each.frame, play }); }} />
-              : each.call !== undefined ? <><span class="mut">calls</span><TextField mono label="Method" value={each.call} onChange={(call) => set({ frame: each.frame, call })} /></>
-                : <><span class="mut">tells</span><TextField mono label="Event" value={each.event ?? ''} onChange={(event) => set({ frame: each.frame, event })} /></>}
-            <Button small flat title="Take it out" onClick={() => onChange(events.toSpliced(index, 1))}>✕</Button>
-          </div>
-        );
-      })}
-    </>
+    <SheetPicture
+      picture={picture} label="Frames of the image"
+      hint={isSliced ? 'Click a frame to add it. Drag over several to add them all.' : undefined}
+      cursor={(at) => (isSliced && under(at) !== undefined ? 'copy' : 'default')}
+      onDown={(from) => {
+        const start = under(from);
+        if (!isSliced) return null;
+        let now: Rect | null = null;
+        return {
+          move: (to) => { now = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) }; setArea(now); },
+          end: () => {
+            setArea(null);
+            if (now === null) onAdd(start === undefined ? [] : [start.picture]);
+            else onAdd(touched(now).map((each) => each.picture));
+          },
+        };
+      }}
+      onMenu={(at, event) => {
+        const one = under(at);
+        openMenu({ x: event.clientX, y: event.clientY }, [
+          ...(one === undefined ? [] : [{ label: 'Add this frame', run: () => onAdd([one.picture]) }, null]),
+          ...newEntries().map((entry) => entry && { ...entry, label: entry.label.replace(/^With/, 'New animation with') }),
+          null, { label: 'Change the slices…', run: () => { isSlicing.value = true; } },
+        ]);
+      }}
+    >
+      {(scale) => (
+        <>
+          {sheet.grid && <GridLines grid={sheet.grid} image={picture} isFaint />}
+          {parts.map(({ picture: name, rect }) => <rect key={name as string} {...plain(rect)} class="cut-part" />)}
+          {!isSliced && <rect {...whole} class="cut-part" />}
+          {used.map((frame, index) => { const rect = rectOf(frame); return rect && <rect key={index} {...plain(rect)} class="cut-used" />; })}
+          {(area === null ? [] : touched(area)).map(({ picture: each, rect }) => <rect key={`t${String(each)}`} {...plain(rect)} class="cut-touched" />)}
+          <NowRect used={used} rectOf={rectOf} />
+          {area && <rect {...area} class="cut-new" stroke-dasharray={`${4 / scale}`} />}
+        </>
+      )}
+    </SheetPicture>
   );
 }
 
-export function Cut({ picture, rect, size }: { picture: HTMLImageElement | null; rect: Frame | null; size: number }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const element = canvas.current;
-    if (element === null || picture === null || rect === null) return;
-    const scale = Math.min(size / rect.width, size / rect.height);
-    [element.width, element.height] = [Math.max(Math.round(rect.width * scale), 1), Math.max(Math.round(rect.height * scale), 1)];
-    const context = element.getContext('2d')!;
-    context.imageSmoothingEnabled = false;
-    context.drawImage(picture, rect.x, rect.y, rect.width, rect.height, 0, 0, element.width, element.height);
-  });
-  return rect === null ? <span title="This picture isn’t in the image">?</span> : <canvas ref={canvas} width={1} height={1} />;
-}
 
-function Preview({ animation, picture, rectOf }: { animation: Animation; picture: HTMLImageElement | null; rectOf: (frame: Picture) => Frame | null }) {
-  const [at, setAt] = useState(0);
-  const [isPlaying, setPlaying] = useState(true);
-  const { frames, fps = 10, durations, loop = true } = animation;
-  const index = at % Math.max(frames.length, 1);
-  const direction = useRef(1);
-  useEffect(() => {
-    if (!isPlaying) return;
-    const timer = setTimeout(() => {
-      if (loop === 'pingPong' && frames.length > 1) {
-        if (index + direction.current < 0 || index + direction.current >= frames.length) direction.current *= -1;
-        setAt(index + direction.current);
-      } else if (index + 1 >= frames.length && loop === false) setTimeout(() => setAt(0), 500);
-      else setAt((index + 1) % frames.length);
-    }, (durations?.[index] ?? 1 / fps) * 1000);
-    return () => clearTimeout(timer);
-  }, [at, isPlaying, animation]);
-  return (
-    <div style="width: 120px; flex: none; display: flex; flex-direction: column; gap: 6px">
-      <span class="thumb" style="height: 120px"><Cut picture={picture} rect={rectOf(frames[index] ?? 0)} size={112} /></span>
-      <div style="display: flex; gap: 6px; align-items: center"><Button small on={isPlaying} onClick={() => setPlaying(!isPlaying)}>{isPlaying ? 'Pause' : 'Play'}</Button><span class="mono mut">{index + 1}/{frames.length}</span></div>
-    </div>
-  );
-}
-
-function SheetPicture({ sheet, picture, rectOf, used, onPick, onSlice }: { sheet: Sheet; picture: HTMLImageElement | null; rectOf: (frame: Picture) => Frame | null; used: readonly Picture[]; onPick: (frame: Picture) => void; onSlice: (rect: Frame) => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [scale, setScale] = useState(2);
-  const [area, setArea] = useState<Frame | null>(null);
-  const from = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => { if (picture !== null) setScale(picture.width > 700 ? 1 : picture.width > 300 ? 2 : picture.width > 90 ? 3 : 5); }, [picture]);
-  const count = sheet.grid && picture ? Math.min(countOf(sheet.grid, picture), 5000) : 0;
-  useEffect(() => {
-    const element = canvas.current;
-    if (element === null || picture === null) return;
-    [element.width, element.height] = [picture.width * scale, picture.height * scale];
-    const context = element.getContext('2d')!;
-    context.imageSmoothingEnabled = false;
-    context.drawImage(picture, 0, 0, element.width, element.height);
-    const outline = (rect: Frame, color: string): void => { context.strokeStyle = color; context.strokeRect(rect.x * scale + 0.5, rect.y * scale + 0.5, rect.width * scale - 1, rect.height * scale - 1); };
-    for (let index = 0; index < count; index++) { const rect = rectOf(index); if (rect) outline(rect, 'rgb(255 255 255 / .22)'); }
-    context.font = '11px Inter, sans-serif';
-    for (const [name, rect] of Object.entries(sheet.slices ?? {})) { outline(rect, '#4cc9f0'); context.fillStyle = '#4cc9f0'; context.fillText(name, rect.x * scale + 3, rect.y * scale + 12); }
-    for (const frame of used) { const rect = rectOf(frame); if (rect) outline(rect, '#ffb224'); }
-    if (area) outline(area, '#5bd68a');
-  });
-  const at = (event: PointerEvent): { x: number; y: number } => { const { left, top } = canvas.current!.getBoundingClientRect(); return { x: Math.min(Math.max(Math.round((event.clientX - left) / scale), 0), picture!.width), y: Math.min(Math.max(Math.round((event.clientY - top) / scale), 0), picture!.height) }; };
-  return (
-    <div class="scroll" style="padding: 8px; background: var(--well); position: relative">
-      <div style="position: sticky; left: 0; top: 0; z-index: 2; display: flex; gap: 4px; width: 60px"><Button small onClick={() => setScale(Math.max(scale / 2, 0.25))}>−</Button><Button small onClick={() => setScale(Math.min(scale * 2, 16))}>+</Button></div>
-      <canvas ref={canvas} title="Click a picture to add it to the animation" style="margin-top: 6px; cursor: pointer; touch-action: none; background: repeating-conic-gradient(#1c1f26 0 25%, #252933 0 50%) 0 0 / 16px 16px"
-        onPointerDown={(event) => {
-          if (picture === null) return;
-          const start = at(event);
-          if (event.shiftKey) { from.current = start; event.currentTarget.setPointerCapture(event.pointerId); return; }
-          const inside = (rect: Frame | null): boolean => rect !== null && start.x >= rect.x && start.y >= rect.y && start.x < rect.x + rect.width && start.y < rect.y + rect.height;
-          const slice = Object.entries(sheet.slices ?? {}).find(([, rect]) => inside(rect))?.[0];
-          if (slice !== undefined) return onPick(slice);
-          for (let index = 0; index < count; index++) if (inside(rectOf(index))) return onPick(index);
-        }}
-        onPointerMove={(event) => { if (from.current === null) return; const now = at(event); setArea({ x: Math.min(from.current.x, now.x), y: Math.min(from.current.y, now.y), width: Math.abs(now.x - from.current.x), height: Math.abs(now.y - from.current.y) }); }}
-        onPointerUp={() => { if (from.current !== null && area !== null && area.width > 1 && area.height > 1) onSlice(area); from.current = null; setArea(null); }} />
-    </div>
-  );
+/** Where the frame is that the preview shows. */
+function NowRect({ used, rectOf }: { used: readonly Picture[]; rectOf: (picture: Picture) => Rect | null }) {
+  const rect = used.length === 0 ? null : rectOf(used[now.value % used.length]!);
+  return rect && <rect {...plain(rect)} class="cut-now" />;
 }

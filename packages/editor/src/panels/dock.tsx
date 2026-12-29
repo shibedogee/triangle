@@ -1,11 +1,11 @@
 /** The lower part of the scene and play sheets: files, console, animations, tiles and the profiler. */
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { evaluate, type LogLine, logs, state } from '../play/play.ts';
 import { chosen, Profiler } from '../play/screen.tsx';
 import { problems } from '../scripts/build.ts';
 import { goTo } from '../scripts/goto.ts';
-import { dockTab, view } from '../state.ts';
+import { DOCK_HEIGHT, dockTab, view } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { AnimationDock } from './animation.tsx';
 import { FileBrowser } from './files.tsx';
@@ -20,10 +20,15 @@ export function Dock({ tabs = TABS }: { tabs?: readonly string[] }) {
   if (view.bottom.value === 0) return null;
   const now = tabs.includes(dockTab.value) ? dockTab.value : tabs[0]!;
   const bad = logs.value.filter(({ level }) => level === 'error').length;
+  const open = (name: string): void => batch(() => {
+    dockTab.value = name;
+    // Animations need some room. Whoever has set a height keeps it.
+    if (name === 'Animation' && view.bottom.value === DOCK_HEIGHT) view.bottom.value = 330;
+  });
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" role="tablist" style="gap: 4px; padding: 0 8px">
-        {tabs.map((name) => <Button key={name} small flat role="tab" aria-selected={now === name} on={now === name} onClick={() => { dockTab.value = name; }}>{name}{name === 'Console' && bad > 0 && <span style="color: var(--bad)">● {bad}</span>}</Button>)}
+        {tabs.map((name) => <Button key={name} small flat role="tab" aria-selected={now === name} on={now === name} onClick={() => open(name)}>{name}{name === 'Console' && bad > 0 && <span style="color: var(--bad)">● {bad}</span>}</Button>)}
         <span class="grow" />
         <Button small flat title="Hide (Ctrl+J)" onClick={() => { view.bottom.value = 0; }}>✕</Button>
       </div>

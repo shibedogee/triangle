@@ -6,6 +6,7 @@ import { Rect, Vec2 } from '../math.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, Texture, TextureSource, View } from '../render/types.ts';
 import { type Affine, apply, IDENTITY } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
+import type { AnimatorDef } from './animator.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
@@ -16,6 +17,7 @@ import { parseColor, Place } from './files/check.ts';
 import { usesOf } from './files/files.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
 import type { NodeDef } from './files/scene-file.ts';
+import { findPicture } from './files/sheet-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
 import { collectLight, type Edge, LightingState } from './lighting.ts';
@@ -71,7 +73,7 @@ const BASE = 'https://project.invalid/';
 /** What only says where a node is and how it is drawn. A change of these makes no part anew. */
 const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'skew', 'layer', 'z', 'visible', 'opacity', 'drawsAsOne', 'enabled', 'runsWhenPaused', 'properties', 'script', 'children']);
 /** What only a game can do. */
-const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'animator', 'timeline', 'particles', 'trail']);
+const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'timeline', 'particles', 'trail']);
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -387,13 +389,23 @@ export class SceneView {
       const part = def[name];
       if (name === 'body' || NOT_SHOWN.has(name)) continue;
       try {
-        makePart(name, part, state, new Place(def.name), this.#context);
+        if (name === 'animator') this.#showStart(state, part as AnimatorDef);
+        else makePart(name, part, state, new Place(def.name), this.#context);
       } catch (error) {
-        setPart(state, name, null);
+        if (name !== 'animator') setPart(state, name, null);
         const file = [...this.#failed].find(([path]) => JSON.stringify(part).includes(JSON.stringify(path)));
         if (file !== undefined || !this.loading) problems.set(name, file?.[1] ?? messageOf(error));
       }
     }
+  }
+
+  /** Animations don't play here. A sprite shows the first frame of the one that the game starts with. */
+  #showStart({ sprite }: NodeState, { source, animations, autoplay }: AnimatorDef): void {
+    if (sprite === null || autoplay === undefined) return;
+    const sheet = source === undefined ? sprite.sheet : this.#assets.sheet(source);
+    const animation = animations?.[autoplay] ?? sheet?.animations?.[autoplay];
+    if (animation === undefined) throw new Error(`There is no animation "${autoplay}" to start with`);
+    sprite.frame = findPicture(animation.frames[0]!, sheet, sprite.texture.width);
   }
 
   /** What is wrong with nodes, by their id and the part. */
