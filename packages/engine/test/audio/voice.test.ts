@@ -1,0 +1,57 @@
+import type { Voice as ZvukVoice } from '@schmooky/zvuk';
+import { expect, test } from 'vitest';
+import { type Bus } from '../../src/audio/types.ts';
+import { PlayingVoice } from '../../src/audio/voice.ts';
+
+let now = 0;
+
+function createVoice(parts: { loop?: boolean; pitch?: number; startsAt?: number; from?: number }): PlayingVoice {
+  now = 0;
+  const source = {
+    isPaused: false,
+    isDone: false,
+    pause: () => void (source.isPaused = true),
+    resume: () => void (source.isPaused = false),
+    setPlaybackRate: () => {},
+  };
+  return new PlayingVoice({
+    ...{ clip: 'a.wav', bus: {} as Bus, duration: 10, loop: false, volume: 1, pitch: 1, from: 0, startsAt: 0 },
+    ...parts,
+    source: source as unknown as ZvukVoice,
+    reach: null,
+    heard: { gain: 1, pan: 0 },
+    fadedAt: 0,
+    now: () => now,
+  });
+}
+
+test('the time in the clip follows pauses, pitch, a late start and repeats', () => {
+  const voice = createVoice({ loop: true, startsAt: 2, from: 1 });
+  now = 1;
+  expect(voice.time).toBe(1);
+  now = 4;
+  expect(voice.time).toBe(3);
+  voice.pitch = 2;
+  now = 5;
+  expect(voice.time).toBe(5);
+  voice.paused = true;
+  now = 50;
+  expect(voice.time).toBe(5);
+  voice.paused = false;
+  now = 53;
+  expect(voice.time).toBe(1);
+  const once = createVoice({});
+  now = 11;
+  expect(once.time).toBe(10);
+});
+
+test('it knows when the next beat and bar come', () => {
+  const voice = createVoice({ loop: true, pitch: 2 });
+  now = 0.6;
+  // At 1.2 in the clip, with a beat every half second from 0.1 on, heard at double speed.
+  expect(voice.secondsUntil(0.1, 0.5)).toBeCloseTo(0.2);
+  expect(voice.secondsUntil(0.1, 2)).toBeCloseTo(0.45);
+  now = 4.9;
+  // The clip starts again before the next beat.
+  expect(voice.secondsUntil(0.1, 0.5)).toBeCloseTo(0.15);
+});

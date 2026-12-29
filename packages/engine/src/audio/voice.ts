@@ -1,6 +1,6 @@
 import type { Voice as ZvukVoice } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
-import type { SoundPlace, Voice } from './types.ts';
+import type { Bus, SoundPlace, Voice } from './types.ts';
 
 /** Seconds in which a sound follows its place. Without them, moving would crackle. */
 const GLIDE = 0.05;
@@ -32,7 +32,9 @@ export function hear({ at, minDistance, maxDistance }: Reach, ear: Readonly<Vec2
 
 export interface VoiceParts {
   readonly clip: string;
+  readonly bus: Bus;
   readonly duration: number;
+  readonly loop: boolean;
   /** Null for a sound that doesn't play. */
   readonly source: ZvukVoice | null;
   readonly volume: number;
@@ -40,14 +42,20 @@ export interface VoiceParts {
   /** Null for a sound that isn't in the world. */
   readonly reach: Reach | null;
   readonly heard: Heard;
-  /** Seconds, on the clock of `now`. Until then the volume is on its way. */
+  /** Seconds into the clip where it starts. */
+  readonly from: number;
+  /** When it starts, in seconds on the clock of `now`. */
+  readonly startsAt: number;
+  /** Until then the volume is on its way. */
   readonly fadedAt: number;
   readonly now: () => number;
 }
 
 export class PlayingVoice implements Voice {
   readonly clip: string;
+  readonly bus: Bus;
   readonly duration: number;
+  readonly #loop: boolean;
   readonly #source: ZvukVoice | null;
   readonly #reach: Reach | null;
   readonly #now: () => number;
@@ -56,10 +64,14 @@ export class PlayingVoice implements Voice {
   #heard: Heard;
   #fadedAt: number;
   #stopped = false;
+  /** Where in the clip it was, and when. From there on it has gone on with the same pitch. */
+  #mark: { readonly time: number; readonly at: number };
 
   constructor(parts: VoiceParts) {
     this.clip = parts.clip;
+    this.bus = parts.bus;
     this.duration = parts.duration;
+    this.#loop = parts.loop;
     this.#source = parts.source;
     this.#volume = parts.volume;
     this.#pitch = parts.pitch;
@@ -67,10 +79,23 @@ export class PlayingVoice implements Voice {
     this.#heard = parts.heard;
     this.#fadedAt = parts.fadedAt;
     this.#now = parts.now;
+    this.#mark = { time: parts.from, at: parts.startsAt };
   }
 
   get playing(): boolean {
     return this.#source !== null && !this.#stopped && !this.#source.isDone;
+  }
+
+  /** False while it waits for its start. */
+  get started(): boolean {
+    return this.#now() >= this.#mark.at;
+  }
+
+  get time(): number {
+    if (this.#source === null) return 0;
+    const { time, at } = this.#mark;
+    const passed = this.paused ? time : time + Math.max(this.#now() - at, 0) * this.#pitch;
+    return this.#loop && this.duration > 0 ? passed % this.duration : Math.min(passed, this.duration);
   }
 
   get paused(): boolean {
@@ -78,8 +103,11 @@ export class PlayingVoice implements Voice {
   }
 
   set paused(paused: boolean) {
+    if (paused === this.paused) return;
+    const time = this.time;
     if (paused) this.#source?.pause();
     else this.#source?.resume();
+    this.#mark = { time, at: this.#now() };
   }
 
   get volume(): number {
@@ -95,8 +123,9 @@ export class PlayingVoice implements Voice {
   }
 
   set pitch(pitch: number) {
-    this.#pitch = pitch;
-    this.#source?.setPlaybackRate(pitch);
+    this.#mark = { time: this.time, at: Math.max(this.#now(), this.#mark.at) };
+    this.#pitch = Math.max(pitch, 0.01);
+    this.#source?.setPlaybackRate(this.#pitch);
   }
 
   get pan(): number {
@@ -110,6 +139,18 @@ export class PlayingVoice implements Voice {
 
   get finished(): Promise<void> {
     return this.#source?.ended ?? Promise.resolve();
+  }
+
+  /**
+   * How many seconds to wait until the sound is `every` seconds of its clip further, counted from
+   * `first`. A sound that repeats begins to count again with its clip.
+   */
+  secondsUntil(first: number, every: number): number {
+    const { time } = this;
+    // A little later than now, or the beat that has just begun would count.
+    const next = first + Math.max(Math.floor((time - first) / every + 1e-3) + 1, 0) * every;
+    const wraps = this.#loop && next >= this.duration;
+    return ((wraps ? this.duration + first : next) - time) / this.#pitch;
   }
 
   fadeTo(volume: number, seconds: number): void {

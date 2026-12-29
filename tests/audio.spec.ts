@@ -74,7 +74,7 @@ async function openMixer(page: Page): Promise<string[]> {
     };
     window.audio = await createAudio({
       mixer: {
-        clips: { long: {}, short: { bus: 'Echo' }, broken: {}, none: {} },
+        clips: { long: { bpm: 120 }, short: { bus: 'Echo' }, broken: {}, none: {} },
         buses: {
           Music: { duck: { by: 'Echo', db: 12 } },
           SFX: {},
@@ -188,6 +188,124 @@ test('sounds in the world get quieter with distance and follow their node', asyn
   expect(heard.levels[0]).toBeGreaterThan(0.3);
   expect(heard.levels[1]).toBeLessThan(0.75 * heard.levels[0]!);
   expect(heard.levels[2]).toBeLessThan(0.001);
+});
+
+/** Has a running mixer whose music has stopped. */
+async function openQuietMixer(page: Page): Promise<string[]> {
+  const warnings = await openMixer(page);
+  await page.keyboard.press('KeyA');
+  await page.waitForFunction(() => window.audio.unlocked);
+  await page.evaluate(() => window.audio.stopAll());
+  warnings.length = 0;
+  return warnings;
+}
+
+test('effects can be added, changed and taken away while a sound plays', async ({ page }) => {
+  const warnings = await openQuietMixer(page);
+  const levels = await page.evaluate(async () => {
+    const { audio } = window;
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 300));
+    const bus = audio.bus('SFX');
+    void bus.level;
+    audio.play('long', { loop: true });
+    await wait();
+    const plain = bus.level;
+    const filter = bus.addEffect('highPass', { cutoff: 9000 });
+    await wait();
+    const thin = bus.level;
+    filter.cutoff = 20;
+    await wait();
+    const whole = bus.level;
+    const limiter = bus.addEffect('limiter', { ceiling: -20 });
+    await wait();
+    const limited = bus.level;
+    limiter.enabled = false;
+    await wait();
+    const open = bus.level;
+    bus.removeEffect(filter);
+    return { plain, thin, whole, limited, open, left: bus.effects.map(({ kind }) => kind) };
+  });
+  expect(levels.plain).toBeGreaterThan(0.3);
+  expect(levels.thin).toBeLessThan(0.02);
+  expect(levels.whole).toBeCloseTo(levels.plain, 1);
+  expect(levels.limited).toBeCloseTo(0.1, 2);
+  expect(levels.open).toBeCloseTo(levels.plain, 1);
+  expect(levels.left).toEqual(['limiter']);
+  expect(warnings).toEqual([]);
+});
+
+test('sounds start late, from a place in the clip, stand still and make room by priority', async ({ page }) => {
+  await openQuietMixer(page);
+  const seen = await page.evaluate(async () => {
+    const { audio } = window;
+    const wait = (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+    const late = audio.play('long', { delay: 0.3, from: 0.5 });
+    await wait(0.1);
+    const before = { time: late.time, playing: late.playing, level: audio.bus('SFX').level };
+    await wait(0.35);
+    const during = { time: late.time, level: audio.bus('SFX').level };
+    await late.finished;
+
+    const looped = audio.play('long', { loop: true });
+    const other = audio.play('long', { loop: true, bus: 'Music' });
+    audio.pauseAll('SFX');
+    const stood = looped.time;
+    await wait(0.1);
+    const paused = [looped.paused, other.paused, looped.time === stood];
+    audio.resumeAll();
+    await wait(0.1);
+    const resumed = [looped.paused, looped.time > stood];
+
+    const bus = audio.bus('SFX');
+    bus.maxVoices = 2;
+    const important = audio.play('long', { loop: true, priority: 1 });
+    const third = audio.play('long', { loop: true });
+    const least = audio.play('long', { loop: true, priority: -1 });
+    // One that has to go fades out for a few milliseconds.
+    await wait(0.05);
+    const full = [looped, important, third, least].map(({ playing }) => playing);
+    return { before, during, paused, resumed, full, busOfThird: third.bus === bus };
+  });
+  expect(seen.before).toEqual({ time: 0.5, playing: true, level: 0 });
+  expect(seen.during.time).toBeGreaterThan(0.55);
+  expect(seen.during.time).toBeLessThan(0.8);
+  expect(seen.during.level).toBeGreaterThan(0.3);
+  expect(seen.paused).toEqual([true, false, true]);
+  expect(seen.resumed).toEqual([false, true]);
+  expect(seen.full).toEqual([false, true, true, false]);
+  expect(seen.busOfThird).toBe(true);
+});
+
+test('music changes on the next beat of the old one', async ({ page }) => {
+  await openQuietMixer(page);
+  const seen = await page.evaluate(async () => {
+    const { audio } = window;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const old = audio.playMusic('long', { fade: 0 })!;
+    while (old.time < 0.1) await frame();
+    const next = audio.playMusic('short', { fade: 0, when: 'beat' })!;
+    const both = old.playing && next.playing && next.time === 0;
+    // The one that waits is replaced, and the old one goes on until the beat.
+    const last = audio.playMusic('long', { fade: 0, when: 'beat' })!;
+    const replaced = !next.playing && old.playing;
+    while (last.time === 0) {
+      audio.update({ x: 0, y: 0 });
+      await frame();
+    }
+    audio.update({ x: 0, y: 0 });
+    // With 120 beats per minute, one comes every half second.
+    return { both, replaced, oldAt: old.time - last.time, oldPlays: old.playing, lastPlays: last.playing };
+  });
+  expect(seen).toMatchObject({ both: true, replaced: true, oldPlays: false, lastPlays: true });
+  expect(seen.oldAt).toBeCloseTo(0.5, 2);
+});
+
+test('a browser without sound runs the game anyway', async ({ page }) => {
+  const warnings = warningsOf(page);
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'AudioContext'));
+  await page.goto('/games/first-playable/index.html');
+  await page.waitForFunction(() => 'game' in window && window.game.scene.find('Player')!.position.y > 18);
+  expect(warnings).toEqual([expect.stringContaining('The game plays without sound: ')]);
 });
 
 for (const renderer of ['webgpu', 'webgl2']) {

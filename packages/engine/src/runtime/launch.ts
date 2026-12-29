@@ -104,21 +104,21 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     const assets = new Assets(
       {
         ...{ fetch, decodeImage, loadScript, loadFont: platform.loadFont, createCanvas: platform.createCanvas },
-        // The mixer loads the sounds that the project lists by itself.
-        loadSound: async () => {},
+        // A sound that the project doesn't list is loaded with what uses it.
+        loadSound: async (path) => (await openingAudio).load(path),
       },
       renderer,
       { baseUrl, filter: project.rendering.textureFilter, files: project.files },
     );
     cleanup.push(() => assets.destroy());
 
+    const openingAudio = platform.createAudio({
+      mixer: project.audio,
+      loadFile: async (path) => (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
+    });
     const [worldResult, audioResult, filesResult] = await Promise.allSettled([
       createWorld(),
-      platform.createAudio({
-        mixer: project.audio,
-        loadFile: async (path) =>
-          (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
-      }),
+      openingAudio,
       Promise.all([
         assets.loadScene(project.startScene),
         ['font', 'bitmapFont'].includes(kindOf(project.text.font)) ? assets.load([project.text.font]) : undefined,

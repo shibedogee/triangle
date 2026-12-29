@@ -557,6 +557,11 @@ export class Node2D {
     return this.#part('pointer');
   }
 
+  /** The sound at the node. */
+  get audio(): Parts['audio'] {
+    return this.#part('audio');
+  }
+
   /** The node's camera. */
   get camera(): Parts['camera'] {
     return this.#part('camera');

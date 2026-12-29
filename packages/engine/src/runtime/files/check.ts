@@ -134,10 +134,11 @@ function numberCheck(problem: string, test: (value: number) => boolean): Check {
 export const number = numberCheck('must be a number', () => true);
 export const positive = numberCheck('must be a positive number', (value) => value > 0);
 export const notNegative = numberCheck('must be 0 or more', (value) => value >= 0);
-export const fraction = numberCheck(
-  'must be a number from 0 to 1',
-  (value) => value >= 0 && value <= 1,
-);
+export const fraction = between(0, 1);
+
+export function between(min: number, max: number): Check {
+  return numberCheck(`must be a number from ${min} to ${max}`, (value) => value >= min && value <= max);
+}
 
 export function integer(min: number, max: number): Check {
   return numberCheck(

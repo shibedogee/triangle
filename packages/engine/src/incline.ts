@@ -1,5 +1,5 @@
 /** What the engine gives to game scripts, which import it as `incline`. */
-export type { Bus, MusicOptions, PlayOptions, Voice } from './audio/types.ts';
+export type { AudioEffect, AudioEffectKind, Bus, MusicOptions, Voice } from './audio/types.ts';
 export { Color } from './color.ts';
 export { type Ease, type EaseName, Easing } from './easing.ts';
 export { Calc, type Point, type Ramp, Rect, Vec2 } from './math.ts';
@@ -27,7 +27,8 @@ export type { BlendMode, Frame, GraphicsFeature, PixelSource, ShaderValue, Textu
 export type { Agent, AgentDef } from './runtime/agent.ts';
 export type { Animator, AnimatorDef, PlayAnimationOptions } from './runtime/animator.ts';
 export { AssetFiles as Assets } from './runtime/asset-files.ts';
-export { Audio } from './runtime/audio.ts';
+export { Audio, type PlayOptions } from './runtime/audio.ts';
+export { AudioEmitter, type AudioEmitterDef } from './runtime/audio-emitter.ts';
 export type { Camera, CameraDef, ShakeOptions } from './runtime/camera.ts';
 export { Debug, type DebugStyle, type GameStats } from './runtime/debug.ts';
 export { Device, Display } from './runtime/display.ts';

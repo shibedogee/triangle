@@ -1,10 +1,17 @@
 import type { FxInsert } from '@schmooky/zvuk';
-import type { EffectsOptions } from './effects.worklet.ts';
+import type { EffectsOptions, EffectState } from './effects.worklet.ts';
 import workletUrl from './effects.worklet.ts?worker&url';
 
-/** Call once per context, before the first `EffectsInsert`. */
+const loading = new WeakMap<BaseAudioContext, Promise<void>>();
+
+/** Has to be done before the first `EffectsInsert` of a context. */
 export function loadEffects(context: BaseAudioContext): Promise<void> {
-  return context.audioWorklet.addModule(workletUrl);
+  let done = loading.get(context);
+  if (done === undefined) {
+    done = context.audioWorklet.addModule(workletUrl);
+    loading.set(context, done);
+  }
+  return done;
 }
 
 /** Triangle's effects and ducking, as a part that zvuk puts into a bus. */
@@ -27,6 +34,10 @@ export class EffectsInsert implements FxInsert {
     this.#key = key;
     this.input.connect(this.#node).connect(this.output);
     key?.connect(this.#node, 0, 1);
+  }
+
+  setEffects(effects: readonly EffectState[]): void {
+    this.#node.port.postMessage(effects);
   }
 
   get bypassed(): boolean {

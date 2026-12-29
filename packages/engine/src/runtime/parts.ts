@@ -3,6 +3,7 @@ import type { Rect } from '../math.ts';
 import type { Body, BodyDef } from '../physics/types.ts';
 import { Agent, type AgentDef, checkAgent, makeAgent } from './agent.ts';
 import type { Affine } from './affine.ts';
+import { AudioEmitter, type AudioEmitterDef, checkEmitter, makeEmitter } from './audio-emitter.ts';
 import { Animator, type AnimatorDef, checkAnimator, makeAnimator, soundsOf } from './animator.ts';
 import type { Assets } from './assets.ts';
 import { Camera, type CameraDef, checkCamera, makeCamera } from './camera.ts';
@@ -42,6 +43,7 @@ export interface Parts {
   body: Body<Node2D>;
   mover: Mover;
   camera: Camera;
+  audio: AudioEmitter;
   particles: Particles;
   trail: Trail;
   tilemap: Tilemap;
@@ -62,6 +64,7 @@ export interface PartDefs {
   body: BodyDef;
   mover: MoverDef;
   camera: CameraDef;
+  audio: AudioEmitterDef;
   particles: ParticlesDef;
   trail: TrailDef;
   tilemap: TilemapDef;
@@ -146,6 +149,7 @@ const createKinds = (): Kinds => ({
   agent: { check: checkAgent, make: makeAgent },
   mover: { check: checkMover, make: makeMover },
   camera: { check: checkCamera, make: makeCamera },
+  audio: { check: checkEmitter, files: ({ clip }) => [[clip, 'clip']], make: makeEmitter },
   light: { check: checkLight, make: makeLight },
   occluder: { check: checkOccluder, make: makeOccluder },
   pointer: { check: checkPointerArea, make: makePointerArea },
@@ -175,6 +179,7 @@ const NAMES = [
   'agent',
   'mover',
   'camera',
+  'audio',
   'light',
   'occluder',
   'pointer',

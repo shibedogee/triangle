@@ -1,0 +1,150 @@
+import { EFFECT_SETTINGS, readSettings } from './effects.ts';
+import type { EffectState } from './effects.worklet.ts';
+import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef } from './types.ts';
+
+/** What a bus does with the sound. */
+export interface Channel {
+  volume: number;
+  muted: boolean;
+  maxVoices: number;
+  fadeTo(volume: number, seconds: number): void;
+  /** The highest sample of the last 20 ms. The first call only starts it, and gives 0. */
+  meter(): number;
+  /** Called after an effect was added, changed or taken away. Null if it can have none. */
+  readonly setEffects: ((effects: readonly EffectState[]) => void) | null;
+}
+
+let lastId = 0;
+
+/** An effect as scripts have it. Setting something tells `changed`. */
+class BusEffect {
+  readonly id = ++lastId;
+  readonly kind: AudioEffectKind;
+  readonly #settings: Record<string, number>;
+  readonly #changed: () => void;
+  #enabled: boolean;
+
+  constructor(def: EffectDef, changed: () => void) {
+    this.kind = def.kind;
+    this.#settings = readSettings(def.kind, def);
+    this.#enabled = def.enabled ?? true;
+    this.#changed = changed;
+    for (const [name, [, min, max]] of Object.entries(EFFECT_SETTINGS[def.kind])) {
+      Object.defineProperty(this, name, {
+        enumerable: true,
+        get: () => this.#settings[name],
+        set: (value: number) => {
+          if (!Number.isFinite(value)) throw new TypeError(`The ${name} of an effect must be a number, not ${value}`);
+          this.#settings[name] = Math.min(Math.max(value, min), max);
+          changed();
+        },
+      });
+    }
+  }
+
+  get enabled(): boolean {
+    return this.#enabled;
+  }
+
+  set enabled(enabled: boolean) {
+    this.#enabled = enabled;
+    this.#changed();
+  }
+
+  get state(): EffectState {
+    return { id: this.id, kind: this.kind, enabled: this.#enabled, settings: { ...this.#settings } };
+  }
+}
+
+export class MixerBus implements Bus {
+  readonly name: string;
+  readonly #channel: Channel;
+  #effects: readonly BusEffect[];
+  #isTelling = false;
+
+  constructor(name: string, channel: Channel, effects: readonly EffectDef[] = []) {
+    this.name = name;
+    this.#channel = channel;
+    this.#effects = effects.map((def) => new BusEffect(def, this.#changed));
+  }
+
+  get volume(): number {
+    return this.#channel.volume;
+  }
+
+  set volume(volume: number) {
+    this.#channel.volume = volume;
+  }
+
+  get muted(): boolean {
+    return this.#channel.muted;
+  }
+
+  set muted(muted: boolean) {
+    this.#channel.muted = muted;
+  }
+
+  get level(): number {
+    return Math.min(this.#channel.meter(), 1);
+  }
+
+  get maxVoices(): number {
+    return this.#channel.maxVoices;
+  }
+
+  set maxVoices(count: number) {
+    if (!(count >= 1)) throw new RangeError(`A bus needs room for at least 1 sound, not ${count}`);
+    this.#channel.maxVoices = Math.floor(count);
+  }
+
+  fadeTo(volume: number, seconds: number): void {
+    this.#channel.fadeTo(volume, seconds);
+  }
+
+  get effects(): readonly AudioEffect[] {
+    return this.#effects as unknown as readonly AudioEffect[];
+  }
+
+  get effectStates(): readonly EffectState[] {
+    return this.#effects.map(({ state }) => state);
+  }
+
+  addEffect<K extends AudioEffectKind>(
+    kind: K,
+    settings: Partial<Omit<AudioEffectOf<K>, 'kind'>> = {},
+  ): AudioEffectOf<K> {
+    if (!Object.hasOwn(EFFECT_SETTINGS, kind)) {
+      throw new Error(`There is no effect "${kind}". The kinds are: ${Object.keys(EFFECT_SETTINGS).join(', ')}`);
+    }
+    if (this.#channel.setEffects === null) {
+      throw new Error(`${this.name} can't have effects beside its limiter. Add them to the buses`);
+    }
+    const effect = new BusEffect({ ...settings, kind } as EffectDef, this.#changed);
+    this.#effects = [...this.#effects, effect];
+    this.#changed();
+    return effect as unknown as AudioEffectOf<K>;
+  }
+
+  removeEffect(effect: AudioEffect): void {
+    this.#effects = this.#effects.filter((each) => (each as unknown) !== effect);
+    this.#changed();
+  }
+
+  /** Several changes in a row are told as one. */
+  readonly #changed = (): void => {
+    if (this.#isTelling) return;
+    this.#isTelling = true;
+    queueMicrotask(() => {
+      this.#isTelling = false;
+      this.#channel.setEffects?.(this.effectStates);
+    });
+  };
+}
+
+export function findBus(buses: ReadonlyMap<string, Bus>, name: string): Bus {
+  const bus = buses.get(name);
+  if (bus === undefined) {
+    throw new Error(`There is no bus "${name}". The mixer has: ${[...buses.keys()].join(', ')}`);
+  }
+  return bus;
+}

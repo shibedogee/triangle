@@ -1,4 +1,4 @@
-import { Audio, Node2D } from 'incline';
+import { Audio, AudioEmitter, Node2D } from 'incline';
 import { expect, test } from 'vitest';
 import type { AudioOptions } from '../../src/audio/types.ts';
 import { readProject } from '../../src/runtime/files/project-file.ts';
@@ -50,6 +50,71 @@ test('scripts reach the sound of their game, which follows the game', async () =
   expect(() => Audio.playing).toThrow('Audio can only be used while a game runs');
 });
 
+test('a node plays its sound where it is, until it is gone', async () => {
+  const audio = new FakeAudio();
+  const { game } = await startTestGame({
+    nodes: [
+      { name: 'Fire', position: [5, 0], audio: { clip: 'fire.wav', loop: true, autoplay: true, volume: 0.5, maxDistance: 9 } },
+      { name: 'Radio', audio: { clip: 'song.mp3', spatial: false, bus: 'Music' } },
+    ],
+    files: { 'sounds/fire.wav': '', 'song.mp3': '' },
+    project: { files: ['sounds/fire.wav', 'song.mp3'] },
+    platform: { createAudio: async () => audio },
+  });
+  const [fire, radio] = ['Fire', 'Radio'].map((name) => game.scene.find(name)!) as [Node2D, Node2D];
+  expect(audio.log).toEqual(expect.arrayContaining(['load sounds/fire.wav', 'load song.mp3']));
+  expect(audio.voices).toHaveLength(1);
+  const [burning] = audio.voices as [(typeof audio.voices)[0]];
+  expect(burning.clip).toBe('sounds/fire.wav');
+  expect(burning.options).toEqual({ at: fire, loop: true, maxDistance: 9, pitch: 1, volume: 0.5 });
+
+  fire.audio.volume = 0.2;
+  fire.audio.pitch = 2;
+  expect([burning.volume, burning.pitch]).toEqual([0.2, 2]);
+  fire.audio.play();
+  expect([burning.playing, fire.audio.playing]).toEqual([false, true]);
+  fire.destroy();
+  game.advance(1 / 60);
+  expect(audio.voices.filter(({ playing }) => playing)).toEqual([]);
+
+  expect(radio.audio).toBeInstanceOf(AudioEmitter);
+  radio.audio.play();
+  expect(audio.voices.at(-1)!.options).toEqual({ bus: 'Music', loop: false, pitch: 1, volume: 1 });
+  radio.removeComponent('audio');
+  expect(audio.voices.at(-1)!.playing).toBe(false);
+  game.destroy();
+});
+
+test('scripts name a sound by its file and a place as a point, a list or a node', async () => {
+  const audio = new FakeAudio();
+  const { game } = await startTestGame({
+    nodes: [{ name: 'Bird' }],
+    project: { files: ['sounds/tweet.wav'] },
+    platform: { createAudio: async () => audio },
+  });
+  const bird = game.scene.find('Bird')!;
+  for (const at of [bird, [1, 2] as const, { x: 3, y: 4 }]) Audio.play('tweet.wav', { at });
+  Audio.listener = bird;
+  expect(Audio.listener).toBe(bird);
+  Audio.pauseAll('SFX');
+  Audio.resumeAll();
+  expect(audio.voices.map(({ clip, options }) => [clip, options.at])).toEqual([
+    ['sounds/tweet.wav', bird],
+    ['sounds/tweet.wav', { x: 1, y: 2 }],
+    ['sounds/tweet.wav', { x: 3, y: 4 }],
+  ]);
+  expect(audio.listener).toBe(bird);
+  expect(audio.log.slice(-2)).toEqual(['pause SFX', 'resume all']);
+  game.destroy();
+});
+
+test('an emitter that can never be heard is a mistake', async () => {
+  const nodes = [{ name: 'Fire', audio: { clip: 'a.wav', minDistance: 5, maxDistance: 1 } }];
+  await expect(startTestGame({ nodes, files: { 'a.wav': '' } })).rejects.toThrow(
+    'nodes[0].audio.maxDistance is 1, which is less than minDistance, 5',
+  );
+});
+
 test('the mixer always has the buses Music and SFX', () => {
   const { buses } = readProject(projectFile({ audio: { buses: { Voices: { volume: 0.5 } } } })).audio;
   expect(buses).toEqual({ Music: {}, SFX: {}, Voices: { volume: 0.5 } });
@@ -59,7 +124,10 @@ test.each([
   [{ clips: { 'a.wav': { bus: 'Sfx' } } }, 'audio.clips.a.wav.bus is "Sfx", but the buses are: Music, SFX'],
   [{ buses: { SFX: { duck: { by: 'None' } } } }, 'audio.buses.SFX.duck.by is "None", but'],
   [{ buses: { SFX: { duck: { by: 'Music' } }, Music: { duck: { by: 'SFX' } } } }, 'leads back to'],
+  [{ buses: { SFX: { effects: [{ kind: 'delay', time: 3 }] } } }, 'effects[0].time must be a number from 0.001 to 2'],
+  [{ buses: { SFX: { effects: [{ kind: 'lowPass', size: 1 }] } } }, 'has an unknown key "size"'],
+  [{ clips: { 'a.wav': { bpm: 0 } } }, 'audio.clips.a.wav.bpm must be a positive number'],
   [{ buses: { SFX: { volume: 2 } } }, 'audio.buses.SFX.volume must be a number from 0 to 1'],
 ])('mistakes in the mixer are found: %o', (audio, message) => {
-  expect(() => readProject(projectFile({ audio }))).toThrow(message);
+  expect(() => readProject(projectFile({ audio: audio as object }))).toThrow(message);
 });

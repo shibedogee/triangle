@@ -21,8 +21,14 @@ export interface PlayOptions {
   readonly loop?: boolean;
   /** Seconds to go from silence to `volume`. Default 0. */
   readonly fadeIn?: number;
+  /** Seconds to wait first. Default 0. */
+  readonly delay?: number;
+  /** Seconds into the clip to start from. Default 0. */
+  readonly from?: number;
   /** Changes volume and pitch by up to this much at random, so that steps don't sound the same. */
   readonly vary?: { readonly volume?: number; readonly pitch?: number };
+  /** When a bus is full, higher ones push out lower ones, and the oldest of equal ones. Default 0. */
+  readonly priority?: number;
   /** Plays it at a place in the world, or at a node and follows it. Far away it is quieter. */
   readonly at?: SoundPlace | Readonly<Vec2>;
   /** Up to this many meters away it has its full volume. Default 2. */
@@ -35,8 +41,12 @@ export interface PlayOptions {
 export interface Voice {
   /** The path of the clip that it plays. */
   readonly clip: string;
+  /** The bus that it plays on. */
+  readonly bus: Bus;
   /** False when it has ended, was stopped, or never got to play. */
   readonly playing: boolean;
+  /** Seconds since the start of the clip. */
+  readonly time: number;
   /** Length of the clip in seconds. */
   readonly duration: number;
   /** While true, it stands still. */
@@ -55,6 +65,33 @@ export interface Voice {
   readonly finished: Promise<void>;
 }
 
+/** An effect on a bus. Its settings can be changed at any time. */
+export type AudioEffect = {
+  /** False lets the sound pass unchanged. */
+  enabled: boolean;
+} & (
+  | /** Takes away what is above `cutoff`, in hertz. Sounds muffled. */ { readonly kind: 'lowPass'; cutoff: number }
+  | /** Takes away what is below `cutoff`, in hertz. Sounds thin. */ { readonly kind: 'highPass'; cutoff: number }
+  | /** A room. `size` and `mix` are 0 to 1. */ { readonly kind: 'reverb'; size: number; mix: number }
+  | /** An echo after `time` seconds, at most 2. `feedback` and `mix` are 0 to 1. */ {
+      readonly kind: 'delay';
+      time: number;
+      feedback: number;
+      mix: number;
+    }
+  | /** Makes loud sounds quieter from `threshold` decibels on. */ {
+      readonly kind: 'compressor';
+      threshold: number;
+      ratio: number;
+    }
+  | /** Doesn't let anything be louder than `ceiling` decibels. */ { readonly kind: 'limiter'; ceiling: number }
+);
+
+export type AudioEffectKind = AudioEffect['kind'];
+
+/** The effect of one kind. */
+export type AudioEffectOf<K extends AudioEffectKind> = Extract<AudioEffect, { kind: K }>;
+
 /** A channel of the mixer. All buses lead to the master. */
 export interface Bus {
   readonly name: string;
@@ -66,6 +103,17 @@ export interface Bus {
   fadeTo(volume: number, seconds: number): void;
   /** How loud it is now, 0 to 1. For meters and mouths that move. */
   readonly level: number;
+  /** The most sounds at a time. */
+  maxVoices: number;
+  /** The effects from the mixer and from scripts. The first runs first. */
+  readonly effects: readonly AudioEffect[];
+  /** Adds an effect at the end. Settings that are left out get usual values. */
+  addEffect<K extends AudioEffectKind>(
+    kind: K,
+    settings?: Partial<Omit<AudioEffectOf<K>, 'kind'>>,
+  ): AudioEffectOf<K>;
+  /** Takes an effect away. */
+  removeEffect(effect: AudioEffect): void;
 }
 
 /** How to change the music. */
@@ -76,6 +124,11 @@ export interface MusicOptions {
   readonly volume?: number;
   /** Default true. */
   readonly loop?: boolean;
+  /**
+   * When to change: at once, or on the next beat or bar of the old music, whose `bpm` has to be in
+   * the project. Default `now`.
+   */
+  readonly when?: 'now' | 'beat' | 'bar';
 }
 
 /**
@@ -92,6 +145,10 @@ export interface AudioPlayer {
   playOneShot(clip: string, volume?: number): void;
   /** Plays music on the bus "Music", in place of what plays there. Null fades it out. */
   playMusic(clip: string | null, options?: MusicOptions): Voice | null;
+  /** Pauses all sounds, or those on one bus. Sounds that start later play. */
+  pauseAll(bus?: string): void;
+  /** Goes on with what `pauseAll` has paused. */
+  resumeAll(bus?: string): void;
   /** Stops all sounds, or those on one bus. */
   stopAll(bus?: string): void;
   /** What is playing now. */
@@ -100,6 +157,8 @@ export interface AudioPlayer {
   bus(name: string): Bus;
   /** Everything goes through this one. */
   readonly master: Bus;
+  /** Whose place counts for sounds in the world. Null is the camera. */
+  listener: SoundPlace | null;
   /** Whether the browser allows sound yet. */
   readonly unlocked: boolean;
   /** Called when the browser allows sound, or at once if it does already. */
@@ -108,8 +167,10 @@ export interface AudioPlayer {
 
 /** The sound of one game. */
 export interface AudioSystem extends AudioPlayer {
-  /** Call once per frame. `ear` is the place from which the world is heard. */
-  update(ear: Readonly<Vec2>): void;
+  /** Loads a sound that wasn't there from the start. One that can't be loaded is reported as a warning. */
+  load(path: string): Promise<void>;
+  /** Call once per frame. `camera` is where the world is heard from, unless there is a listener. */
+  update(camera: Readonly<Vec2>): void;
   /** Holds everything where it is until `resume`. */
   pause(): void;
   resume(): void;
@@ -117,16 +178,9 @@ export interface AudioSystem extends AudioPlayer {
 }
 
 /** An effect on a bus, as the project file has it. */
-export type EffectDef =
-  /** A room. Both are 0 to 1. Default 0.5 and 0.3. */
-  | { readonly kind: 'reverb'; readonly size?: number; readonly mix?: number }
-  /** An echo after `time` seconds, at most 2. Default 0.25, 0.35 and 0.3. */
-  | {
-      readonly kind: 'delay';
-      readonly time?: number;
-      readonly feedback?: number;
-      readonly mix?: number;
-    };
+export type EffectDef = {
+  readonly [K in AudioEffectKind]: { readonly kind: K } & Partial<Readonly<Omit<AudioEffectOf<K>, 'kind'>>>;
+}[AudioEffectKind];
 
 /** Turns a bus down while another one makes sound. */
 export interface DuckDef {
@@ -143,7 +197,7 @@ export interface DuckDef {
 export interface BusDef {
   /** 0 to 1. Default 1. */
   readonly volume?: number;
-  /** The most sounds at a time. One more ends the oldest. Default 16. */
+  /** The most sounds at a time. One more ends the least important, or else the oldest. Default 16. */
   readonly maxVoices?: number;
   /** The first runs first. */
   readonly effects?: readonly EffectDef[];
@@ -153,6 +207,12 @@ export interface BusDef {
 export interface ClipDef {
   /** The bus that it plays on. Default "SFX". */
   readonly bus?: string;
+  /** For music: beats per minute, so that it can be changed on a beat. */
+  readonly bpm?: number;
+  /** Default 4. */
+  readonly beatsPerBar?: number;
+  /** Seconds until the first beat of the first bar. Default 0. */
+  readonly firstBeat?: number;
 }
 
 export interface MixerDef {

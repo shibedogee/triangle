@@ -8,8 +8,8 @@ enough to go on at any time. There is no editor yet, only its design.
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
-| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses, reverb, echo, ducking, music, sounds at a place in the world. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. |
+| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
 | `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
 | `packages/incline` | `src` exports what works today. `types` defines the whole API. Its README has the list. |
@@ -39,20 +39,11 @@ The code was never reviewed as a whole.
 
 ## Still to build
 
-In this order: the differences in sound below, scripts in JavaScript and CoffeeScript, web export,
-and a check that the engine and `packages/incline/types` agree. After that comes the visual editor.
+In this order: scripts in JavaScript and CoffeeScript, web export, and a check that the engine and `packages/incline/types` agree. After that comes the visual editor.
 
 - `Sprite.normalMap` and `Light.height` are kept, but lights don't use them yet. Light works out how
   far it gets on the CPU and draws that as a mesh, so normal maps need a second picture of the
   normals and a shader for lights.
-
-- `Audio` has no `pauseAll`, `resumeAll` and `listener` (the camera hears). `play` has no `delay`,
-  `from` and `priority`. A voice has no `bus` and `time`. Music can't change on the beat. A bus has
-  no `maxVoices`, `effects`, `addEffect` and `removeEffect`: these are set in the project file. The
-  `AudioEmitter` part of a node doesn't exist.
-- More audio effects: low pass, high pass, compressor and limiter are written and tested in
-  `/mnt/project-files/audio/js-mixer/src/mixer.js`, and only need to move into `audio/effects.ts`.
-  A browser with Web Audio turned off can't start a game at all, which should only cost it the sound.
 
 ## Found elsewhere
 

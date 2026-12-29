@@ -1,8 +1,9 @@
+import { Audio } from './audio.ts';
 import { object, optional, Place, record, text } from './files/check.ts';
 import { type AnimationDef, type AnimationEvent, checkAnimation, findPicture, type SheetFile } from './files/sheet-file.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks } from './parts.ts';
-import { callScript, current } from './running.ts';
+import { callScript } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 
 export interface AnimatorDef {
@@ -202,7 +203,7 @@ export class Animator implements PartHooks {
 
   #happen({ play, call, event }: AnimationEvent, animation: string): void {
     const owner = this.#owner;
-    if (play !== undefined) callScript(owner, 'an animation event', () => current('Animator').audio.play(play));
+    if (play !== undefined) callScript(owner, 'an animation event', () => Audio.play(play));
     if (call !== undefined) {
       callScript(owner, 'an animation event', () => {
         const method = (owner.node as unknown as Record<string, unknown>)[call];

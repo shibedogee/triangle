@@ -1,4 +1,5 @@
-import type { AudioSystem, Bus, Voice } from '../../src/audio/types.ts';
+import { MixerBus } from '../../src/audio/bus.ts';
+import type { AudioSystem, Bus, PlayOptions, SoundPlace, Voice } from '../../src/audio/types.ts';
 import type { PhysicsWorldOptions } from '../../src/physics/types.ts';
 import type {
   CameraView,
@@ -274,35 +275,63 @@ export class FakeCanvas extends EventTarget {
   }
 }
 
+/** A sound as the game asked for it. */
+export interface FakeVoice extends Voice {
+  readonly options: PlayOptions;
+  playing: boolean;
+}
+
 /** Writes down what it is told, in words. */
 export class FakeAudio implements AudioSystem {
   readonly log: string[] = [];
   readonly playing: readonly Voice[] = [];
   readonly unlocked = true;
+  listener: SoundPlace | null = null;
   ear = { x: NaN, y: NaN };
+  readonly voices: FakeVoice[] = [];
+  readonly #buses = new Map<string, Bus>();
 
   get master(): Bus {
     return this.bus('Master');
   }
 
   bus(name: string): Bus {
-    return { name, volume: 1, muted: false, level: 0, fadeTo: () => {} };
+    let bus = this.#buses.get(name);
+    if (bus === undefined) {
+      const channel = { volume: 1, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => 0, setEffects: () => {} };
+      bus = new MixerBus(name, channel);
+      this.#buses.set(name, bus);
+    }
+    return bus;
   }
 
-  play(clip: string): Voice {
+  play(clip: string, options: PlayOptions = {}): Voice {
     this.log.push(`play ${clip}`);
-    return {
-      clip,
-      playing: true,
-      duration: 1,
-      paused: false,
-      volume: 1,
-      pitch: 1,
-      pan: 0,
+    const voice: FakeVoice = {
+      ...{ clip, options },
+      bus: this.bus(options.bus ?? 'SFX'),
+      ...{ playing: true, paused: false, time: 0, duration: 1 },
+      ...{ volume: options.volume ?? 1, pitch: options.pitch ?? 1, pan: 0 },
       finished: Promise.resolve(),
       fadeTo: () => {},
-      stop: () => {},
+      stop: () => {
+        voice.playing = false;
+      },
     };
+    this.voices.push(voice);
+    return voice;
+  }
+
+  async load(path: string): Promise<void> {
+    this.log.push(`load ${path}`);
+  }
+
+  pauseAll(bus = 'all'): void {
+    this.log.push(`pause ${bus}`);
+  }
+
+  resumeAll(bus = 'all'): void {
+    this.log.push(`resume ${bus}`);
   }
 
   playOneShot(clip: string): void {

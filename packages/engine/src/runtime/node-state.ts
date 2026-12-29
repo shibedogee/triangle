@@ -74,6 +74,7 @@ export class NodeState implements Placement, PartFields {
   animator: Parts['animator'] | null = null;
   mover: Parts['mover'] | null = null;
   camera: Parts['camera'] | null = null;
+  audio: Parts['audio'] | null = null;
   particles: Parts['particles'] | null = null;
   trail: Parts['trail'] | null = null;
   tilemap: Parts['tilemap'] | null = null;

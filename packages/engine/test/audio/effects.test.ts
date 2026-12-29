@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { createEffect, Ducker, type Effect } from '../../src/audio/effects.ts';
+import { createEffect, Ducker, type Effect, readSettings } from '../../src/audio/effects.ts';
 
 const RATE = 48000;
 const BLOCK = 128;
@@ -44,6 +44,60 @@ test.each(['delay', 'reverb'] as const)('a broken sample does not silence a %s',
   const out = click(effect, 0.5);
   expect(out.every(Number.isFinite)).toBe(true);
   expect(loudest(out, 0.01, 0.5)).toBeGreaterThan(0);
+});
+
+/** How loud a steady tone of full volume is after an effect, once that has settled. */
+function toneThrough(effect: Effect, hertz: number, volume = 1): number {
+  let most = 0;
+  for (let block = 0; block < RATE / BLOCK; block++) {
+    const left = Float32Array.from(
+      { length: BLOCK },
+      (_, i) => volume * Math.sin((2 * Math.PI * hertz * (block * BLOCK + i)) / RATE),
+    );
+    effect.process(left, left.slice());
+    if (block > (0.8 * RATE) / BLOCK) most = Math.max(most, loudest(left, 0, 1));
+  }
+  return most;
+}
+
+test('filters take away what is above or below their cutoff', () => {
+  const low = () => createEffect({ kind: 'lowPass', cutoff: 1000 }, RATE);
+  const high = () => createEffect({ kind: 'highPass', cutoff: 1000 }, RATE);
+  expect(toneThrough(low(), 100)).toBeCloseTo(1, 1);
+  expect(toneThrough(low(), 1000)).toBeCloseTo(Math.SQRT1_2, 1);
+  expect(toneThrough(low(), 7000)).toBeLessThan(0.02);
+  expect(toneThrough(high(), 7000)).toBeCloseTo(1, 1);
+  expect(toneThrough(high(), 100)).toBeLessThan(0.02);
+});
+
+test('a compressor makes only loud sounds quieter', () => {
+  const effect = () => createEffect({ kind: 'compressor', threshold: -20, ratio: 4 }, RATE);
+  expect(toneThrough(effect(), 440, 0.05)).toBeCloseTo(0.05, 3);
+  // 20 dB over the threshold become 5 dB.
+  expect(toneThrough(effect(), 440)).toBeCloseTo(10 ** (-15 / 20), 1);
+});
+
+test('a limiter lets no sample past its ceiling and leaves quiet sounds alone', () => {
+  const effect = createEffect({ kind: 'limiter', ceiling: -6 }, RATE);
+  const ceiling = 10 ** (-6 / 20);
+  const noise = Array.from({ length: 300 }, (_, block) =>
+    Float32Array.from({ length: BLOCK }, (_, i) => Math.sin(block * i * 12.9898) * (block % 20 === 0 ? 4 : 0.3)),
+  );
+  for (const left of noise) {
+    effect.process(left, left.slice());
+    expect(loudest(left, 0, 1)).toBeLessThanOrEqual(ceiling + 1e-6);
+  }
+  expect(toneThrough(effect, 440, 0.3)).toBeCloseTo(0.3, 2);
+});
+
+test('settings can change while an effect runs, and stay in range', () => {
+  const echo = createEffect({ kind: 'delay', time: 0.1, feedback: 0, mix: 1 }, RATE);
+  click(echo, 1);
+  echo.set(readSettings('delay', { time: 0.2, feedback: 0, mix: 0.5 }));
+  const out = click(echo, 0.5);
+  expect(out[4800]).toBeCloseTo(0);
+  expect(out[9600]).toBeCloseTo(0.5);
+  expect(readSettings('delay', { time: 60, mix: NaN })).toEqual({ time: 2, feedback: 0.35, mix: 0.3 });
 });
 
 test('ducking goes down while the key plays and comes back after it', () => {

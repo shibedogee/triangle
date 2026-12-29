@@ -1,8 +1,11 @@
-import type { BusDef, ClipDef, DuckDef, EffectDef, MixerDef } from '../../audio/types.ts';
+import { EFFECT_SETTINGS } from '../../audio/effects.ts';
+import type { BusDef, ClipDef, DuckDef, MixerDef } from '../../audio/types.ts';
 import type { RendererPreference, TextureFilter } from '../../render/types.ts';
 import { type AxisBindings, axisChecks, type BindingDef, checkBindings } from '../input/bindings.ts';
 import {
   arrayOf,
+  between,
+  boolean,
   byKind,
   color,
   fraction,
@@ -120,26 +123,20 @@ export interface Project {
   readonly actions: Readonly<Record<string, InputAction>>;
 }
 
+/** The settings of an effect in the file have the same limits as in scripts. */
+const checkEffect = byKind(
+  Object.fromEntries(
+    Object.entries(EFFECT_SETTINGS).map(([kind, settings]) => {
+      const checks = Object.entries(settings).map(([name, [, min, max]]) => [name, optional(between(min, max))]);
+      return [kind, object({ kind: text, enabled: optional(boolean), ...Object.fromEntries(checks) })];
+    }),
+  ),
+);
+
 const checkBus = object<BusDef>({
   volume: optional(fraction),
   maxVoices: optional(integer(1, Infinity)),
-  effects: optional(
-    arrayOf(
-      byKind({
-        reverb: object<Extract<EffectDef, { kind: 'reverb' }>>({
-          kind: text,
-          size: optional(fraction),
-          mix: optional(fraction),
-        }),
-        delay: object<Extract<EffectDef, { kind: 'delay' }>>({
-          kind: text,
-          time: optional(positive),
-          feedback: optional(fraction),
-          mix: optional(fraction),
-        }),
-      }),
-    ),
-  ),
+  effects: optional(arrayOf(checkEffect)),
   duck: optional(
     object<DuckDef>({
       by: text,
@@ -148,6 +145,13 @@ const checkBus = object<BusDef>({
       release: optional(notNegative),
     }),
   ),
+});
+
+const checkClip = object<ClipDef>({
+  bus: optional(text),
+  bpm: optional(positive),
+  beatsPerBar: optional(integer(1, Infinity)),
+  firstBeat: optional(notNegative),
 });
 
 const checkProject = object<ProjectFile>({
@@ -183,7 +187,7 @@ const checkProject = object<ProjectFile>({
   files: optional(arrayOf(text)),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
-      clips: optional(record(object<ClipDef>({ bus: optional(text) }))),
+      clips: optional(record(checkClip)),
       buses: optional(record(checkBus)),
     }),
   ),
