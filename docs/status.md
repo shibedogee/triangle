@@ -89,6 +89,9 @@ in Chrome, particles on the graphics card look the same as the others (`tests/re
 "Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged with the Pose tool, and
 he was picked up, swung, thrown against a wall, and got up.
 
+Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platformer_example" of LDtk's samples, were
+dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
+
 Never tried: Safari, a screen to touch, and a large project.
 
 Changes are saved by themselves (`src/autosave.ts`): after 0.7 seconds without a change, and at once when the
