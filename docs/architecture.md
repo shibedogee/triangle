@@ -138,6 +138,22 @@ happens, so it costs nothing.
   `PairBatcher` makes these batches itself, 16 textures at a time.
 - Groups are drawn as surfaces too, and `onSurface` in `painter.ts` has what each effect does there.
 
+### The GPU works out where particles are, without keeping it
+
+An emitter with `gpu` writes each new particle once: where it starts, how fast, how it is turned, when,
+and for how long. Only one steady acceleration acts on it, so the vertex shader gets everything else from
+that and the time (`render/particles/module.ts`). There is nothing to compute and store between frames,
+so no compute shader is needed, and WebGL2 draws the same pictures as WebGPU.
+
+- `runtime/particle-field.ts` keeps the numbers in chunks of up to 16,384 particles. A chunk is only added
+  to, so a frame sends just the new ones. When all in it are gone, it is emptied and used again. Particles
+  stay in the order in which they came, as with `runtime/particle-quads.ts`, which moves them itself.
+- A new `acceleration` rewrites the living ones, as if it had acted since they started. After 512 seconds
+  the clock starts again, since the GPU counts with 32-bit numbers.
+- Each frame of 50,000 particles took the game 11 to 19 ms without `gpu` and 0.2 ms with it, in Chrome in a
+  cloud container. The work of the graphics card isn't in that.
+- Chrome's software WebGPU takes about 7 µs for each particle, with any shader. So tests use few of them.
+
 ### Export is plain files
 
 An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.

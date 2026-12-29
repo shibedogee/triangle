@@ -296,6 +296,32 @@ test('directional light shines on the scene from the side that its node is turne
   expect(await run(page, 'scene.find("Moon").light.kind')).toBe('"directional"');
 });
 
+for (const renderer of ['webgpu', 'webgl2']) {
+  test(`particles are moved by the graphics card if their emitter says so, with ${renderer}`, async ({ page }) => {
+    await create(page, 'Fireworks', renderer);
+    await item(page, 'Fountain').click();
+    const gpu = page.locator('.row', { hasText: 'On the graphics card' }).getByRole('checkbox');
+    await expect(gpu).toBeChecked();
+    // Fewer, since the test has no graphics card, and software takes long for each of them on WebGPU.
+    const rate = page.getByLabel('Rate', { exact: true });
+    await rate.focus();
+    await expect(rate).toHaveValue('4000');
+    await rate.fill('600');
+    await rate.press('Enter');
+    await page.keyboard.press('F5');
+    await expect(page.getByText('● live')).toBeVisible();
+    expect(await run(page, '(scene.find("Firework").particles.burst(1500), scene.find("Firework").particles.count)')).toBe('1500');
+    await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(500)).toPass();
+    await page.screenshot({ path: `test-results/pictures/editor-fireworks-${renderer}.png` });
+    await page.keyboard.press('Shift+F5');
+    await expect(page.getByText('● live')).toBeHidden();
+    await gpu.uncheck();
+    await page.keyboard.press('F5');
+    await expect(page.getByText('● live')).toBeVisible();
+    await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(100)).toPass();
+  });
+}
+
 test('the normal map of a tileset is set in the tile palette, and the light uses it', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Plates').click();

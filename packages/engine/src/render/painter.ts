@@ -6,6 +6,8 @@ import { LIBRARY, type LibraryName } from './effects/library.ts';
 import { PassScene } from './effects/passNode.ts';
 import type { LightingName } from './lighting/module.ts';
 import { type LightingPrograms, makeLightingPrograms } from './lighting/programs.ts';
+import { ParticleBuffers } from './particles/particleBuffers.ts';
+import { ParticleNode } from './particles/particleNode.ts';
 import type { PixiBackend } from './pixiBackend.ts';
 import type { PairProgram } from './spriteBatcher.ts';
 import { SpriteTexture } from './spriteTexture.ts';
@@ -66,6 +68,7 @@ export class Painter {
   /** Made for the first light that falls on a normal map. */
   #lighting: LightingPrograms | null = null;
   readonly #pass = new PassScene();
+  readonly #particles: ParticleBuffers;
   readonly #library = new Map<LibraryName, EffectProgram>();
   readonly #shaders = new Map<ShaderSource, EffectProgram>();
   #time = 0;
@@ -74,6 +77,7 @@ export class Painter {
   constructor(backend: PixiBackend, textures: Set<unknown>) {
     this.#backend = backend;
     this.#renderer = backend.renderer;
+    this.#particles = new ParticleBuffers(backend.renderer);
     this.#textures = textures;
     const data = new Uint8Array([255, 255, 255, 255]);
     this.#white = new SpriteTexture({ width: 1, height: 1, data }, 'linear', backend, () => {});
@@ -103,6 +107,7 @@ export class Painter {
       this.#pool.give(last);
     }
     this.#pool.endFrame();
+    this.#particles.endPicture();
     for (const kind of SCENE_KINDS) {
       const scenes = this.#scenes[kind];
       while (scenes.length > this.#scenesInUse[kind] + 2) scenes.pop()!.destroy();
@@ -119,6 +124,7 @@ export class Painter {
     for (const program of [...this.#library.values(), ...this.#shaders.values()]) program.destroy();
     for (const { shader } of Object.values(this.#lighting ?? {})) shader.destroy();
     this.#pass.destroy();
+    this.#particles.destroy();
     this.#pool.destroy();
     this.#white.destroy();
   }
@@ -411,6 +417,8 @@ export class Painter {
     return new EffectProgram(source, this.#backend.name === 'webgpu', this.#white.pixi);
   }
 
+  readonly #makeParticles = (): ParticleNode => new ParticleNode(this.#particles, this.#backend.particlesGlsl);
+
   #programFor(kind: SceneKind): PairProgram | null {
     if (kind === 'picture') return null;
     return (this.#lighting ??= makeLightingPrograms(this.#backend.lightingGlsl))[kind];
@@ -426,7 +434,7 @@ export class Painter {
     kind: SceneKind = 'picture',
   ): void {
     const index = this.#scenesInUse[kind]++;
-    const scene = (this.#scenes[kind][index] ??= new DrawScene(this.#textures, this.#white, this.#programFor(kind)));
+    const scene = (this.#scenes[kind][index] ??= new DrawScene(this.#textures, this.#white, this.#makeParticles, this.#programFor(kind)));
     scene.update(items, lens.camera, lens.canvas, area);
     this.#render(scene.container, surface, clear, scene.view);
     this.stats.drawCalls += scene.drawCalls;

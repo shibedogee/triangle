@@ -15,6 +15,7 @@ import {
 
 export { createRenderer };
 export { drawNormals } from './normals.ts';
+export { drawParticles, timeParticles } from './particles.ts';
 export { drawPictures } from './pictures.ts';
 
 /** RGBA, or RGB for an opaque color. */

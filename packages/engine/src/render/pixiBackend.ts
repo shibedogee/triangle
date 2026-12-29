@@ -4,6 +4,7 @@ import { Ticker, type RenderTexture, type WebGLRenderer, type WebGPURenderer } f
 import 'pixi.js/unsafe-eval';
 import type { LibraryName } from './effects/library.ts';
 import type { LightingName } from './lighting/module.ts';
+import type { ParticlesGlsl } from './particles/particleNode.ts';
 import type { GraphicsFeature, RendererBackend } from './types.ts';
 
 // PixiJS starts a `requestAnimationFrame` loop of its own with each renderer, for housekeeping.
@@ -19,6 +20,8 @@ export interface PixiBackend {
   readonly libraryGlsl: Readonly<Record<LibraryName, string>> | null;
   /** The same for lights on normal maps. */
   readonly lightingGlsl: Readonly<Record<LightingName, string>> | null;
+  /** The same for particles. */
+  readonly particlesGlsl: ParticlesGlsl;
   /** Called when the browser takes the GPU away, or when `destroy` gives it back. */
   onLost: ((reason: string) => void) | null;
   /** True from the moment that drawing makes no sense any more, which can be before `onLost`. */

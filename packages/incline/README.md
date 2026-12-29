@@ -64,6 +64,16 @@ In a `.tileset` file it is `normalMap`, a path relative to the file, which the T
 sets too. A tileset from Tiled gets one with a property called `normalMap`, best of the type `file`.
 Scripts choose it with the tileset. Text and shapes have no normal maps, so light falls on them evenly.
 
+Particles with `"gpu": true` in their scene or prefab file, or "On the graphics card" in the editor, are
+moved by the graphics card, with WebGPU as well as with WebGL2. The game itself then only spends time on
+new ones, so an emitter can have up to 1,000,000 at a time, instead of 100,000. They look the same, and
+scripts use them in the same way in all three languages. How fast it is depends on the graphics card of
+the player. A script that changes `acceleration` makes the game write all living particles again, so it is
+better changed now and then than in each frame. A script can read how many there are, but not where they are:
+
+    this.particles.burst(5000)
+    this.scene.find('Fountain').particles.count
+
 A `path` is a line through points, straight or curved, and a `follower` takes its node along one. Nodes
 with a kinematic body push and carry others on the way, as a lift does. A script asks a path for places
 in the world, or drives a follower itself. The calls are the same in all three languages:

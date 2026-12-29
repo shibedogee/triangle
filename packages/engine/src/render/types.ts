@@ -1,3 +1,5 @@
+import type { Ramp } from '../math.ts';
+
 /** The graphics API that draws the game. */
 export type RendererBackend = 'webgpu' | 'webgl2';
 
@@ -114,6 +116,47 @@ export interface MeshDraw extends PlacedDraw {
   readonly mesh: Mesh;
 }
 
+/** How many numbers there are for each particle in a `ParticleChunk`. */
+export const PARTICLE_SIZE = 8;
+
+/** Some particles, in a buffer that is only added to. */
+export interface ParticleChunk {
+  /**
+   * For each particle where it came to life (x and y), how fast it was then (x and y, in m/s), how it
+   * was turned then, how many radians per second it turns, when it came to life, and for how long.
+   */
+  readonly data: Float32Array<ArrayBuffer>;
+  /** How many there are, including those whose life is over. */
+  readonly count: number;
+  /** Another number after each change that isn't just more particles at the end. */
+  readonly version: number;
+}
+
+/** Small pictures that the GPU moves. They are around the point where they are, and drawn in order. */
+export interface ParticleField {
+  readonly texture: Texture;
+  readonly chunks: readonly ParticleChunk[];
+  /** Now, in seconds, on the clock that says when each came to life. */
+  readonly time: number;
+  /** Of all of them, in m/s². */
+  readonly acceleration: { readonly x: number; readonly y: number };
+  /** The longer side in meters, over the life. */
+  readonly size: Ramp;
+  /** 0xRRGGBB over the life. */
+  readonly color: number | readonly number[];
+  /** 0 to 1 over the life. */
+  readonly alpha: Ramp;
+  /** Around all of them. It may be larger than needed. */
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+export interface ParticlesDraw extends PlacedDraw {
+  readonly field: ParticleField;
+}
+
 /** Several things that are drawn as one picture. */
 export interface GroupDraw {
   readonly group: readonly DrawItem[];
@@ -125,7 +168,7 @@ export interface GroupDraw {
   readonly mask: readonly DrawItem[] | null;
 }
 
-export type DrawItem = SpriteDraw | MeshDraw | GroupDraw;
+export type DrawItem = SpriteDraw | MeshDraw | ParticlesDraw | GroupDraw;
 
 /** A field of the settings of a shader. The numbers count in steps of 4 bytes. */
 export interface ShaderSetting {

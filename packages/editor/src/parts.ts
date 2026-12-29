@@ -92,7 +92,8 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     label: 'Particles', group: 'Drawing', about: 'Smoke, sparks, rain', color: '#C9CEDA', create: () => ({}),
     fields: [
       file('texture', 'Texture', 'texture'), boolean('active', 'Active', true), number('rate', 'Rate', 20, { unit: '/s', min: 0 }),
-      number('burst', 'Burst', 0, { min: 0, step: 1 }), number('max', 'At most', 500, { min: 1, step: 10 }), { key: 'duration', label: 'Duration', kind: 'number', unit: 's', min: 0.01 },
+      number('burst', 'Burst', 0, { min: 0, step: 1 }), boolean('gpu', 'On the graphics card', false, { tip: 'The graphics card moves the particles, so that there can be very many. They look the same' }),
+      number('max', 'At most', 500, { min: 1, max: 100_000, step: 10, when: ({ gpu }) => gpu !== true }), number('max', 'At most', 500, { min: 1, max: 1_000_000, step: 10, when: ({ gpu }) => gpu === true }), { key: 'duration', label: 'Duration', kind: 'number', unit: 's', min: 0.01 },
       ramp('lifetime', 'Lifetime', 1, { unit: 's', min: 0.01 }), ramp('speed', 'Speed', 1, { unit: 'm/s' }), ramp('angle', 'Direction', [0, 2 * Math.PI], { unit: '°' }),
       { key: 'acceleration', label: 'Acceleration', kind: 'pair', default: [0, 0], unit: 'm/s²' }, ramp('spin', 'Spin', 0, { unit: 'rad/s' }),
       ramp('size', 'Size over life', 0.2, { unit: 'm', min: 0 }), { key: 'color', label: 'Color over life', kind: 'colors' },

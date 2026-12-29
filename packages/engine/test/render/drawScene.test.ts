@@ -1,5 +1,6 @@
 import { Texture as PixiTexture } from 'pixi.js';
 import { beforeEach, describe, expect, test } from 'vitest';
+import type { DrawNode } from '../../src/render/drawNode.ts';
 import { DrawScene } from '../../src/render/drawScene.ts';
 import type { CameraView, SpriteDraw, TextureFilter } from '../../src/render/types.ts';
 
@@ -25,7 +26,9 @@ let texture: ReturnType<typeof makeTexture>;
 beforeEach(() => {
   texture = makeTexture();
   textures = new Set([texture]);
-  scene = new DrawScene(textures, texture as never);
+  scene = new DrawScene(textures, texture as never, () => {
+    throw new Error('There are no particles here.');
+  });
 });
 
 /** One square meter in the middle of the view. */
@@ -58,7 +61,8 @@ function makeSprite(changes: Partial<SpriteDraw> = {}): SpriteDraw {
 
 /** The tints of the nodes in drawing order. */
 function drawnTints(): number[] {
-  return scene.container.children.map(({ element: { color } }) => {
+  return scene.container.children.map((node) => {
+    const { color } = (node as DrawNode).element;
     const [red, green, blue] = [color & 0xff, (color >> 8) & 0xff, (color >> 16) & 0xff];
     return (red << 16) | (green << 8) | blue;
   });
