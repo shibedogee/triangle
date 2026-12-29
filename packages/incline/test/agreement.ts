@@ -63,8 +63,9 @@ export interface Types {
   BodyDef: Check<Same<Engine.BodyDef, Defined.BodyDef>>;
   BodyType: Check<Same<Engine.BodyType, Defined.BodyType>>;
   Bus: Check<Has<Engine.Bus, Defined.Bus>>;
-  Camera: Check<Has<Engine.Camera, Defined.Camera, 'cover' | 'fills' | 'followName' | 'lookAt' | 'pixelsPerMeter' | 'update'>>;
+  Camera: Check<Has<Engine.Camera, Defined.Camera, 'cover' | 'drewTexture' | 'fills' | 'followName' | 'isDue' | 'lookAt' | 'lookFrom' | 'pixelsPerMeter' | 'update'>>;
   CameraDef: Check<Same<Engine.CameraDef, Defined.CameraDef>>;
+  CameraTextureDef: Check<Same<Engine.CameraTextureDef, Defined.CameraTextureDef>>;
   Cell: Check<Same<Engine.Cell, Defined.Cell>>;
   Color: Check<Has<Engine.Color, Defined.Color>>;
   ComponentDefs: Check<Same<Engine.ComponentDefs, Defined.ComponentDefs>>;

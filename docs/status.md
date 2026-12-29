@@ -9,7 +9,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, pixel art that is drawn on whole pixels and scaled by whole numbers, cameras that draw on textures, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
@@ -60,10 +60,14 @@ Triangle is under MIT-0 (`LICENSE`).
 - For Windows, `packages/host` and the Go example build with MinGW, and the parts without a window work under Wine.
   The developer ran a Go program with `games/hosted` on Windows: the game drew with WebGPU in WebView2, and its messages arrived.
 
+- Pixel art and camera textures: `tests/render/targets.spec.ts` and `tests/scene/pixel-art.spec.ts` compare pixels on both
+  renderers. `tests/pixel-art.spec.ts` turns the switch in the settings, puts a camera on a texture, shows it on a sprite and in
+  the interface, renames it, and plays the "Pixel art" template on both.
+
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
-For version 1.0, all 11 templates were made, changed, undone, saved, opened again, played, exported and run on WebGL2, and
+For version 1.0, the 11 templates of that time were made, changed, undone, saved, opened again, played, exported and run on WebGL2, and
 six of them exported and run on WebGPU too. Seven were changed 60 times at random: undoing all of it gave back the first files, and
 doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU.
 
@@ -242,6 +246,15 @@ Known gaps of characters:
 - What makes a character limp is a script. Joints of physics can't be made in the editor.
 - The Bones tool attaches parts within one layer. Texts, drawings, lights and prefabs can be attached too, but
   only plain pictures can have their joint moved without moving with it.
+
+Known gaps of pixel art and camera textures:
+
+- Lights, shadows and trails are drawn as finely as the screen allows, not in pixels of the game.
+- What is turned, skewed or scaled by a part has its place on the grid, but its pixels lie across it. So do those of a camera
+  whose zoom isn't a whole number, such as a small map: draw signs for it on a layer of its own.
+- Fonts of letters without pixels (all but `.fnt`) stay smooth. The "Pixel art" template has a tiny font that can be copied.
+- The user interface isn't on textures. If two cameras draw on textures with the same name, only the last one is seen.
+- Whole-number scaling was never seen on a real screen with a display scale such as 150 %, where the browser may round.
 
 Known gaps in the engine:
 

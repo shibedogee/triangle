@@ -4,6 +4,7 @@ import type { Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
 import type { DrawList } from './draw-list.ts';
 import type { ParticleLook, ParticleStore } from './particle-store.ts';
+import { onGrid } from './pixel-grid.ts';
 import { MeshBuilder, packColor } from './quads.ts';
 
 /** How many numbers there are for each particle, and which is where. */
@@ -27,6 +28,7 @@ export class QuadParticles implements ParticleStore {
   #data = new Float32Array(16 * FIELDS);
   #count = 0;
   #isBuilt = false;
+  #grid = 0;
 
   constructor(textures: readonly Texture[], look: ParticleLook) {
     this.#textures = textures;
@@ -95,12 +97,14 @@ export class QuadParticles implements ParticleStore {
   }
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
-    if (!this.#isBuilt) this.#build();
+    if (!this.#isBuilt || this.#grid !== list.grid) this.#build(list.grid);
     for (const mesh of this.#meshes) list.mesh(mesh, at, z, 0xffffff, 1, this.#look.blend);
   }
 
-  #build(): void {
+  /** `grid` is as in `Eye`. */
+  #build(grid: number): void {
     this.#isBuilt = true;
+    this.#grid = grid;
     const data = this.#data;
     const look = this.#look;
     this.#meshes.forEach((mesh, index) => mesh.begin(this.#textures[index]!));
@@ -118,10 +122,13 @@ export class QuadParticles implements ParticleStore {
       const turn = data[start + TURN]!;
       const cos = turn === 0 ? 1 : Math.cos(turn);
       const sin = turn === 0 ? 0 : Math.sin(turn);
+      const left = data[start + X]! - (width * cos - height * sin) / 2;
+      const top = data[start + Y]! - (width * sin + height * cos) / 2;
+      const isOnGrid = grid > 0 && turn === 0;
       this.#meshes[picture]!.quad(
         width * cos, width * sin, -height * sin, height * cos,
-        data[start + X]! - (width * cos - height * sin) / 2,
-        data[start + Y]! - (width * sin + height * cos) / 2,
+        isOnGrid ? onGrid(left, grid) : left,
+        isOnGrid ? onGrid(top, grid) : top,
         frame,
         packColor(colorAt(look.color, age), rampAt(look.alpha, age)),
       );

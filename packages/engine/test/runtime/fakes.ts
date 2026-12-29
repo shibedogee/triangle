@@ -53,6 +53,8 @@ export class FakeRenderer implements Renderer {
   readonly canvas: HTMLCanvasElement;
   readonly stats: RenderStats = { drawCalls: 0, sprites: 0 };
   readonly textures: FakeTexture[] = [];
+  /** What cameras draw on. */
+  readonly targets: FakeTexture[] = [];
   readonly frames: { sprites: SpriteDraw[]; camera: CameraView; background: number }[] = [];
   onLost: ((reason: string) => void) | null = null;
   size: [number, number] = [0, 0];
@@ -72,8 +74,15 @@ export class FakeRenderer implements Renderer {
     return texture;
   }
 
+  createTarget(width: number, height: number, options?: TextureOptions): Texture {
+    const target = new FakeTexture({ width, height, data: new Uint8Array(0) }, options);
+    this.targets.push(target);
+    return target;
+  }
+
   resize(width: number, height: number): void {
     this.size = [width, height];
+    Object.assign(this.canvas, { width, height });
   }
 
   supports(): boolean {

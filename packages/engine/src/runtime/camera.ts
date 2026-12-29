@@ -1,13 +1,15 @@
 import type { Ease } from '../easing.ts';
 import { Calc, Rect, type Vec2 } from '../math.ts';
-import type { CameraView } from '../render/types.ts';
+import type { CameraView, Texture } from '../render/types.ts';
 import { IDENTITY, type Placement, poseToLocal } from './affine.ts';
 import { worldBounds } from './bounds.ts';
 import { EffectList } from './effects.ts';
-import { notNegative, object, optional, pair, type Place, positive, rect, text } from './files/check.ts';
+import { arrayOf, notNegative, object, optional, pair, type Place, positive, rect, text } from './files/check.ts';
+import { type CameraTextureDef, checkCameraTexture } from './live-texture.ts';
 import { type Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
+import { PixelAxis } from './pixel-grid.ts';
 import { current } from './running.ts';
 import { drawnMatrix, place, refresh } from './transform.ts';
 
@@ -21,6 +23,10 @@ export interface CameraDef {
   readonly limits?: Rect;
   /** Meters in which the followed node can move before the camera does. Default [0, 0]. */
   readonly deadZone?: readonly [width: number, height: number];
+  /** The layers that it shows. Default all. */
+  readonly layers?: readonly string[];
+  /** Draws on a texture instead of the screen. */
+  readonly texture?: CameraTextureDef;
 }
 
 export const checkCamera = object<CameraDef>({
@@ -29,6 +35,8 @@ export const checkCamera = object<CameraDef>({
   smoothing: optional(notNegative),
   limits: optional(rect),
   deadZone: optional(pair(notNegative)),
+  layers: optional(arrayOf(text)),
+  texture: optional(checkCameraTexture),
 });
 
 /** How to shake the camera. */
@@ -52,9 +60,14 @@ export interface Lens {
   readonly width: number;
   readonly height: number;
   readonly pixelsPerMeter: number;
+  /** Whether the picture moves by whole pixels of the images. */
+  readonly snapsToPixels?: boolean;
 }
 
 const WHOLE: Rect = { x: 0, y: 0, width: 1, height: 1 };
+
+/** So much earlier than it is due, in seconds, a texture is drawn, because frames don't come evenly. */
+const EARLY = 0.002;
 
 /** Seconds in which looking ahead gets used to a new speed. */
 const AHEAD_TIME = 0.3;
@@ -87,7 +100,17 @@ export class Camera {
   split = false;
   /** Changes how the whole picture looks. */
   readonly effects = new EffectList();
+  /**
+   * How often its texture is drawn, in times per second. Null is as often as the game itself, and 0 is
+   * only once. It is drawn only while something shows it.
+   */
+  textureFps: number | null = null;
+  /** Leaves the background color out of its texture, so that what is behind it can be seen. */
+  transparent = false;
 
+  #texture: Texture | null = null;
+  /** When its texture was drawn, or should have been, in seconds. Null is not yet. */
+  #drawnAt: number | null = null;
   readonly #lens: Lens;
   readonly #owner: NodeState | null;
   #zoom = 1;
@@ -105,6 +128,8 @@ export class Camera {
   /** Where it wants to go, and wanted to go for the last picture. */
   readonly #aim: Vec2 = { x: 0, y: 0 };
   readonly #ahead: Vec2 = { x: 0, y: 0 };
+  readonly #across = new PixelAxis();
+  readonly #down = new PixelAxis();
 
   /** Without an owner it stays at (0, 0). */
   constructor(lens: Lens, owner: NodeState | null) {
@@ -116,6 +141,38 @@ export class Camera {
   /** Whether this camera makes the picture now. */
   get current(): boolean {
     return this.#owner !== null && this.#owner.tree?.camera === this.#owner;
+  }
+
+  /** A texture to draw on instead of the screen, from `Graphics.createCameraTexture`. */
+  get texture(): Texture | null {
+    return this.#texture;
+  }
+
+  set texture(texture: Texture | null) {
+    if (texture !== null && !targets.has(texture)) {
+      throw new TypeError('A camera can only draw on a texture from Graphics.createCameraTexture()');
+    }
+    if (texture !== this.#texture) this.#drawnAt = null;
+    this.#texture = texture;
+  }
+
+  /** Draws its texture again in the next picture that shows it, whatever `textureFps` is. */
+  refreshTexture(): void {
+    this.#drawnAt = null;
+  }
+
+  /** Whether its texture has to be drawn at this time, in seconds. */
+  isDue(now: number): boolean {
+    const { textureFps: fps } = this;
+    if (this.#drawnAt === null || fps === null) return true;
+    return fps > 0 && now >= this.#drawnAt + 1 / fps - EARLY;
+  }
+
+  /** Call once its texture is drawn. */
+  drewTexture(now: number): void {
+    const next = this.textureFps && this.#drawnAt !== null ? this.#drawnAt + 1 / this.textureFps : now;
+    // A frame that comes a bit late doesn't put off all later ones.
+    this.#drawnAt = Math.abs(now - next) < 1 / (this.textureFps || Infinity) ? next : now;
   }
 
   /** Uses this camera from now on. */
@@ -221,6 +278,18 @@ export class Camera {
     };
   }
 
+  /** The size of what it draws on, in meters at zoom 1. */
+  get #screen(): { readonly width: number; readonly height: number } {
+    if (this.#texture === null) return this.#lens;
+    const { pixelsPerMeter } = this.#lens;
+    return { width: this.#texture.width / pixelsPerMeter, height: this.#texture.height / pixelsPerMeter };
+  }
+
+  /** The part of it that it fills. */
+  get #part(): Rect {
+    return this.#texture === null ? (this.viewport ?? WHOLE) : WHOLE;
+  }
+
   /** Whether a point of the picture is in the part that this camera fills. */
   fills(screenX: number, screenY: number): boolean {
     const { width, height, pixelsPerMeter } = this.#lens;
@@ -232,8 +301,9 @@ export class Camera {
   }
 
   #middle(): Vec2 {
-    const { width, height, pixelsPerMeter } = this.#lens;
-    const part = this.viewport ?? WHOLE;
+    const { pixelsPerMeter } = this.#lens;
+    const { width, height } = this.#screen;
+    const part = this.#part;
     return {
       x: (part.x + part.width / 2) * width * pixelsPerMeter,
       y: (part.y + part.height / 2) * height * pixelsPerMeter,
@@ -243,9 +313,7 @@ export class Camera {
   /** `picture` counts the pictures. `alpha` is how far to draw moving bodies between two steps. */
   update(picture: number, dt: number, alpha: number): void {
     const view = this.#view;
-    const part = this.viewport ?? WHOLE;
-    view.width = (this.#lens.width * part.width) / this.#zoom;
-    view.height = (this.#lens.height * part.height) / this.#zoom;
+    this.#measure();
     const state = this.#owner;
     if (state === null) return;
 
@@ -259,6 +327,48 @@ export class Camera {
     view.rotation = Math.atan2(drawn.b, drawn.a);
     this.#limit();
     this.#shakeBy(dt);
+    if (this.#lens.snapsToPixels && view.rotation === 0) this.#snap(state, alpha);
+  }
+
+  /** Puts the left and the top edge between two pixels of the images. */
+  #snap(state: NodeState, alpha: number): void {
+    const { pixelsPerMeter: density } = this.#lens;
+    const { limits } = this;
+    const [left, right] = limits === null ? [-Infinity, Infinity] : [limits.x, limits.x + limits.width];
+    const [top, bottom] = limits === null ? [-Infinity, Infinity] : [limits.y, limits.y + limits.height];
+    const view = this.#view;
+    const other = this.#target === null ? state.parent : stateOf(this.#target);
+    const exact = { x: 0, y: 0 };
+    const drawn = { x: 0, y: 0 };
+    if (other !== null) {
+      ({ tx: exact.x, ty: exact.y } = drawnMatrix(other, alpha));
+      ({ tx: drawn.x, ty: drawn.y } = drawnMatrix(other, alpha, 1 / density));
+    }
+    const snap = (axis: PixelAxis, center: number, size: number, anchor: number, place: number, from: number, to: number): number => {
+      const pixels = size * density;
+      let first = axis.move(center * density, anchor * density, Math.round(place * density)) - Math.floor(pixels / 2 + 1e-6);
+      // It must not show the pixel beside the limits.
+      const least = Math.ceil(from * density - 1e-6);
+      const most = Math.floor(to * density - pixels + 1e-6);
+      if (least <= most) first = Math.min(Math.max(first, least), most);
+      return (first + pixels / 2) / density;
+    };
+    view.x = snap(this.#across, view.x, view.width, exact.x, drawn.x, left, right);
+    view.y = snap(this.#down, view.y, view.height, exact.y, drawn.y, top, bottom);
+  }
+
+  /** Looks at a place without any time going by, for the editor. */
+  lookFrom(x: number, y: number, rotation: number): void {
+    this.#measure();
+    Object.assign(this.#view, { x, y, rotation });
+    this.#limit();
+  }
+
+  #measure(): void {
+    const { width, height } = this.#screen;
+    const part = this.#part;
+    this.#view.width = (width * part.width) / this.#zoom;
+    this.#view.height = (height * part.height) / this.#zoom;
   }
 
   #follow(state: NodeState, target: Node2D, dt: number, alpha: number, isFresh: boolean): void {
@@ -356,6 +466,7 @@ export function lensOf({ project, picture }: Pick<NodeContext, 'project' | 'pict
   const { pixelsPerMeter } = project.world;
   return {
     pixelsPerMeter,
+    snapsToPixels: project.rendering.snapToPixels,
     get width() {
       return picture.width / pixelsPerMeter;
     },
@@ -365,12 +476,34 @@ export function lensOf({ project, picture }: Pick<NodeContext, 'project' | 'pict
   };
 }
 
-export function makeCamera(def: CameraDef, owner: NodeState, _at: Place, context: NodeContext): Camera {
+/** The textures that a renderer can draw on. */
+const targets = new WeakSet<Texture>();
+
+/** Lets cameras draw on a texture, which has to come from `createTarget` of the renderer. */
+export function allowCameras(texture: Texture): Texture {
+  targets.add(texture);
+  return texture;
+}
+
+/** How far apart the lines are that nodes are drawn on, in meters, or 0 for none. */
+export const gridOf = ({ project: { world, rendering } }: Pick<NodeContext, 'project'>): number =>
+  rendering.snapToPixels ? 1 / world.pixelsPerMeter : 0;
+
+export function makeCamera(def: CameraDef, owner: NodeState, at: Place, context: NodeContext): Camera {
   const camera = new Camera(lensOf(context), owner);
   camera.zoom = def.zoom ?? 1;
   camera.smoothing = def.smoothing ?? 0;
   camera.limits = def.limits ?? null;
   if (def.deadZone) [camera.deadZone.x, camera.deadZone.y] = def.deadZone;
   camera.followName = def.follow ?? null;
+  for (const [index, name] of (def.layers ?? []).entries()) {
+    if (!context.layers.has(name)) at.key('layers').index(index).fail(`"${name}" is not a layer of the project`);
+  }
+  camera.layers = def.layers ?? null;
+  if (def.texture !== undefined) {
+    camera.texture = context.assets.liveTexture(def.texture);
+    camera.textureFps = def.texture.fps ?? null;
+    camera.transparent = def.texture.transparent ?? false;
+  }
   return camera;
 }

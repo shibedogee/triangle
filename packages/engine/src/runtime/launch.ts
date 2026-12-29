@@ -3,6 +3,7 @@ import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
 import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
 import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
 import { kindOf } from './files/files.ts';
+import type { FittedPicture } from './aspect.ts';
 import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './input/dom-input.ts';
@@ -156,7 +157,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
 
     const { width, height } = project.display;
     /** Everything that needs the size of the picture has this one object. */
-    const picture = { width, height };
+    const picture: { -readonly [K in keyof FittedPicture]: FittedPicture[K] } = { width, height };
     const connection = connectInput(input, window, { canvas, keys: options.keys ?? 'page', size: picture });
     cleanup.push(() => connection.disconnect());
     const page = createPage(canvas, window, picture);
@@ -168,7 +169,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       // Before the game begins, so that its scripts know the size of the picture from the start.
       buffer = [width, height];
       renderer.resize(width, height);
-      Object.assign(picture, size);
+      Object.assign(picture, { fill: undefined }, size);
       page.measure();
     });
     cleanup.push(stopFollowing);

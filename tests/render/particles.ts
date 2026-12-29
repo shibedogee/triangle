@@ -77,7 +77,7 @@ export async function drawParticles(backend: RendererBackend): Promise<Record<st
   const group = (items: readonly DrawItem[], changes: Partial<GroupDraw>): GroupDraw => ({ group: items, alpha: 1, z: 0, effects: [], mask: null, ...changes });
 
   const result: Record<string, Compared> = {};
-  const compare = async (name: string, look: Partial<ParticleLook>, flight: Flight = {}, show: Show = (items) => ({ items }), at = IDENTITY): Promise<void> => {
+  const compare = async (name: string, look: Partial<ParticleLook>, flight: Flight = {}, show: Show = (items) => ({ items }), at = IDENTITY, grid = 0): Promise<void> => {
     const pictures = [];
     let drawCalls = 0;
     for (const make of [
@@ -88,7 +88,7 @@ export async function drawParticles(backend: RendererBackend): Promise<Record<st
       const store = make(own);
       const list = new DrawList();
       const picture = () => {
-        store.draw(list.begin({ x: 0, y: 0, width: 12, height: 8, sharpness: 16, layers: null }), at, 0);
+        store.draw(list.begin({ x: 0, y: 0, width: 12, height: 8, sharpness: 16, layers: null, grid }), at, 0);
         return { views: [{ camera, items: list.items, ...show(list.items) }], background: 0x203040 };
       };
       // Drawn along the way too, so that only new ones are written each time.
@@ -107,6 +107,7 @@ export async function drawParticles(backend: RendererBackend): Promise<Record<st
   await compare('all ramps', looks);
   await compare('many', { ...looks, size: 0.25 }, { count: 3000, steps: 50 });
   await compare('a change of wind', looks);
+  await compare('on whole pixels', { ...looks, size: 0.25 }, { count: 300, spin: 0 }, undefined, undefined, 0.25);
   for (const blend of ['add', 'multiply', 'screen', 'erase', 'overlay'] as const) {
     await compare(blend, { ...looks, blend }, {}, (items) => ({ items: [box({ tint: 0x80a0c0 }), ...items] }));
   }

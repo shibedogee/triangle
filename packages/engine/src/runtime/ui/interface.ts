@@ -55,7 +55,7 @@ export class UiState {
   readonly #display: DisplayState;
   readonly #input: InputState;
   readonly #layouts = new Map<SceneTree, Layout>();
-  readonly #painter = new UiPainter();
+  readonly #painter: UiPainter;
   /** The scenes of the last picture, the lowest first. */
   #trees: readonly SceneTree[] = [];
   readonly #grips = new Map<Pointer, Grip>();
@@ -68,7 +68,9 @@ export class UiState {
   #field: { readonly element: ElementState; readonly field: TextField; last: string } | null = null;
   #time = 0;
 
-  constructor(display: DisplayState, input: InputState) {
+  /** With `onPixels`, everything but the letters of a font file is drawn on whole pixels of the game. */
+  constructor(display: DisplayState, input: InputState, onPixels = false) {
+    this.#painter = new UiPainter(onPixels ? 1 : 0);
     this.#display = display;
     this.#input = input;
     input.isCovered = (x, y) => this.find(x, y) !== null;

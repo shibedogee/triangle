@@ -38,6 +38,8 @@ void main() {
     vec2 aCorner = _p2vs_location0;
     vec4 aStart = _p2vs_location1;
     vec4 aLife = _p2vs_location2;
+    vec2 middle = vec2(0.0);
+    bool local = false;
     float _e5 = _group_0_binding_0_vs.time;
     float age = max((_e5 - aLife.z), 0.0);
     if ((age >= aLife.w)) {
@@ -68,12 +70,27 @@ void main() {
     vec2 corner_1 = ((((2.0 * aCorner) - vec2(1.0)) * _e91) * size);
     vec2 turned = vec2(((corner_1.x * cos(turn)) - (corner_1.y * sin(turn))), ((corner_1.x * sin(turn)) + (corner_1.y * cos(turn))));
     vec2 _e113 = _group_0_binding_0_vs.acceleration;
-    vec3 place = vec3(((aStart.xy + ((aStart.zw + ((_e113 * age) * 0.5)) * age)) + turned), 1.0);
-    vec4 _e141 = _group_0_binding_0_vs.tint;
-    vec4 color = ((vec4(floor((rgb + vec3(0.5))), floor(((clamp(alpha, 0.0, 1.0) * 255.0) + 0.5))) / vec4(255.0)) * _e141);
-    vec4 _e145 = _group_0_binding_0_vs.right;
-    vec4 _e150 = _group_0_binding_0_vs.up;
-    vec4 position = vec4(dot(_e145.xyz, place), dot(_e150.xyz, place), 0.0, 1.0);
+    middle = (aStart.xy + ((aStart.zw + ((_e113 * age) * 0.5)) * age));
+    float grid = _group_0_binding_0_vs.right.w;
+    if ((grid > 0.0)) {
+        local = (turn == 0.0);
+    } else {
+        local = false;
+    }
+    bool _e132 = local;
+    if (_e132) {
+        vec2 _e135 = _group_0_binding_0_vs.middle;
+        vec2 half_ = (_e135 * size);
+        vec2 _e137 = middle;
+        middle = ((floor((((_e137 - half_) / vec2(grid)) + vec2(0.501))) * grid) + half_);
+    }
+    vec2 _e147 = middle;
+    vec3 place = vec3((_e147 + turned), 1.0);
+    vec4 _e169 = _group_0_binding_0_vs.tint;
+    vec4 color = ((vec4(floor((rgb + vec3(0.5))), floor(((clamp(alpha, 0.0, 1.0) * 255.0) + 0.5))) / vec4(255.0)) * _e169);
+    vec4 _e173 = _group_0_binding_0_vs.right;
+    vec4 _e178 = _group_0_binding_0_vs.up;
+    vec4 position = vec4(dot(_e173.xyz, place), dot(_e178.xyz, place), 0.0, 1.0);
     Corner _tmp_return = Corner(position, aCorner, vec4((color.xyz * color.w), color.w));
     gl_Position = _tmp_return.position;
     _vs2fs_location0 = _tmp_return.uv;

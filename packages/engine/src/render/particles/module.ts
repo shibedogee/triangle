@@ -21,7 +21,8 @@ export const ATTRIBUTES = ['aCorner', 'aStart', 'aLife'] as const;
 
 export const PARTICLES = `
 struct Field {
-  // From meters to what is drawn on, which goes from -1 to 1. A row each for x and y.
+  // From meters to what is drawn on, which goes from -1 to 1. A row each for x and y. The last number of
+  // the first one is how far apart the lines are that particles are drawn on, or 0 for none.
   right: vec4f,
   up: vec4f,
   // Premultiplied when it is used.
@@ -81,7 +82,14 @@ fn ${VERTEX_ENTRY}(
   let turn = aLife.x + aLife.y * age;
   let corner = (2.0 * aCorner - 1.0) * field.middle * size;
   let turned = vec2f(corner.x * cos(turn) - corner.y * sin(turn), corner.x * sin(turn) + corner.y * cos(turn));
-  let place = vec3f(aStart.xy + (aStart.zw + field.acceleration * age * 0.5) * age + turned, 1.0);
+  var middle = aStart.xy + (aStart.zw + field.acceleration * age * 0.5) * age;
+  let grid = field.right.w;
+  if (grid > 0.0 && turn == 0.0) {
+    // As in pixel-grid.ts.
+    let half = field.middle * size;
+    middle = floor((middle - half) / grid + 0.501) * grid + half;
+  }
+  let place = vec3f(middle + turned, 1.0);
 
   // In steps of a byte, as the colors of everything else are.
   let color = vec4f(floor(rgb + 0.5), floor(clamp(alpha, 0.0, 1.0) * 255.0 + 0.5)) / 255.0 * field.tint;

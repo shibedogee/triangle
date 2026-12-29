@@ -1,5 +1,5 @@
 import type { Rect } from '../math.ts';
-import { type PictureSize, placeInBox } from './aspect.ts';
+import { type FittedPicture, placeInBox } from './aspect.ts';
 import type { Page, TextField } from './display.ts';
 import type { Edges } from './sprite.ts';
 
@@ -15,7 +15,7 @@ const NO_EDGES: Edges = Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 });
 export function createPage(
   canvas: HTMLCanvasElement,
   win: PageWindow,
-  size: PictureSize,
+  size: FittedPicture,
 ): Page {
   const window = win as Partial<Window> & PageWindow;
   const document = win.document as Partial<Document> & PageWindow['document'];
@@ -109,7 +109,7 @@ export function createPage(
 /** Only CSS knows the safe area, so an element that nobody sees takes its size from there. */
 function createSafeAreaProbe(
   canvas: HTMLCanvasElement,
-  size: PictureSize,
+  size: FittedPicture,
   window: Partial<Window>,
   document: Partial<Document>,
 ): { read(): Edges; remove(): void } {
@@ -152,7 +152,7 @@ const FIELD_KEYS = ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown'];
 function openField(
   canvas: HTMLCanvasElement,
   document: Partial<Document>,
-  size: PictureSize,
+  size: FittedPicture,
   { text, maxLength }: { readonly text: string; readonly maxLength: number },
 ): TextField {
   const field = document.createElement?.('input');

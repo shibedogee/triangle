@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { NodeDef } from 'triangle/files';
-import { elementsByName, namedIn } from '../src/scripts/names.ts';
+import { elementsByName, namedIn, namesFile } from '../src/scripts/names.ts';
 
 const scene = (...nodes: NodeDef[]) => namedIn(JSON.stringify({ format: 1, name: 'A', nodes }));
 
@@ -20,4 +20,10 @@ test('scripts know the elements of all scenes and prefabs by their names', () =>
   expect(Object.fromEntries(elementsByName(files))).toEqual({
     Coins: ['Label'], Start: ['Button'], Both: ['Label', 'Button'], Welcome: ['Panel'], More: ['Button'], Dialog: ['Panel'], Words: ['Label'],
   });
+});
+
+test('the textures of cameras are offered along with the files', () => {
+  const scenes = new Map([['a.scene', scene({ name: 'Above', camera: { texture: { name: 'Map', width: 80, height: 48 } } }, { name: 'MainCamera', camera: {} })]]);
+  const file = namesFile({ format: 1, name: 'Test', startScene: 'a.scene', display: {} }, ['a.scene', 'b.png'], scenes);
+  expect(file).toContain(`assets: "a.scene" | "b.png" | "camera:Map";`);
 });

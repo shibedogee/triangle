@@ -155,6 +155,8 @@ export interface ParticleField {
 
 export interface ParticlesDraw extends PlacedDraw {
   readonly field: ParticleField;
+  /** How far apart the lines are that particles which aren't turned are drawn on. Default 0, which is none. */
+  readonly grid?: number;
 }
 
 /** Several things that are drawn as one picture. */
@@ -256,10 +258,25 @@ export interface View {
   readonly cover?: { readonly color: number; readonly alpha: number } | null;
 }
 
+/** What a camera draws into a texture. */
+export interface TextureView {
+  /** From `createTarget` of the renderer that draws it. */
+  readonly target: Texture;
+  readonly view: View;
+  /** Whether anything in the view shows the target itself. It then shows what was on it before. */
+  readonly seesItself: boolean;
+  /** What is behind the view, or null for nothing. */
+  readonly background: number | null;
+}
+
 /** Everything that a frame shows. */
 export interface Picture {
+  /** Drawn before everything else, the first one first. */
+  readonly textures?: readonly TextureView[];
   /** The first is drawn first. */
   readonly views: readonly View[];
+  /** The whole pixels of the canvas to fill. The others are black. Default all of it. */
+  readonly area?: Frame | null;
   /** 0xRRGGBB, behind everything. */
   readonly background: number;
   /** On the whole picture. */
@@ -291,13 +308,16 @@ export interface Renderer {
   onLost: ((reason: string) => void) | null;
   supports(feature: GraphicsFeature): boolean;
   createTexture(source: TextureSource, options?: TextureOptions): Texture;
+  /** An empty texture that the pictures of cameras can be drawn on, as `textures` of a picture says. */
+  createTarget(width: number, height: number, options?: TextureOptions): Texture;
   /** Sets the size of the canvas's drawing buffer, in physical pixels. */
   resize(width: number, height: number): void;
   /** Clears the canvas and draws the picture. */
   render(picture: Picture): void;
   /**
-   * Draws a picture off screen and returns it: RGBA, top row first. It has the canvas's size
-   * unless another one is given, and with `transparent` the background is left out.
+   * Draws a picture off screen and returns it: RGBA, top row first. It has the size that it has on
+   * the canvas unless another one is given, and with `transparent` the background is left out. Its
+   * `textures` stay as they were last drawn.
    */
   capture(
     picture: Picture,

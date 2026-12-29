@@ -1,5 +1,6 @@
 /** What kinds of files a project has, how those that are text are read, and which others they use. */
 import { soundsOf } from '../animator.ts';
+import { isLiveTexture } from '../live-texture.ts';
 import { filesOf } from '../parts.ts';
 import { parseJson } from './check.ts';
 import { readFont } from './font-file.ts';
@@ -115,6 +116,7 @@ export function readFile(
 export function usesOf(nodes: readonly NodeDef[], place: string): Uses {
   const uses = new Map<string, string[]>();
   collectFiles(nodes, place, (path, at) => {
+    if (isLiveTexture(path)) return;
     const known = uses.get(path);
     if (known === undefined) uses.set(path, [at]);
     else known.push(at);

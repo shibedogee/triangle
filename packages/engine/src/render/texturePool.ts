@@ -1,26 +1,27 @@
 import { RenderTexture } from 'pixi.js';
 import type { PixelSize } from './drawScene.ts';
-import type { Texture } from './types.ts';
+import type { Texture, TextureFilter } from './types.ts';
 
 /** A texture that the renderer draws on, and then draws. It can be larger than what is on it. */
 export class CanvasTexture implements Texture {
   destroyed = false;
   readonly width: number;
   readonly height: number;
-  /** What is drawn on it lies on whole pixels, so this only matters for effects. */
-  readonly filter = 'linear';
+  readonly filter: TextureFilter;
   readonly pixi: RenderTexture;
   /** The last frame that used it. */
   lastUsed = 0;
 
-  constructor(width: number, height: number) {
+  /** What the renderer draws on for itself lies on whole pixels, so there the filter only matters for effects. */
+  constructor(width: number, height: number, filter: TextureFilter = 'linear') {
     this.width = width;
     this.height = height;
+    this.filter = filter;
     this.pixi = RenderTexture.create({
       width,
       height,
       format: 'rgba8unorm',
-      scaleMode: 'linear',
+      scaleMode: filter,
       // PixiJS would throw it away while it waits here.
       autoGarbageCollect: false,
     });
@@ -34,6 +35,22 @@ export class CanvasTexture implements Texture {
     const { source } = this.pixi;
     source.emit('destroy', source);
     source.unload();
+  }
+}
+
+/** A texture of the game that cameras draw on. */
+export class TargetTexture extends CanvasTexture {
+  readonly #release: (texture: TargetTexture) => void;
+
+  constructor(width: number, height: number, filter: TextureFilter, release: (texture: TargetTexture) => void) {
+    super(width, height, filter);
+    this.#release = release;
+  }
+
+  override destroy(): void {
+    if (this.destroyed) return;
+    super.destroy();
+    this.#release(this);
   }
 }
 

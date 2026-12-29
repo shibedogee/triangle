@@ -49,6 +49,6 @@ export type TagName = Suggested<'tags'>;
 /**
  * A file of the project, starting at the project folder: `sprites/player.png`. A leading `res://`
  * is allowed and means the same. The file's name alone, `player.png`, works while no other file
- * has the same name.
+ * has the same name. What a camera draws on a texture is `camera:` and the name of that.
  */
 export type AssetPath = Suggested<'assets'>;

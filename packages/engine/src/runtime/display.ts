@@ -1,5 +1,5 @@
 import type { Rect } from '../math.ts';
-import type { PictureSize } from './aspect.ts';
+import type { FittedPicture } from './aspect.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import type { Edges } from './sprite.ts';
@@ -49,11 +49,11 @@ export class DisplayState {
   readonly resized = new Signal<void>();
   readonly shown = new Signal<boolean>();
   /** The one object that everything has that needs the size of the picture. */
-  readonly #size: { -readonly [K in keyof PictureSize]: number };
+  readonly #size: { -readonly [K in keyof FittedPicture]: FittedPicture[K] };
   #visible: boolean;
   #area = '';
 
-  constructor(size: PictureSize, page: Page) {
+  constructor(size: FittedPicture, page: Page) {
     this.#size = size;
     this.page = page;
     this.#visible = page.visible;
@@ -69,9 +69,9 @@ export class DisplayState {
   }
 
   /** Gives the picture another size. Returns whether it is another one, and then `resized` is due. */
-  resize({ width, height }: PictureSize): boolean {
-    if (width === this.width && height === this.height) return false;
-    Object.assign(this.#size, { width, height });
+  resize({ width, height, fill }: FittedPicture): boolean {
+    if (width === this.width && height === this.height && fill === this.#size.fill) return false;
+    Object.assign(this.#size, { width, height, fill });
     this.page.measure();
     this.#area = JSON.stringify(this.page.safeArea);
     return true;

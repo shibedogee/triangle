@@ -4,6 +4,7 @@ import type { View } from '../../render/types.ts';
 import { type Affine, type Placement, poseToLocal } from '../affine.ts';
 import { DrawList } from '../draw-list.ts';
 import { Drawing } from '../drawing.ts';
+import { snapCorner } from '../pixel-grid.ts';
 import type { Sprite } from '../sprite.ts';
 import type { TextBlock } from '../text-block.ts';
 import type { ElementState } from './element.ts';
@@ -42,6 +43,12 @@ export class UiPainter {
   readonly #looks = new WeakMap<ElementState, Look>();
   readonly #lists: DrawList[] = [];
   #used = 0;
+  readonly #grid: number;
+
+  /** `grid` is as in `Eye`, in pixels of the game. */
+  constructor(grid = 0) {
+    this.#grid = grid;
+  }
 
   /** Call before the views of a picture. */
   begin(): void {
@@ -83,7 +90,7 @@ export class UiPainter {
         this.#used += 1;
         const { x, y, width, height } = area;
         const middle = Rect.center(area);
-        list.begin({ x: middle.x, y: middle.y, width, height, sharpness: density, layers: null });
+        list.begin({ x: middle.x, y: middle.y, width, height, sharpness: density, layers: null, grid: this.#grid });
         views.push({
           camera: { x: middle.x, y: middle.y, width, height, rotation: 0 },
           items: list.items,
@@ -101,7 +108,8 @@ export class UiPainter {
 
   #paint(list: DrawList, element: ElementState, focused: boolean, caret: Caret | null): void {
     const { box, type } = element;
-    const { at, width, height, picture, image } = box;
+    const { width, height, picture, image } = box;
+    const at = placeOf(list, element);
     const alpha = box.isEnabled ? box.alpha : box.alpha * FADED;
     const shade = this.#shade(element);
     const draw = (sprite: Sprite, place: Readonly<Affine>, inset: number): void => {
@@ -185,7 +193,8 @@ export class UiPainter {
 
   #words(list: DrawList, element: ElementState, alpha: number): void {
     const { box, type, align, padding, color, fontSize } = element;
-    const { width, height, at } = box;
+    const { width, height } = box;
+    const at = placeOf(list, element);
     const { words } = element;
     if (width === 0 || height === 0) return;
     words.color = color;
@@ -196,7 +205,8 @@ export class UiPainter {
 
   #input(list: DrawList, look: Look, element: ElementState, alpha: number, caret: Caret | null): void {
     const { box, padding, text, placeholder, color, fontSize } = element;
-    const { at, width, height } = box;
+    const { width, height } = box;
+    const at = placeOf(list, element);
     const { line, font } = element;
     if (line.font !== font) line.font = font;
     line.size = fontSize;
@@ -253,14 +263,20 @@ function moved(at: Readonly<Affine>, x: number, y: number): Affine {
   return { ...at, tx: at.a * x + at.c * y + at.tx, ty: at.b * x + at.d * y + at.ty };
 }
 
+/** Where an element is drawn. */
+function placeOf({ grid }: DrawList, { box: { at, width, height } }: ElementState): Readonly<Affine> {
+  return grid > 0 ? { ...snapCorner(at, { x: 0, y: 0, width, height }, grid) } : at;
+}
+
 /** Puts text at a point inside an element, on whole pixels of the canvas so that it is sharp. */
 function write(list: DrawList, words: TextBlock, at: Readonly<Affine>, x: number, y: number, alpha: number): void {
   const { sharpness } = list.eye;
+  const lines = words.isBitmap && list.grid > 0 ? 1 / list.grid : sharpness;
   const place = moved(at, x, y);
   const mesh = words.mesh(sharpness * Math.hypot(at.a, at.b));
   if (at.b === 0 && at.c === 0) {
     // What has to be on a whole pixel is the top left corner, which is half a text away from the middle.
-    const snap = (value: number, offset: number): number => Math.round((value + offset) * sharpness) / sharpness - offset;
+    const snap = (value: number, offset: number): number => Math.round((value + offset) * lines) / lines - offset;
     place.tx = snap(place.tx, mesh.minX * at.a);
     place.ty = snap(place.ty, mesh.minY * at.d);
   }

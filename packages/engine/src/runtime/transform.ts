@@ -25,6 +25,7 @@ import {
 } from './affine.ts';
 import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
+import { snapPlace } from './pixel-grid.ts';
 
 const pose: Pose = { x: 0, y: 0, rotation: 0 };
 const local: Placement = { x: 0, y: 0, rotation: 0 };
@@ -212,8 +213,10 @@ export function placeDrawn(state: NodeState, parent: Readonly<Affine>, alpha: nu
   return state.drawn;
 }
 
-/** The same for one node, starting at the root. */
-export function drawnMatrix(state: NodeState, alpha: number): Affine {
-  const parent = state.parent === null ? IDENTITY : drawnMatrix(state.parent, alpha);
-  return placeDrawn(state, parent, alpha);
+/** The same for one node, starting at the root. With `grid`, everything is put on whole pixels on the way. */
+export function drawnMatrix(state: NodeState, alpha: number, grid = 0): Affine {
+  const parent = state.parent === null ? IDENTITY : drawnMatrix(state.parent, alpha, grid);
+  const drawn = placeDrawn(state, parent, alpha);
+  snapPlace(drawn, grid);
+  return drawn;
 }

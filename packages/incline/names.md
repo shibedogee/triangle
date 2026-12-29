@@ -130,7 +130,7 @@ Only types, for TypeScript and for comments:
 ## Pictures, text, shapes (`graphics.d.ts`)
 
 - `Graphics`: How the game is drawn.
-  Has `backend`, `supports`, `background`, `pixelsPerMeter`, `layer`, `layers`, `screenshot`, `capture`.
+  Has `backend`, `supports`, `background`, `pixelsPerMeter`, `layer`, `layers`, `screenshot`, `createCameraTexture`, `capture`.
 
 Only types, for TypeScript and for comments:
 
@@ -193,6 +193,7 @@ Only types, for TypeScript and for comments:
 
 Only types, for TypeScript and for comments:
 
+- `CameraTextureDef`: A texture that a camera draws on instead of the screen.
 - `CameraDef`: What a camera is made from.
 - `ShakeOptions`: How to shake the camera.
 - `Camera`: Shows the world around its node.

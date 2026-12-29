@@ -2,6 +2,7 @@
 import { batch } from '@preact/signals';
 import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab } from './files.ts';
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
+import { liveTexturesOf, newTextureName } from './project/live-textures.ts';
 import { walk } from './project/nodes.ts';
 import { game, restart, start, state, step, stop, togglePause } from './play/play.ts';
 import { fromClipboard } from './scene/clipboard.ts';
@@ -51,12 +52,12 @@ export function pickNode(): void {
     if (def.path !== undefined) batch(() => { tool.value = 'path'; pointIndex.value = 1; });
     if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: shapesFor('box', id) } })), 100));
   };
-  const withFile = (label: string, kinds: readonly string[], make: (file: string) => NodeDef) => (): void => chooseFile(label, kinds, (file) => add(make(file)));
+  const withFile = (label: string, kinds: readonly string[], make: (file: string) => NodeDef) => (): void => chooseFile(label, kinds, (file) => add(make(file)), kinds.includes('texture'));
   const part = (name: PartName, def: Partial<NodeDef> = { [name]: PARTS[name].create() }): Choice => ({ label: PARTS[name].label, about: PARTS[name].about, color: PARTS[name].color, group: PARTS[name].group, run: () => add({ name: PARTS[name].label.replaceAll(' ', ''), ...def }) });
   const element = (type: UiType): Choice => {
     const { label, about, create } = ELEMENTS[type];
     const make = (more: Partial<NodeDef> = {}) => add({ name: type, type, ...create, ...more });
-    return { label, about, color: ELEMENT_COLOR, group: 'Interface', run: type === 'Picture' ? () => chooseFile('Image of the picture', ['texture'], (texture) => make({ texture })) : () => make() };
+    return { label, about, color: ELEMENT_COLOR, group: 'Interface', run: type === 'Picture' ? () => chooseFile('Image of the picture', ['texture'], (texture) => make({ texture }), true) : () => make() };
   };
   const box = { shapes: [{ kind: 'box', width: 1, height: 1 }] } as const;
   pick(below === null ? 'Add a node' : `Add below ${below.def.name}`, [
@@ -64,7 +65,9 @@ export function pickNode(): void {
     { label: 'Sprite', about: 'An image', group: 'Basics', color: '#E97B5A', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Sprite', sprite: { texture } })) },
     { label: 'Sprite with a body', about: 'An image that falls and collides', group: 'Basics', color: '#5BD68A', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Body', sprite: { texture }, body: box })) },
     { label: 'Prefab', about: 'A copy of a prefab file', group: 'Basics', color: '#7BC96F', run: withFile('Prefab', ['prefab'], (prefab) => ({ name: 'Prefab', prefab })) },
-    part('text'), part('camera'), part('tilemap'), part('particles'), part('light'), part('parallax'),
+    part('text'), part('camera'),
+    { ...part('camera'), label: 'Camera on a texture', about: 'What it sees is a texture, such as a small map or a screen in the game', run: () => add({ name: 'TextureCamera', camera: { texture: { name: newTextureName('Camera', liveTexturesOf(project.peek()!)), width: 256, height: 144 } } }) },
+    part('tilemap'), part('particles'), part('light'), part('parallax'),
     { label: 'Wall', about: 'A body that never moves', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Wall', body: { type: 'static', ...box } }) },
     { label: 'Trigger area', about: 'Notices what comes in', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Trigger', body: { type: 'static', shapes: [{ ...box.shapes[0], trigger: true }] } }) },
     part('mover'), part('path'), part('navmesh', { name: 'Navigation', navmesh: PARTS.navmesh.create() as NonNullable<NodeDef['navmesh']> }),

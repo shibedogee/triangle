@@ -1,6 +1,6 @@
 /** Shapes of pictures and screens, drawn from their numbers. */
-import { type AspectRules, pictureOn } from 'triangle/files';
-import { SCREENS } from '../project/aspect.ts';
+import { type AspectRules, fitPicture, type PictureSize } from 'triangle/files';
+import { boxAround, SCREENS } from '../project/aspect.ts';
 import { view } from '../state.ts';
 import { Select } from './controls.tsx';
 
@@ -24,10 +24,9 @@ export function Outline({ ratio }: { ratio: number }) {
 const inMiddle = (width: number, height: number) => ({ x: -width / 2, y: -height / 2, width, height });
 
 /** A small scene as a screen shows it: what is added or lost against the resolution, and black edges. */
-export function ScreenDrawing({ rules, ratio, label }: { rules: AspectRules; ratio: number; label: string }) {
-  const picture = pictureOn(ratio, rules);
-  const whole = Math.max(picture.width, picture.height * ratio);
-  const screen = { width: whole, height: whole / ratio };
+export function ScreenDrawing({ rules, pixels, label }: { rules: AspectRules; pixels: PictureSize; label: string }) {
+  const picture = fitPicture(pixels, rules);
+  const screen = boxAround(pixels, picture);
   const [width, height] = [Math.max(screen.width, rules.width) * 1.04, Math.max(screen.height, rules.height) * 1.04];
   const line = { fill: 'none', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke' } as const;
   const [right, bottom] = [picture.width / 2, picture.height / 2];

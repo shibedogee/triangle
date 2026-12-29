@@ -1,7 +1,25 @@
 import type { Color, Ease, Rect, Vec2 } from './math.js';
 import type { EffectList } from './effects.js';
+import type { Texture } from './graphics.js';
 import type { LayerName } from './names.js';
 import type { Node2D } from './node.js';
+
+/** A texture that a camera draws on instead of the screen. */
+export interface CameraTextureDef {
+  /**
+   * Everything that shows an image can show it, as `camera:` and this name: `Assets.texture('camera:map')`.
+   * It can't have a dot, a slash or a colon.
+   */
+  readonly name: string;
+  /** Pixels, at most 4096. */
+  readonly width: number;
+  /** Pixels, at most 4096. */
+  readonly height: number;
+  /** How often it is drawn in a second. 0 is only once. Default as often as the game itself. */
+  readonly fps?: number;
+  /** Leaves out the background color. Default false. */
+  readonly transparent?: boolean;
+}
 
 /** What a camera is made from. */
 export interface CameraDef {
@@ -15,6 +33,10 @@ export interface CameraDef {
   readonly limits?: Rect;
   /** Meters in which the followed node can move before the camera does. Default [0, 0]. */
   readonly deadZone?: readonly [width: number, height: number];
+  /** The layers that it shows. Default all. */
+  readonly layers?: readonly LayerName[];
+  /** Draws on a texture instead of the screen. */
+  readonly texture?: CameraTextureDef;
 }
 
 /** How to shake the camera. */
@@ -80,4 +102,16 @@ export interface Camera {
   split: boolean;
   /** Changes how the whole picture looks. */
   readonly effects: EffectList;
+  /**
+   * A texture to draw on instead of the screen, or null. It comes from the scene, or from
+   * `Graphics.createCameraTexture`. Such a camera is never the one of the screen. It draws only while something
+   * in the picture shows the texture. If it sees that itself, it shows the last picture there.
+   */
+  texture: Texture | null;
+  /** How often the texture is drawn, in times per second. Null is as often as the game itself, 0 only once. */
+  textureFps: number | null;
+  /** Leaves the background color out of the texture, so that what is behind it can be seen. */
+  transparent: boolean;
+  /** Draws the texture again in the next picture that shows it, whatever `textureFps` is. */
+  refreshTexture(): void;
 }

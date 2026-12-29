@@ -2,9 +2,10 @@ import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
 import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
-import type { PictureSize } from './aspect.ts';
+import { type FittedPicture, placeOnCanvas } from './aspect.ts';
 import type { Assets, LoadScript } from './assets.ts';
 import { worldBounds } from './bounds.ts';
+import type { Camera } from './camera.ts';
 import { DebugTools, type GameStats, type LogTarget } from './debug.ts';
 import { DisplayState, type Page } from './display.ts';
 import { DrawList } from './draw-list.ts';
@@ -14,6 +15,7 @@ import { type Clock, type FrameTiming, GameLoop, STEP } from './game-loop.ts';
 import { GraphicsState } from './graphics.ts';
 import { HostMessages, type MessageListener } from './host.ts';
 import type { InputState } from './input/input.ts';
+import { planTextures } from './live-texture.ts';
 import { type Node2D, stateOf } from './node.ts';
 import { type GameState, PlayState } from './play-state.ts';
 import { PointerHandler } from './pointer-area.ts';
@@ -45,7 +47,7 @@ export interface GameParts {
   readonly pollInput: () => void;
   readonly page: Page;
   /** How large the picture is, in pixels of the game's resolution. One object, which the game changes. */
-  readonly picture: PictureSize;
+  readonly picture: FittedPicture;
   readonly storage: Storage;
   readonly clock: Clock;
   /** Whether help lines and the like are shown, as they are not in a release. */
@@ -72,6 +74,10 @@ export class Game {
   #shown: Picture;
   /** How far between two physics steps the last picture was. */
   #alpha = 0;
+  /** Seconds since the start, without those in which the page had paused the game. */
+  #now = 0;
+  /** The cameras whose textures are drawn with the next picture. */
+  #drawing: readonly Camera[] = [];
   /** True while scripts may be running, when nothing that they use can be taken away. */
   #busy = false;
   #state: 'alive' | 'ending' | 'destroyed' = 'alive';
@@ -105,7 +111,7 @@ export class Game {
       host: new HostMessages(parts.onMessage, onError),
       songs: new SongList(),
       tweens: new TweenList(),
-      ui: new UiState(display, input),
+      ui: new UiState(display, input, project.rendering.snapToPixels),
     };
     this.#loop = new GameLoop(
       parts.clock,
@@ -150,6 +156,7 @@ export class Game {
     const { clock, pollInput } = this.#parts;
     const { input, time, tweens, play, scenes, songs, audio, debug, ui } = this.#services;
     const started = clock.now();
+    this.#now += real;
     pollInput();
     input.beginFrame(real);
     audio.beginFrame(at);
@@ -197,7 +204,9 @@ export class Game {
     const { scenes, graphics, debug, display, time, ui } = this.#services;
     this.#picture += 1;
     this.#alpha = alpha;
-    const density = this.#parts.renderer.canvas.width / display.width;
+    const { canvas } = this.#parts.renderer;
+    const area = placeOnCanvas(canvas, this.#parts.picture);
+    const density = (area ?? canvas).width / display.width;
     const views: View[] = [];
     ui.begin();
     for (const stage of scenes.stages) {
@@ -207,18 +216,20 @@ export class Game {
       if (help !== null) views.push(help);
       views.push(...ui.views(stage.tree, density));
     }
-    this.#shown = {
-      views,
-      background: graphics.background,
-      effects: scenes.curtain.effects,
-      time: time.now,
-    };
+    const { effects } = scenes.curtain;
+    const cameras = scenes.stages.flatMap(({ liveCameras }) => liveCameras);
+    const { textures, drawn } = planTextures(cameras, { views, effects, background: graphics.background }, this.#now);
+    if (textures.length > 0) for (const stage of scenes.stages) stage.putBack();
+    this.#drawing = drawn;
+    this.#shown = { textures, views, area, background: graphics.background, effects, time: time.now };
   }
 
   #draw(): void {
     const { renderer } = this.#parts;
     const { stats } = this.#services.debug;
     renderer.render(this.#shown);
+    for (const camera of this.#drawing) camera.drewTexture(this.#now);
+    this.#drawing = [];
     stats.drawCalls = renderer.stats.drawCalls;
     stats.sprites = renderer.stats.sprites;
   }
@@ -355,7 +366,7 @@ export class Game {
    * Changes the size of the canvas's drawing buffer, in physical pixels, and draws again. `picture` is
    * how large the picture is from now on, in pixels of the game's resolution.
    */
-  resize(width: number, height: number, picture: PictureSize): void {
+  resize(width: number, height: number, picture: FittedPicture): void {
     if (this.#state !== 'alive') return;
     this.#parts.renderer.resize(width, height);
     this.#undisturbed(() => {

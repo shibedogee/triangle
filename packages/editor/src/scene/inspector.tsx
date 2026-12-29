@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { crossingOf, knotOf } from 'triangle/editor';
-import { hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
+import { type CameraTextureDef, hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
 import { ELEMENT_COLOR, ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
 import { type EditNode, isEqual, pathOf, withKey } from '../project/nodes.ts';
@@ -14,6 +14,7 @@ import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
 import { refit, shapesFor } from './fit.ts';
+import { CameraTexture } from './camera-texture.tsx';
 import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
 import { bakeMeshes, newMesh, setMesh } from './mesh-tool.ts';
@@ -225,7 +226,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
   const own = (def[name] ?? {}) as Readonly<Record<string, unknown>>;
   const from = (inherited[name] ?? {}) as Readonly<Record<string, unknown>>;
   const whole = { ...from, ...own };
-  const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : (whole.texture as string | undefined);
+  const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : name === 'camera' ? undefined : (whole.texture as string | undefined);
   const problem = stage.view.value?.problems.get(id)?.get(name);
   const set = (key: string, value: unknown, drag: string | null): void => {
     // What a mesh is made from and the mesh change together.
@@ -245,6 +246,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       {shown.filter(({ when }) => when?.(whole) ?? true).map((field) => (
         <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={<KeyMark id={id} property={`${name}.${field.key}`} />} />
       ))}
+      {name === 'camera' && <CameraTexture node={node} texture={whole.texture as CameraTextureDef | undefined} isOwn={own.texture !== undefined} />}
       {name === 'body' && <Shapes node={node} body={whole as unknown as NonNullable<NodeDef['body']>} />}
       {name === 'tilemap' && <MapTools node={node} />}
       {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}

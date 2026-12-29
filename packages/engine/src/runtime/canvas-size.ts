@@ -1,4 +1,4 @@
-import { type AspectRules, type PictureSize, pictureOn } from './aspect.ts';
+import { type AspectRules, fitPicture, type FittedPicture } from './aspect.ts';
 
 /** What the size needs of the browser's `window`. */
 export interface SizeWindow extends EventTarget {
@@ -25,14 +25,15 @@ export function fitInside(
 /**
  * Keeps the drawing buffer of a canvas as large as it is on the screen, in physical pixels, and tells
  * how large the picture is in pixels of the game. Where it has another shape than the canvas's box,
- * `object-fit` centers it there, with black edges beside it. A canvas without a CSS width gets that
- * of the game. Returns a function that stops it.
+ * `object-fit` centers it there, with black edges beside it. If each pixel of the game has to be a whole
+ * number of them, the buffer is as large as the box instead, and the renderer leaves the edges black. A
+ * canvas without a CSS width gets that of the game. Returns a function that stops it.
  */
 export function followCanvasSize(
   canvas: HTMLCanvasElement,
   game: AspectRules,
   window: SizeWindow,
-  resize: (width: number, height: number, picture: PictureSize) => void,
+  resize: (width: number, height: number, picture: FittedPicture) => void,
 ): () => void {
   canvas.style.objectFit = 'contain';
   canvas.style.backgroundColor = 'black';
@@ -52,8 +53,11 @@ export function followCanvasSize(
         return;
       }
     }
-    const picture = pictureOn(boxWidth / boxHeight, game);
-    const { width, height } = fitInside(boxWidth, boxHeight, picture.width / picture.height);
+    const picture = fitPicture({ width: boxWidth, height: boxHeight }, game);
+    const { width, height } =
+      picture.fill === undefined
+        ? fitInside(boxWidth, boxHeight, picture.width / picture.height)
+        : { width: boxWidth, height: boxHeight };
     if (width === lastWidth && height === lastHeight) return;
     lastWidth = width;
     lastHeight = height;

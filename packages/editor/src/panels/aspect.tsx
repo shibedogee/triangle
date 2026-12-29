@@ -73,9 +73,9 @@ export function AspectSettings({ file, onChange }: Props) {
           </Line>
         </>
       )}
-      <Line label="On other screens" wide about={aspect === 'forced' ? 'The dashed line is the picture of the game.' : 'The dashed line is what the game is made for. Blue is more of the world, and red is lost.'}>
+      <Line label="On other screens" wide about={`${aspect === 'forced' ? 'The dashed line is the picture of the game.' : 'The dashed line is what the game is made for. Blue is more of the world, and red is lost.'}${rules.wholeScale ? ' Each pixel of the game is this many pixels of the screen.' : ''}`}>
         <div style="display: flex; flex-wrap: wrap; gap: 14px 12px">
-          {SCREENS.map((screen) => { const about = aboutScreen(file, screen.ratio); return <div key={screen.id} style="width: 150px; display: grid; gap: 3px; align-content: start; text-align: center"><ScreenDrawing rules={rules} ratio={screen.ratio} label={`${screen.name}: ${about}`} /><span>{screen.name}</span><span class="mut">{about}</span></div>; })}
+          {SCREENS.map((screen) => { const about = aboutScreen(file, screen); return <div key={screen.id} title={`${screen.width} × ${screen.height} px`} style="width: 150px; display: grid; gap: 3px; align-content: start; text-align: center"><ScreenDrawing rules={rules} pixels={screen} label={`${screen.name}: ${about}`} /><span>{screen.name}</span><span class="mut">{about}</span></div>; })}
         </div>
       </Line>
     </>

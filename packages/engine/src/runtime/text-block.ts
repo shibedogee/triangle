@@ -130,6 +130,11 @@ export class TextBlock {
     return this.#font;
   }
 
+  /** Whether its letters are pictures of pixels. */
+  get isBitmap(): boolean {
+    return typeof this.#face !== 'string';
+  }
+
   /** The path of a font file that is loaded, or the name of a font that the browser knows. */
   set font(font: string) {
     const kind = kindOf(font);
@@ -330,7 +335,9 @@ export class TextBlock {
     let top = -this.height / 2;
     let left = this.visibleLetters ?? Infinity;
     for (const { letters, width } of this.#lines) {
-      let x = this.#lineStart(width);
+      // Lines in the middle keep whole pixels of the font between them.
+      const inset = this.align === 'center' ? Math.floor((this.#width - width) / 2 / scale + 1e-6) * scale : 0;
+      let x = this.align === 'center' ? inset - this.#width / 2 : this.#lineStart(width);
       let before = '';
       for (const letter of letters) {
         if (left < 1) break;

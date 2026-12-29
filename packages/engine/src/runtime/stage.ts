@@ -3,17 +3,18 @@ import { physicsOf } from './physics.ts';
 import type { View } from '../render/types.ts';
 import { buildNode } from './build-node.ts';
 import { Camera, lensOf } from './camera.ts';
-import { DrawList, type Eye } from './draw-list.ts';
+import { DrawList } from './draw-list.ts';
 import { parseColor, Place } from './files/check.ts';
 import type { SceneFile } from './files/scene-file.ts';
-import type { LayerState } from './graphics.ts';
-import { collectLight, LightingState } from './lighting.ts';
+import { LightingState } from './lighting.ts';
+import type { LiveCamera } from './live-texture.ts';
 import { type Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
 import { Scene } from './scene.ts';
 import { SceneTree } from './scene-tree.ts';
 import type { ScriptErrors } from './script-errors.ts';
+import { type Surroundings, viewOf } from './view.ts';
 
 /** A scene that is running, with everything that belongs to it alone. */
 export class Stage {
@@ -26,6 +27,9 @@ export class Stage {
   /** For a scene without a camera. */
   readonly #still: Camera;
   readonly #lists: DrawList[] = [];
+  /** For cameras that draw on a texture. */
+  readonly #liveLists = new WeakMap<Camera, DrawList>();
+  #alpha = 0;
   #views: View[] = [];
   #cameras: readonly Camera[] = [];
   #new: NodeState[] = [];
@@ -56,7 +60,11 @@ export class Stage {
     const { path } = this.scene;
     const at = new Place(path).key('nodes');
     const root = stateOf(this.tree.root);
-    this.#new = this.#file.nodes.map((def, index) => stateOf(buildNode(def, at.index(index), this.#context)));
+    const { assets } = this.#context;
+    const nodes = this.#file.nodes.map((def, index) => assets.expand(def, at.index(index)));
+    // A node can show what the camera of a later one draws.
+    assets.addLiveTextures(nodes);
+    this.#new = nodes.map((def, index) => stateOf(buildNode(def, at.index(index), this.#context)));
     this.tree.prepare(root, this.#new);
   }
 
@@ -86,34 +94,41 @@ export class Stage {
   look(picture: number, dt: number, alpha: number, density: number): void {
     const main = this.camera;
     const others = this.tree.cameras.flatMap(({ camera }) =>
-      camera !== null && camera.split && camera !== main ? [camera] : [],
+      camera !== null && camera.split && camera.texture === null && camera !== main ? [camera] : [],
     );
     this.#cameras = [main, ...others];
+    this.#alpha = alpha;
     // All cameras move first, because each can move nodes that the others see.
     for (const camera of this.#cameras) camera.update(picture, dt, alpha);
-    this.#views = this.#cameras.map((camera, index) => {
-      const list = (this.#lists[index] ??= new DrawList());
-      list.collect(stateOf(this.tree.root), alpha, this.#eyeOf(camera, density));
-      return {
-        camera: camera.lookAt,
-        items: list.items,
-        light: collectLight(this.lighting, this.tree.lit, list, () => this.#context.assets.softDot),
-        viewport: camera.viewport,
-        effects: camera.effects.active,
-        cover: camera.cover,
-      };
+    for (const { camera } of this.liveCameras) camera.update(picture, dt, alpha);
+    this.#views = this.#cameras.map((camera, index) =>
+      viewOf(camera, (this.#lists[index] ??= new DrawList()), this.#surroundings, alpha, density));
+  }
+
+  /** The cameras that draw on a texture. What `look` of each returns is as of the last picture. */
+  get liveCameras(): readonly LiveCamera[] {
+    return this.tree.cameras.flatMap(({ camera, isOn }) => {
+      if (camera === null || camera.texture === null || !isOn) return [];
+      let list = this.#liveLists.get(camera);
+      if (list === undefined) this.#liveLists.set(camera, (list = new DrawList()));
+      const shown = list;
+      return [{ camera, look: () => viewOf(camera, shown, this.#surroundings, this.#alpha, 1) }];
     });
   }
 
-  #eyeOf(camera: Camera, density: number): Eye {
-    const { x, y, width, height } = camera.lookAt;
-    const { layers } = this.#context;
-    const shown = camera.layers?.map((name) => layers.get(name)).filter((layer) => layer !== undefined);
-    return {
-      ...{ x, y, width, height },
-      sharpness: camera.pixelsPerMeter * density,
-      layers: shown === undefined ? null : new Set<LayerState>(shown),
-    };
+  /**
+   * Call after cameras have looked for their textures. The pointer looks for nodes where they were drawn last,
+   * and what moves against the camera is at another place for each of them.
+   */
+  putBack(): void {
+    if (!this.tree.hasParallax || this.tree.touchable.length === 0) return;
+    for (const camera of this.#cameras) viewOf(camera, new DrawList(), this.#surroundings, this.#alpha, 1);
+  }
+
+  get #surroundings(): Surroundings {
+    const { lighting, tree } = this;
+    const context = this.#context;
+    return { root: stateOf(tree.root), lighting, lit: tree.lit, softDot: () => context.assets.softDot, context };
   }
 
   close(): void {

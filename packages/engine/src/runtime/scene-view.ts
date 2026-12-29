@@ -10,17 +10,19 @@ import type { AnimatorDef } from './animator.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
+import { gridOf } from './camera.ts';
 import { DisplayState, type Page } from './display.ts';
 import { DrawList } from './draw-list.ts';
 import { type DrawPlace, drawPlaceOf, isInFront } from './draw-order.ts';
 import { parseColor, Place } from './files/check.ts';
-import { usesOf } from './files/files.ts';
+import { kindOf, usesOf } from './files/files.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
 import type { NodeDef } from './files/scene-file.ts';
 import { findPicture } from './files/sheet-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
 import { collectLight, collectShades, type Edge, LightingState, shadesFor } from './lighting.ts';
+import { checkCameraTexture, type LiveCamera, liveTexturesIn, planTextures } from './live-texture.ts';
 import { type BakedMesh, NavMesh, type NavMeshDef } from './nav-mesh.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
@@ -33,7 +35,8 @@ import { worldMatrix } from './transform.ts';
 import { applySettings, type ElementState } from './ui/element.ts';
 import { classOf } from './ui/elements.ts';
 import { UiState } from './ui/interface.ts';
-import { checkSetting, isUiType, UI_SETTINGS } from './ui/settings.ts';
+import { checkSetting, hasSetting, isUiType, UI_SETTINGS } from './ui/settings.ts';
+import { type Surroundings, viewOf } from './view.ts';
 
 /** A node as the editor keeps it. It is never changed: a change makes a new one with the same id. */
 export interface ViewNode {
@@ -79,6 +82,12 @@ const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'skew'
 /** What only a game can do. */
 const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'timeline', 'particles', 'trail']);
 
+/** A description without its scripts, which the editor doesn't run. */
+const strip = ({ def, children }: ViewNode): NodeDef => {
+  const { script: _script, ...rest } = def;
+  return { ...rest, children: children.map(strip) };
+};
+
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const NO_PAGE: Page = {
@@ -112,6 +121,12 @@ export class SceneView {
   /** Whether baked navigation meshes are out of date, by the id of their node. Empty after each change. */
   readonly #staleMeshes = new Map<string, boolean>();
   #loading = 0;
+  /** What is known of the textures that cameras draw on, to see when one gets another name or size. */
+  #elements!: NodeContext;
+  #liveKey = '';
+  /** What is behind that which cameras draw on textures, whatever color the editor has behind the scene. */
+  #gameBackground = 0;
+  readonly #liveLists: DrawList[] = [];
 
   constructor(renderer: Renderer, sources: SceneViewSources, project: ProjectFile) {
     this.#renderer = renderer;
@@ -128,8 +143,10 @@ export class SceneView {
     const old = this.#assets as Assets | undefined;
     this.clear();
     old?.destroy();
+    this.#liveKey = '';
     this.#failed.clear();
     const project = readProject(file);
+    this.#gameBackground = project.display.background;
     this.picture = project.display;
     const { fetch, ...rest } = this.#sources;
     this.#assets = new Assets(
@@ -144,7 +161,11 @@ export class SceneView {
     );
     const layers = new Map([...project.layers].map(([name, { z, sortBy }]) => [name, new LayerState(name, z, sortBy)]));
     this.#context = { assets: this.#assets, project, picture: this.#picture, layers };
-    this.#ui = new UiState(new DisplayState(this.#picture, NO_PAGE), new InputState({}));
+    const { font } = project.text;
+    const canWrite = (): boolean => !['font', 'bitmapFont'].includes(kindOf(font)) || (!this.#failed.has(font) && this.#assets.hasAll(font));
+    // Elements write their words when they are drawn, which can be before the project's font is there.
+    this.#elements = { ...this.#context, project: { ...project, text: { get font() { return canWrite() ? font : 'sans-serif'; } } } };
+    this.#ui = new UiState(new DisplayState(this.#picture, NO_PAGE), new InputState({}), project.rendering.snapToPixels);
   }
 
   /** How large the picture of the game is, in pixels: that of the project, or on a screen of another shape. */
@@ -155,6 +176,9 @@ export class SceneView {
   set picture({ width, height }: PictureSize) {
     Object.assign(this.#picture, { width, height });
   }
+
+  /** The layers that are left out here. Cameras that draw on textures still show them there. */
+  hiddenLayers: ReadonlySet<string> = new Set();
 
   get layers(): ReadonlyMap<string, LayerState> {
     return this.#context.layers;
@@ -204,10 +228,6 @@ export class SceneView {
   }
 
   #missing(): string[] {
-    const strip = ({ def, children }: ViewNode): NodeDef => {
-      const { script: _script, ...rest } = def;
-      return { ...rest, children: children.map(strip) };
-    };
     const wanted = new Set(usesOf(this.#nodes.map(strip), '').keys());
     const { font } = this.#context.project.text;
     if (/\.(ttf|otf|woff2?|fnt)$/i.test(font)) wanted.add(font);
@@ -222,7 +242,31 @@ export class SceneView {
     });
   }
 
+  /** Makes the textures of the cameras. If any of them has changed, so does everything that shows one. */
+  #makeLiveTextures(): void {
+    const defs = this.#nodes.flatMap((node) => {
+      try {
+        return liveTexturesIn([this.#assets.expand(strip(node), new Place(node.def.name))]);
+      } catch {
+        // Something in it can't be loaded, or not yet.
+        return liveTexturesIn([strip(node)]);
+      }
+    });
+    const key = JSON.stringify(defs.map(({ name, width, height }) => [name, width, height]));
+    if (key === this.#liveKey) return;
+    this.#liveKey = key;
+    this.clear();
+    this.#assets.forgetLiveTextures();
+    for (const def of defs) {
+      try {
+        checkCameraTexture(def, new Place('camera'));
+        this.#assets.liveTexture(def);
+      } catch { /* The camera itself says what is wrong with it. */ }
+    }
+  }
+
   #reconcile(): void {
+    this.#makeLiveTextures();
     this.#staleMeshes.clear();
     const seen = new Set<string>();
     this.#place(this.#root, this.#nodes, seen);
@@ -352,7 +396,9 @@ export class SceneView {
   }
 
   #makeElement(element: ElementState, def: NodeDef, problems: Map<string, string>): void {
-    element.context = this.#context;
+    element.context = this.#elements;
+    const reason = this.#failed.get(this.#context.project.text.font);
+    if (reason !== undefined && def.font === undefined && hasSetting(element.type, 'font')) problems.set('font', reason);
     const onProblem = (key: string, error: unknown): void => {
       const reason = this.#failed.get(String(def[key as 'texture']));
       if (reason !== undefined || !this.loading) problems.set(key, reason ?? messageOf(error));
@@ -428,7 +474,10 @@ export class SceneView {
 
   /** What `draw` draws, as pixels. */
   capture(density: number, frame: Rect): Promise<CapturedPicture> {
-    return this.#renderer.capture(this.#pictureOf(density, frame));
+    const picture = this.#pictureOf(density, frame);
+    // Only this draws what the cameras see on their textures.
+    if (picture.textures?.length) this.#renderer.render(picture);
+    return this.#renderer.capture(picture);
   }
 
   #pictureOf(density: number, frame: Rect): Picture {
@@ -436,7 +485,8 @@ export class SceneView {
     const { x, y, scale } = this.look;
     const width = canvas.width / density / scale;
     const height = canvas.height / density / scale;
-    const eye = { x, y, width, height, sharpness: scale * density, layers: null };
+    const hidden = new Set([...this.hiddenLayers].flatMap((name) => this.layers.get(name) ?? []));
+    const eye = { x, y, width, height, sharpness: scale * density, layers: null, hidden, grid: gridOf(this.#context) };
     this.#list.collect(this.#root, 1, eye);
     const lit = this.#all().filter(({ light, occluder, visible }) => visible && (light !== null || occluder !== null));
     const camera = { x, y, width, height, rotation: 0 };
@@ -452,7 +502,30 @@ export class SceneView {
       const middle = { x: (x - frame.x) * pixels, y: (y - frame.y) * pixels };
       views.push({ camera: { ...middle, width: width * pixels, height: height * pixels, rotation: 0 }, items });
     }
-    return { views, background: this.background };
+    const { textures } = planTextures(this.#liveCameras(lit), { views, background: this.#gameBackground }, 0);
+    return { textures, views, background: this.background };
+  }
+
+  /** The cameras that draw on a texture, where they are when the game starts. */
+  #liveCameras(lit: readonly NodeState[]): readonly LiveCamera[] {
+    const around: Surroundings = {
+      root: this.#root,
+      lighting: this.lights ? this.#lighting : new LightingState(),
+      lit,
+      softDot: () => this.#assets.softDot,
+      context: this.#context,
+    };
+    return this.#all().filter(({ camera }) => camera?.texture != null).map((state, index) => {
+      const camera = state.camera!;
+      const look = (): View => {
+        const target = camera.followName === null ? null : this.#root.node.find(camera.followName);
+        const own = worldMatrix(state);
+        const { tx, ty } = target instanceof Node2D ? worldMatrix(stateOf(target)) : own;
+        camera.lookFrom(tx, ty, Math.atan2(own.b, own.a));
+        return viewOf(camera, (this.#liveLists[index] ??= new DrawList()), around, 1, 1);
+      };
+      return { camera, look };
+    });
   }
 
   get #tree(): SceneTree {

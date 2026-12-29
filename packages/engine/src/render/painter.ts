@@ -11,7 +11,7 @@ import { ParticleNode } from './particles/particleNode.ts';
 import type { PixiBackend } from './pixiBackend.ts';
 import type { PairProgram } from './spriteBatcher.ts';
 import { SpriteTexture } from './spriteTexture.ts';
-import { type CanvasTexture, TexturePool } from './texturePool.ts';
+import { type CanvasTexture, type TargetTexture, TexturePool } from './texturePool.ts';
 import type {
   DrawItem,
   EffectDraw,
@@ -20,6 +20,7 @@ import type {
   Picture,
   RenderStats,
   ShaderSource,
+  TextureView,
   View,
 } from './types.ts';
 
@@ -33,6 +34,7 @@ interface Surface {
 }
 
 const NOTHING: Rgba = [0, 0, 0, 0];
+const BLACK: Rgba = [0, 0, 0, 1];
 
 const channels = (color: number): [number, number, number] => [
   ((color >> 16) & 0xff) / 255,
@@ -48,6 +50,39 @@ const isOverlay = (item: DrawItem): boolean => 'blend' in item && item.blend ===
 type SceneKind = 'picture' | LightingName;
 const SCENE_KINDS: readonly SceneKind[] = ['picture', 'surface', 'glow'];
 
+/**
+ * The scenes for the canvas, or for one texture that cameras draw on. The same scene has the same part in
+ * each frame, so that most of it can stay as it is.
+ */
+class SceneSet {
+  readonly #scenes: Readonly<Record<SceneKind, DrawScene[]>> = { picture: [], surface: [], glow: [] };
+  readonly #inUse: Record<SceneKind, number> = { picture: 0, surface: 0, glow: 0 };
+
+  begin(): void {
+    for (const kind of SCENE_KINDS) this.#inUse[kind] = 0;
+  }
+
+  next(kind: SceneKind, make: () => DrawScene): DrawScene {
+    return (this.#scenes[kind][this.#inUse[kind]++] ??= make());
+  }
+
+  /** Drops what an earlier frame needed and this one doesn't. */
+  end(): void {
+    for (const kind of SCENE_KINDS) {
+      const scenes = this.#scenes[kind];
+      while (scenes.length > this.#inUse[kind] + 2) scenes.pop()!.destroy();
+    }
+  }
+
+  dropBatches(): void {
+    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind]) scene.dropBatches();
+  }
+
+  destroy(): void {
+    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind].splice(0)) scene.destroy();
+  }
+}
+
 /** Which textures an effect of the library needs, besides the picture. */
 const SECOND: ReadonlySet<LibraryName> = new Set(['glow', 'add', 'mask', 'light', 'overlay']);
 
@@ -62,9 +97,10 @@ export class Painter {
   readonly #textures: Set<unknown>;
   readonly #white: SpriteTexture;
   readonly #pool: TexturePool;
-  /** The same scene has the same part in each frame, so that most of it can stay as it is. */
-  readonly #scenes: Readonly<Record<SceneKind, DrawScene[]>> = { picture: [], surface: [], glow: [] };
-  readonly #scenesInUse: Record<SceneKind, number> = { picture: 0, surface: 0, glow: 0 };
+  readonly #canvasScenes = new SceneSet();
+  readonly #targetScenes = new Map<TargetTexture, SceneSet>();
+  /** Those of what is being drawn now. */
+  #scenes = this.#canvasScenes;
   /** Made for the first light that falls on a normal map. */
   #lighting: LightingPrograms | null = null;
   readonly #pass = new PassScene();
@@ -89,38 +125,78 @@ export class Painter {
   paint(picture: Picture, canvas: PixelSize, target: RenderTexture | null, transparent: boolean): void {
     this.stats.drawCalls = 0;
     this.stats.sprites = 0;
-    for (const kind of SCENE_KINDS) this.#scenesInUse[kind] = 0;
     this.#time = picture.time ?? 0;
     const background: Rgba = transparent ? NOTHING : [...channels(picture.background), 1];
-    const surface: Surface = { target, area: whole(canvas) };
-    const effects = (picture.effects ?? []).filter(({ enabled }) => enabled);
-    if (effects.length === 0) {
-      this.#paintViews(picture.views, surface, background, transparent);
-    } else {
-      const first = this.#pool.take(canvas);
-      this.#paintViews(picture.views, { target: first.pixi, area: surface.area }, background, transparent);
-      const [main] = picture.views;
-      const meter = main === undefined ? 1 : canvas.width / main.camera.width;
-      const last = this.#applyAll(effects, first, placeOf(surface.area, surface.area, meter));
-      const lens = new Lens({ x: 0, y: 0, width: canvas.width, height: canvas.height, rotation: 0 }, canvas);
-      this.#drawFlat([lens.sprite(last, surface.area)], lens, surface.area, surface, NOTHING);
-      this.#pool.give(last);
-    }
+    for (const each of picture.textures ?? []) this.#paintTexture(each);
+    this.#useScenes(this.#canvasScenes, () => this.#paintCanvas(picture, canvas, target, background, transparent));
     this.#pool.endFrame();
     this.#particles.endPicture();
-    for (const kind of SCENE_KINDS) {
-      const scenes = this.#scenes[kind];
-      while (scenes.length > this.#scenesInUse[kind] + 2) scenes.pop()!.destroy();
+  }
+
+  #useScenes(scenes: SceneSet, paint: () => void): void {
+    this.#scenes = scenes;
+    scenes.begin();
+    paint();
+    scenes.end();
+  }
+
+  #paintCanvas(picture: Picture, canvas: PixelSize, target: RenderTexture | null, background: Rgba, transparent: boolean): void {
+    const surface: Surface = { target, area: whole(canvas) };
+    const effects = (picture.effects ?? []).filter(({ enabled }) => enabled);
+    const place = picture.area ?? surface.area;
+    if (effects.length === 0 && picture.area == null) {
+      this.#paintViews(picture.views, surface, background, transparent);
+      return;
     }
+    const first = this.#pool.take(place);
+    this.#paintViews(picture.views, { target: first.pixi, area: whole(place) }, background, transparent);
+    const [main] = picture.views;
+    const meter = main === undefined ? 1 : place.width / main.camera.width;
+    const last = this.#applyAll(effects, first, placeOf(whole(place), whole(place), meter));
+    this.#copy(last, place, surface, picture.area == null ? NOTHING : BLACK);
+    this.#pool.give(last);
+  }
+
+  #paintTexture({ target, view, seesItself, background: color }: TextureView): void {
+    const texture = target as TargetTexture;
+    if (texture.destroyed) return;
+    const transparent = color === null;
+    const background: Rgba = transparent ? NOTHING : [...channels(color), 1];
+    if (!this.#textures.has(texture)) throw new Error('A camera draws on a texture that was made by another renderer.');
+    let scenes = this.#targetScenes.get(texture);
+    if (scenes === undefined) this.#targetScenes.set(texture, (scenes = new SceneSet()));
+    this.#useScenes(scenes, () => {
+      const surface: Surface = { target: texture.pixi, area: whole(texture) };
+      if (!seesItself) return this.#paintViews([view], surface, background, transparent);
+      // A graphics card can't read a texture while it draws on it.
+      const next = this.#pool.take(texture);
+      this.#paintViews([view], { target: next.pixi, area: surface.area }, background, transparent);
+      this.#copy(next, surface.area, surface, NOTHING);
+      this.#pool.give(next);
+    });
+  }
+
+  /** Puts what is on a texture at a place of the surface, and fills the rest with a color. */
+  #copy(texture: CanvasTexture, place: PixelArea, surface: Surface, clear: Rgba): void {
+    const { area } = surface;
+    const lens = new Lens({ x: 0, y: 0, width: area.width, height: area.height, rotation: 0 }, area);
+    const sprite = { ...lens.sprite(texture, place), frame: whole(place) };
+    this.#drawFlat([sprite], lens, area, surface, clear);
   }
 
   /** Makes PixiJS forget the textures that it drew last. Needed when one of them is destroyed. */
   dropBatches(): void {
-    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind]) scene.dropBatches();
+    for (const scenes of [this.#canvasScenes, ...this.#targetScenes.values()]) scenes.dropBatches();
+  }
+
+  /** Call when a texture that cameras draw on is destroyed. */
+  forgetTarget(texture: TargetTexture): void {
+    this.#targetScenes.get(texture)?.destroy();
+    this.#targetScenes.delete(texture);
   }
 
   destroy(): void {
-    for (const kind of SCENE_KINDS) for (const scene of this.#scenes[kind]) scene.destroy();
+    for (const scenes of [this.#canvasScenes, ...this.#targetScenes.values()]) scenes.destroy();
     for (const program of [...this.#library.values(), ...this.#shaders.values()]) program.destroy();
     for (const { shader } of Object.values(this.#lighting ?? {})) shader.destroy();
     this.#pass.destroy();
@@ -433,8 +509,7 @@ export class Painter {
     clear: Rgba | null,
     kind: SceneKind = 'picture',
   ): void {
-    const index = this.#scenesInUse[kind]++;
-    const scene = (this.#scenes[kind][index] ??= new DrawScene(this.#textures, this.#white, this.#makeParticles, this.#programFor(kind)));
+    const scene = this.#scenes.next(kind, () => new DrawScene(this.#textures, this.#white, this.#makeParticles, this.#programFor(kind)));
     scene.update(items, lens.camera, lens.canvas, area);
     this.#render(scene.container, surface, clear, scene.view);
     this.stats.drawCalls += scene.drawCalls;

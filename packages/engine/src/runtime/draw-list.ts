@@ -1,10 +1,11 @@
 import type { BlendMode, DrawItem, GroupDraw, Mesh, MeshDraw, ParticleField, ParticlesDraw, SpriteDraw, Texture } from '../render/types.ts';
-import { type Affine, createAffine, IDENTITY } from './affine.ts';
+import { type Affine, copyAffine, createAffine, IDENTITY } from './affine.ts';
 import type { LayerState } from './graphics.ts';
 import { stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
+import { snapCorner, snapPlace } from './pixel-grid.ts';
 import type { Sprite } from './sprite.ts';
-import { placeDrawn } from './transform.ts';
+import { drawnMatrix, placeDrawn } from './transform.ts';
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 type Item = Writable<SpriteDraw> | Writable<MeshDraw> | ParticlesDraw | GroupDraw;
@@ -20,6 +21,10 @@ export interface Eye {
   readonly sharpness: number;
   /** The layers that it shows, or null for all. */
   readonly layers: ReadonlySet<LayerState> | null;
+  /** Layers that it leaves out. Default none. */
+  readonly hidden?: ReadonlySet<LayerState>;
+  /** How far apart the lines are that everything is drawn on, for pixel art. Default 0, which is none. */
+  readonly grid?: number;
 }
 
 function createSprite({ texture }: Sprite): Writable<SpriteDraw> {
@@ -64,6 +69,11 @@ export class DrawList {
   #alpha = 1;
   /** The camera that it is made for. */
   eye: Eye = { x: 0, y: 0, width: 0, height: 0, sharpness: 1, layers: null };
+
+  /** See `Eye.grid`. */
+  get grid(): number {
+    return this.eye.grid ?? 0;
+  }
 
   /** The result of the last `collect`. It is one list that changes. */
   get items(): readonly DrawItem[] {
@@ -111,8 +121,13 @@ export class DrawList {
     const layer = state.layer ?? parentLayer;
     const drawn = placeDrawn(state, parent, this.#alpha);
     const z = (state.layer?.z ?? parentZ) + state.z;
-    if (state.parallax === null) this.#show(state, drawn, z, layer);
-    else state.parallax.place(this.eye, drawn, state, () => this.#show(state, drawn, z, layer));
+    const show = (): void => {
+      // Before those below it get their places, so that they keep their distance from it.
+      snapPlace(drawn, this.grid);
+      this.#show(state, drawn, z, layer);
+    };
+    if (state.parallax === null) show();
+    else state.parallax.place(this.eye, drawn, state, show);
   }
 
   #show(state: NodeState, drawn: Affine, z: number, layer: LayerState | null): void {
@@ -149,8 +164,8 @@ export class DrawList {
   }
 
   #fill(state: NodeState, drawn: Affine, z: number, layer: LayerState | null): void {
-    const { layers } = this.eye;
-    const shown = layer === null ? layers === null : layer.visible && (layers === null || layers.has(layer));
+    const { layers, hidden } = this.eye;
+    const shown = layer === null ? layers === null : layer.visible && (layers === null || layers.has(layer)) && !hidden?.has(layer);
     if (shown) {
       for (const visual of state.visuals) {
         this.#layer = layer;
@@ -167,7 +182,7 @@ export class DrawList {
     const items: DrawItem[] = [];
     this.#items = items;
     const drawn = createAffine();
-    Object.assign(drawn, drawnOf(state, this.#alpha));
+    copyAffine(drawn, drawnMatrix(state, this.#alpha, this.grid));
     for (const visual of state.visuals) visual.draw(this, drawn, 0, state);
     this.#items = outer;
     return items;
@@ -177,7 +192,7 @@ export class DrawList {
     const record = (this.#sprites[this.#spriteCount++] ??= createSprite(sprite));
     record.texture = sprite.texture;
     record.frame = sprite.frame;
-    place(record, at);
+    place(record, this.grid > 0 ? snapCorner(at, sprite.bounds, this.grid) : at);
     record.width = sprite.width;
     record.height = sprite.height;
     record.anchorX = sprite.anchor.x;
@@ -215,7 +230,7 @@ export class DrawList {
 
   /** Particles that the GPU moves. */
   particles(field: ParticleField, { a, b, c, d, tx, ty }: Readonly<Affine>, z: number, blend: BlendMode): void {
-    this.#push({ field, a, b, c, d, tx, ty, tint: 0xffffff, alpha: 1, blend, z });
+    this.#push({ field, a, b, c, d, tx, ty, tint: 0xffffff, alpha: 1, blend, z, grid: this.grid });
   }
 
   #push(item: DrawItem): void {
@@ -265,8 +280,4 @@ function place(record: Writable<SpriteDraw> | Writable<MeshDraw>, at: Readonly<A
   record.d = at.d;
   record.tx = at.tx;
   record.ty = at.ty;
-}
-
-function drawnOf(state: NodeState, alpha: number): Affine {
-  return placeDrawn(state, state.parent === null ? IDENTITY : drawnOf(state.parent, alpha), alpha);
 }

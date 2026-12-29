@@ -7,7 +7,7 @@ import { displayOf } from '../project/aspect.ts';
 import { readModel } from '../project/nodes.ts';
 import { decode, type OpenProject, PROJECT_FILE } from '../project/project.ts';
 import { type Bytes, openDatabase } from '../project/store.ts';
-import { firstFrame } from '../scene/frame.ts';
+import { firstFrame, layersLeftOut } from '../scene/frame.ts';
 import { Refresher } from './refresher.ts';
 
 type Files = ReadonlyMap<string, Bytes>;
@@ -51,6 +51,7 @@ async function draw(source: Files): Promise<string | null> {
     const shrink = Math.min(LARGEST.width / display.width, LARGEST.height / display.height);
     const [width, height] = [Math.max(Math.round(display.width * shrink), 1), Math.max(Math.round(display.height * shrink), 1)];
     view.background = Color.parse(project.display?.background ?? '#000000');
+    view.hiddenLayers = new Set(layersLeftOut(nodes, (project.layers ?? []).map(({ name }) => name)));
     await view.show(nodes, ambient);
     const frame = firstFrame(nodes, display, (id) => view.matrixOf(id) ?? ORIGIN);
     Object.assign(view.look, { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, scale: (width * FINER) / frame.width });

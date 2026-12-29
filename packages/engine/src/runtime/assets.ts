@@ -7,6 +7,8 @@ import type { NodeDef, SceneFile } from './files/scene-file.ts';
 import type { SheetFile } from './files/sheet-file.ts';
 import { readShader } from './files/shader-file.ts';
 import { exposedOptions } from './expose.ts';
+import { allowCameras } from './camera.ts';
+import { type CameraTextureDef, isLiveTexture, liveTextureName, liveTexturesIn, MOST_LIVE_PIXELS } from './live-texture.ts';
 import { SceneNode } from './node.ts';
 import { Silhouettes } from './silhouettes.ts';
 import type { TextCanvas } from './text-block.ts';
@@ -98,6 +100,9 @@ export class Assets {
   readonly silhouettes: Silhouettes;
   /** Textures that scripts made. */
   readonly #made = new Set<Texture>();
+  /** Textures that cameras of scenes draw on, by their size and name, and which one a name stands for now. */
+  readonly #live = new Map<string, Texture>();
+  readonly #liveNames = new Map<string, Texture>();
   #canvas: TextCanvas | null = null;
   #softDot: Texture | null = null;
   #destroyed = false;
@@ -155,7 +160,7 @@ export class Assets {
     let progress = 0;
     const visitAll = (needs: Uses, within: readonly NodeDef[], as?: FileKind): Promise<void>[] => {
       const outlined = outlinedImages(within);
-      return [...needs].map(async ([name, places]) => {
+      return [...needs].filter(([name]) => !isLiveTexture(name)).map(async ([name, places]) => {
         if (outlined.has(name)) this.#outlined.add(name);
         await visit(name, places, as);
         if (outlined.has(name)) await this.#findOutline(name);
@@ -331,6 +336,7 @@ export class Assets {
 
   /** Whether a file and everything that it uses are loaded. Something it uses may have been released. */
   hasAll(name: string, seen = new Set<string>()): boolean {
+    if (isLiveTexture(name)) return true;
     const path = this.resolve(name);
     if (seen.has(path)) return true;
     seen.add(path);
@@ -339,11 +345,53 @@ export class Assets {
   }
 
   has(name: string): boolean {
+    if (isLiveTexture(name)) return this.#liveNames.has(liveTextureName(name));
     return this.#loaded.has(this.resolve(name));
   }
 
+  /** An image that is loaded, or what a camera draws, by `camera:` and the name of its texture. */
   texture(path: string): Texture {
-    return this.#get(path, 'texture') as Texture;
+    if (!isLiveTexture(path)) return this.#get(path, 'texture') as Texture;
+    const name = liveTextureName(path);
+    const texture = this.#liveNames.get(name);
+    if (texture !== undefined) return texture;
+    const known = [...this.#liveNames.keys()].join(', ') || 'none';
+    throw new Error(`No camera draws a texture called "${name}". Those of the scene's cameras are: ${known}`);
+  }
+
+  /** Makes the textures of all cameras in these nodes, so that others can show them. */
+  addLiveTextures(nodes: readonly NodeDef[]): void {
+    for (const def of liveTexturesIn(nodes)) this.liveTexture(def);
+  }
+
+  /** The texture of a camera. Another scene can have one with the same name and another size. */
+  liveTexture({ name, width, height }: CameraTextureDef): Texture {
+    const key = `${width} x ${height} ${name}`;
+    let texture = this.#live.get(key);
+    if (texture === undefined) this.#live.set(key, (texture = this.#createTarget(width, height)));
+    this.#liveNames.set(name, texture);
+    return texture;
+  }
+
+  /** Frees the textures of all cameras that came from descriptions. */
+  forgetLiveTextures(): void {
+    for (const texture of this.#live.values()) texture.destroy();
+    this.#live.clear();
+    this.#liveNames.clear();
+  }
+
+  /** For a camera that a script sets up. */
+  createCameraTexture(width: number, height: number): Texture {
+    const texture = this.#createTarget(width, height);
+    this.#made.add(texture);
+    return texture;
+  }
+
+  #createTarget(width: number, height: number): Texture {
+    if (Math.max(width, height) > MOST_LIVE_PIXELS) {
+      throw new RangeError(`A camera can draw on at most ${MOST_LIVE_PIXELS} pixels per side, not on ${width} x ${height}`);
+    }
+    return allowCameras(this.#renderer.createTarget(width, height, { filter: this.#options.filter }));
   }
 
   script(path: string): ScriptClass {
@@ -463,6 +511,7 @@ export class Assets {
   destroy(): void {
     this.#destroyed = true;
     for (const { free } of this.#loaded.values()) free?.();
+    this.forgetLiveTextures();
     for (const texture of this.#made) texture.destroy();
     this.#softDot?.destroy();
     this.#loaded.clear();

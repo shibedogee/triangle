@@ -20,7 +20,10 @@ export declare const Assets: {
   load(paths: AssetPath | readonly AssetPath[], onProgress?: (progress: number) => void): Promise<void>;
   /** Whether a file is loaded. */
   has(path: AssetPath): boolean;
-  /** An image that is loaded. Throws if it isn't. */
+  /**
+   * An image that is loaded, or `camera:` and a name for what a camera draws on its texture. Throws if there
+   * is none.
+   */
   texture(path: AssetPath): Texture;
   /** What is in a JSON file that is loaded. All callers get the same object. */
   json<T = any>(path: AssetPath): T;

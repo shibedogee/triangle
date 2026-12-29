@@ -500,6 +500,80 @@ hold on to the edges by themselves. A script that counts on the size asks for it
 The calls are the same in all three. CoffeeScript needs the fat arrow `=>`, or the listener doesn't know
 `@fit`. In TypeScript `override` can stand before `onReady`. Scripts can't change the project's settings.
 
+### Pixel art
+
+"Pixel art" in the project settings is one switch with three parts. Each can also be set by itself:
+
+| Part | In `project.triangle` | What it does |
+|---|---|---|
+| Texture filter: nearest | `rendering.textureFilter` | Pixels stay sharp. This is the usual setting. |
+| Whole pixels | `rendering.snapToPixels` | Everything is drawn on a grid of the game's pixels: nodes, cameras, particles, bitmap fonts and the interface. |
+| Whole numbers | `display.wholeScale` | Each pixel of the game is 1, 2, 3 or more pixels of the screen. With Forced, the rest is black. With Adaptive it shows more of the world, as far as the crop limit allows. |
+
+The switch itself is `rendering.pixelArt`. It goes with a small resolution, such as 320 × 180.
+
+Only what is drawn is on the grid. `position`, `body.velocity`, `camera.view` and the like are as exact as always, so
+scripts and physics don't change. A script never has to round a position:
+
+    // TypeScript and JavaScript
+    this.position.x += 0.3 * dt;
+
+    # CoffeeScript
+    @position.x += 0.3 * dt
+
+Things that are turned, or scaled by a number that isn't whole, still have their place on the grid, but their pixels
+lie across it. The same holds for a camera whose `zoom` isn't whole. Light and trails are not on the grid.
+
+## Cameras that draw on textures
+
+A camera can draw on a texture instead of the screen: a small map, the screen of a security camera, a mirror. In the
+inspector it is "Draws on: A texture". In a scene file it is
+
+    { "name": "MapCamera", "camera": { "zoom": 0.125, "layers": ["Walls", "Map"], "texture": { "name": "Map", "width": 80, "height": 48, "fps": 15 } } }
+
+Everything that shows an image can show it, under the name `camera:Map`: sprites, `Picture` and backgrounds in the user
+interface, particles, and textures of shaders. `width` and `height` are pixels. At zoom 1, the texture shows as many
+meters as `pixelsPerMeter` makes of them. `fps` says how often it is drawn, by default as often as the game, and with 0
+only once. `transparent` leaves out the background color. `layers` says what the camera sees. What is on no layer is
+only seen by cameras that show all. To keep the signs of a map out of the game, the main camera needs its `layers` too.
+
+A camera draws only while something in the picture shows its texture, so one that nobody looks at costs nothing.
+Cameras can see each other's textures, and their own. Where that goes in a circle, one of them shows the picture of the
+frame before, so it always ends. The user interface is not on these textures. The texture is empty until it is
+drawn for the first time.
+
+    // TypeScript and JavaScript: switches a monitor to another camera
+    export default class Monitor extends Node2D {
+      onUpdate() {
+        if (Input.pressed('switch')) this.sprite.texture = Assets.texture('camera:Garden');
+      }
+    }
+
+    # CoffeeScript
+    export default class Monitor extends Node2D
+      onUpdate: ->
+        @sprite.texture = Assets.texture 'camera:Garden' if Input.pressed 'switch'
+
+A script can make one without a scene file, and draw it when it wants to:
+
+    // TypeScript and JavaScript
+    const { camera } = this.scene.find('Eye');
+    camera.texture = Graphics.createCameraTexture(160, 90);
+    camera.textureFps = 0;
+    this.sprite.texture = camera.texture;
+    // Later, for a new picture:
+    camera.refreshTexture();
+
+    # CoffeeScript
+    { camera } = @scene.find 'Eye'
+    camera.texture = Graphics.createCameraTexture 160, 90
+    camera.textureFps = 0
+    @sprite.texture = camera.texture
+    camera.refreshTexture()
+
+The calls are the same in all three languages. In TypeScript, `find` can be null, so it needs a `!` behind it. The script
+editor offers the names of the textures in the scenes.
+
 ## Rules that hold everywhere
 
 - The world is in meters, x to the right and y down. Angles are radians, clockwise. Time is in
@@ -660,6 +734,12 @@ New:
 - Exposed fields of the type `'shader'`, which loads the shader with the scene.
 - Settings of a shader can have a usual value and a range, in a comment: `strength: f32, // = 0.5 [0, 1]`.
   A `ShaderEffect` begins with these values. This is the same in TypeScript, JavaScript and CoffeeScript.
+
+Added with pixel art and camera textures, the same in all three languages:
+
+- `CameraDef.texture` and `CameraDef.layers` in files. `Camera.texture`, `textureFps`, `transparent` and `refreshTexture()`.
+- `Graphics.createCameraTexture(width, height)`, and the names `camera:…` for `Assets.texture` and wherever a file is named.
+- The project settings `rendering.pixelArt`, `rendering.snapToPixels` and `display.wholeScale`.
 
 ## Notes for the engine
 

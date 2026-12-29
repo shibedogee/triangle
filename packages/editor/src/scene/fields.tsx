@@ -1,12 +1,13 @@
 /** One setting of a node or a script, with the field that fits its kind. */
 import type { ComponentChildren } from 'preact';
-import { kindOf, type SheetFile, type SliceDef } from 'triangle/files';
+import { isLiveTexture, kindOf, liveTextureName, type SheetFile, type SliceDef } from 'triangle/files';
 import type { ExposeOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
-import { type Field, fromShown, toShown } from '../parts.ts';
+import { type Field, fromShown, PARTS, toShown } from '../parts.ts';
+import { type LiveTexture, liveTexturesOf, pathOfTexture } from '../project/live-textures.ts';
 import { isEqual, nearName, pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { active, project, scene } from '../state.ts';
+import { active, openScene, project, scene, scenePath, select } from '../state.ts';
 import { Button, Check, ColorField, NumberField, type Option, Row, Select, TextField } from '../ui/controls.tsx';
 import { pick } from '../ui/overlays.tsx';
 import { Thumb } from '../panels/files.tsx';
@@ -15,21 +16,49 @@ import { DRAG_FILE } from './viewport.tsx';
 /** `undefined` goes back to the engine's own value. The key is the same during a drag. */
 export type SetValue = (value: unknown, key: string | null) => void;
 
-export function chooseFile(title: string, kinds: readonly string[], onChoose: (path: string) => void): void {
+/** `live` also offers the textures that cameras draw on. */
+export function chooseFile(title: string, kinds: readonly string[], onChoose: (path: string) => void, live = false): void {
   const paths = project.peek()!.filesOfKind(...kinds);
-  pick(title, paths.map((path) => ({ label: nameOf(path), about: path, run: () => onChoose(path) })), paths.length === 0 ? 'The project has no such file yet. Drop one into the file browser.' : undefined);
+  const cameras = live ? liveTexturesOf(project.peek()!, scenePath.peek()).filter(({ name }, index, all) => all.findIndex((each) => each.name === name) === index) : [];
+  pick(title, [
+    ...paths.map((path) => ({ label: nameOf(path), about: path, run: () => onChoose(path) })),
+    ...cameras.map(({ name, width, height, path }) => ({ label: name, about: `What a camera of ${nameOf(path)} sees, ${width} × ${height} px`, key: 'camera', color: PARTS.camera.color, run: () => onChoose(pathOfTexture(name)) })),
+  ], paths.length + cameras.length === 0 ? 'The project has no such file yet. Drop one into the file browser.' : undefined);
 }
 
-export function FileField({ value, kinds, label, onChange, changed }: { value: string | undefined; kinds: readonly string[]; label: string; onChange: (value: string | undefined) => void; changed?: boolean }) {
+function showCamera({ path, node }: LiveTexture): void {
+  if (path !== scenePath.peek()) openScene(path);
+  select([node.id]);
+}
+
+/** The texture of a camera in place of a file. */
+function LiveField({ value, label, onChoose, onRemove }: { value: string; label: string; onChoose: () => void; onRemove: () => void }) {
+  const name = liveTextureName(value);
+  const camera = liveTexturesOf(project.value!, scenePath.value).find((each) => each.name === name);
+  return (
+    <>
+      <button type="button" class={`field cut ${camera === undefined ? 'bad' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={camera === undefined ? `No camera draws on “${name}”` : `What ${camera.node.def.name} sees`} onClick={onChoose}>
+        <span style={`color: ${PARTS.camera.color}`}>◉</span><span class="cut">{name}</span>
+      </button>
+      {camera !== undefined && <Button small flat title="Show its camera" onClick={() => showCamera(camera)}>↗</Button>}
+      <Button small flat title="Take it out" onClick={onRemove}>✕</Button>
+    </>
+  );
+}
+
+export function FileField({ value, kinds, label, onChange, changed, live = false }: { value: string | undefined; kinds: readonly string[]; label: string; onChange: (value: string | undefined) => void; changed?: boolean; live?: boolean }) {
   const isMissing = value !== undefined && !project.value!.paths.value.includes(value);
+  const choose = (): void => chooseFile(label, kinds, onChange, live);
   return (
     <div style="display: flex; gap: 4px; flex: 1; min-width: 0" onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_FILE)) event.preventDefault(); }}
       onDrop={(event) => { const path = event.dataTransfer?.getData(DRAG_FILE); if (path && kinds.includes(kindOf(path))) { event.preventDefault(); event.stopPropagation(); onChange(path); } }}>
-      <button type="button" class={`field cut ${isMissing ? 'bad' : changed ? 'changed' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={isMissing ? `There is no file ${value}` : value} onClick={() => chooseFile(label, kinds, onChange)}>
-        {value !== undefined && kindOf(value) === 'texture' && !isMissing && <Thumb path={value} size={16} />}<span class="cut">{value === undefined ? <span class="mut">choose…</span> : nameOf(value)}</span>
-      </button>
-      {value !== undefined && !isMissing && <Button small flat title="Open the file" onClick={() => openFile(value)}>↗</Button>}
-      {value !== undefined && <Button small flat title="Take it out" onClick={() => onChange(undefined)}>✕</Button>}
+      {live && value !== undefined && isLiveTexture(value) ? <LiveField value={value} label={label} onChoose={choose} onRemove={() => onChange(undefined)} /> : <>
+        <button type="button" class={`field cut ${isMissing ? 'bad' : changed ? 'changed' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={isMissing ? `There is no file ${value}` : value} onClick={choose}>
+          {value !== undefined && kindOf(value) === 'texture' && !isMissing && <Thumb path={value} size={16} />}<span class="cut">{value === undefined ? <span class="mut">choose…</span> : nameOf(value)}</span>
+        </button>
+        {value !== undefined && !isMissing && <Button small flat title="Open the file" onClick={() => openFile(value)}>↗</Button>}
+        {value !== undefined && <Button small flat title="Take it out" onClick={() => onChange(undefined)}>✕</Button>}
+      </>}
     </div>
   );
 }
@@ -158,16 +187,17 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
     case 'text': return row(<TextField label={label} changed={changed} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'multiline': return row(<TextField label={label} lines={2} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next, null)} />);
     case 'file': {
+      const live = field.accept!.includes('texture') && key !== 'normalMap';
       if (field.accept!.includes('color')) {
         const shown = value === undefined ? first : value;
         const isColor = typeof shown === 'string' && shown.startsWith('#');
         return row(<>
           <input type="color" class="color" aria-label={`${label}, color`} value={isColor ? shown : '#000000'} onInput={(event) => onChange(event.currentTarget.value.toUpperCase(), key)} />
-          <FileField label={label} kinds={field.accept!} value={isColor || shown === null ? undefined : (shown as string | undefined)} onChange={(next) => onChange(next, null)} />
+          <FileField label={label} kinds={field.accept!} live={live} value={isColor || shown === null ? undefined : (shown as string | undefined)} onChange={(next) => onChange(next, null)} />
           {isColor && <Button small flat title="Take it out" onClick={() => onChange(first === undefined ? undefined : null, null)}>✕</Button>}
         </>);
       }
-      return row(<FileField label={label} changed={changed} kinds={field.accept!} value={shown as string | undefined} onChange={(next) => onChange(next, null)} />);
+      return row(<FileField label={label} changed={changed} kinds={field.accept!} live={live} value={shown as string | undefined} onChange={(next) => onChange(next, null)} />);
     }
     case 'font': {
       const fonts = project.value!.filesOfKind('font', 'bitmapFont');
@@ -183,6 +213,15 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
       return row(<TextField label={label} list={names} placeholder={part === undefined ? 'none' : 'the one above'} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     }
     case 'layer': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional((project.value!.settings.value.value.layers ?? []).map(({ name }) => name), 'as the parent')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
+    case 'layers': {
+      const known = (project.value!.settings.value.value.layers ?? []).map(({ name }) => name);
+      const chosen = shown as readonly string[] | undefined;
+      if (known.length === 0 && chosen === undefined) return row(<span class="mut">all, as the project has no layers</span>);
+      return row(<div style="display: flex; flex-wrap: wrap; gap: 4px">
+        <button type="button" class={`chip ${chosen === undefined ? 'on' : ''}`} onClick={() => onChange(chosen === undefined ? known : undefined, null)}>all</button>
+        {known.map((name) => <button key={name} type="button" class={`chip ${chosen?.includes(name) ? 'on' : ''}`} onClick={() => onChange(chosen?.includes(name) ? chosen.filter((each) => each !== name) : known.filter((each) => each === name || chosen?.includes(each)), null)}>{name}</button>)}
+      </div>);
+    }
     case 'bus': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional([...new Set(['Music', 'SFX', ...Object.keys(project.value!.settings.value.value.audio?.buses ?? {})])], 'as the clip')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'animation': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional(Object.keys(sheetOf(sheet).animations ?? {}), 'none')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'slice': {

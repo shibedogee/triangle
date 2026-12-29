@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { nameOfBinding } from 'triangle/editor';
 import type { ProjectFile } from 'triangle/files';
-import { withKey } from '../project/nodes.ts';
+import { withKey, withLayer } from '../project/nodes.ts';
+import { rulesOf } from '../project/aspect.ts';
 import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
@@ -51,7 +52,7 @@ export function SettingsSheet() {
         <div role="radiogroup" aria-label="Graphics API" class="cards" style="max-width: 760px">
           {([['auto', 'Automatic', 'WebGPU where the browser has it, or else WebGL2. Runs in the most browsers.'], ['webgpu', 'WebGPU only', 'Players without WebGPU see a message in place of the game.'], ['webgl2', 'WebGL2 only', 'Uses WebGL2 even where WebGPU is there.']] as const).map(([id, title, about]) => <button key={id} type="button" role="radio" aria-checked={renderer === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${renderer === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => set('rendering', 'renderer', id === 'auto' ? undefined : id)}><b>{title}</b><span class="mut">{about}</span></button>)}
         </div>
-        <Line label="Texture filter"><Select label="Texture filter" value={file.rendering?.textureFilter ?? 'nearest'} options={[{ value: 'nearest', label: 'Nearest (pixel art)' }, { value: 'linear', label: 'Linear (smooth)' }]} onChange={(value) => set('rendering', 'textureFilter', value === 'nearest' ? undefined : value)} /></Line>
+        <PixelArt file={file} onChange={(label, next) => history.change(settings, label, next)} />
 
         <h2 id="settings-Physics">Physics</h2>
         <Line label="Gravity" about="X and Y, where Y points down."><NumberField label="Gravity X" unit="m/s²" value={gx} onChange={(value, dragging) => set('world', 'gravity', [value ?? 0, gy], dragging ? 'gravity' : null)} /><NumberField label="Gravity Y" unit="m/s²" value={gy} onChange={(value, dragging) => set('world', 'gravity', [gx, value ?? 9.81], dragging ? 'gravity' : null)} /></Line>
@@ -69,6 +70,31 @@ export function SettingsSheet() {
         <Line label="While playing"><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }}>Put scripts into the running game on Ctrl+S</Check></Line>
       </div>
     </div>
+  );
+}
+
+/** The switch for pixel art, and its three parts. Each of them can be set by itself, and then the switch doesn't matter to it. */
+function PixelArt({ file, onChange }: { file: ProjectFile; onChange: (label: string, next: ProjectFile) => void }) {
+  const { pixelArt = false, textureFilter = 'nearest', snapToPixels = pixelArt } = file.rendering ?? {};
+  const { width, height, wholeScale } = rulesOf(file);
+  type Part = 'display' | 'rendering';
+  const change = (part: Part, name: string, value: unknown, from = file): ProjectFile => withKey(from, part, withKey((from[part] ?? {}) as object, name, value) as never);
+  const turn = (isOn: boolean): void => {
+    let next = change('rendering', 'pixelArt', isOn || undefined);
+    // The parts go along, also those that were set by themselves before.
+    for (const [part, name] of [['rendering', 'textureFilter'], ['rendering', 'snapToPixels'], ['display', 'wholeScale']] as const) next = change(part, name, undefined, next);
+    onChange(isOn ? 'Turn pixel art on' : 'Turn pixel art off', next);
+  };
+  /** Says nothing in the file where a part is as the switch has it. */
+  const own = (value: boolean): boolean | undefined => (value === pixelArt ? undefined : value);
+  return (
+    <>
+      <Line label="Pixel art" about="Sharp pixels that all have the same size and never lie between two pixels of the screen. Movement and physics are as smooth as before, as only the picture snaps."><Check value={pixelArt} onChange={turn}>Draw the game as pixel art</Check></Line>
+      {pixelArt && Math.min(width, height) > 400 && <Line label=""><span class="mut">Pixel art looks best with a small resolution, such as 320 × 180 px. This game has {width} × {height} px, so its pixels are hardly larger than those of the screen.</span></Line>}
+      <Line label="Texture filter"><Select label="Texture filter" value={textureFilter} options={[{ value: 'nearest', label: 'Nearest (sharp pixels)' }, { value: 'linear', label: 'Linear (smooth)' }]} onChange={(value) => onChange('Change textureFilter', change('rendering', 'textureFilter', value === 'nearest' ? undefined : value))} /></Line>
+      <Line label="Places"><Check value={snapToPixels} onChange={(value) => onChange('Change snapToPixels', change('rendering', 'snapToPixels', own(value)))}>Draw everything on whole pixels</Check></Line>
+      <Line label="Scaling" about="What is left of the screen is black, or shows more of the world with “Adaptive”."><Check value={wholeScale === true} onChange={(value) => onChange('Change wholeScale', change('display', 'wholeScale', own(value)))}>Only by whole numbers, such as 2× and 3×</Check></Line>
+    </>
   );
 }
 
@@ -131,7 +157,7 @@ function LayerList() {
   const set = (label: string, next: NonNullable<ProjectFile['layers']>, key: string | null = null): void => history.change(settings, label, { ...settings.value.peek(), layers: next }, key);
   /** A game doesn't start with nodes on a layer that isn't there. */
   const remove = (name: string, index: number): void => {
-    const changed = editEverywhere('Remove layer', (def) => (def.layer === name ? withKey(def, 'layer', undefined) : def), () => set('Remove layer', layers.toSpliced(index, 1)));
+    const changed = editEverywhere('Remove layer', (def) => withLayer(def, name, undefined), () => set('Remove layer', layers.toSpliced(index, 1)));
     if (changed.length > 0) toast('info', `The nodes on ${name} are on the layer of their parents now`, `Changed in ${changed.map(nameOf).join(', ')}. Undo brings the layer back.`);
   };
   return (
@@ -143,7 +169,7 @@ function LayerList() {
           <TextField label="Name of the layer" value={layer.name} onChange={(value) => {
             const name = value.trim();
             if (name === '' || layers.some((each) => each.name === name)) return;
-            editEverywhere('Rename layer', (def) => (def.layer === layer.name ? { ...def, layer: name } : def), () => set('Rename layer', layers.with(index, { ...layer, name })));
+            editEverywhere('Rename layer', (def) => withLayer(def, layer.name, name), () => set('Rename layer', layers.with(index, { ...layer, name })));
           }} />
           <span style="width: 90px"><NumberField label="Z of the layer" step={1} value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
           <span style="width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'Ordered by z' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>

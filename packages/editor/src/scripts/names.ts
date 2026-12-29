@@ -1,15 +1,19 @@
 /** What a project's scripts may name in quotes: its input actions, layers, files and elements of the user interface. */
+import { pathOfTexture } from '../project/live-textures.ts';
 import { isUiType, kindOf, type NodeDef, type ProjectFile, type SceneFile, type UiType } from 'triangle/files';
 
-/** What a node is. Null is something in the world, or not known. */
-export type Named = readonly [name: string, type: UiType | null, prefab: string | undefined];
+/** What a node is. Null is something in the world, or not known. The last is the name of the texture that its camera draws on. */
+export type Named = readonly [name: string, type: UiType | null, prefab: string | undefined, texture?: string];
 
 /** All nodes of a scene or prefab file, with what they are. The first is the root of a prefab. */
 export function namedIn(text: string): readonly Named[] {
   const found: Named[] = [];
-  const collect = ({ name, type, prefab, children = [] }: NodeDef, isInstance = false): void => {
+  const collect = ({ name, type, prefab, camera, children = [] }: NodeDef, isInstance = false): void => {
     // What is said about a node of a prefab doesn't say what it is.
-    if (!isInstance || type !== undefined || prefab !== undefined) found.push([name, isUiType(type) ? type : null, prefab]);
+    if (!isInstance || type !== undefined || prefab !== undefined) {
+      const named = [name, isUiType(type) ? type : null, prefab] as const;
+      found.push(camera?.texture === undefined ? named : [...named, camera.texture.name]);
+    }
     for (const child of children) collect(child, isInstance || prefab !== undefined);
   };
   try {
@@ -37,10 +41,11 @@ export function elementsByName(files: ReadonlyMap<string, readonly Named[]>): Re
 /** A file of types with the names of a project. The types of Incline then know them, and find those that are misspelled. */
 export function namesFile({ input, layers = [] }: ProjectFile, paths: readonly string[], scenes: ReadonlyMap<string, readonly Named[]>): string {
   const actions = Object.entries(input?.actions ?? {});
+  const cameras = new Set([...scenes.values()].flat().flatMap(([, , , texture]) => (texture === undefined ? [] : [pathOfTexture(texture)])));
   const kinds: Record<string, readonly string[]> = {
     buttons: actions.filter(([, { kind }]) => kind === 'button').map(([name]) => name), axes: actions.filter(([, { kind }]) => kind === 'axis').map(([name]) => name),
     layers: layers.map(({ name }) => name),
-    assets: paths.filter((path) => ['texture', 'sound', 'prefab', 'scene', 'font', 'bitmapFont', 'shader', 'json', 'text'].includes(kindOf(path))),
+    assets: [...paths.filter((path) => ['texture', 'sound', 'prefab', 'scene', 'font', 'bitmapFont', 'shader', 'json', 'text'].includes(kindOf(path))), ...cameras],
   };
   const lines = Object.entries(kinds).filter(([, names]) => names.length > 0).map(([kind, names]) => `    ${kind}: ${names.map((name) => JSON.stringify(name)).join(' | ')};`);
   const elements = [...elementsByName(scenes)].map(([name, types]) => `    ${JSON.stringify(name)}: ${types.map((type) => `import('incline').${type}`).join(' | ')};`);

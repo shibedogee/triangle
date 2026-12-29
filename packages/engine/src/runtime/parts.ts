@@ -34,7 +34,7 @@ import { isUiType } from './ui/settings.ts';
 /** What the parts of a node's description can refer to. */
 export interface NodeContext {
   readonly assets: Assets;
-  readonly project: Pick<Project, 'layers' | 'world' | 'text'>;
+  readonly project: Pick<Project, 'layers' | 'world' | 'text' | 'rendering'>;
   /** How large the picture is now. */
   readonly picture: PictureSize;
   readonly layers: ReadonlyMap<string, LayerState>;

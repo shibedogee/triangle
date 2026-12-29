@@ -6,6 +6,7 @@ import type { DrawList } from './draw-list.ts';
 import { color, integer, notNegative, object, oneOf, optional, parseColor, type Place, positive, text, words } from './files/check.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks, Visual } from './parts.ts';
+import { snapCorner } from './pixel-grid.ts';
 import { type Outline, type TextAlign, TextBlock } from './text-block.ts';
 
 export interface TextDef {
@@ -159,7 +160,9 @@ export class Text implements Visual, PartHooks {
     const scale = Math.max(Math.hypot(at.a, at.b), Math.hypot(at.c, at.d));
     if (scale === 0 || this.text === '') return;
     const mesh = this.#block.mesh(list.eye.sharpness * scale);
-    list.mesh(mesh, at, z, multiplyColors(this.#block.tint, this.tint), this.alpha, this.blend);
+    // The letters of a font file are made in the pixels of the screen, and are sharp anywhere.
+    const place = this.#block.isBitmap ? snapCorner(at, this.bounds, list.grid) : at;
+    list.mesh(mesh, place, z, multiplyColors(this.#block.tint, this.tint), this.alpha, this.blend);
   }
 }
 

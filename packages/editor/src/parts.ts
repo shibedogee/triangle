@@ -7,7 +7,7 @@ export type PartName =
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
-  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges';
+  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges' | 'layers';
 
 export interface Field {
   readonly key: string;
@@ -132,6 +132,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     fields: [
       number('zoom', 'Zoom', 1, { min: 0.01, step: 0.1 }), { key: 'follow', label: 'Follow', kind: 'node' }, number('smoothing', 'Smoothing', 0, { unit: 's', min: 0, step: 0.05 }),
       { key: 'deadZone', label: 'Dead zone', kind: 'pair', default: [0, 0], unit: 'm', min: 0 }, { key: 'limits', label: 'Limits', kind: 'rect', unit: 'm' },
+      { key: 'layers', label: 'Shows', kind: 'layers', tip: 'The layers that this camera shows. What is on no layer is only seen with “all”' },
     ],
   },
   animator: {

@@ -139,6 +139,17 @@ function mapNames(def: NodeDef, change: (name: string, near: boolean) => string)
   return result;
 }
 
+/** The same node after a layer got another name, or was taken out: on it, and as a camera that shows it. */
+export function withLayer(def: NodeDef, from: string, to: string | undefined): NodeDef {
+  let result = def.layer === from ? withKey(def, 'layer', to) : def;
+  const { camera } = def;
+  if (camera?.layers?.includes(from)) {
+    const layers = to === undefined ? camera.layers.filter((name) => name !== from) : camera.layers.map((name) => (name === from ? to : name));
+    result = { ...result, camera: { ...camera, layers } };
+  }
+  return result;
+}
+
 /** After nodes were renamed or moved, those that name them get the new names. */
 export function keepNames(before: readonly EditNode[], after: readonly EditNode[]): readonly EditNode[] {
   let result = after;

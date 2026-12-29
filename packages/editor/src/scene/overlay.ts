@@ -137,9 +137,10 @@ function drawBodies(context: Context, nodes: readonly EditNode[]): void {
 function drawCamera(context: Context, node: EditNode): void {
   const frame = stage.frameOf(node);
   const { x, y, width, height } = frame;
+  const texture = node.def.camera!.texture;
   const from = stage.toScreen({ x, y });
   const to = stage.toScreen({ x: x + width, y: y + height });
-  const screen = stage.toScreen(stage.screenAround(frame));
+  const screen = texture === undefined ? stage.toScreen(stage.screenAround(frame)) : from;
   const [side, above] = [from.x - screen.x, from.y - screen.y];
   context.fillStyle = 'rgb(0 0 0 / .7)';
   // The black edges of the screen that is being tried.
@@ -151,7 +152,7 @@ function drawCamera(context: Context, node: EditNode): void {
   context.strokeRect(from.x, from.y, to.x - from.x, to.y - from.y);
   context.setLineDash([]);
   const rules = rulesOf(project.peek()?.settings.value.peek());
-  if (rules.aspect === 'adaptive' && rules.cropLimit > 0) {
+  if (texture === undefined && rules.aspect === 'adaptive' && rules.cropLimit > 0) {
     // What has to be seen belongs in here.
     const sure = alwaysShown(rules);
     const pixel = (to.x - from.x) / stage.display.width;
@@ -163,7 +164,7 @@ function drawCamera(context: Context, node: EditNode): void {
     context.setLineDash([]);
     label(context, 'On every screen', left + 6, top + 14, CAMERA);
   }
-  label(context, `${node.def.name} ${Number(width.toFixed(2))} × ${Number(height.toFixed(2))} m`, from.x + 6, from.y - 6, CAMERA);
+  label(context, `${node.def.name} ${Number(width.toFixed(2))} × ${Number(height.toFixed(2))} m${texture === undefined ? '' : `, on the texture ${texture.name}`}`, from.x + 6, from.y - 6, CAMERA);
   const limits = node.def.camera?.limits;
   if (limits === undefined || node !== active.peek()) return;
   const start = stage.toScreen(limits);

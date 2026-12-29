@@ -49,6 +49,7 @@ export class ParticleNode extends ViewContainer {
   readonly #uniforms = new Buffer({ data: this.#data, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST, label: 'particles' });
   readonly #group = new BindGroup();
   readonly #matrix = new Matrix();
+  #grid = 0;
 
   constructor(buffers: ParticleBuffers, glsl: ParticlesGlsl) {
     super({ label: 'Particles' });
@@ -66,9 +67,10 @@ export class ParticleNode extends ViewContainer {
    * Shows a field with this matrix. As a surface, it only covers what is behind it. See
    * `lighting/module.ts`.
    */
-  show({ field, blend = 'normal', tint, alpha }: ParticlesDraw, matrix: ArrayLike<number>, at: number, asSurface: boolean): void {
+  show({ field, blend = 'normal', tint, alpha, grid = 0 }: ParticlesDraw, matrix: ArrayLike<number>, at: number, asSurface: boolean): void {
     this.localTransform.set(matrix[at]!, matrix[at + 1]!, matrix[at + 2]!, matrix[at + 3]!, matrix[at + 4]!, matrix[at + 5]!);
     this._onUpdate();
+    this.#grid = grid;
     // PixiJS doesn't know `overlay`, and nothing with it gets here.
     this.state.blendMode = blend === 'overlay' ? 'normal' : blend;
 
@@ -104,7 +106,7 @@ export class ParticleNode extends ViewContainer {
   /** `projection` and `world` are what PixiJS gives to every shader. */
   update(projection: Matrix, world: Matrix): void {
     const { a, b, c, d, tx, ty } = this.#matrix.copyFrom(projection).append(world).append(this.groupTransform);
-    this.#data.set([a, c, tx, 0, b, d, ty, 0]);
+    this.#data.set([a, c, tx, this.#grid, b, d, ty, 0]);
     this.#uniforms.update();
   }
 

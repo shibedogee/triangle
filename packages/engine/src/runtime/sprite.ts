@@ -8,6 +8,7 @@ import { boolean, color, fraction, object, oneOf, optional, pair, parseColor, ty
 import { checkEdges, checkFrame, type Edges, findPicture, type SheetFile } from './files/sheet-file.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, Visual } from './parts.ts';
+import { snapCorner } from './pixel-grid.ts';
 import { MeshBuilder } from './quads.ts';
 import { type Area, findAreas } from './silhouette.ts';
 import { MOST_PIXELS } from './silhouettes.ts';
@@ -191,7 +192,7 @@ export class Sprite implements Visual {
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
     if (this.fit === 'stretch') list.sprite(this, at, z);
-    else list.mesh(this.#build(), at, z, this.tint, this.alpha, this.blend, this.normalMap);
+    else list.mesh(this.#build(), snapCorner(at, this.bounds, list.grid), z, this.tint, this.alpha, this.blend, this.normalMap);
   }
 
   #build(): MeshBuilder {

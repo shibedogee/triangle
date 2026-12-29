@@ -18,6 +18,7 @@ export { AssetFiles as Assets } from './runtime/asset-files.ts';
 export { Audio, type PlayOptions } from './runtime/audio.ts';
 export type { AudioEmitter, AudioEmitterDef } from './runtime/audio-emitter.ts';
 export type { Camera, CameraDef, ShakeOptions } from './runtime/camera.ts';
+export type { CameraTextureDef } from './runtime/live-texture.ts';
 export { Debug, type DebugStyle, type GameStats } from './runtime/debug.ts';
 export { Device, Display } from './runtime/display.ts';
 export type { Drawing, DrawingDef, DrawStyle } from './runtime/drawing.ts';

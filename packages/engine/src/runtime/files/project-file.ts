@@ -80,12 +80,28 @@ export interface ProjectFile {
      * more, and `extend` shows more of the world there. Default `black`.
      */
     readonly beyondLimit?: AspectRules['beyondLimit'];
+    /**
+     * Makes each pixel of the game 1, 2, 3 or more whole pixels of the screen, with black edges around
+     * the rest. With `adaptive`, the picture first uses the rest to show more. Default `pixelArt`.
+     */
+    readonly wholeScale?: boolean;
   };
   readonly rendering?: {
     /** Default `auto`. */
     readonly renderer?: RendererPreference;
     /** Default `nearest`. */
     readonly textureFilter?: TextureFilter;
+    /**
+     * For games made of pixels: sharp pixels, drawn on whole pixels, on a picture that is made larger by
+     * whole numbers. It turns on `snapToPixels` and `display.wholeScale` wherever these are left out, and
+     * `textureFilter` is `nearest` anyway. Default false.
+     */
+    readonly pixelArt?: boolean;
+    /**
+     * Draws everything on whole pixels of the images, `world.pixelsPerMeter` of which make a meter. The
+     * nodes themselves still move smoothly. Default `pixelArt`.
+     */
+    readonly snapToPixels?: boolean;
   };
   readonly world?: {
     /** How many pixels of an image, or of the picture at zoom 1, make a meter. Default 32. */
@@ -126,6 +142,7 @@ export interface Project {
   readonly rendering: {
     readonly renderer: RendererPreference;
     readonly textureFilter: TextureFilter;
+    readonly snapToPixels: boolean;
   };
   readonly world: {
     readonly pixelsPerMeter: number;
@@ -193,12 +210,15 @@ const checkProject = object<ProjectFile>({
       aspect: optional(oneOf('forced', 'adaptive')),
       cropLimit: optional(between(0, MOST_CROP)),
       beyondLimit: optional(oneOf('black', 'extend')),
+      wholeScale: optional(boolean),
     }),
   ),
   rendering: optional(
     object<NonNullable<ProjectFile['rendering']>>({
       renderer: optional(oneOf('auto', 'webgpu', 'webgl2')),
       textureFilter: optional(oneOf('nearest', 'linear')),
+      pixelArt: optional(boolean),
+      snapToPixels: optional(boolean),
     }),
   ),
   world: optional(
@@ -283,6 +303,7 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
   checkProject(json, at);
   const project = json as ProjectFile;
   const { name, startScene, display, rendering, world, audio, input } = project;
+  const pixelArt = rendering?.pixelArt ?? false;
   const layers = new Map<string, Required<Omit<LayerDef, 'name'>>>();
   for (const [index, { name, z, sortBy = 'z' }] of (project.layers ?? []).entries()) {
     if (layers.has(name)) at.key('layers').index(index).key('name').fail(`"${name}" is used twice`);
@@ -300,10 +321,12 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       aspect: display?.aspect ?? 'forced',
       cropLimit: display?.cropLimit ?? CROP_LIMIT,
       beyondLimit: display?.beyondLimit ?? 'black',
+      wholeScale: display?.wholeScale ?? pixelArt,
     },
     rendering: {
       renderer: rendering?.renderer ?? 'auto',
       textureFilter: rendering?.textureFilter ?? 'nearest',
+      snapToPixels: rendering?.snapToPixels ?? pixelArt,
     },
     world: {
       pixelsPerMeter: world?.pixelsPerMeter ?? 32,

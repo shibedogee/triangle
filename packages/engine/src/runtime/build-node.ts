@@ -15,7 +15,10 @@ import { isUiType } from './ui/settings.ts';
  * body comes when the node enters a scene.
  */
 export function buildNode(def: NodeDef, at: Place, context: NodeContext): SceneNode {
-  return build(context.assets.expand(def, at), at, context);
+  const { assets } = context;
+  const whole = assets.expand(def, at);
+  assets.addLiveTextures([whole]);
+  return build(whole, at, context);
 }
 
 /** The class of the engine that a description asks for. */

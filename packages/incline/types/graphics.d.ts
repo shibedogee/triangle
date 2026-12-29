@@ -316,6 +316,11 @@ export declare const Graphics: {
   readonly layers: readonly Layer[];
   /** Takes a picture of the game as it is now, as a PNG. */
   screenshot(): Promise<Blob>;
+  /**
+   * Makes a texture that a camera can draw on, in whole pixels:
+   * `node.camera.texture = Graphics.createCameraTexture(160, 90)`.
+   */
+  createCameraTexture(width: number, height: number): Texture;
   /** Draws a node and those below it into a new texture, for example for a map or a photo. */
   capture(node: Node2D, area?: Rect): Promise<Texture>;
 };

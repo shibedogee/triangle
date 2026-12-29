@@ -1,4 +1,4 @@
-import { type PictureSize, placeInBox } from '../aspect.ts';
+import { type FittedPicture, placeInBox } from '../aspect.ts';
 import type { GamepadState } from './gamepad.ts';
 import type { InputState } from './input.ts';
 import type { PointerKind } from './pointer.ts';
@@ -18,7 +18,7 @@ export interface InputWindow extends EventTarget {
 export interface InputScreen {
   readonly canvas: HTMLCanvasElement;
   /** Pixels of the game's resolution. It can change. */
-  readonly size: PictureSize;
+  readonly size: FittedPicture;
   /** With `focus`, keys count only while the canvas has it. Default `page`. */
   readonly keys?: 'page' | 'focus';
 }

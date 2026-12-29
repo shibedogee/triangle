@@ -5,6 +5,7 @@ import type { PixiBackend } from './pixiBackend.ts';
 import { Painter } from './painter.ts';
 import { isPixelSource, unpremultiply } from './pixels.ts';
 import { SpriteTexture } from './spriteTexture.ts';
+import { TargetTexture } from './texturePool.ts';
 import type {
   CapturedPicture,
   GraphicsFeature,
@@ -48,14 +49,37 @@ export class PixiRenderer implements Renderer {
 
   createTexture(source: TextureSource, options: TextureOptions = {}): Texture {
     this.#checkNotDestroyed();
-    this.#checkSource(source);
+    this.#checkSize(source);
+    const { width, height } = source;
+    const bytes = width * height * 4;
+    if (isPixelSource(source) && source.data.length !== bytes) {
+      throw new RangeError(
+        `An image of ${width} × ${height} pixels needs ${bytes} bytes, but it has ${source.data.length}.`,
+      );
+    }
     const { filter = 'nearest' } = options;
-    const texture = new SpriteTexture(source, filter, this.#backend, (released) => {
-      this.#textures.delete(released);
-      if (this.#state !== 'destroyed') this.#painter.dropBatches();
+    const texture = new SpriteTexture(source, filter, this.#backend, (released) => this.#forget(released));
+    this.#textures.add(texture);
+    return texture;
+  }
+
+  createTarget(width: number, height: number, options: TextureOptions = {}): Texture {
+    this.#checkNotDestroyed();
+    this.#checkSize({ width, height });
+    if (!Number.isInteger(width) || !Number.isInteger(height)) {
+      throw new RangeError(`A texture for a camera needs whole pixels, and this one is ${width} × ${height}.`);
+    }
+    const texture = new TargetTexture(width, height, options.filter ?? 'nearest', (released) => {
+      if (this.#state !== 'destroyed') this.#painter.forgetTarget(released);
+      this.#forget(released);
     });
     this.#textures.add(texture);
     return texture;
+  }
+
+  #forget(texture: Texture): void {
+    this.#textures.delete(texture);
+    if (this.#state !== 'destroyed') this.#painter.dropBatches();
   }
 
   resize(width: number, height: number): void {
@@ -83,11 +107,12 @@ export class PixiRenderer implements Renderer {
     }
     const { transparent = false } = options;
     const max = this.#backend.maxTextureSize;
-    const width = clampSize(options.width ?? this.canvas.width, max);
-    const height = clampSize(options.height ?? this.canvas.height, max);
+    const shown = picture.area ?? this.canvas;
+    const width = clampSize(options.width ?? shown.width, max);
+    const height = clampSize(options.height ?? shown.height, max);
     const target = RenderTexture.create({ width, height, format: 'rgba8unorm' });
     try {
-      this.#draw(picture, { width, height }, target, transparent);
+      this.#draw({ ...picture, area: null, textures: [] }, { width, height }, target, transparent);
       const data = await this.#backend.readPixels(target);
       if (transparent) unpremultiply(data);
       return { width, height, data };
@@ -113,8 +138,7 @@ export class PixiRenderer implements Renderer {
     if (this.#state === 'destroyed') throw new Error('This renderer was destroyed.');
   }
 
-  #checkSource(source: TextureSource): void {
-    const { width, height } = source;
+  #checkSize({ width, height }: PixelSize): void {
     const size = `${width} × ${height}`;
     const max = this.#backend.maxTextureSize;
     if (!(width >= 1 && height >= 1)) {
@@ -123,12 +147,6 @@ export class PixiRenderer implements Renderer {
     if (width > max || height > max) {
       throw new RangeError(
         `This image is ${size} pixels, and this device can use at most ${max} pixels per side.`,
-      );
-    }
-    const bytes = width * height * 4;
-    if (isPixelSource(source) && source.data.length !== bytes) {
-      throw new RangeError(
-        `An image of ${size} pixels needs ${bytes} bytes, but it has ${source.data.length}.`,
       );
     }
   }

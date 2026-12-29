@@ -221,6 +221,32 @@ settings page, the scene view and the game use the same functions.
 - The size of the picture is one object, which the camera, the input, the page and the user interface share. So a new
   shape counts for all of them at once. `followCanvasSize` works it out before the first script runs.
 - The black edges are the background of the canvas, which `object-fit` leaves free. The game doesn't draw them.
+- With whole numbers only (`wholeScale`), the pixels of the screen count and not only its shape: `fitPicture`. A canvas can't be
+  placed exactly on them, so it fills the page as before, and the renderer draws the picture into a part of it
+  (`Picture.area`) with black around. `fill` is how large that part is, and the mouse and the page's elements use it too.
+  With Adaptive, the picture first grows into what is left. A screen with fewer pixels than the game shows it smaller.
+
+### Pixel art snaps only while drawing
+
+- `drawnMatrix` puts nodes on the grid, and nothing is written back. So physics, scripts and saves know nothing about it.
+  Children start from the place of their parent on the grid, or they would tremble against it.
+- A sprite whose size is odd has its middle between two pixels, so its corner is snapped and not its middle (`snapCorner`).
+- The camera is the hard part: with a target that moves evenly, rounding both of them lets one step a pixel before the
+  other. `PixelAxis` rounds the distance between the camera and what it follows, and never steps against the
+  direction of the move.
+- The grid is that of the texture for a camera that draws on one, and one pixel of the resolution for the interface.
+
+### Cameras draw on textures before the picture
+
+- `planTextures` looks at what the picture shows, from the views on: which textures are inside, then what the cameras of
+  those show, and so on. Only these are drawn, the innermost first. So nobody has to put cameras in order.
+- A texture that comes up again on its own way isn't drawn a second time, and shows its last picture. That ends every
+  circle after one round. A graphics card can't read what it draws on, so a camera that sees itself draws next to it first.
+- Drawing them takes no part in the time of the game: `fps` counts seconds that have passed, also for games in slow motion.
+- `camera:` is a prefix that no file can have, so that every place that takes a file takes these too, without a new
+  kind of setting. Loading and exporting leave these names out.
+- The editor shows them where the cameras stand before the game runs. Layers that the main camera leaves out are hidden in
+  the scene at first, or the signs of a small map would lie over it.
 
 ### Shaders are written once, in WGSL
 

@@ -96,6 +96,9 @@ export const Graphics = api({
   },
   /** Takes a picture of the game as it is now, as a PNG. */
   screenshot: (): Promise<Blob> => graphics().photographer.screenshot(),
+  /** Makes a texture that a camera can draw on: `node.camera.texture = Graphics.createCameraTexture(160, 90)`. */
+  createCameraTexture: (width: number, height: number): Texture =>
+    current('Graphics').assets.createCameraTexture(width, height),
   /** Draws a node and those below it into a new texture. */
   capture: (node: Node2D, area?: Rect): Promise<Texture> => graphics().photographer.capture(node, area),
 });

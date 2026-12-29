@@ -27,6 +27,9 @@ function isVisible(state: NodeState): boolean {
   return state.visible && state.isOn && (state.parent === null || isVisible(state.parent));
 }
 
+/** Whether the camera of a node, if it has one, draws on the screen and not on a texture. */
+const isForScreen = ({ camera }: NodeState): boolean => camera !== null && camera.texture === null;
+
 /** Destroys the node's body. Whoever still holds the node finds it where the body was last. */
 function leaveBehind(state: NodeState): void {
   refresh(state);
@@ -57,6 +60,7 @@ export class SceneTree {
   #meshes: NodeState[] = [];
   #agents: NodeState[] = [];
   #hasInterface = false;
+  #hasParallax = false;
   #camera: NodeState | null = null;
   #listed = false;
 
@@ -111,13 +115,17 @@ export class SceneTree {
     return this.#hasInterface;
   }
 
+  /** Whether there are nodes that each camera sees at another place. */
+  get hasParallax(): boolean {
+    this.#makeLists();
+    return this.#hasParallax;
+  }
+
   /** The node whose camera makes the picture: the chosen one, or else the first. */
   get camera(): NodeState | null {
     const chosen = this.#camera;
-    if (chosen !== null && !chosen.destroyed && chosen.tree === this && chosen.camera !== null) {
-      return chosen;
-    }
-    return this.cameras[0] ?? null;
+    if (chosen !== null && !chosen.destroyed && chosen.tree === this && isForScreen(chosen)) return chosen;
+    return this.cameras.find(isForScreen) ?? null;
   }
 
   set camera(state: NodeState) {
@@ -268,6 +276,7 @@ export class SceneTree {
     this.#meshes = [];
     this.#agents = [];
     this.#hasInterface = false;
+    this.#hasParallax = false;
     for (const state of listDown(stateOf(this.root))) {
       // Most nodes don't use these hooks, so they are not even called on them.
       if (state.node.onUpdate !== SceneNode.prototype.onUpdate) this.#updated.push(state);
@@ -283,6 +292,7 @@ export class SceneTree {
       if (state.navmesh !== null) this.#meshes.push(state);
       if (state.agent !== null) this.#agents.push(state);
       if (state.ui !== null) this.#hasInterface = true;
+      if (state.parallax !== null) this.#hasParallax = true;
     }
   }
 

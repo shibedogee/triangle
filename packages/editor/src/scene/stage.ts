@@ -8,7 +8,7 @@ import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
 import { bonesAt } from './bone-tool.ts';
-import { cameraBox, firstFrame } from './frame.ts';
+import { cameraBox, firstFrame, layersLeftOut } from './frame.ts';
 import { isOnArea } from './mesh-tool.ts';
 import { curveOf } from './path-tool.ts';
 import { elementOf, holderFor } from './prefabs.ts';
@@ -27,6 +27,8 @@ class Stage {
   /** Layers and nodes that the mouse doesn't reach, only in the editor. */
   readonly locked: Signal<ReadonlySet<string>> = signal(new Set());
   readonly hiddenLayers: Signal<ReadonlySet<string>> = signal(new Set());
+  /** The scene that they were chosen for. */
+  #layersOf = '';
   readonly scale = signal(32);
   #canvas: HTMLCanvasElement | null = null;
   #overlay: HTMLCanvasElement | null = null;
@@ -107,6 +109,9 @@ class Stage {
         void scene.value;
         if (path !== this.#fitted) {
           if (this.#fitted !== '') this.#looks.set(this.#fitted, { ...view.look });
+          // Signs for a small map would lie over the scene.
+          if (scene.peek() !== null && this.#layersOf !== `${open.info.id} ${path}`) this.hiddenLayers.value = new Set(layersLeftOut(scene.peek()!.nodes, (open.settings.value.peek().layers ?? []).map(({ name }) => name)));
+          this.#layersOf = `${open.info.id} ${path}`;
           view.forget(this.#stale);
           this.#stale.clear();
         }
@@ -127,7 +132,8 @@ class Stage {
   }
 
   #applyLayers(): void {
-    for (const [name, layer] of this.view.peek()?.layers ?? []) layer.visible = !this.hiddenLayers.peek().has(name);
+    const view = this.view.peek();
+    if (view !== null) view.hiddenLayers = this.hiddenLayers.peek();
   }
 
   #show(view: SceneView): void {
@@ -233,7 +239,7 @@ class Stage {
     return displayOf(project.peek()?.settings.value.peek(), settings.screen.peek());
   }
 
-  /** What the first camera of the scene shows. The user interface is drawn in it. */
+  /** What the first camera of the scene shows that isn't for a texture. The user interface is drawn in it. */
   get frame(): Box {
     return firstFrame(scene.peek()?.nodes ?? [], this.display, (id) => this.matrixOf(id));
   }
@@ -350,8 +356,8 @@ export function marked(nodes: readonly EditNode[]): EditNode[] {
 }
 
 /** The settings and files that change the picture. */
-function relevant({ layers, world, rendering, text, files }: ProjectFile): string {
-  return JSON.stringify([layers, world?.pixelsPerMeter, rendering, text, files?.filter((path) => kindOf(path) !== 'script')]);
+function relevant({ layers, world, rendering, text, files, display }: ProjectFile): string {
+  return JSON.stringify([layers, world?.pixelsPerMeter, rendering, text, display?.background, files?.filter((path) => kindOf(path) !== 'script')]);
 }
 
 export function unite(one: Box | null, other: Box | null): Box | null {

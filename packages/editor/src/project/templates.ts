@@ -10,6 +10,7 @@ import gateScript from './pathfinding/gate.ts?raw';
 import guardScript from './pathfinding/guard.coffee?raw';
 import heroScript from './pathfinding/hero.js?raw';
 import { CHICK, nodes as pathfindingRoom } from './pathfinding/scene.ts';
+import { pixelArt } from './pixel-art/index.ts';
 import { encode, PROJECT_FILE } from './project.ts';
 import { rhythm } from './rhythm/index.ts';
 import type { Bytes } from './store.ts';
@@ -348,6 +349,13 @@ export const TEMPLATES: readonly Template[] = [
           'sprites/floor.png': await box(64, 64, '#2F4A45', '#2a423e', 1),
         },
       );
+    },
+  },
+  {
+    id: 'pixel-art', name: 'Pixel art', about: 'A museum with a small map and a security screen',
+    make: async (options) => {
+      const { project, scene, files: more } = await pixelArt(options.renderer);
+      return files(projectFile(options, project), scene, more);
     },
   },
   {

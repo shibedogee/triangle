@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ProjectFile } from 'triangle/files';
-import { aboutScreen, customRatio, displayOf, isShape, resized, resolutionFor, SCREENS, screenBox, SHAPES } from '../src/project/aspect.ts';
+import { aboutScreen, customRatio, displayOf, isShape, resized, resolutionFor, rulesOf, SCREENS, screenBox, SHAPES } from '../src/project/aspect.ts';
 
 const project = (display: ProjectFile['display']): ProjectFile => ({ format: 1, name: 'Test', startScene: 'a.scene', display });
 
@@ -77,7 +77,7 @@ describe('trying a screen', () => {
 });
 
 describe('what a screen does to the game, in words', () => {
-  const about = (display: ProjectFile['display'], id: string) => aboutScreen(project({ width: 1600, height: 900, ...display }), SCREENS.find((each) => each.id === id)!.ratio);
+  const about = (display: ProjectFile['display'], id: string) => aboutScreen(project({ width: 1600, height: 900, ...display }), SCREENS.find((each) => each.id === id)!);
 
   test.each([
     [{}, 'wide', 'all of it'],
@@ -91,5 +91,36 @@ describe('what a screen does to the game, in words', () => {
     [{ aspect: 'adaptive', cropLimit: 0.1 }, 'old', '15 % taller, 7 % less at the sides'],
   ] as const)('%j on %s: %s', (display, id, words) => {
     expect(about(display, id)).toBe(words);
+  });
+});
+
+describe('scaling by whole numbers', () => {
+  const small = (more: Partial<ProjectFile>): ProjectFile => ({ ...project({ width: 320, height: 180 }), ...more });
+  const pixelArt = small({ rendering: { pixelArt: true } });
+  const about = (file: ProjectFile, id: string) => aboutScreen(file, SCREENS.find((each) => each.id === id)!);
+
+  test('comes with pixel art, unless the project says something else', () => {
+    expect(rulesOf(pixelArt).wholeScale).toBe(true);
+    expect(rulesOf(small({})).wholeScale).toBe(false);
+    expect(rulesOf({ ...pixelArt, display: { wholeScale: false } }).wholeScale).toBe(false);
+    expect(rulesOf(small({ display: { wholeScale: true } })).wholeScale).toBe(true);
+  });
+
+  test('says how large the pixels are, and what is black', () => {
+    expect(about(pixelArt, 'wide')).toBe('6×');
+    expect(about(pixelArt, 'laptop')).toBe('6×, black above and below');
+    expect(about(pixelArt, 'old')).toBe('6×, black all around');
+    expect(about(small({ display: { width: 1280, height: 720, wholeScale: true } }), 'phone-upright')).toBe('too few pixels for 1×, black above and below');
+  });
+
+  test('the screen that is tried is as large as its pixels say', () => {
+    const { width, height } = screenBox(pixelArt, 'old');
+    expect([width, height]).toEqual([expect.closeTo(2048 / 6), 256]);
+  });
+
+  test('a picture that adapts takes the pixels that are left', () => {
+    const adaptive = small({ display: { width: 320, height: 180, aspect: 'adaptive', beyondLimit: 'extend' }, rendering: { pixelArt: true } });
+    expect(displayOf(adaptive, 'laptop')).toMatchObject({ width: 320, height: 200 });
+    expect(about(adaptive, 'laptop')).toBe('6×, 11 % taller');
   });
 });
