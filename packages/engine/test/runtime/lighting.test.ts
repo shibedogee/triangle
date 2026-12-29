@@ -2,7 +2,9 @@ import { describe, expect, test } from 'vitest';
 import { Assets, Lighting } from '../../src/incline.ts';
 import type { LightDraw, MeshDraw, SpriteDraw } from '../../src/render/types.ts';
 import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
+import type { ShapeDef } from '../../src/physics/types.ts';
 import { startTestGame } from './fakes.ts';
+import { createPhysicsWorld } from './real-physics.ts';
 
 const images = { 'wall.png': [32, 32], 'wall_n.png': [32, 32], 'other_n.png': [16, 16] } as const;
 
@@ -58,6 +60,8 @@ function isLit({ lights }: LightDraw, x: number, y: number): boolean {
     for (let index = 0; index < mesh.indexCount; index += 3) {
       const [a, b, c] = [0, 1, 2].map((corner) => at(mesh.indices[index + corner]!)) as [[number, number], [number, number], [number, number]];
       const sides = [[a, b], [b, c], [c, a]].map(([one, other]) => one![0] * other![1] - one![1] * other![0]);
+      // Triangles without an area draw nothing, though a place in line with one is on all of its sides.
+      if (Math.abs(sides[0]! + sides[1]! + sides[2]!) < 1e-9) continue;
       if (sides.every((side) => side >= 0) || sides.every((side) => side <= 0)) return true;
     }
     return false;
@@ -147,5 +151,78 @@ describe('directional lights', () => {
     const [left, right] = look();
     expect([isLit(left!, 0, 0), isLit(left!, 300, 0)]).toEqual([true, false]);
     expect([isLit(right!, 0, 0), isLit(right!, 300, 0)]).toEqual([false, true]);
+  });
+});
+
+describe('shadows of bodies', () => {
+  type Inside = (x: number, y: number) => boolean;
+  /** Each kind of shape, and what is in it by a formula of its own. */
+  const shapes: Record<string, { readonly def: ShapeDef; readonly inside: Inside }> = {
+    box: { def: { kind: 'box', width: 3, height: 2 }, inside: (x, y) => Math.abs(x) < 1.5 && Math.abs(y) < 1 },
+    'turned box': {
+      def: { kind: 'box', width: 2, height: 2, angle: Math.PI / 4 },
+      inside: (x, y) => Math.abs(x) + Math.abs(y) < Math.SQRT2,
+    },
+    circle: { def: { kind: 'circle', radius: 1.5 }, inside: (x, y) => Math.hypot(x, y) < 1.5 },
+    'circle beside its node': {
+      def: { kind: 'circle', radius: 1, offset: [0.5, -0.5] },
+      inside: (x, y) => Math.hypot(x - 0.5, y + 0.5) < 1,
+    },
+    capsule: {
+      def: { kind: 'capsule', radius: 0.75, height: 3 },
+      inside: (x, y) => Math.hypot(x, Math.max(Math.abs(y) - 0.75, 0)) < 0.75,
+    },
+    polygon: { def: { kind: 'polygon', points: [[-1.5, 1], [0, -1.5], [1.5, 1]] }, inside: (x, y) => y < 1 && y > Math.abs(x) * (5 / 3) - 1.5 },
+    'polygon with a dent': {
+      def: { kind: 'polygon', points: [[-1.5, -1.5], [0.5, -1.5], [0.5, 0], [1.5, 0], [1.5, 1.5], [-1.5, 1.5]] },
+      inside: (x, y) => Math.abs(x) < 1.5 && Math.abs(y) < 1.5 && (x < 0.5 || y > 0),
+    },
+    'closed chain': {
+      def: { kind: 'chain', loop: true, points: [[-1.5, -1], [1.5, -1], [1.5, 1], [-1.5, 1]] },
+      inside: (x, y) => Math.abs(x) < 1.5 && Math.abs(y) < 1,
+    },
+  };
+
+  /** Light gets into a shape and through it, but never out of it. */
+  function shouldBeLit(inside: Inside, from: readonly [number, number], x: number, y: number): boolean {
+    let wasInside = false;
+    for (let step = 0; step <= 400; step++) {
+      const part = step / 400;
+      const isInside = inside(from[0] + (x - from[0]) * part, from[1] + (y - from[1]) * part);
+      if (wasInside && !isInside) return false;
+      wasInside = isInside;
+    }
+    return true;
+  }
+
+  const lamps = {
+    'in the middle': [0, 0], 'just below the middle': [0, 0.05], 'inside, off the middle': [0.3, -0.2],
+    'on the right': [3.2, 0.1], 'on the left, above': [-2.4, -2.3],
+  } as const;
+
+  test.each(Object.entries(shapes))('of a %s, wherever the lamp is', async (_kind, { def, inside }) => {
+    const { game, renderer } = await startTestGame({
+      nodes: [
+        { name: 'Thing', body: { type: 'static', shapes: [def] }, occluder: {} },
+        { name: 'Lamp', light: { radius: 9, shadows: true } },
+      ],
+      platform: { createPhysicsWorld },
+    });
+    Lighting.enabled = true;
+    const wrong: string[] = [];
+    for (const [name, lamp] of Object.entries(lamps)) {
+      game.scene.find('Lamp')!.position.set(...lamp);
+      game.advance(1 / 60);
+      const { light } = renderer.lastPicture!.views[0]!;
+      for (let x = -3.05; x <= 3.1; x += 0.3) {
+        for (let y = -3.05; y <= 3.1; y += 0.3) {
+          const expected = shouldBeLit(inside, lamp, x, y);
+          // The outline of something round has corners, so places right at a border don't count.
+          const isAtBorder = [[-0.08, 0], [0.08, 0], [0, -0.08], [0, 0.08]].some(([dx, dy]) => shouldBeLit(inside, lamp, x + dx!, y + dy!) !== expected);
+          if (!isAtBorder && isLit(light!, x, y) !== expected) wrong.push(`lamp ${name}: ${x.toFixed(2)}, ${y.toFixed(2)} should be ${expected ? 'lit' : 'dark'}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });

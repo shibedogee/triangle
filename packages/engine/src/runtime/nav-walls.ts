@@ -64,8 +64,7 @@ export function collectWalls(root: NodeState, into: Readonly<Affine>, within: Re
           const points = (loop ? outline.slice(0, -1) : outline).map(place);
           if (isNear(points)) lines.push({ points, loop });
         } else {
-          // The outline of a circle begins in its middle.
-          const points = (kind === 'circle' ? outline.slice(1) : outline).map(place);
+          const points = outline.map(place);
           if (isNear(points)) areas.push([points]);
         }
       }

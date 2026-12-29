@@ -195,6 +195,13 @@ export class BodyShape<T> implements Shape<T> {
     return this.#outline;
   }
 
+  /** The outline, which for a circle begins in its middle, so that one can see it turn. */
+  get debugLine(): readonly Vec2[] {
+    if (this.kind !== 'circle') return this.outline;
+    const [x, y] = this.#def.offset ?? [0, 0];
+    return [{ x, y }, ...this.outline];
+  }
+
   #setMaterial(): void {
     const { box2d, world } = this.body.store;
     for (const handle of this.#handles) {
@@ -244,7 +251,7 @@ export function castPoints(def: ShapeGeometry): { points: Points; radius: number
   }
 }
 
-/** The line around a shape, relative to its body. That of a circle begins in its middle. */
+/** The line around a shape, relative to its body. Unless it is a chain with two ends, it ends where it began. */
 export function shapeOutline(def: ShapeDef): Vec2[] {
   const points: [number, number][] = [];
   const addArc = (y: number, radius: number, from: number, to: number): void => {
@@ -256,10 +263,10 @@ export function shapeOutline(def: ShapeDef): Vec2[] {
   };
   switch (def.kind) {
     case 'circle':
-      // From the center, so that one can see it turn.
-      points.push([0, 0]);
       addArc(0, def.radius, 0, Math.PI);
       addArc(0, def.radius, Math.PI, 2 * Math.PI);
+      // Not where rounding puts the end of the turn, which leaves the line open.
+      points[points.length - 1] = points[0]!;
       break;
     case 'capsule': {
       const half = def.height / 2 - def.radius;
