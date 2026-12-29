@@ -563,6 +563,11 @@ export class Node2D extends SceneNode {
     return partOf(this, 'occluder');
   }
 
+  /** The area to walk in, for those who find their way. */
+  get navmesh(): Parts['navmesh'] {
+    return partOf(this, 'navmesh');
+  }
+
   /** Walks the node to a place by itself. */
   get agent(): Parts['agent'] {
     return partOf(this, 'agent');

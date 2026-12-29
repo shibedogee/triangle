@@ -11,7 +11,7 @@ import { ScreenPicker } from '../ui/screens.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
 import { Section } from '../scene/inspector.tsx';
-import { failure, frames, game, holder, inspect, isMuted, progress, renderer, restart, setColliders, setMuted, showColliders, showStats, start, state, step, stop, tick, togglePause } from './play.ts';
+import { failure, frames, game, holder, inspect, isMuted, progress, renderer, restart, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, start, state, step, stop, tick, togglePause } from './play.ts';
 
 type LiveNode = InstanceType<typeof incline.Node2D>;
 
@@ -42,6 +42,7 @@ export function PlayScreen() {
           <ScreenPicker title="Plays the game as on this screen" />
           <span style="width: 110px"><Select label="Graphics API" value={renderer.value} options={[{ value: 'auto', label: 'As the project' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl2', label: 'WebGL2' }]} onChange={(value) => { renderer.value = value as 'auto'; void start(); }} /></span>
           <Check value={showColliders.value} onChange={setColliders}>Colliders</Check>
+          <Check value={showNavigation.value} onChange={setNavigation} title="Shows navigation meshes, and the ways that path finders are going">Ways</Check>
           <Check value={showStats.value} onChange={(value) => { showStats.value = value; }}>Stats</Check>
           <Check value={isMuted.value} onChange={setMuted}>Mute</Check>
           <Button small disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'This page may not fill the screen'))}>Full screen</Button>

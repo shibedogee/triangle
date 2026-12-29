@@ -90,6 +90,7 @@ export class NodeState implements Placement, PartFields {
   parallax: Parts['parallax'] | null = null;
   light: Parts['light'] | null = null;
   occluder: Parts['occluder'] | null = null;
+  navmesh: Parts['navmesh'] | null = null;
   agent: Parts['agent'] | null = null;
   path: Parts['path'] | null = null;
   follower: Parts['follower'] | null = null;

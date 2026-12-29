@@ -84,6 +84,8 @@ export interface Shape {
   readonly kind: ShapeGeometry['kind'];
   /** Whether it lets everything through. Can't be changed later. */
   readonly trigger: boolean;
+  /** Whether it lets things through from below. Can't be changed later. */
+  readonly oneWay: boolean;
   /** 0 is ice. */
   friction: number;
   /** 0 is no bounce, 1 a full one. */

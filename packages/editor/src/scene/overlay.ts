@@ -4,6 +4,7 @@ import { alwaysShown, type NodeDef } from 'triangle/files';
 import { rulesOf } from '../project/aspect.ts';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
+import { meshHandles } from './mesh-tool.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
 import { boneHandles, boneLines, link, linkLines, linkText, shownCharacters } from './bone-tool.ts';
 import { elementOf, expandedDef } from './prefabs.ts';
@@ -19,6 +20,7 @@ const CAMERA = '#b79cff';
 const PIVOT = '#ffb224';
 const LINE = '#ff9ec4';
 const BONE = '#f1f3f8';
+const MESH = '#2dd4bf';
 
 const path = (context: Context, points: readonly Point[], closed: boolean): void => {
   context.beginPath();
@@ -194,11 +196,42 @@ function drawPath(context: Context, node: EditNode): void {
   context.globalAlpha = 1;
 }
 
+/** The polygons of a navigation mesh and the area that it was made for. In another color if walls have changed since. */
+function drawMesh(context: Context, node: EditNode): void {
+  const { area, baked } = node.def.navmesh!;
+  const isActive = node === active.peek();
+  if (!isActive && !settings.navigation.peek()) return;
+  const at = stage.matrixOf(node.id);
+  const toScreen = ([x, y]: readonly [number, number]): Point => stage.toScreen(apply(at, x, y));
+  const isStale = stage.view.peek()?.isMeshStale(node.id) ?? false;
+  context.strokeStyle = context.fillStyle = isStale ? PIVOT : MESH;
+  context.lineWidth = 1;
+  for (const polygon of baked?.polygons ?? []) {
+    path(context, polygon.map((index) => toScreen(baked!.points[index]!)), true);
+    context.globalAlpha = isActive ? 0.16 : 0.09;
+    context.fill();
+    context.globalAlpha = isActive ? 0.6 : 0.3;
+    context.stroke();
+  }
+  context.globalAlpha = isActive ? 1 : 0.6;
+  context.setLineDash([6, 5]);
+  context.lineWidth = isActive ? 1.5 : 1;
+  const corners = area.map(toScreen);
+  path(context, corners, true);
+  context.stroke();
+  context.setLineDash([]);
+  context.globalAlpha = 1;
+  if (isStale) {
+    const [left, top] = [Math.min(...corners.map(({ x }) => x)), Math.min(...corners.map(({ y }) => y))];
+    label(context, 'Walls have changed. Bake it again', Math.max(left, 0) + 8, Math.max(top, 0) + 18, PIVOT);
+  }
+}
+
 function drawMark(context: Context, node: EditNode): void {
   const { def, id } = node;
   const { a, b, tx, ty } = stage.matrixOf(id);
   const { x, y } = stage.toScreen({ x: tx, y: ty });
-  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : def.path ? ['P', LINE] : ['S', SELECT];
+  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : def.navmesh ? ['N', MESH] : def.path ? ['P', LINE] : ['S', SELECT];
   context.fillStyle = 'rgb(28 31 38 / .9)';
   context.strokeStyle = color;
   context.lineWidth = 1.2;
@@ -314,7 +347,7 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
 }
 
 function drawHandles(context: Context): void {
-  for (const { kind, at, to, on } of [...handlesOf(), ...boneHandles(), ...shapeHandles(), ...pathHandles()]) {
+  for (const { kind, at, to, on } of [...handlesOf(), ...boneHandles(), ...shapeHandles(), ...pathHandles(), ...meshHandles()]) {
     const { x, y } = stage.toScreen(at);
     context.lineWidth = 1.5;
     if (kind === 'x' || kind === 'y') {
@@ -361,6 +394,7 @@ export function drawOverlay(context: Context, width: number, height: number): vo
   const model = scene.peek();
   if (model === null || project.peek() === null) return;
   if (settings.grid.peek()) drawGrid(context, width, height);
+  for (const { node } of walk(model.nodes)) if (node.def.navmesh !== undefined) drawMesh(context, node);
   drawBodies(context, model.nodes);
   for (const { node } of walk(model.nodes)) if (node.def.camera !== undefined) drawCamera(context, node);
   for (const { node } of walk(model.nodes)) if (node.def.path !== undefined) drawPath(context, node);

@@ -16,6 +16,7 @@ import type { NodeDef } from './files/scene-file.ts';
 import type { LayerState } from './graphics.ts';
 import { checkLight, checkOccluder, Light, type LightDef, makeLight, makeOccluder, Occluder, type OccluderDef } from './lighting.ts';
 import { checkMover, makeMover, Mover, type MoverDef } from './mover.ts';
+import { checkNavMesh, makeNavMesh, type NavMesh, type NavMeshDef } from './nav-mesh.ts';
 import type { Node2D, SceneNode } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { checkParallax, makeParallax, Parallax, type ParallaxDef } from './parallax.ts';
@@ -59,6 +60,7 @@ export interface Parts {
   path: Path;
   follower: Follower;
   pointer: PointerArea;
+  navmesh: NavMesh;
   agent: Agent;
 }
 
@@ -82,6 +84,7 @@ export interface PartDefs {
   path: PathDef;
   follower: FollowerDef;
   pointer: PointerAreaDef;
+  navmesh: NavMeshDef;
   agent: AgentDef;
 }
 
@@ -164,6 +167,7 @@ const createKinds = (): Kinds => ({
   },
   path: { check: checkPath, make: makePath },
   follower: { check: checkFollower, make: makeFollower },
+  navmesh: { check: checkNavMesh, make: makeNavMesh },
   agent: { check: checkAgent, make: makeAgent },
   mover: { check: checkMover, make: makeMover },
   camera: { check: checkCamera, make: makeCamera },
@@ -189,6 +193,7 @@ const NAMES = [
   'timeline',
   'path',
   'follower',
+  'navmesh',
   // Before the mover, which it moves.
   'agent',
   'mover',
@@ -256,7 +261,7 @@ export function makePart(
 /** Puts a part in its place, or takes it away. */
 export function setPart(state: NodeState, name: Exclude<PartName, 'body'>, part: object | null): void {
   (state as unknown as Record<string, unknown>)[name] = part;
-  const parts = [...NAMES.map((each) => state[each]), state.ui].filter((each) => each !== null) as readonly (PartHooks & Partial<Visual>)[];
+  const parts = [...NAMES.map((each) => state[each]), state.ui].filter((each) => each !== null) as unknown as readonly (PartHooks & Partial<Visual>)[];
   state.visuals = parts.filter((each): each is typeof each & Visual => each.draw !== undefined);
   state.hooks = parts.filter(({ enter, step, tick, leave }) => enter ?? step ?? tick ?? leave);
 }

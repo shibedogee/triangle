@@ -249,7 +249,7 @@ export class Game {
   }
 
   /** What `Debug.watch` shows, and the times that `Debug.measure` took, for the editor. */
-  get debug(): Pick<DebugTools, 'watched' | 'measured' | 'showColliders'> {
+  get debug(): Pick<DebugTools, 'watched' | 'measured' | 'showColliders' | 'showNavigation'> {
     return this.#services.debug;
   }
 

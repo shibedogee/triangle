@@ -50,6 +50,7 @@ export const view = {
   colliders: kept('colliders', true),
   bones: kept('bones', true),
   lights: kept('lights', true),
+  navigation: kept('navigation', true),
   /** The screen that the game is tried on, one of `SCREENS`, or `project` for one of its own shape. */
   screen: kept('screen', 'project'),
   left: kept('left', 264),
@@ -124,13 +125,13 @@ export function setPartKey(id: string, part: PartName, name: string, value: unkn
   editDef(id, `Change ${name}`, (def) => withKey(def, part, withKey((def[part] ?? {}) as object, name, value)), key);
 }
 
-export function addNode(def: NodeDef, parent: string | null = null): string {
+export function addNode(def: NodeDef, parent: string | null = null, key: string | null = null): string {
   const model = scene.peek();
   if (model === null) return '';
   // A prefab has one node at the top.
   const target = parent ?? (model.kind === 'prefab' ? model.nodes[0]!.id : null);
   const node = fromDef({ ...def, name: freeName(def.name, childNames(model.nodes, target)) });
-  editNodes(`Add ${node.def.name}`, (nodes) => insertNodes(nodes, target, Infinity, [node]));
+  editNodes(`Add ${node.def.name}`, (nodes) => insertNodes(nodes, target, Infinity, [node]), key);
   select([node.id]);
   return node.id;
 }

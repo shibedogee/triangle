@@ -56,6 +56,8 @@ export declare const Debug: {
   text(at: Point, text: string, style?: DebugStyle): void;
   /** Shows the shapes of all bodies. */
   showColliders: boolean;
+  /** Shows navigation meshes, and the ways that characters with an `agent` are going. */
+  showNavigation: boolean;
   /** What the last frame took. */
   readonly stats: GameStats;
   /** Runs a function and shows its time in the Profiler under this name. */

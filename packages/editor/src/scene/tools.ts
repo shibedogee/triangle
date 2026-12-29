@@ -10,6 +10,7 @@ import { type Box, type Point, round, stage, turnBetween, unite } from './stage.
 import { addPoint, pathHandles } from './path-tool.ts';
 import { boneHandles, settled, startLinking, startPosing } from './bone-tool.ts';
 import { charactersIn } from './bones.ts';
+import { meshHandles } from './mesh-tool.ts';
 import { startPainting } from './tiles.ts';
 
 export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path' | 'bones';
@@ -304,7 +305,7 @@ const distance = (one: Point, other: Point): number => Math.hypot(one.x - other.
 export function handleAt(screen: Point): Handle | null {
   let ring: Handle | null = null;
   // Small ones lie over large ones.
-  for (const handle of [...pathHandles(), ...shapeHandles(), ...boneHandles(), ...handlesOf()].reverse()) {
+  for (const handle of [...meshHandles(), ...pathHandles(), ...shapeHandles(), ...boneHandles(), ...handlesOf()].reverse()) {
     const from = stage.toScreen(handle.at);
     if (handle.to === undefined || handle.kind === 'bend' ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
     if (handle.kind === 'turn' && Math.abs(distance(from, screen) - 46) < 6) ring = handle;

@@ -44,7 +44,7 @@ type Check<Result extends 'agrees'> = Result;
  *   FlashEffect, GlowEffect, OutlineEffect in `Effects`, and NoiseOptions in `Noise`
  */
 export interface Types {
-  Agent: Check<Has<Engine.Agent, Defined.Agent>>;
+  Agent: Check<Has<Engine.Agent, Defined.Agent, 'link'>>;
   AgentDef: Check<Same<Engine.AgentDef, Defined.AgentDef>>;
   AnimationDef: Check<Same<Engine.AnimationDef, Defined.AnimationDef>>;
   AnimationEvent: Check<Same<Engine.AnimationEvent, Defined.AnimationEvent>>;
@@ -55,6 +55,7 @@ export interface Types {
   AudioEmitter: Check<Has<Engine.AudioEmitter, Defined.AudioEmitter>>;
   AudioEmitterDef: Check<Same<Engine.AudioEmitterDef, Defined.AudioEmitterDef>>;
   AxisBindings: Check<Same<Engine.AxisBindings, Defined.AxisBindings>>;
+  BakedMesh: Check<Same<Engine.BakedMesh, Defined.BakedMesh>>;
   Binding: Check<Same<Engine.Binding, Defined.Binding>>;
   BindingDef: Check<Same<Engine.BindingDef, Defined.BindingDef>>;
   BlendMode: Check<Same<Engine.BlendMode, Defined.BlendMode>>;
@@ -69,6 +70,7 @@ export interface Types {
   ComponentDefs: Check<Same<Engine.ComponentDefs, Defined.ComponentDefs>>;
   ComponentName: Check<Same<Engine.ComponentName, Defined.ComponentName>>;
   Components: Check<Has<Engine.Components, Defined.Components>>;
+  ConnectOptions: Check<Same<Engine.ConnectOptions, Defined.ConnectOptions>>;
   Contact: Check<Has<Engine.Contact, Defined.Contact>>;
   ContactListener: Check<Has<Engine.ContactListener, Defined.ContactListener>>;
   DebugStyle: Check<Same<Engine.DebugStyle, Defined.DebugStyle>>;
@@ -104,7 +106,13 @@ export interface Types {
   MusicOptions: Check<Same<Engine.MusicOptions, Defined.MusicOptions>>;
   NavGrid: Check<Has<Engine.NavGrid, Defined.NavGrid>>;
   NavGridOptions: Check<Same<Engine.NavGridOptions, Defined.NavGridOptions>>;
+  NavMap: Check<Has<Engine.NavMap, Defined.NavMap>>;
+  NavMesh: Check<Has<Engine.NavMesh, Defined.NavMesh, 'key'>>;
+  NavMeshDef: Check<Same<Engine.NavMeshDef, Defined.NavMeshDef>>;
+  NavPoints: Check<Has<Engine.NavPoints, Defined.NavPoints>>;
   Node2D: Check<Has<Engine.Node2D, Defined.Node2D>>;
+  PointId: Check<Same<Engine.PointId, Defined.PointId>>;
+  RouteMap: Check<Has<Engine.RouteMap, Defined.RouteMap>>;
   SceneNode: Check<Has<Engine.SceneNode, Defined.SceneNode>>;
   NodeType: Check<Same<Engine.NodeType, Defined.NodeType>>;
   NodeDef: Check<Same<Engine.NodeDef, Defined.NodeDef>>;
@@ -163,7 +171,7 @@ export interface Types {
   Texture: Check<Has<Engine.Texture, Defined.Texture, 'destroy'>>;
   Tile: Check<Has<Engine.Tile, Defined.Tile>>;
   TilePlacement: Check<Same<Engine.TilePlacement, Defined.TilePlacement>>;
-  Tilemap: Check<Has<Engine.Tilemap, Defined.Tilemap, 'collectEdges' | 'load' | 'owns' | 'toGrid'>>;
+  Tilemap: Check<Has<Engine.Tilemap, Defined.Tilemap, 'category' | 'collectEdges' | 'load' | 'owns' | 'solidOutlines' | 'toGrid'>>;
   TilemapDef: Check<Same<Engine.TilemapDef, Defined.TilemapDef>>;
   PlayTimelineOptions: Check<Same<Engine.PlayTimelineOptions, Defined.PlayTimelineOptions>>;
   Timeline: Check<Has<Engine.Timeline, Defined.Timeline>>;

@@ -4,6 +4,11 @@ import { formatJson } from './format.ts';
 import buddyScript from './little-buddy/buddy.ts?raw';
 import { pictures as buddyPictures } from './little-buddy/pictures.ts';
 import { nodes as buddyRoom } from './little-buddy/scene.ts';
+import crowdScript from './pathfinding/crowd.ts?raw';
+import gateScript from './pathfinding/gate.ts?raw';
+import guardScript from './pathfinding/guard.coffee?raw';
+import heroScript from './pathfinding/hero.js?raw';
+import { CHICK, nodes as pathfindingRoom } from './pathfinding/scene.ts';
 import { encode, PROJECT_FILE } from './project.ts';
 import type { Bytes } from './store.ts';
 
@@ -182,7 +187,8 @@ const box = (width: number, height: number, fill: string, edge: string, size = 4
     context.fillRect(size, size, width - 2 * size, height - 2 * size);
   });
 
-const disc = (size: number, fill: string, edge: string): Promise<Bytes> =>
+/** A round picture, with a line to its right side if it `points` somewhere. */
+const disc = (size: number, fill: string, edge: string, points = true): Promise<Bytes> =>
   picture(size, size, (context) => {
     for (const [color, radius] of [[edge, size / 2], [fill, size / 2 - 3]] as const) {
       context.fillStyle = color;
@@ -190,6 +196,7 @@ const disc = (size: number, fill: string, edge: string): Promise<Bytes> =>
       context.arc(size / 2, size / 2, radius, 0, 2 * Math.PI);
       context.fill();
     }
+    if (!points) return;
     context.fillStyle = edge;
     context.fillRect(size / 2 + 2, size / 2 - 2, size / 2 - 4, 4);
   });
@@ -356,6 +363,24 @@ export const TEMPLATES: readonly Template[] = [
         },
       );
     },
+  },
+  {
+    id: 'pathfinding', name: 'Pathfinding', about: 'A crowd, a guard and a gate, with ways around the walls',
+    make: async (options) => files(
+      projectFile(options, {
+        world: { pixelsPerMeter: 32, gravity: [0, 0] },
+        input: { actions: { go: { kind: 'button', bindings: [{ mouse: 0 }] }, gate: { kind: 'button', bindings: ['Space'] } } },
+      }),
+      { format: 1, name: 'Main', nodes: pathfindingRoom },
+      {
+        'scripts/hero.js': heroScript, 'scripts/crowd.ts': crowdScript, 'scripts/gate.ts': gateScript, 'scripts/guard.coffee': guardScript,
+        'prefabs/chick.prefab': { format: 1, name: 'Chick', node: CHICK },
+        'sprites/floor.png': await box(64, 64, '#2F4A45', '#2a423e', 1), 'sprites/wall.png': await box(64, 64, '#5A4A3A', '#3d3228'),
+        'sprites/gate.png': await box(16, 16, '#C9A227', '#7d6416', 2), 'sprites/pillar.png': await disc(96, '#5A4A3A', '#3d3228', false),
+        'sprites/hero.png': await disc(64, '#4CC9F0', '#23708a'), 'sprites/guard.png': await disc(64, '#E97B5A', '#7a3a26', false),
+        'sprites/chick.png': await disc(32, '#F2CC5B', '#a07f22', false), 'sprites/flag.png': await disc(32, '#4CC9F055', '#4CC9F055', false),
+      },
+    ),
   },
   {
     id: 'toy', name: 'Physics toy', about: 'Click to drop crates and balls',

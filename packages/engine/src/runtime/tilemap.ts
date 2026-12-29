@@ -681,6 +681,26 @@ export class Tilemap implements Visual, PartHooks {
     }
   }
 
+  /** The collision category of solid tiles, or null if nothing collides with them. */
+  get category(): string | null {
+    return this.#material === null ? null : (this.#material.category ?? 'Default');
+  }
+
+  /**
+   * The lines around everything solid, in meters from the node, clockwise. Those around holes go the
+   * other way. Unlike the colliders, they don't end where another chunk begins.
+   */
+  solidOutlines(): readonly (readonly Vec2[])[] {
+    const tiles: Vec2[][] = [];
+    for (const { column: left, row: top, count } of this.#chunks.values()) {
+      for (let cell = 0; count > 0 && cell < SIZE * SIZE; cell++) {
+        const outline = this.#outlineOf(left * SIZE + (cell % SIZE), top * SIZE + Math.floor(cell / SIZE));
+        if (outline !== null) tiles.push(outline);
+      }
+    }
+    return joinOutlines(tiles, []).map(({ points }) => points);
+  }
+
   /** Whether one of the shapes of the node's body belongs to the tiles. */
   owns(shape: Shape<Node2D>): boolean {
     for (const { shapes } of this.#chunks.values()) if (shapes.includes(shape)) return true;

@@ -7,6 +7,7 @@ import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
 import type { OpenProject } from '../project/project.ts';
 import { beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
+import { bakeStale } from '../scene/mesh-tool.ts';
 import { build, type Built, type Place, Places, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {
@@ -30,6 +31,7 @@ export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto')
 export const isMuted = kept('muted', false);
 export const hotReload = kept('hotReload', true);
 export const showColliders = signal(false);
+export const showNavigation = signal(false);
 export const showStats = kept('stats', false);
 /** Changes about ten times a second while the game runs, for what shows its state. */
 export const tick = signal(0);
@@ -116,6 +118,9 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     workspace.value = 'Scene';
     dockTab.value = 'Console';
   });
+  // Characters would walk through walls that have moved since.
+  const again = bakeStale();
+  if (again.length > 0) log('log', `Baked the navigation mesh of ${again.join(', ')} again, because walls have changed`);
   startedAt = performance.now();
   let canvas: HTMLCanvasElement | null = null;
   try {
@@ -146,6 +151,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     if (own !== run) return started.destroy();
     started.audio.master.muted = isMuted.peek();
     started.debug.showColliders = physics || showColliders.peek();
+    started.debug.showNavigation = showNavigation.peek();
     frames.length = 0;
     batch(() => {
       game.value = started;
@@ -243,6 +249,12 @@ export function setColliders(value: boolean): void {
   showColliders.value = value;
   const running = game.peek();
   if (running !== null) running.debug.showColliders = value;
+}
+
+export function setNavigation(value: boolean): void {
+  showNavigation.value = value;
+  const running = game.peek();
+  if (running !== null) running.debug.showNavigation = value;
 }
 
 /** Puts changed scripts into the running game. */

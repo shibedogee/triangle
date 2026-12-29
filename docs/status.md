@@ -9,7 +9,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding. `game.reloadScripts` puts new code into a running game. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
@@ -41,7 +41,7 @@ Triangle is under MIT-0 (`LICENSE`).
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
+  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
@@ -129,6 +129,10 @@ The copy to try is private. To make it anew, run
 `npm run editor:build` and then `/mnt/project-files/editor-online/make.mjs`, which adds what claude.ai's
 pages need: a description, and saving files through the viewer. The page has to declare `downloads`.
 
+"Pathfinding" has a hero who walks to the click, a crowd of chicks that shares one map of ways to him, a guard who
+wanders about until he sees the hero, and a gate that opens a shorter way. Its scripts are in all three languages. Its
+baked mesh is in `src/project/pathfinding/baked.json`; after a change of its walls, `BAKE=1 npx vitest run packages/editor/test/pathfinding.test.ts` writes it again.
+
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
 engine doesn't know about graphs. Joints have no place in scene files, so only scripts can make them.
 The single HTML file that the export makes has the licenses of third parties in a comment at its end.
@@ -160,6 +164,14 @@ Known gaps of shapes that fit:
 - Only sprites and tile maps have an outline. For texts, drawings and prefabs, shapes are as large as their box.
 - What an image shows less than a tenth of its opacity counts as empty, and specks and holes under a tenth of its
   size are left out.
+
+Known gaps of finding a way:
+
+- Characters don't walk around each other. With bodies they push each other aside, and squeeze past at corners.
+- A way stays on one mesh. Ladders, jumps and doors between two meshes need `NavPoints` or a script.
+- A mesh has no ground that is slower to cross, which grids and points have.
+- The editor sees that walls have changed in the scene that is open. It doesn't bake scenes that aren't open, also not for an export.
+- A mesh in a prefab is baked from the walls of the prefab, not from those around it in a scene.
 
 Known gaps of timelines and paths:
 

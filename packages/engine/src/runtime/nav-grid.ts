@@ -1,15 +1,7 @@
 import type { Rect, Vec2 } from '../math.ts';
 import type { GridShape } from './files/tile-files.ts';
-
-/** How to look for a path. */
-export interface PathOptions {
-  /** Whether to go diagonally. Default true, but never through the corner of a wall. */
-  readonly diagonal?: boolean;
-  /** Without a way, goes as near as possible instead of returning null. Default false. */
-  readonly nearest?: boolean;
-  /** Leaves out points that aren't needed to get around a corner. Default true. */
-  readonly smooth?: boolean;
-}
+import { checkCost, type NavMap, type PathOptions, RouteMap, type Ways } from './nav-map.ts';
+import { Frontier } from './nav-search.ts';
 
 /** Where the cells of a grid are in the world, and what is in them. */
 export interface NavSource {
@@ -25,12 +17,6 @@ export interface NavSource {
   version(): number;
 }
 
-/** A cell that was reached, for the list of those to go on from. */
-interface Open {
-  readonly index: number;
-  readonly score: number;
-}
-
 /** Steps to the cells around one: column, row. The first 4 are straight. */
 const AROUND = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
 /** The same for hexagons, in even and in odd rows. */
@@ -42,25 +28,42 @@ const HEXAGONS = [
 /** So far around a place that is closed it looks for one that is open, in cells. */
 const NEAR = 8;
 
-/** A map of where characters can go. */
-export class NavGrid {
+/** Where the middles of cells are in the world, and how far it is to those around them. */
+interface Layout {
+  placeOf(index: number): Vec2;
+  /** By step. For hexagons first those of the even rows, then those of the odd ones. */
+  readonly lengths: readonly number[];
+}
+
+/** A map of where characters can go, made of cells. */
+export class NavGrid implements NavMap {
   readonly #source: NavSource;
   #version: number;
+  #changes = 0;
   /** The cells that it covers. */
   #left = 0;
   #top = 0;
   #columns = 0;
   #rows = 0;
-  #walls = new Uint8Array(0);
-  /** What scripts decided, by column and row: open, closed, and how slow. It stays after `refresh`. */
-  readonly #decided = new Map<string, boolean>();
-  readonly #costs = new Map<string, number>();
+  /** 1 for each cell that can't be walked on, row by row. */
+  #closed = new Uint8Array(0);
+  /** How slow each cell is. Null as long as all are the same. */
+  #costs: Float32Array | null = null;
+  /** What scripts decided, by column and row. It stays after `refresh`. */
+  readonly #decided = new Map<string, { readonly column: number; readonly row: number; open?: boolean; cost?: number }>();
   #lowestCost = 1;
+  readonly #frontier = new Frontier();
 
   constructor(source: NavSource) {
     this.#source = source;
     this.#version = source.version();
     this.#read();
+  }
+
+  /** Another number whenever the map has changed. */
+  get changes(): number {
+    this.#update();
+    return this.#changes;
   }
 
   /** Looks at everything again. */
@@ -70,14 +73,27 @@ export class NavGrid {
     this.#top = y;
     this.#columns = width;
     this.#rows = height;
-    this.#walls = new Uint8Array(width * height);
+    this.#closed = new Uint8Array(width * height);
+    this.#costs = null;
     this.#source.readWalls({ x, y, width, height }, this.#close);
+    this.#decide();
   }
 
   readonly #close = (column: number, row: number): void => {
     const index = this.#indexOf(column, row);
-    if (index >= 0) this.#walls[index] = 1;
+    if (index >= 0) this.#closed[index] = 1;
   };
+
+  /** Puts what scripts decided over what was read. */
+  #decide(): void {
+    this.#changes += 1;
+    for (const { column, row, open, cost } of this.#decided.values()) {
+      const index = this.#indexOf(column, row);
+      if (index < 0) continue;
+      if (open !== undefined) this.#closed[index] = open ? 0 : 1;
+      if (cost !== undefined) (this.#costs ??= new Float32Array(this.#closed.length).fill(1))[index] = cost;
+    }
+  }
 
   #update(): void {
     const version = this.#source.version();
@@ -94,13 +110,11 @@ export class NavGrid {
 
   #isOpen(column: number, row: number): boolean {
     const index = this.#indexOf(column, row);
-    if (index < 0) return false;
-    const decided = this.#decided.size === 0 ? undefined : this.#decided.get(`${column},${row}`);
-    return decided ?? this.#walls[index] === 0;
+    return index >= 0 && this.#closed[index] === 0;
   }
 
   #costOf(column: number, row: number): number {
-    return this.#costs.size === 0 ? 1 : (this.#costs.get(`${column},${row}`) ?? 1);
+    return this.#costs === null ? 1 : (this.#costs[this.#indexOf(column, row)] ?? 1);
   }
 
   #cellAt(x: number, y: number): Vec2 {
@@ -117,16 +131,25 @@ export class NavGrid {
 
   /** Closes or opens the cell at a place in the world, for example for a door. */
   setOpen(x: number, y: number, open: boolean): void {
-    const cell = this.#cellAt(x, y);
-    this.#decided.set(`${cell.x},${cell.y}`, open);
+    this.#settle(x, y, { open });
   }
 
   /** Makes the cell at a place slower to cross. 1 is normal, and 3 is worth a detour. */
   setCost(x: number, y: number, cost: number): void {
-    if (!(cost > 0)) throw new RangeError(`A cost must be above 0, not ${cost}. To close a cell use setOpen`);
-    const cell = this.#cellAt(x, y);
-    this.#costs.set(`${cell.x},${cell.y}`, cost);
+    this.#settle(x, y, { cost: checkCost(cost, 'To close a cell use setOpen') });
     this.#lowestCost = Math.min(this.#lowestCost, cost);
+  }
+
+  #settle(x: number, y: number, what: { open?: boolean; cost?: number }): void {
+    this.#update();
+    const { x: column, y: row } = this.#cellAt(x, y);
+    const key = `${column},${row}`;
+    this.#decided.set(key, { ...this.#decided.get(key), column, row, ...what });
+    const index = this.#indexOf(column, row);
+    if (index < 0) return;
+    this.#changes += 1;
+    if (what.open !== undefined) this.#closed[index] = what.open ? 0 : 1;
+    if (what.cost !== undefined) (this.#costs ??= new Float32Array(this.#closed.length).fill(1))[index] = what.cost;
   }
 
   /** Looks at what is in the way again, everywhere or in a part of the world. */
@@ -147,9 +170,10 @@ export class NavGrid {
     const bottom = Math.min(Math.max(...corners.map(({ y }) => y)), this.#top + this.#rows - 1);
     if (right < left || bottom < top) return;
     for (let row = top; row <= bottom; row++) {
-      for (let column = left; column <= right; column++) this.#walls[this.#indexOf(column, row)] = 0;
+      for (let column = left; column <= right; column++) this.#closed[this.#indexOf(column, row)] = 0;
     }
     this.#source.readWalls({ x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, this.#close);
+    this.#decide();
   }
 
   /** The open cell that is nearest to one, or null if there is none around it. */
@@ -185,91 +209,210 @@ export class NavGrid {
     const start = this.#openNear(from);
     const goalIsOpen = this.#isOpen(to.x, to.y);
     if (start === null || (!goalIsOpen && !nearest)) return null;
-    const found = this.#search(start, to, diagonal, nearest);
-    if (found === null) return null;
 
-    const { cells, costs } = found;
-    if (cells.length === 1 && start === from && goalIsOpen) return [{ x: fromX, y: fromY }, { x: toX, y: toY }];
-    const points = cells.map(({ x, y }) => this.#source.centerOf(x, y));
-    const last = cells.at(-1)!;
-    const arrives = last.x === to.x && last.y === to.y;
-    if (arrives) points[points.length - 1] = { x: toX, y: toY };
-    if (start === from) points[0] = { x: fromX, y: fromY };
-    else {
-      points.unshift({ x: fromX, y: fromY });
-      costs.unshift(-Infinity);
-    }
-    return smooth ? this.#smooth(points, costs, start === from ? 0 : 1) : points;
+    const layout = this.#layout();
+    const goal = this.#source.centerOf(to.x, to.y);
+    const lowest = this.#lowestCost;
+    const rest = (index: number): number => {
+      const { x, y } = layout.placeOf(index);
+      return Math.hypot(x - goal.x, y - goal.y) * lowest;
+    };
+    const frontier = this.#frontier;
+    frontier.begin(this.#closed.length);
+    const first = this.#indexOf(start.x, start.y);
+    frontier.reach(first, 0, -1, rest(first));
+    const goalIndex = goalIsOpen ? this.#indexOf(to.x, to.y) : -1;
+    const best = this.#explore(frontier, layout, diagonal, goalIndex, rest);
+    if (best !== goalIndex && !nearest) return null;
+    const cells = frontier.trace(best);
+    return this.#pointsOf(layout, cells, cells.map((cell) => frontier.costOf(cell)), {
+      from: { x: fromX, y: fromY },
+      startsInside: start === from,
+      to: best === goalIndex ? { x: toX, y: toY } : null,
+      smooth,
+    });
   }
 
-  /** Looks for the cheapest way with A*. */
-  #search(
-    start: Vec2,
-    goal: Vec2,
-    diagonal: boolean,
-    nearest: boolean,
-  ): { cells: Vec2[]; costs: number[] } | null {
-    const size = this.#columns * this.#rows;
-    const costs = new Float64Array(size).fill(Infinity);
-    const before = new Int32Array(size).fill(-1);
-    const isDone = new Uint8Array(size);
-    const target = this.#source.centerOf(goal.x, goal.y);
+  /** The ways from everywhere to one place, which a whole crowd can share. */
+  routesTo(x: number, y: number, options: PathOptions = {}): RouteMap {
+    return new RouteMap(this, [{ x, y }], (goals) => this.#waysTo(goals, options));
+  }
+
+  #waysTo(goals: readonly Vec2[], { diagonal = true, smooth = true }: PathOptions): Ways {
+    const layout = this.#layout();
+    const frontier = new Frontier();
+    frontier.begin(this.#closed.length);
+    /** What was asked for, by the cell in which it is. It isn't in the way if it is in a wall. */
+    const ends = new Map<number, Vec2 | null>();
+    for (const goal of goals) {
+      const cell = this.#cellAt(goal.x, goal.y);
+      const open = this.#openNear(cell);
+      if (open === null) continue;
+      const index = this.#indexOf(open.x, open.y);
+      if (frontier.reach(index, 0, -1, 0)) ends.set(index, open === cell ? goal : null);
+    }
+    this.#explore(frontier, layout, diagonal, -1, () => 0);
+    const startAt = (x: number, y: number) => {
+      const from = this.#cellAt(x, y);
+      const start = this.#openNear(from);
+      const index = start === null ? -1 : this.#indexOf(start.x, start.y);
+      return index < 0 || frontier.costOf(index) === Infinity ? null : { index, startsInside: start === from };
+    };
+    return {
+      distanceFrom: (x, y) => {
+        const start = startAt(x, y);
+        return start === null ? Infinity : frontier.costOf(start.index);
+      },
+      pathFrom: (x, y) => {
+        const start = startAt(x, y);
+        if (start === null) return null;
+        const cells = frontier.trace(start.index).reverse();
+        const whole = frontier.costOf(start.index);
+        return this.#pointsOf(layout, cells, cells.map((cell) => whole - frontier.costOf(cell)), {
+          from: { x, y }, startsInside: start.startsInside, to: ends.get(cells.at(-1)!)!, smooth,
+        });
+      },
+    };
+  }
+
+  /** The points of a way through these cells. `costs` is what it costs to get to each of them. */
+  #pointsOf(
+    layout: Layout,
+    cells: readonly number[],
+    costs: number[],
+    { from, startsInside, to, smooth }: { from: Vec2; startsInside: boolean; to: Vec2 | null; smooth: boolean },
+  ): Vec2[] {
+    if (cells.length === 1 && startsInside && to !== null) return [from, { x: to.x, y: to.y }];
+    const points = cells.map((cell) => layout.placeOf(cell));
+    if (to !== null) points[points.length - 1] = { x: to.x, y: to.y };
+    if (startsInside) points[0] = from;
+    else {
+      points.unshift(from);
+      costs.unshift(-Infinity);
+    }
+    return smooth ? this.#smooth(points, costs, startsInside ? 0 : 1) : points;
+  }
+
+  /** Where the cells are now: a tilemap can have moved. */
+  #layout(): Layout {
     const { shape } = this.#source;
-    const cellOf = (index: number): Vec2 => ({
-      x: this.#left + (index % this.#columns),
-      y: this.#top + Math.floor(index / this.#columns),
+    const middle = (column: number, row: number): Vec2 => this.#source.centerOf(this.#left + column, this.#top + row);
+    const [first, right, below, below2] = [middle(0, 0), middle(1, 0), middle(0, 1), middle(0, 2)];
+    const column = { x: right.x - first.x, y: right.y - first.y };
+    const row = { x: (below2.x - first.x) / 2, y: (below2.y - first.y) / 2 };
+    // Every second row of hexagons is moved to the side.
+    const aside = { x: below.x - first.x - row.x, y: below.y - first.y - row.y };
+    const columns = this.#columns;
+    const placeOf = (index: number): Vec2 => {
+      const y = Math.floor(index / columns);
+      const x = index - y * columns;
+      const odd = y & 1;
+      return {
+        x: first.x + x * column.x + y * row.x + odd * aside.x,
+        y: first.y + x * column.y + y * row.y + odd * aside.y,
+      };
+    };
+    const steps = shape === 'hexagonal' ? HEXAGONS.map((around, odd) => around.map(([dx, dy]) => ({ dx, dy, odd }))).flat() : AROUND.map(([dx, dy]) => ({ dx, dy, odd: 0 }));
+    const lengths = steps.map(({ dx, dy, odd }) => {
+      const from = this.#source.centerOf(0, odd);
+      const to = this.#source.centerOf(dx, odd + dy);
+      return Math.hypot(to.x - from.x, to.y - from.y);
     });
-    const rest = (at: Vec2): number => Math.hypot(at.x - target.x, at.y - target.y) * this.#lowestCost;
-    const heap = new Heap();
-    const first = this.#indexOf(start.x, start.y);
-    const goalIndex = this.#indexOf(goal.x, goal.y);
-    costs[first] = 0;
-    let best = first;
-    let bestRest = rest(this.#source.centerOf(start.x, start.y));
-    heap.push({ index: first, score: bestRest });
-    for (let next = heap.pop(); next !== undefined; next = heap.pop()) {
-      const { index } = next;
-      if (isDone[index]) continue;
-      isDone[index] = 1;
-      if (index === goalIndex) {
-        best = index;
-        break;
-      }
-      const cell = cellOf(index);
-      const at = this.#source.centerOf(cell.x, cell.y);
-      const left = rest(at);
+    return { placeOf, lengths };
+  }
+
+  /**
+   * Goes on from the cells that the frontier has reached, until it comes to `goal`. Returns that cell,
+   * or without a way there the one from which the least is left.
+   */
+  #explore(frontier: Frontier, { lengths }: Layout, diagonal: boolean, goal: number, rest: (index: number) => number): number {
+    const isHexagonal = this.#source.shape === 'hexagonal';
+    const count = isHexagonal ? 6 : diagonal ? 8 : 4;
+    const closed = this.#closed;
+    const costs = this.#costs;
+    const columns = this.#columns;
+    const rows = this.#rows;
+    let best = -1;
+    let bestRest = Infinity;
+    for (let index = frontier.next(); index >= 0; index = frontier.next()) {
+      if (index === goal) return index;
+      const left = rest(index);
       if (left < bestRest) {
         best = index;
         bestRest = left;
       }
-      const steps = shape === 'hexagonal' ? HEXAGONS[Math.abs(cell.y % 2) as 0 | 1] : AROUND;
-      const count = shape === 'hexagonal' ? 6 : diagonal ? 8 : 4;
+      const y = Math.floor(index / columns);
+      const x = index - y * columns;
+      const odd = isHexagonal ? ((this.#top + y) & 1) : 0;
+      const steps = isHexagonal ? HEXAGONS[odd as 0 | 1] : AROUND;
+      const before = frontier.costOf(index);
       for (let step = 0; step < count; step++) {
         const [dx, dy] = steps[step]!;
-        const column = cell.x + dx;
-        const row = cell.y + dy;
-        if (!this.#isOpen(column, row)) continue;
+        const column = x + dx;
+        const row = y + dy;
+        if (column < 0 || row < 0 || column >= columns || row >= rows) continue;
+        const next = index + dy * columns + dx;
+        if (closed[next] === 1) continue;
         // Not between two walls that touch at a corner, and not around the corner of one.
-        if (step >= 4 && shape !== 'hexagonal' && !(this.#isOpen(column, cell.y) && this.#isOpen(cell.x, row))) continue;
-        const neighbor = this.#indexOf(column, row);
-        if (isDone[neighbor]) continue;
-        const place = this.#source.centerOf(column, row);
-        const way = Math.hypot(place.x - at.x, place.y - at.y);
-        const cost = costs[index]! + (way * (this.#costOf(cell.x, cell.y) + this.#costOf(column, row))) / 2;
-        if (cost >= costs[neighbor]!) continue;
-        costs[neighbor] = cost;
-        before[neighbor] = index;
-        heap.push({ index: neighbor, score: cost + rest(place) });
+        if (step >= 4 && !isHexagonal && (closed[index + dx] === 1 || closed[index + dy * columns] === 1)) continue;
+        const slow = costs === null ? 1 : (costs[index]! + costs[next]!) / 2;
+        const cost = before + lengths[odd * 6 + step]! * slow;
+        if (cost < frontier.costOf(next)) frontier.reach(next, cost, index, rest(next));
       }
     }
-    if (best !== goalIndex && !nearest) return null;
+    return best;
+  }
+
+  // Sight
+
+  /** The cells on the line between two, one step at a time, by Bresenham's algorithm. */
+  #line(from: Vec2, to: Vec2): Vec2[] {
+    if (this.#source.shape === 'hexagonal') return hexagonsBetween(from, to);
     const cells: Vec2[] = [];
-    const reached: number[] = [];
-    for (let index = best; index >= 0; index = before[index]!) {
-      cells.unshift(cellOf(index));
-      reached.unshift(costs[index]!);
+    const [dx, dy] = [Math.abs(to.x - from.x), Math.abs(to.y - from.y)];
+    const [stepX, stepY] = [Math.sign(to.x - from.x), Math.sign(to.y - from.y)];
+    let { x, y } = from;
+    let error = dx - dy;
+    for (;;) {
+      cells.push({ x, y });
+      if (x === to.x && y === to.y) return cells;
+      const twice = 2 * error;
+      if (twice > -dy) {
+        error -= dy;
+        x += stepX;
+      }
+      if (twice < dx) {
+        error += dx;
+        y += stepY;
+      }
     }
-    return { cells, costs: reached };
+  }
+
+  /** The middle of each cell on the straight line between two places, with those of both ends. */
+  lineOfCells(fromX: number, fromY: number, toX: number, toY: number): Vec2[] {
+    return this.#line(this.#cellAt(fromX, fromY), this.#cellAt(toX, toY)).map(({ x, y }) => this.#source.centerOf(x, y));
+  }
+
+  /**
+   * Whether no closed cell is on the straight line between two places. The cells of both ends don't
+   * count, so a wall can be seen too. It is the same in both directions.
+   */
+  canSee(fromX: number, fromY: number, toX: number, toY: number): boolean {
+    this.#update();
+    const from = this.#cellAt(fromX, fromY);
+    const to = this.#cellAt(toX, toY);
+    if (this.#indexOf(from.x, from.y) < 0 || this.#indexOf(to.x, to.y) < 0) return false;
+    // The line there and the one back can go through other cells, so it is always the same one.
+    const isForward = from.y < to.y || (from.y === to.y && from.x <= to.x);
+    const cells = isForward ? this.#line(from, to) : this.#line(to, from);
+    const isHexagonal = this.#source.shape === 'hexagonal';
+    for (let index = 1; index < cells.length; index++) {
+      const [before, cell] = [cells[index - 1]!, cells[index]!];
+      if (index < cells.length - 1 && !this.#isOpen(cell.x, cell.y)) return false;
+      const isDiagonal = !isHexagonal && before.x !== cell.x && before.y !== cell.y;
+      if (isDiagonal && !this.#isOpen(before.x, cell.y) && !this.#isOpen(cell.x, before.y)) return false;
+    }
+    return true;
   }
 
   /** Leaves out points when the straight line between two others is open and no slower. */
@@ -354,38 +497,21 @@ export class NavGrid {
   }
 }
 
-/** Gives back the one with the lowest score first. */
-class Heap {
-  readonly #items: Open[] = [];
-
-  push(item: Open): void {
-    const items = this.#items;
-    let index = items.length;
-    items.push(item);
-    while (index > 0) {
-      const above = (index - 1) >> 1;
-      if (items[above]!.score <= item.score) break;
-      items[index] = items[above]!;
-      index = above;
-    }
-    items[index] = item;
-  }
-
-  pop(): Open | undefined {
-    const items = this.#items;
-    const first = items[0];
-    const last = items.pop();
-    if (last === undefined || items.length === 0) return first;
-    let index = 0;
-    for (;;) {
-      let below = 2 * index + 1;
-      if (below >= items.length) break;
-      if (below + 1 < items.length && items[below + 1]!.score < items[below]!.score) below += 1;
-      if (items[below]!.score >= last.score) break;
-      items[index] = items[below]!;
-      index = below;
-    }
-    items[index] = last;
-    return first;
-  }
+/** The hexagons on the line between two. Counted along three axes, they are rounded like numbers. */
+function hexagonsBetween(from: Vec2, to: Vec2): Vec2[] {
+  const axes = ({ x, y }: Vec2): Vec2 => ({ x: x - (y - (y & 1)) / 2, y });
+  const [a, b] = [axes(from), axes(to)];
+  const steps = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.x + b.y - a.x - a.y));
+  return Array.from({ length: steps + 1 }, (_, step) => {
+    const part = steps === 0 ? 0 : step / steps;
+    // A little aside, so that it never goes exactly between two.
+    const x = a.x + (b.x - a.x) * part + 1e-6;
+    const y = a.y + (b.y - a.y) * part + 2e-6;
+    let [column, row] = [Math.round(x), Math.round(y)];
+    const third = Math.round(-x - y);
+    const [offX, offY, offThird] = [Math.abs(column - x), Math.abs(row - y), Math.abs(third + x + y)];
+    if (offX > offY && offX > offThird) column = -row - third;
+    else if (offY > offThird) row = -column - third;
+    return { x: column + (row - (row & 1)) / 2, y: row };
+  });
 }

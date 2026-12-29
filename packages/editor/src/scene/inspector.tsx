@@ -15,6 +15,7 @@ import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
 import { refit, shapesFor } from './fit.ts';
 import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
+import { bakeMeshes, newMesh, setMesh } from './mesh-tool.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
 import { round, stage } from './stage.ts';
 import { createMap, openMap } from './tiles.ts';
@@ -224,6 +225,13 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
   const whole = { ...from, ...own };
   const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : (whole.texture as string | undefined);
   const problem = stage.view.value?.problems.get(id)?.get(name);
+  const set = (key: string, value: unknown, drag: string | null): void => {
+    // What a mesh is made from and the mesh change together.
+    if (name === 'navmesh') setMesh(id, `Change ${key}`, (mesh) => withKey(mesh, key as keyof typeof mesh, value as undefined), drag);
+    else setPartKey(id, name, key, value, drag);
+  };
+  // A baked mesh fits only the settings that it was made with.
+  const shown = name === 'navmesh' && def.navmesh === undefined ? [] : fields;
   return (
     <Section name={name} title={label} color={color} problem={problem} onMenu={(button) => openMenu(button, [
       { label: 'Copy', run: () => { copied = { name, value: whole }; } },
@@ -232,12 +240,13 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       null,
       { label: from === inherited[name] ? 'Go back to the prefab' : 'Remove', danger: true, disabled: def[name] === undefined, run: () => editDef(id, `Remove ${label}`, (each) => withKey(each, name, undefined)) },
     ])}>
-      {fields.filter(({ when }) => when?.(whole) ?? true).map((field) => (
-        <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => setPartKey(id, name, field.key, value, key && `${name}.${key}`)} mark={<KeyMark id={id} property={`${name}.${field.key}`} />} />
+      {shown.filter(({ when }) => when?.(whole) ?? true).map((field) => (
+        <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={<KeyMark id={id} property={`${name}.${field.key}`} />} />
       ))}
       {name === 'body' && <Shapes node={node} body={whole as unknown as NonNullable<NodeDef['body']>} />}
       {name === 'tilemap' && <MapTools node={node} />}
       {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}
+      {name === 'navmesh' && <MeshTools node={node} />}
       {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
       {name === 'timeline' && <TimelineTools id={id} timeline={whole as NonNullable<NodeDef['timeline']>} isOwn={def.timeline !== undefined} prefab={def.prefab} />}
       {name === 'occluder' && <div class="row mut">Lights with shadows see its shape.</div>}
@@ -346,6 +355,23 @@ function PathTools({ id, path }: { id: string; path: NonNullable<NodeDef['path']
   );
 }
 
+function MeshTools({ node }: { node: EditNode }) {
+  const { navmesh, prefab } = node.def;
+  if (navmesh === undefined) return <div class="note">It is made in the prefab. <a onClick={() => openFile(prefab!)}>Open it</a></div>;
+  const count = navmesh.baked?.polygons.length;
+  const isStale = stage.view.value?.isMeshStale(node.id) ?? false;
+  const bake = (): void => void bakeMeshes([node]);
+  return (
+    <>
+      <Row label="Mesh"><span class="mono">{count === undefined ? 'not baked' : count === 1 ? '1 polygon' : `${count} polygons`}</span><span class="grow" /><Button small on={isStale} title="Makes the mesh again from the walls that are there now" onClick={bake}>Bake</Button></Row>
+      {isStale && <div class="note">Walls have changed since it was baked. <a onClick={bake}>Bake it again</a></div>}
+      {count === undefined && <div class="note">The game makes it when it is first needed. Baked here, it is there from the start.</div>}
+      {count === 0 && <div class="note">There is no room to walk. Take a smaller clearance or a larger area.</div>}
+      <div class="row mut">Drag the corners and sides of its area in the scene. Double-click on the line for a new corner, or on a corner to take it out.</div>
+    </>
+  );
+}
+
 function MapTools({ node: { id, def } }: { node: EditNode }) {
   if (def.tilemap?.map === undefined) {
     return <div class="row"><Button style="width: 100%" onClick={() => chooseFile('Image with the tiles', ['texture'], (image) => { const perMeter = project.peek()!.settings.value.peek().world?.pixelsPerMeter ?? 32; const least = Math.min(perMeter, stage.view.peek()?.imageSize(image)?.height ?? perMeter); void createMap(id, def.name, image, [least, least]).then(() => { tool.value = 'paint'; }); })}>New map from an image…</Button></div>;
@@ -366,7 +392,7 @@ export function pickPart(node: EditNode): void {
     const { create, needs, label } = PARTS[name];
     const put = (file?: string): void => {
       editDef(id, `Add ${label}`, (def) => {
-        const next = { ...def, [name]: name === 'body' ? newBody(id, def) : create(file) } as NodeDef;
+        const next = { ...def, [name]: name === 'body' ? newBody(id, def) : name === 'navmesh' ? newMesh(id) : create(file) } as NodeDef;
         // Bodies can't be scaled, so the picture gets the size that it has now.
         if (name !== 'body') return next;
         const box = stage.boxOf(id);
@@ -374,6 +400,7 @@ export function pickPart(node: EditNode): void {
         return def.scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
       });
       if (name === 'timeline') openTimeline();
+      if (name === 'navmesh') tool.value = 'select';
       if (name === 'path') { pointIndex.value = 1; tool.value = 'path'; }
       if (name === 'body') { shapeIndex.value = 0; if (view.colliders.peek()) stage.draw(); }
     };

@@ -8,6 +8,7 @@ import { active, addNode, attempt, editDef, poser, project, scene, scenePath, se
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
+import { changeArea } from './mesh-tool.ts';
 import { pointIndex } from './path-tool.ts';
 import { link } from './bone-tool.ts';
 import { charactersIn } from './bones.ts';
@@ -141,7 +142,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       onPointerLeave={() => { hovered.value = null; hoveredCell.value = null; }}
       onDblClick={(event) => {
         const at = pointOf(event, event.currentTarget);
-        if (changeCorner(at)) return;
+        if (changeCorner(at) || changeArea(at)) return;
         const node = active.peek();
         if (node?.def.prefab !== undefined) openFile(node.def.prefab);
       }}
