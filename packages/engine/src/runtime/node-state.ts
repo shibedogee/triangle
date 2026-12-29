@@ -75,6 +75,7 @@ export class NodeState implements Placement, PartFields {
   text: Parts['text'] | null = null;
   drawing: Parts['drawing'] | null = null;
   animator: Parts['animator'] | null = null;
+  timeline: Parts['timeline'] | null = null;
   mover: Parts['mover'] | null = null;
   camera: Parts['camera'] | null = null;
   audio: Parts['audio'] | null = null;

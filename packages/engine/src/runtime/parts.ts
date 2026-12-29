@@ -23,6 +23,7 @@ import { checkFollower, checkPath, Follower, type FollowerDef, makeFollower, mak
 import { checkPointerArea, makePointerArea, PointerArea, type PointerAreaDef } from './pointer-area.ts';
 import { checkSprite, makeSprite, Sprite, type SpriteDef } from './sprite.ts';
 import { checkText, makeText, Text, type TextDef } from './text.ts';
+import { checkTimeline, makeTimeline, Timeline, type TimelineDef } from './timeline.ts';
 import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
 import { checkTrail, makeTrail, Trail, type TrailDef } from './trail.ts';
 import { checkBody } from './files/body-file.ts';
@@ -41,6 +42,7 @@ export interface Parts {
   text: Text;
   drawing: Drawing;
   animator: Animator;
+  timeline: Timeline;
   body: Body<Node2D>;
   mover: Mover;
   camera: Camera;
@@ -64,6 +66,7 @@ export interface PartDefs {
   text: TextDef;
   drawing: DrawingDef;
   animator: AnimatorDef;
+  timeline: TimelineDef;
   body: BodyDef;
   mover: MoverDef;
   camera: CameraDef;
@@ -153,6 +156,11 @@ const createKinds = (): Kinds => ({
     ],
     make: makeAnimator,
   },
+  timeline: {
+    check: checkTimeline,
+    files: ({ animations }) => [...soundsOf(animations)].map(([sound, name]) => [sound, `animations.${name}`] as const),
+    make: makeTimeline,
+  },
   path: { check: checkPath, make: makePath },
   follower: { check: checkFollower, make: makeFollower },
   agent: { check: checkAgent, make: makeAgent },
@@ -184,6 +192,8 @@ const NAMES = [
   'particles',
   'text',
   'animator',
+  // Before what it can change, such as the progress of a follower.
+  'timeline',
   'path',
   'follower',
   // Before the mover, which it moves.

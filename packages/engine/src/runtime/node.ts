@@ -450,6 +450,11 @@ export class Node2D {
     return this.#part('animator');
   }
 
+  /** Animations that change properties of the node and of others. */
+  get timeline(): Parts['timeline'] {
+    return this.#part('timeline');
+  }
+
   /** The lines and shapes that scripts draw at the node. */
   get drawing(): Parts['drawing'] {
     return this.#part('drawing');

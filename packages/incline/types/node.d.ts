@@ -9,6 +9,7 @@ import type { LivePoint, Vec2 } from './math.js';
 import type { Owned } from './events.js';
 import type { Particles, ParticlesDef } from './particles.js';
 import type { Follower, FollowerDef, Path, PathDef } from './path.js';
+import type { Timeline, TimelineDef } from './timeline.js';
 import type { PointerArea, PointerAreaDef } from './input.js';
 import type { Scene } from './scene.js';
 import type { Drawing, DrawingDef, Parallax, ParallaxDef, Sprite, SpriteDef, Text, TextDef, Trail, TrailDef } from './graphics.js';
@@ -28,6 +29,8 @@ export interface Components {
   drawing: Drawing;
   /** Plays the sprite's animations. */
   animator: Animator;
+  /** Plays animations that change properties of this node and of others. */
+  timeline: Timeline;
   /** A physics body. */
   body: Body;
   /** Walks along the ground and walls without being pushed around by physics. */
@@ -70,6 +73,8 @@ export interface ComponentDefs {
   drawing: DrawingDef;
   /** Makes an `Animator`. */
   animator: AnimatorDef;
+  /** Makes a `Timeline`. */
+  timeline: TimelineDef;
   /** Makes a `Body`. */
   body: BodyDef;
   /** Makes a `Mover`. */
@@ -285,6 +290,8 @@ export declare class Node2D {
   readonly drawing: Drawing;
   /** Plays the animations of the node's sprite. */
   readonly animator: Animator;
+  /** Plays animations that change properties of this node and of others. */
+  readonly timeline: Timeline;
   /** The node's physics body. Bodies exist from `onReady` on. */
   readonly body: Body;
   /** Moves a character along the ground and walls. */
@@ -307,9 +314,11 @@ export declare class Node2D {
   readonly occluder: Occluder;
   /** The node as an element of the user interface. */
   readonly ui: UiElement;
-  /** Clicks, touches and drags on the node. */
+  /** The line that others can follow. */
   readonly path: Path;
+  /** Takes the node along a path. */
   readonly follower: Follower;
+  /** Clicks, touches and drags on the node. */
   readonly pointer: PointerArea;
   /** Finds the node's way to a place. */
   readonly agent: Agent;

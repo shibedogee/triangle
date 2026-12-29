@@ -16,6 +16,19 @@ export type { ExposeOptions } from './runtime/expose.ts';
 export { Curve, type Knot, knotOf, type PathPoint } from './curve.ts';
 export { DIRECTIONS } from './runtime/files/tile-files.ts';
 export { pictureInGrid } from './runtime/files/sheet-file.ts';
+export {
+  durationOf,
+  isColorName,
+  kindOfTrack,
+  type TimelineAnimation,
+  type TimelineEvent,
+  type TimelineKey,
+  type TimelineTrack,
+  type TimelineValue,
+  type TrackKind,
+  trackName,
+  valueAt,
+} from './runtime/files/timeline-file.ts';
 export { readShader } from './runtime/files/shader-file.ts';
 export { effectModule } from './render/effects/module.ts';
 export { type BindingDef, nameOf as nameOfBinding } from './runtime/input/bindings.ts';

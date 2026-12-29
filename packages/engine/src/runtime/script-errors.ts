@@ -13,6 +13,7 @@ export type HookName =
   | 'a timer'
   | 'a tween'
   | 'an animation event'
+  | 'a timeline'
   | 'a watched value';
 
 type LifeHook = 'onReady' | 'onDestroy' | 'onHotReload' | 'onUpdate' | 'onFixedUpdate';

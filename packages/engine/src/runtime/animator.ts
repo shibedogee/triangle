@@ -22,7 +22,9 @@ export const checkAnimator = object<AnimatorDef>({
 });
 
 /** The sounds that animations play, with the names of the animations. */
-export function* soundsOf(animations: Readonly<Record<string, AnimationDef>> = {}): Iterable<readonly [string, string]> {
+export function* soundsOf(
+  animations: Readonly<Record<string, { readonly events?: readonly { readonly play?: string }[] }>> = {},
+): Iterable<readonly [string, string]> {
   for (const [name, { events = [] }] of Object.entries(animations)) {
     for (const { play } of events) if (play !== undefined) yield [play, name];
   }
@@ -51,6 +53,17 @@ interface Run {
 
 /** Times that differ by less are the same, because sums of frame times are never exact. */
 const EPSILON = 1e-6;
+
+/** Does what an event of an animation says: plays its sound and calls its method. */
+export function carryOut(owner: NodeState, { play, call }: { readonly play?: string; readonly call?: string }): void {
+  if (play !== undefined) callScript(owner, 'an animation event', () => Audio.play(play));
+  if (call === undefined) return;
+  callScript(owner, 'an animation event', () => {
+    const method = (owner.node as unknown as Record<string, unknown>)[call];
+    if (typeof method !== 'function') throw new Error(`The script has no method "${call}"`);
+    return method.call(owner.node) as unknown;
+  });
+}
 
 /** Plays the animations of the node's sprite. */
 export class Animator implements PartHooks {
@@ -201,17 +214,9 @@ export class Animator implements PartHooks {
     for (const event of def.events ?? []) if (event.frame === index) this.#happen(event, name);
   }
 
-  #happen({ play, call, event }: AnimationEvent, animation: string): void {
-    const owner = this.#owner;
-    if (play !== undefined) callScript(owner, 'an animation event', () => Audio.play(play));
-    if (call !== undefined) {
-      callScript(owner, 'an animation event', () => {
-        const method = (owner.node as unknown as Record<string, unknown>)[call];
-        if (typeof method !== 'function') throw new Error(`The script has no method "${call}"`);
-        return method.call(owner.node) as unknown;
-      });
-    }
-    if (event !== undefined) this.#events.emit([event, animation]);
+  #happen(event: AnimationEvent, animation: string): void {
+    carryOut(this.#owner, event);
+    if (event.event !== undefined) this.#events.emit([event.event, animation]);
   }
 
   tick(dt: number): void {
