@@ -18,7 +18,7 @@ import type { MeshShape } from './mesh-paths.ts';
 
 /** What is in the way. All of it is in the same meters as the area. */
 export interface Walls {
-  /** Solid things. Each is made of outlines, of which those inside of others are holes. */
+  /** Solid things. Each is made of outlines, of which those that go the other way are holes. */
   readonly areas: readonly (readonly (readonly Vec2[])[])[];
   /** Lines without an inside. */
   readonly lines: readonly { readonly points: readonly Vec2[]; readonly loop: boolean }[];
@@ -44,7 +44,7 @@ export function bakeMesh(area: readonly Vec2[], { areas, lines }: Walls, clearan
     by === 0 ? paths : inflatePaths(paths, by, JoinType.Miter, EndType.Polygon, MITER);
 
   // Each by itself first: outlines that go in different directions would open each other otherwise.
-  const solid = areas.flatMap((outlines) => union(outlines.map(toPath), FillRule.EvenOdd));
+  const solid = areas.flatMap((outlines) => union(outlines.map(toPath), FillRule.NonZero));
   const thin = lines.flatMap(({ points, loop }) =>
     inflatePaths([toPath(points)], Math.max(far, THIN), JoinType.Miter, loop ? EndType.Joined : EndType.Square, MITER));
   const blocked = simple(union([...grow(union(solid, FillRule.NonZero), far), ...thin], FillRule.NonZero));

@@ -1,7 +1,7 @@
 import type { Vec2 } from '../math.ts';
-import { notNegative, object, optional, type Place, positive } from './files/check.ts';
-import type { NavGrid } from './nav-grid.ts';
-import type { Node2D } from './node.ts';
+import { notNegative, object, optional, type Place, positive, text } from './files/check.ts';
+import type { NavMap, RouteMap } from './nav-map.ts';
+import type { Node2D, SceneNode } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks } from './parts.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
@@ -11,50 +11,115 @@ export interface AgentDef {
   readonly speed?: number;
   /** How near is near enough, in meters. Default 0.1. */
   readonly arriveDistance?: number;
+  /** The node that it goes after from the start, by its name, or by its place in the scene as in `Level/Player`. */
+  readonly chase?: string;
 }
 
-export const checkAgent = object<AgentDef>({ speed: optional(positive), arriveDistance: optional(notNegative) });
+export const checkAgent = object<AgentDef>({
+  speed: optional(positive), arriveDistance: optional(notNegative), chase: optional(text),
+});
 
-/** Seconds after which it looks for a new way to a node that it chases. */
+/** Seconds after which it looks for a new way at the earliest. */
 const LOOK_AGAIN = 0.25;
+/** So far beside its way, in meters, it was pushed off, and looks for another one. */
+const ASTRAY = 0.5;
+
+/** What it is after: a place, a node, or wherever the routes of a crowd lead. */
+type Aim =
+  | { readonly kind: 'place'; readonly x: number; readonly y: number }
+  | { readonly kind: 'node'; readonly node: Node2D }
+  | { readonly kind: 'routes'; readonly routes: RouteMap };
+
+let count = 0;
 
 /**
  * Walks its node to a place by itself, around what is in the way. With a `Mover` or a body it
  * moves that, otherwise the node.
  */
 export class Agent implements PartHooks {
-  /** The map that it uses. Without one it goes in a straight line. */
-  grid: NavGrid | null = null;
+  /**
+   * The map that it uses. If it is null, it takes the navigation mesh of the scene on which it
+   * stands. Without one it goes in a straight line.
+   */
+  map: NavMap | null = null;
   /** m/s. */
   speed = 3;
   /** How near is near enough, in meters. */
   arriveDistance = 0.1;
   readonly #owner: NodeState;
+  readonly #at: Place;
+  /** The name of the node to chase from the start. */
+  readonly #first: string | null;
   readonly #arrived = new Signal();
+  #aim: Aim | null = null;
   #path: Vec2[] = [];
-  #target: Node2D | null = null;
+  /** Where the part of the way began on which it is now. */
+  #from: Vec2 = { x: 0, y: 0 };
+  /** The state of the map in which the way was found. */
+  #seen = -1;
   #sinceLook = 0;
+  /** Not all agents look for a new way in the same step. */
+  readonly #late = ((count += 1) * 0.618) % 1;
   /** Tells whoever waits for `goTo`. */
   #answer: ((arrived: boolean) => void) | null = null;
 
-  constructor(owner: NodeState) {
+  constructor(owner: NodeState, at: Place, chase: string | null) {
     this.#owner = owner;
+    this.#at = at;
+    this.#first = chase;
   }
 
-  #findPath(x: number, y: number, nearest: boolean): Vec2[] | null {
-    const from = this.#owner.node2D.worldPosition;
-    const path = this.grid === null ? [from, { x, y }] : this.grid.findPath(from.x, from.y, x, y, { nearest });
+  link(find: (name: string) => SceneNode | null): void {
+    if (this.#first === null || this.#aim !== null) return;
+    const node = find(this.#first) ?? this.#at.key('chase').fail(`names the node "${this.#first}", which isn't in the scene`);
+    this.#aim = { kind: 'node', node: node as Node2D };
+    this.#sinceLook = LOOK_AGAIN;
+  }
+
+  /** The map for this place. */
+  #mapAt({ x, y }: Readonly<Vec2>): NavMap | null {
+    if (this.map !== null) return this.map;
+    const meshes = this.#owner.tree?.meshes ?? [];
+    if (meshes.length < 2) return meshes[0]?.navmesh ?? null;
+    let best: NavMap | null = null;
+    let least = Infinity;
+    for (const { navmesh } of meshes) {
+      const near = navmesh!.nearest(x, y);
+      const distance = near === null ? Infinity : distanceTo(near, { x, y });
+      if (distance < least) [best, least] = [navmesh, distance];
+    }
+    return best;
+  }
+
+  /** Looks for the way to what it is after. Returns false if there is none. */
+  #look(): boolean {
+    const aim = this.#aim!;
+    const at = this.#owner.node2D.worldPosition;
+    let path: Vec2[] | null;
+    this.#sinceLook = 0;
+    if (aim.kind === 'routes') {
+      this.#seen = aim.routes.changes;
+      path = aim.routes.pathFrom(at.x, at.y);
+    } else {
+      const to = aim.kind === 'place' ? aim : aim.node.worldPosition;
+      const map = this.#mapAt(at);
+      this.#seen = map?.changes ?? 0;
+      path = map === null ? [at, { x: to.x, y: to.y }] : map.findPath(at.x, at.y, to.x, to.y, { nearest: aim.kind === 'node' });
+    }
     // The first point is where it stands.
-    path?.shift();
-    return path;
+    this.#from = path?.shift() ?? { x: at.x, y: at.y };
+    this.#path = path ?? [];
+    return path !== null;
   }
 
   /** Goes to a place. The promise gives true on arrival, false if it can't or was sent elsewhere. */
   goTo(x: number, y: number): Promise<boolean> {
     this.stop();
-    const path = this.#findPath(x, y, false);
-    if (path === null) return Promise.resolve(false);
-    this.#path = path;
+    this.#aim = { kind: 'place', x, y };
+    if (!this.#look()) {
+      this.#aim = null;
+      return Promise.resolve(false);
+    }
     return new Promise((resolve) => {
       this.#answer = resolve;
     });
@@ -63,7 +128,18 @@ export class Agent implements PartHooks {
   /** Goes after a node, and looks for a new way as it moves. Goes on until `stop`. */
   chase(target: Node2D): void {
     this.stop();
-    this.#target = target;
+    this.#aim = { kind: 'node', node: target };
+    this.#sinceLook = LOOK_AGAIN;
+  }
+
+  /**
+   * Goes where these routes lead, like everyone else who shares them. When their goal moves, it goes
+   * on to there. Goes on until `stop`.
+   */
+  follow(routes: RouteMap): void {
+    this.stop();
+    this.#aim = { kind: 'routes', routes };
+    this.#seen = -1;
     this.#sinceLook = LOOK_AGAIN;
   }
 
@@ -71,7 +147,7 @@ export class Agent implements PartHooks {
   stop(): void {
     if (this.moving) this.#push(0, 0, 0);
     this.#path = [];
-    this.#target = null;
+    this.#aim = null;
     this.#tell(false);
   }
 
@@ -97,16 +173,17 @@ export class Agent implements PartHooks {
   }
 
   step(dt: number): void {
-    if (this.#target !== null) this.#look(dt);
+    if (this.#aim === null) return;
+    this.#lookAgain(dt);
     if (this.#path.length === 0) return;
     const at = this.#owner.node2D.worldPosition;
     const step = this.speed * dt;
-    // Points on the way are passed once they are nearer than a step.
-    while (this.#path.length > 1 && distanceTo(at, this.#path[0]!) <= Math.max(step, 0.01)) this.#path.shift();
+    while (this.#path.length > 1 && this.#hasPassed(at, this.#path[0]!, step)) this.#from = this.#path.shift()!;
     const next = this.#path[0]!;
     const distance = distanceTo(at, next);
     if (this.#path.length === 1 && distance <= Math.max(this.arriveDistance, 1e-3)) {
       this.#path = [];
+      if (this.#aim.kind === 'place') this.#aim = null;
       this.#push(0, 0, dt);
       this.#tell(true);
       this.#arrived.emit();
@@ -116,19 +193,42 @@ export class Agent implements PartHooks {
     this.#push(((next.x - at.x) / distance) * speed, ((next.y - at.y) / distance) * speed, dt);
   }
 
-  #look(dt: number): void {
-    const target = this.#target!;
-    if (!target.alive) {
-      this.stop();
-      return;
-    }
+  /** Points on the way are passed once they are nearer than a step, or beside it for one that was pushed. */
+  #hasPassed(at: Readonly<Vec2>, point: Readonly<Vec2>, step: number): boolean {
+    const distance = distanceTo(at, point);
+    if (distance <= Math.max(step, 0.01)) return true;
+    const from = this.#from;
+    return distance < ASTRAY / 2 && (at.x - point.x) * (point.x - from.x) + (at.y - point.y) * (point.y - from.y) > 0;
+  }
+
+  /** Looks for a new way if it is time to, and there can be another one. */
+  #lookAgain(dt: number): void {
     this.#sinceLook += dt;
     if (this.#sinceLook < LOOK_AGAIN) return;
-    this.#sinceLook = 0;
-    const { x, y } = target.worldPosition;
-    const isNear = distanceTo(this.#owner.node2D.worldPosition, { x, y }) <= this.arriveDistance;
-    if (isNear && !this.moving) return;
-    this.#path = this.#findPath(x, y, true) ?? [];
+    const aim = this.#aim!;
+    const at = this.#owner.node2D.worldPosition;
+    if (aim.kind === 'node') {
+      if (!aim.node.alive) {
+        this.stop();
+        return;
+      }
+      const isNear = distanceTo(at, aim.node.worldPosition) <= this.arriveDistance;
+      const isFirst = this.#seen === -1;
+      if (!isNear || this.moving) this.#look();
+      if (isFirst) this.#sinceLook = this.#late * LOOK_AGAIN;
+      return;
+    }
+    const changes = aim.kind === 'routes' ? aim.routes.changes : (this.#mapAt(at)?.changes ?? 0);
+    if (changes === this.#seen && !(this.moving && this.#isAstray(at))) return;
+    // Without a way to its place it gives up. One that follows routes waits until there is one.
+    if (!this.#look() && aim.kind === 'place') this.stop();
+  }
+
+  #isAstray(at: Readonly<Vec2>): boolean {
+    const [from, to] = [this.#from, this.#path[0]!];
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const along = Math.min(Math.max(((at.x - from.x) * dx + (at.y - from.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+    return distanceTo(at, { x: from.x + dx * along, y: from.y + dy * along }) > ASTRAY;
   }
 
   /** Moves with this velocity for one step. */
@@ -147,7 +247,7 @@ export class Agent implements PartHooks {
 
   leave(): void {
     this.#path = [];
-    this.#target = null;
+    this.#aim = null;
     this.#answer = null;
   }
 }
@@ -156,8 +256,8 @@ function distanceTo(from: Readonly<Vec2>, to: Readonly<Vec2>): number {
   return Math.hypot(to.x - from.x, to.y - from.y);
 }
 
-export function makeAgent(def: AgentDef, owner: NodeState, _at: Place, _context: NodeContext): Agent {
-  const agent = new Agent(owner);
+export function makeAgent(def: AgentDef, owner: NodeState, at: Place, _context: NodeContext): Agent {
+  const agent = new Agent(owner, at, def.chase ?? null);
   agent.speed = def.speed ?? 3;
   agent.arriveDistance = def.arriveDistance ?? 0.1;
   return agent;

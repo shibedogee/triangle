@@ -1,4 +1,4 @@
-import type { Agent, AgentDef } from './navigation.js';
+import type { Agent, AgentDef, NavMesh, NavMeshDef } from './navigation.js';
 import type { AnimatorDef, Animator } from './animation.js';
 import type { AudioEmitter, AudioEmitterDef } from './audio.js';
 import type { Body, BodyDef, Mover, MoverDef } from './physics.js';
@@ -56,6 +56,8 @@ export interface Components {
   follower: Follower;
   /** Reacts to the mouse and to touch. */
   pointer: PointerArea;
+  /** The area to walk in, for characters that find their way. */
+  navmesh: NavMesh;
   /** Finds its way to a place. */
   agent: Agent;
 }
@@ -98,6 +100,8 @@ export interface ComponentDefs {
   follower: FollowerDef;
   /** Makes a `PointerArea`. */
   pointer: PointerAreaDef;
+  /** Makes a `NavMesh`. */
+  navmesh: NavMeshDef;
   /** Makes an `Agent`. */
   agent: AgentDef;
 }
@@ -364,6 +368,8 @@ export declare class Node2D extends SceneNode {
   readonly follower: Follower;
   /** Clicks, touches and drags on the node. */
   readonly pointer: PointerArea;
+  /** The area to walk in, for characters that find their way. */
+  readonly navmesh: NavMesh;
   /** Finds the node's way to a place. */
   readonly agent: Agent;
 }

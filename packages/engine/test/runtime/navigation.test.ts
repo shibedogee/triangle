@@ -226,7 +226,7 @@ describe('an agent', () => {
   test('walks to a place and tells when it is there', async () => {
     const { game, grid } = await startMap(map, [{ name: 'Guard', position: [0.5, 1.5], agent: { speed: 6 } }]);
     const guard = game.scene.find('Guard')!;
-    guard.agent.grid = grid;
+    guard.agent.map = grid;
     let arrived = 0;
     guard.agent.onArrive(() => (arrived += 1));
     const answers: boolean[] = [];

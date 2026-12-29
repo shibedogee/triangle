@@ -34,6 +34,7 @@ export { type Light, type LightDef, Lighting, type LightKind, type Occluder, typ
 export type { Mover, MoverDef } from './runtime/mover.ts';
 export type { NavGrid } from './runtime/nav-grid.ts';
 export type { NavMap, PathOptions, RouteMap } from './runtime/nav-map.ts';
+export type { BakedMesh, NavMesh, NavMeshDef } from './runtime/nav-mesh.ts';
 export type { ConnectOptions, NavPoints, PointId } from './runtime/nav-points.ts';
 export { Navigation, type NavGridOptions } from './runtime/navigation.ts';
 export { type LivePoint, Node2D, type NodeFilter, SceneNode } from './runtime/node.ts';

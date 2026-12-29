@@ -343,6 +343,8 @@ export class SceneView {
   #makeNode(def: NodeDef, problems: Map<string, string>): NodeState {
     const state = stateOf(new (isUiType(def.type) ? classOf(def.type) : Node2D)(def.name));
     if (state.ui !== null) this.#makeElement(state.ui, def, problems);
+    // There is no body, but a navigation mesh goes around it.
+    state.bodyDef = def.body ?? null;
     this.#makeParts(state, def, problems);
     return state;
   }

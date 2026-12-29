@@ -16,6 +16,7 @@ export class BodyShape<T> implements Shape<T> {
   readonly body: PhysicsBody<T>;
   readonly kind: ShapeDef['kind'];
   readonly trigger: boolean;
+  readonly oneWay: boolean;
   /** What events and queries call it. No other shape of the body ever has the same number. */
   readonly number: number;
   readonly #name: string;
@@ -45,6 +46,7 @@ export class BodyShape<T> implements Shape<T> {
     this.number = number;
     this.kind = def.kind;
     this.trigger = def.trigger ?? false;
+    this.oneWay = def.oneWay ?? false;
     this.#name = name;
     this.#def = def;
     this.#density = notNegative(def.density ?? 1, `${name}: density`);
@@ -184,7 +186,7 @@ export class BodyShape<T> implements Shape<T> {
 
   /** Its line, relative to the body. */
   get outline(): readonly Vec2[] {
-    this.#outline ??= outlineOf(this.#def);
+    this.#outline ??= shapeOutline(this.#def);
     return this.#outline;
   }
 
@@ -236,7 +238,8 @@ export function castPoints(def: ShapeGeometry): { points: Points; radius: number
   }
 }
 
-function outlineOf(def: ShapeDef): Vec2[] {
+/** The line around a shape, relative to its body. That of a circle begins in its middle. */
+export function shapeOutline(def: ShapeDef): Vec2[] {
   const points: [number, number][] = [];
   const addArc = (y: number, radius: number, from: number, to: number): void => {
     const steps = 12;

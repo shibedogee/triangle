@@ -73,6 +73,7 @@ export interface Shape<T> {
   readonly body: Body<T>;
   readonly kind: ShapeGeometry['kind'];
   readonly trigger: boolean;
+  readonly oneWay: boolean;
   friction: number;
   bounce: number;
   /** kg/m². Changes the mass of the body. */
