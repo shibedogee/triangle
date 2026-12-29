@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { libraryFile, lightingFile } from '../src/build-library.ts';
+import { libraryFile, lightingFile, particlesFile } from '../src/build-library.ts';
 import { shaderToGlsl } from '../src/index.ts';
 
 describe('shaders', () => {
@@ -9,6 +9,7 @@ describe('shaders', () => {
     // If this fails, run `npm run shaders`.
     expect(read('effects/library.glsl.ts')).toBe(libraryFile());
     expect(read('lighting/module.glsl.ts')).toBe(lightingFile());
+    expect(read('particles/module.glsl.ts')).toBe(particlesFile());
   });
 
   test('a mistake is told with its place in the file of the author', () => {

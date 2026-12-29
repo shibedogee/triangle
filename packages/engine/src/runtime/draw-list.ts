@@ -1,4 +1,4 @@
-import type { BlendMode, DrawItem, GroupDraw, Mesh, MeshDraw, SpriteDraw, Texture } from '../render/types.ts';
+import type { BlendMode, DrawItem, GroupDraw, Mesh, MeshDraw, ParticleField, ParticlesDraw, SpriteDraw, Texture } from '../render/types.ts';
 import { type Affine, createAffine, IDENTITY } from './affine.ts';
 import type { LayerState } from './graphics.ts';
 import { stateOf } from './node.ts';
@@ -7,7 +7,7 @@ import type { Sprite } from './sprite.ts';
 import { placeDrawn } from './transform.ts';
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
-type Item = Writable<SpriteDraw> | Writable<MeshDraw> | GroupDraw;
+type Item = Writable<SpriteDraw> | Writable<MeshDraw> | ParticlesDraw | GroupDraw;
 
 /** What one camera needs to know to choose and place what it shows. */
 export interface Eye {
@@ -202,6 +202,11 @@ export class DrawList {
     record.z = z;
     record.normalMap = normalMap;
     this.#push(record);
+  }
+
+  /** Particles that the GPU moves. */
+  particles(field: ParticleField, { a, b, c, d, tx, ty }: Readonly<Affine>, z: number, blend: BlendMode): void {
+    this.#push({ field, a, b, c, d, tx, ty, tint: 0xffffff, alpha: 1, blend, z });
   }
 
   #push(item: DrawItem): void {

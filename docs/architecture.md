@@ -129,12 +129,30 @@ with. If something in a view has a normal map, the view is drawn once more, as w
 faces, and the lights read that (`render/lighting/module.ts`). Without a normal map nothing of this
 happens, so it costs nothing.
 
+- Directional light is a mesh too, built around what each camera sees (`runtime/daylight.ts`). All its
+  corners have the same place in the texture, which tells the same shader where the light comes from.
 - What has no normal map gets the light evenly, as before. It still covers the normals behind it.
 - The faces are kept as directions in the world, so a turned camera needs no extra work. Sprites and
   tiles that are turned or mirrored turn their normals while they are drawn.
 - A sprite and its normal map need two textures at once, which PixiJS's batcher doesn't know. So
   `PairBatcher` makes these batches itself, 16 textures at a time.
 - Groups are drawn as surfaces too, and `onSurface` in `painter.ts` has what each effect does there.
+
+### The GPU works out where particles are, without keeping it
+
+An emitter with `gpu` writes each new particle once: where it starts, how fast, how it is turned, when,
+and for how long. Only one steady acceleration acts on it, so the vertex shader gets everything else from
+that and the time (`render/particles/module.ts`). There is nothing to compute and store between frames,
+so no compute shader is needed, and WebGL2 draws the same pictures as WebGPU.
+
+- `runtime/particle-field.ts` keeps the numbers in chunks of up to 16,384 particles. A chunk is only added
+  to, so a frame sends just the new ones. When all in it are gone, it is emptied and used again. Particles
+  stay in the order in which they came, as with `runtime/particle-quads.ts`, which moves them itself.
+- A new `acceleration` rewrites the living ones, as if it had acted since they started. After 512 seconds
+  the clock starts again, since the GPU counts with 32-bit numbers.
+- Each frame of 50,000 particles took the game 11 to 19 ms without `gpu` and 0.2 ms with it, in Chrome in a
+  cloud container. The work of the graphics card isn't in that.
+- Chrome's software WebGPU takes about 7 µs for each particle, with any shader. So tests use few of them.
 
 ### Skew turns the y axis
 

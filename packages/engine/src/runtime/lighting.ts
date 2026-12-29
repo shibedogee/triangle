@@ -2,7 +2,8 @@ import { colorAt } from '../color.ts';
 import { type Point, toVec2, type Vec2 } from '../math.ts';
 import type { LightDraw, LightItem, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
-import type { Eye } from './draw-list.ts';
+import { buildDaylight } from './daylight.ts';
+import type { DrawList, Eye } from './draw-list.ts';
 import { arrayOf, boolean, type Check, color, notNegative, number, object, oneOf, optional, pair, parseColor, type Place, positive } from './files/check.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
@@ -35,25 +36,33 @@ export const Lighting = api({
   },
 });
 
+export type LightKind = 'point' | 'cone' | 'directional';
+
 export interface LightDef {
-  /** `point` shines all around, `cone` to the right side of the node. Default `point`. */
-  readonly kind?: 'point' | 'cone';
+  /**
+   * `point` shines all around, `cone` to the right side of the node. `directional` is like the sun:
+   * it shines on everything, wherever the node is, and goes to its right side. Default `point`.
+   */
+  readonly kind?: LightKind;
   /** `#RRGGBB`. Default white. */
   readonly color?: string;
   /** Default 1. */
   readonly intensity?: number;
-  /** How far it reaches, in meters. Default 5. */
+  /** How far it reaches, in meters. Directional light has no end. Default 5. */
   readonly radius?: number;
   /** The width of a cone in radians. Default 0.8. */
   readonly angle?: number;
   /** Whether occluders cast shadows in it. Default false. */
   readonly shadows?: boolean;
-  /** Meters in front of the picture. It matters for sprites with a normal map. Default 1. */
+  /**
+   * Meters in front of the picture. It matters for sprites with a normal map. For directional light,
+   * how many meters it comes nearer with each meter that it goes sideways. Default 1.
+   */
   readonly height?: number;
 }
 
 export const checkLight = object<LightDef>({
-  kind: optional(oneOf('point', 'cone')),
+  kind: optional(oneOf('point', 'cone', 'directional')),
   color: optional(color),
   intensity: optional(notNegative),
   radius: optional(positive),
@@ -95,13 +104,16 @@ const MAX_INTENSITY = 8;
 const SECTORS = 64;
 const TURN = 2 * Math.PI;
 
-/** Lights up the world around the node. It only shows where `Lighting.ambient` is dark. */
+/**
+ * Lights up the world around the node, or all of it if the light is directional. It only shows where
+ * `Lighting.ambient` is dark.
+ */
 export class Light {
-  kind: 'point' | 'cone' = 'point';
+  kind: LightKind = 'point';
   color = 0xffffff;
   /** 0 is off, 1 is normal. */
   intensity = 1;
-  /** How far it reaches, in meters. */
+  /** How far it reaches, in meters. Directional light has no end. */
   radius = 5;
   /** The width of a cone in radians. */
   angle = 0.8;
@@ -109,29 +121,50 @@ export class Light {
   shadows = false;
   /**
    * Meters in front of the picture. It matters for sprites with a normal map: the lower the light,
-   * the more every bump shows.
+   * the more every bump shows. For directional light, how many meters it comes nearer with each
+   * meter that it goes sideways: 0 comes from the side, 1 at an angle of 45 degrees, and a large
+   * number from the front.
    */
   height = 1;
   readonly #mesh = new MeshBuilder(false, true);
   #key = '';
+  /** Of directional light, for each camera, since it is only built where a camera looks. */
+  readonly #daylight = new WeakMap<DrawList, MeshBuilder>();
+
+  /** Whether the circle has light, without shadows. */
+  reaches(at: Readonly<Affine>, x: number, y: number, radius: number): boolean {
+    return this.kind === 'directional' || Math.hypot(at.tx - x, at.ty - y) < this.radius + radius;
+  }
 
   /** Adds the light to a list, for a place in the world where it is. */
-  shine(items: LightItem[], at: Readonly<Affine>, glow: Texture, edges: readonly Edge[]): void {
+  shine(items: LightItem[], at: Readonly<Affine>, glow: Texture, edges: readonly Edge[], list: DrawList): void {
     const strength = Math.min(this.intensity, MAX_INTENSITY);
-    if (!(strength > 0) || !(this.radius > 0)) return;
+    if (!(strength > 0)) return;
     // Lights keep their size when the node is scaled, but turn with it.
     const facing = Math.atan2(at.b, at.a);
-    this.#build(at.tx, at.ty, facing, glow, edges);
+    if (this.kind === 'directional') {
+      const { eye } = list;
+      let mesh = this.#daylight.get(list);
+      if (mesh === undefined) this.#daylight.set(list, (mesh = new MeshBuilder(false, true)));
+      buildDaylight(mesh, facing, eye, reachOf(eye), edges);
+      this.#add(items, mesh, eye.x, eye.y, strength, this.height);
+    } else if (this.radius > 0) {
+      this.#build(at.tx, at.ty, facing, glow, edges);
+      this.#add(items, this.#mesh, at.tx, at.ty, strength, this.height / this.radius);
+    }
+  }
+
+  #add(items: LightItem[], mesh: MeshBuilder, tx: number, ty: number, strength: number, distance: number): void {
     // More than full brightness is the same light several times.
     for (let left = strength; left > 0; left -= 1) {
       items.push({
-        mesh: this.#mesh,
-        ...{ a: 1, b: 0, c: 0, d: 1, tx: at.tx, ty: at.ty },
+        mesh,
+        ...{ a: 1, b: 0, c: 0, d: 1, tx, ty },
         tint: colorAt([0x000000, this.color], Math.min(left, 1)),
         alpha: 1,
         blend: 'add',
         z: 0,
-        distance: Math.max(this.height, 0) / this.radius,
+        distance: Math.max(distance, 0),
       } satisfies LightItem);
     }
   }
@@ -321,20 +354,20 @@ function holds(state: NodeState, other: NodeState): boolean {
   return false;
 }
 
-/** The light that a camera sees, or null if the scene has none. */
+/** From the middle of a view to its corners, however it is turned. */
+const reachOf = ({ width, height }: Eye): number => Math.hypot(width, height) / 2;
+
+/** The light in what a list shows, or null if the scene has none. */
 export function collectLight(
   { enabled, ambient }: LightingState,
   states: readonly NodeState[],
-  eye: Eye,
+  list: DrawList,
   glow: () => Texture,
 ): LightDraw | null {
   if (!enabled) return null;
   const items: LightItem[] = [];
-  const reachOfEye = Math.hypot(eye.width, eye.height) / 2;
-  const lights = states.filter(({ light, drawn }) => {
-    if (light === null) return false;
-    return Math.hypot(drawn.tx - eye.x, drawn.ty - eye.y) < light.radius + reachOfEye;
-  });
+  const { x, y } = list.eye;
+  const lights = states.filter(({ light, drawn }) => light?.reaches(drawn, x, y, reachOf(list.eye)));
   const shades: Shade[] = [];
   if (lights.some(({ light }) => light!.shadows)) {
     for (const state of states) {
@@ -348,7 +381,7 @@ export function collectLight(
     const edges = state.light!.shadows
       ? shades.flatMap(({ owner, edges }) => (holds(owner, state) ? [] : edges))
       : [];
-    state.light!.shine(items, state.drawn, glow(), edges);
+    state.light!.shine(items, state.drawn, glow(), edges, list);
   }
   return { ambient, lights: items };
 }

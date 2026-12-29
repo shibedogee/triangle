@@ -1,12 +1,13 @@
-import { colorAt } from '../color.ts';
-import { type Ramp, rampAt } from '../math.ts';
+import type { Ramp } from '../math.ts';
 import type { BlendMode, Texture } from '../render/types.ts';
 import { type Affine, IDENTITY } from './affine.ts';
 import type { DrawList } from './draw-list.ts';
 import { arrayOf, boolean, byKind, type Check, color, fraction, integer, notNegative, number, object, oneOf, optional, pair, type Place, positive, text } from './files/check.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks, Visual } from './parts.ts';
-import { MeshBuilder, packColor } from './quads.ts';
+import { FieldParticles } from './particle-field.ts';
+import { QuadParticles } from './particle-quads.ts';
+import type { ParticleLook, ParticleStore } from './particle-store.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import { checkBlend } from './sprite.ts';
 import { parseColors, rampOf } from './trail.ts';
@@ -30,8 +31,14 @@ export interface ParticlesDef {
   readonly rate?: number;
   /** Sends out this many at once at the start. Default 0. */
   readonly burst?: number;
-  /** The most that exist at a time. Default 500. */
+  /** The most that exist at a time: up to 100,000, or 1,000,000 with `gpu`. Default 500. */
   readonly max?: number;
+  /**
+   * Whether the graphics card moves the particles, which makes many of them cheap: only new ones
+   * take time in the game itself. They look the same. A change of `acceleration` by a script costs
+   * more, and a ramp with more than 16 values is drawn a bit coarser. Default false.
+   */
+  readonly gpu?: boolean;
   /** Seconds that it sends out particles. Default no end. */
   readonly duration?: number;
   /** Destroys the node when the last particle is gone. Default false. */
@@ -67,12 +74,13 @@ const spreadOf = (check: Check): Check => {
 
 const kind = text;
 
-export const checkParticles = object<ParticlesDef>({
+const checkFields = object<ParticlesDef>({
   texture: optional((value, at) => (Array.isArray(value) ? arrayOf(text, 1) : text)(value, at)),
   active: optional(boolean),
   rate: optional(notNegative),
   burst: optional(integer(0, Infinity)),
-  max: optional(integer(1, 100_000)),
+  max: optional(integer(1, 1_000_000)),
+  gpu: optional(boolean),
   duration: optional(notNegative),
   destroyWhenDone: optional(boolean),
   shape: optional(
@@ -94,24 +102,18 @@ export const checkParticles = object<ParticlesDef>({
   space: optional(oneOf('world', 'node')),
 });
 
-/** How many numbers there are for each particle, and which is where. */
-const FIELDS = 9;
-const X = 0;
-const Y = 1;
-const VELOCITY_X = 2;
-const VELOCITY_Y = 3;
-const TURN = 4;
-const SPIN = 5;
-const AGE = 6;
-const LIFE = 7;
-const PICTURE = 8;
+export const checkParticles: Check = (value, at) => {
+  checkFields(value, at);
+  const { max = 0, gpu = false } = value as ParticlesDef;
+  if (!gpu && max > 100_000) at.key('max').fail('can be up to 100000, and up to 1000000 with "gpu": true');
+};
 
 /** Not `Random`, whose numbers scripts want to be the same each time for the same seed. */
 const pick = (spread: Spread): number =>
   typeof spread === 'number' ? spread : spread[0] + (spread[1] - spread[0]) * Math.random();
 
 /** Sends out many small pictures: dust, sparks, rain. */
-export class Particles implements Visual, PartHooks {
+export class Particles implements Visual, PartHooks, ParticleLook {
   rate = 20;
   speed: Spread = 1;
   /** Radians, from the right side of the node. */
@@ -133,12 +135,9 @@ export class Particles implements Visual, PartHooks {
   readonly #duration: number;
   readonly #inWorld: boolean;
   readonly #destroyWhenDone: boolean;
-  /** One for each image, because a mesh has only one. */
-  readonly #meshes: readonly MeshBuilder[];
-  readonly #textures: readonly Texture[];
+  readonly #store: ParticleStore;
+  readonly #pictures: number;
   readonly #finished = new Signal();
-  #data = new Float32Array(16 * FIELDS);
-  #count = 0;
   #active = true;
   /** Seconds since it was turned on. */
   #elapsed = 0;
@@ -150,13 +149,13 @@ export class Particles implements Visual, PartHooks {
   /** Where the node was in the last frame, so that fast ones leave no gaps. */
   #lastX = NaN;
   #lastY = NaN;
-  #isBuilt = false;
 
   constructor(owner: NodeState, textures: readonly Texture[], def: ParticlesDef) {
     this.#owner = owner;
-    this.#textures = textures;
-    this.#meshes = textures.map(() => new MeshBuilder(false, true));
+    this.#pictures = textures.length;
     this.#max = def.max ?? 500;
+    if (def.acceleration) [this.acceleration.x, this.acceleration.y] = def.acceleration;
+    this.#store = def.gpu ? new FieldParticles(textures, this.#max, this) : new QuadParticles(textures, this);
     this.#duration = def.duration ?? Infinity;
     this.#inWorld = def.space !== 'node';
     this.#destroyWhenDone = def.destroyWhenDone ?? false;
@@ -177,7 +176,7 @@ export class Particles implements Visual, PartHooks {
 
   /** How many exist now. */
   get count(): number {
-    return this.#count;
+    return this.#store.count;
   }
 
   /** Sends out this many at once, also while it isn't active. */
@@ -188,8 +187,7 @@ export class Particles implements Visual, PartHooks {
 
   /** Takes all particles away at once. */
   clear(): void {
-    this.#count = 0;
-    this.#isBuilt = false;
+    this.#store.clear();
   }
 
   /** Called when it sends out no more, because its time is over or it was stopped, and the last one is gone. */
@@ -199,13 +197,7 @@ export class Particles implements Visual, PartHooks {
 
   /** `age` is how long ago it came to life. */
   #send(at: Readonly<Affine>, x: number, y: number, age: number): void {
-    if (this.#count >= this.#max) return;
-    const start = this.#count * FIELDS;
-    if (start + FIELDS > this.#data.length) {
-      const larger = new Float32Array(this.#data.length * 2);
-      larger.set(this.#data);
-      this.#data = larger;
-    }
+    if (this.count >= this.#max) return;
     let offsetX = 0;
     let offsetY = 0;
     const { shape } = this;
@@ -224,61 +216,34 @@ export class Particles implements Visual, PartHooks {
     const directionX = at.a * Math.cos(angle) + at.c * Math.sin(angle);
     const directionY = at.b * Math.cos(angle) + at.d * Math.sin(angle);
     const speed = pick(this.speed) / (Math.hypot(directionX, directionY) || 1);
-    const data = this.#data;
-    data[start + X] = x + at.a * offsetX + at.c * offsetY;
-    data[start + Y] = y + at.b * offsetX + at.d * offsetY;
-    data[start + VELOCITY_X] = directionX * speed;
-    data[start + VELOCITY_Y] = directionY * speed;
-    data[start + SPIN] = pick(this.spin);
-    // Those that turn also start at different angles, so that they don't all look the same.
-    data[start + TURN] = data[start + SPIN] === 0 ? 0 : Math.random() * 2 * Math.PI;
-    data[start + AGE] = 0;
-    data[start + LIFE] = pick(this.lifetime);
-    data[start + PICTURE] = Math.floor(Math.random() * this.#textures.length);
-    this.#count += 1;
+    const spin = pick(this.spin);
+    this.#store.add(
+      x + at.a * offsetX + at.c * offsetY,
+      y + at.b * offsetX + at.d * offsetY,
+      directionX * speed,
+      directionY * speed,
+      // Those that turn also start at different angles, so that they don't all look the same.
+      spin === 0 ? 0 : Math.random() * 2 * Math.PI,
+      spin,
+      pick(this.lifetime),
+      Math.floor(Math.random() * this.#pictures),
+      age,
+    );
     this.#hasSent = true;
-    this.#isBuilt = false;
-    if (age > 0) this.#move(start, age);
-  }
-
-  #move(start: number, dt: number): void {
-    const data = this.#data;
-    const { x: ax, y: ay } = this.acceleration;
-    data[start + X]! += (data[start + VELOCITY_X]! + (ax * dt) / 2) * dt;
-    data[start + Y]! += (data[start + VELOCITY_Y]! + (ay * dt) / 2) * dt;
-    data[start + VELOCITY_X]! += ax * dt;
-    data[start + VELOCITY_Y]! += ay * dt;
-    data[start + TURN]! += data[start + SPIN]! * dt;
-    data[start + AGE]! += dt;
   }
 
   tick(dt: number): void {
-    this.#isBuilt = false;
-    this.#moveAll(dt);
+    this.#store.move(dt);
     if (this.#active) this.#sendNew(dt);
     if (this.#burst > 0) {
       this.burst(this.#burst);
       this.#burst = 0;
     }
     const isOver = !this.#active || this.rate === 0;
-    if (!isOver || this.#count > 0 || !this.#hasSent) return;
+    if (!isOver || this.count > 0 || !this.#hasSent) return;
     this.#hasSent = false;
     this.#finished.emit();
     if (this.#destroyWhenDone) this.#owner.node.destroy();
-  }
-
-  /** Moves all that exist and drops those whose life is over. The others keep their order. */
-  #moveAll(dt: number): void {
-    const data = this.#data;
-    let kept = 0;
-    for (let index = 0; index < this.#count; index++) {
-      const start = index * FIELDS;
-      this.#move(start, dt);
-      if (data[start + AGE]! >= data[start + LIFE]!) continue;
-      if (kept !== index) data.copyWithin(kept * FIELDS, start, start + FIELDS);
-      kept += 1;
-    }
-    this.#count = kept;
   }
 
   #sendNew(dt: number): void {
@@ -303,39 +268,7 @@ export class Particles implements Visual, PartHooks {
   }
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
-    if (!this.#isBuilt) this.#build();
-    for (const mesh of this.#meshes) {
-      list.mesh(mesh, this.#inWorld ? IDENTITY : at, z, 0xffffff, 1, this.blend);
-    }
-  }
-
-  #build(): void {
-    this.#isBuilt = true;
-    const data = this.#data;
-    this.#meshes.forEach((mesh, index) => mesh.begin(this.#textures[index]!));
-    const frames = this.#textures.map(({ width, height }) => ({ x: 0, y: 0, width, height }));
-    for (let index = 0; index < this.#count; index++) {
-      const start = index * FIELDS;
-      const age = data[start + AGE]! / data[start + LIFE]!;
-      const picture = data[start + PICTURE]!;
-      const frame = frames[picture]!;
-      const size = rampAt(this.size, age);
-      // The longer side has the size.
-      const scale = size / Math.max(frame.width, frame.height);
-      const width = frame.width * scale;
-      const height = frame.height * scale;
-      const turn = data[start + TURN]!;
-      const cos = turn === 0 ? 1 : Math.cos(turn);
-      const sin = turn === 0 ? 0 : Math.sin(turn);
-      this.#meshes[picture]!.quad(
-        width * cos, width * sin, -height * sin, height * cos,
-        data[start + X]! - (width * cos - height * sin) / 2,
-        data[start + Y]! - (width * sin + height * cos) / 2,
-        frame,
-        packColor(colorAt(this.color, age), rampAt(this.alpha, age)),
-      );
-    }
-    for (const mesh of this.#meshes) mesh.end();
+    this.#store.draw(list, this.#inWorld ? IDENTITY : at, z);
   }
 }
 
@@ -353,6 +286,5 @@ export function makeParticles(def: ParticlesDef, owner: NodeState, _at: Place, {
   particles.alpha = def.alpha ?? [1, 0];
   particles.blend = def.blend ?? 'normal';
   particles.shape = def.shape ?? { kind: 'point' };
-  if (def.acceleration) [particles.acceleration.x, particles.acceleration.y] = def.acceleration;
   return particles;
 }

@@ -1,9 +1,10 @@
 import { Container, Matrix } from 'pixi.js';
 import { DepthSorter } from './depthSorter.ts';
 import { DrawNode } from './drawNode.ts';
+import type { ParticleNode } from './particles/particleNode.ts';
 import type { PairProgram } from './spriteBatcher.ts';
 import type { SpriteTexture } from './spriteTexture.ts';
-import type { CameraView, LightItem, MeshDraw, SpriteDraw } from './types.ts';
+import type { CameraView, LightItem, MeshDraw, ParticlesDraw, SpriteDraw } from './types.ts';
 
 /**
  * How far a sprite with the `nearest` filter is moved up and left, in pixels.
@@ -38,25 +39,28 @@ export interface PixelArea extends PixelSize {
 }
 
 /** A sprite or a mesh. Groups have become sprites when they get here. */
-export type FlatDraw = SpriteDraw | MeshDraw;
+export type FlatDraw = SpriteDraw | MeshDraw | ParticlesDraw;
 
 /**
- * Keeps a PixiJS scene equal to a list of sprites and meshes.
+ * Keeps a PixiJS scene equal to a list of sprites, meshes and fields of particles.
  *
  * It has one node per visible item, in drawing order: the first node always shows what is drawn
  * first. So nodes never change places, and a node that shows the same as in the last frame costs
  * PixiJS nothing.
  */
 export class DrawScene {
-  readonly container = new Container<DrawNode>({ isRenderGroup: true });
+  readonly container = new Container<DrawNode | ParticleNode>({ isRenderGroup: true });
   /** World, relative to the origin of the scene, to pixels. */
   readonly view = new Matrix();
   readonly #textures: ReadonlySet<unknown>;
   /** What a mesh without a texture gets. */
   readonly #white: SpriteTexture;
   readonly #program: PairProgram | null;
+  readonly #makeParticles: () => ParticleNode;
   /** The nodes in the container, and after them spare ones. */
-  readonly #nodes: DrawNode[] = [];
+  readonly #nodes: (DrawNode | ParticleNode)[] = [];
+  /** Spare ones for particles, and for the rest. */
+  readonly #spare: { readonly particles: ParticleNode[]; readonly draws: DrawNode[] } = { particles: [], draws: [] };
   readonly #sorter = new DepthSorter();
   /** The matrix of each visible item, in the order given. */
   #matrices = new Float64Array(0);
@@ -67,13 +71,19 @@ export class DrawScene {
    * `textures` are the ones that sprites and meshes may use. Without a program, they are drawn as
    * pictures and their normal maps don't matter.
    */
-  constructor(textures: ReadonlySet<unknown>, white: SpriteTexture, program: PairProgram | null = null) {
+  constructor(
+    textures: ReadonlySet<unknown>,
+    white: SpriteTexture,
+    makeParticles: () => ParticleNode,
+    program: PairProgram | null = null,
+  ) {
+    this.#makeParticles = makeParticles;
     this.#textures = textures;
     this.#white = white;
     this.#program = program;
   }
 
-  /** Sprites and meshes that are in the scene now. */
+  /** Sprites, meshes and fields of particles that are in the scene now. */
   get count(): number {
     return this.container.children.length;
   }
@@ -83,7 +93,9 @@ export class DrawScene {
     const { instructions, instructionSize } = this.container.renderGroup.instructionSet;
     let count = 0;
     for (let i = 0; i < instructionSize; i++) {
-      if (instructions[i]!.renderPipeId === 'batch') count++;
+      const instruction = instructions[i]!;
+      if (instruction.renderPipeId === 'batch') count++;
+      else if ('parts' in instruction) count += (instruction as unknown as ParticleNode).parts.length;
     }
     return count;
   }
@@ -111,8 +123,13 @@ export class DrawScene {
     for (let i = 0; i < count; i++) {
       const slot = order[i]!;
       const item = items[this.#sources[slot]!]!;
-      const node = this.#nodes[i]!;
       const at = slot * MATRIX_SIZE;
+      if ('field' in item) {
+        // Light falls on them evenly, so on a surface they only cover what is behind them.
+        this.#particlesAt(i).show(item, matrices, at, this.#program !== null);
+        continue;
+      }
+      const node = this.#drawAt(i);
       const blend = item.blend ?? 'normal';
       const other = this.#program === null ? null : this.#otherOf(item);
       if ('mesh' in item) node.showMesh(item.mesh, (item.mesh.texture ?? this.#white) as SpriteTexture, blend, other);
@@ -130,6 +147,27 @@ export class DrawScene {
     }
   }
 
+  #particlesAt(index: number): ParticleNode {
+    const node = this.#nodes[index]!;
+    return 'parts' in node ? node : this.#exchange(index, this.#spare.particles.pop() ?? this.#makeParticles());
+  }
+
+  #drawAt(index: number): DrawNode {
+    const node = this.#nodes[index]!;
+    return 'element' in node ? node : this.#exchange(index, this.#spare.draws.pop() ?? new DrawNode(this.#program));
+  }
+
+  /** Puts another kind of node in the place of one, which happens when items come and go before it. */
+  #exchange<Node extends DrawNode | ParticleNode>(index: number, node: Node): Node {
+    const old = this.#nodes[index]!;
+    this.container.removeChildAt(index);
+    this.container.addChildAt(node, index);
+    this.#nodes[index] = node;
+    if ('parts' in old) this.#spare.particles.push(old);
+    else this.#spare.draws.push(old);
+    return node;
+  }
+
   #otherOf({ normalMap }: FlatDraw): SpriteTexture | null {
     const other = (normalMap ?? null) as SpriteTexture | null;
     if (other === null || other.destroyed) return null;
@@ -143,8 +181,9 @@ export class DrawScene {
   }
 
   destroy(): void {
-    this.container.destroy({ children: true });
-    this.#nodes.length = 0;
+    const { particles, draws } = this.#spare;
+    for (const node of [...this.#nodes.splice(0), ...particles.splice(0), ...draws.splice(0)]) node.destroy();
+    this.container.destroy();
   }
 
   #updateView(camera: CameraView, canvas: PixelSize, originX: number, originY: number): void {
@@ -203,8 +242,8 @@ export class DrawScene {
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
       if (!(item.alpha > 0)) continue;
-      const isMesh = 'mesh' in item;
-      const texture = (isMesh ? (item.mesh.texture ?? this.#white) : item.texture) as SpriteTexture;
+      const shape = 'mesh' in item ? item.mesh : 'field' in item ? item.field : null;
+      const texture = (shape === null ? (item as SpriteDraw).texture : (shape.texture ?? this.#white)) as SpriteTexture;
       if (texture.destroyed) continue;
       if (!this.#textures.has(texture)) {
         throw new Error('A sprite uses a texture that was made by another renderer.');
@@ -218,11 +257,11 @@ export class DrawScene {
       let minY = 0;
       let maxX = 1;
       let maxY = 1;
-      if (isMesh) {
-        ({ minX, minY, maxX, maxY } = item.mesh);
+      if (shape !== null) {
+        ({ minX, minY, maxX, maxY } = shape);
       } else {
         // From the unit square to the rectangle of the sprite, and from there to the world.
-        const { width, height, anchorX, anchorY, flipX, flipY } = item;
+        const { width, height, anchorX, anchorY, flipX, flipY } = item as SpriteDraw;
         const x = (flipX ? 1 - anchorX : -anchorX) * width;
         const y = (flipY ? 1 - anchorY : -anchorY) * height;
         tx = a * x + c * y + tx;
@@ -268,7 +307,7 @@ export class DrawScene {
     }
     if (current > count) container.removeChildren(count);
     // Spare nodes save time when the number goes up and down, but not without a limit.
-    if (nodes.length > 2 * count + 64) nodes.length = count;
+    if (nodes.length > 2 * count + 64) for (const node of nodes.splice(count)) node.destroy();
   }
 
   #reserve(count: number): void {

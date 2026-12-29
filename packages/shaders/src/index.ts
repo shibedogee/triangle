@@ -1,5 +1,5 @@
 import { translate } from 'naga-wasm';
-import { effectModule, FRAGMENT_ENTRY } from '../../engine/src/render/effects/module.ts';
+import { effectModule, FRAGMENT_ENTRY, VERTEX_ENTRY } from '../../engine/src/render/effects/module.ts';
 
 /** Thrown when a shader has a mistake in it. The message says where. */
 export class ShaderError extends Error {
@@ -17,7 +17,7 @@ export function shaderToGlsl(wgsl: string): string {
 }
 
 /** `own` is the part of the module that the author wrote, for messages. */
-export function toGlsl(module: string, own = module): string {
+export function toGlsl(module: string, own = module, stage: 'fragment' | 'vertex' = 'fragment'): string {
   try {
     const { code } = translate({
       from: 'wgsl',
@@ -25,8 +25,8 @@ export function toGlsl(module: string, own = module): string {
       source: module,
       writeOptions: {
         version: '300 es',
-        stage: 'fragment',
-        entryPoint: FRAGMENT_ENTRY,
+        stage,
+        entryPoint: stage === 'fragment' ? FRAGMENT_ENTRY : VERTEX_ENTRY,
         flags: { adjustCoordinateSpace: false },
       },
     });

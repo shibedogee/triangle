@@ -97,7 +97,7 @@ export class Stage {
       return {
         camera: camera.lookAt,
         items: list.items,
-        light: collectLight(this.lighting, this.tree.lit, list.eye, () => this.#context.assets.softDot),
+        light: collectLight(this.lighting, this.tree.lit, list, () => this.#context.assets.softDot),
         viewport: camera.viewport,
         effects: camera.effects.active,
         cover: camera.cover,

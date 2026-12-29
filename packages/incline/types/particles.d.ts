@@ -22,8 +22,14 @@ export interface ParticlesDef {
   readonly rate?: number;
   /** Sends out this many at once at the start. Default 0. */
   readonly burst?: number;
-  /** The most that exist at a time. Default 500. */
+  /** The most that exist at a time: up to 100,000, or 1,000,000 with `gpu`. Default 500. */
   readonly max?: number;
+  /**
+   * Whether the graphics card moves the particles, which makes many of them cheap: only new ones
+   * take time in the game itself. They look the same. A change of `acceleration` by a script costs
+   * more, and a ramp with more than 16 values is drawn a bit coarser. Default false.
+   */
+  readonly gpu?: boolean;
   /** Seconds that it sends out particles. Default no end. */
   readonly duration?: number;
   /** Destroys the node when the last particle is gone, for explosions. Default false. */

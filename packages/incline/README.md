@@ -49,6 +49,14 @@ script changes both in the same way in all three languages:
     lamp.light.height = 0.5
     this.sprite.normalMap = Assets.texture('sprites/wall_n.png')
 
+A light whose `kind` is `directional` is like the sun or the moon. It shines on the whole scene, wherever
+its node is, in the direction of the node's right side, so a script turns the node to turn the light. It
+has no `radius`. Its `height` says how steep it comes in: 0 is from the side, 1 is at 45 degrees. With
+`shadows`, whatever has an occluder casts one without end. This too is the same in all three languages:
+
+    this.sun.light.kind = 'directional'
+    this.sun.rotation += Time.delta * 0.1
+
 Effects that move or cut a picture, such as `wave` and `dissolve`, do the same to its normal map. A
 shader of the project changes only the colors: light falls as if the shader wasn't there.
 
@@ -56,6 +64,16 @@ The tiles of a tilemap have the normal map that their tileset names, turned and 
 In a `.tileset` file it is `normalMap`, a path relative to the file, which the Tile palette of the editor
 sets too. A tileset from Tiled gets one with a property called `normalMap`, best of the type `file`.
 Scripts choose it with the tileset. Text and shapes have no normal maps, so light falls on them evenly.
+
+Particles with `"gpu": true` in their scene or prefab file, or "On the graphics card" in the editor, are
+moved by the graphics card, with WebGPU as well as with WebGL2. The game itself then only spends time on
+new ones, so an emitter can have up to 1,000,000 at a time, instead of 100,000. They look the same, and
+scripts use them in the same way in all three languages. How fast it is depends on the graphics card of
+the player. A script that changes `acceleration` makes the game write all living particles again, so it is
+better changed now and then than in each frame. A script can read how many there are, but not where they are:
+
+    this.particles.burst(5000)
+    this.scene.find('Fountain').particles.count
 
 A `path` is a line through points, straight or curved, and a `follower` takes its node along one. Nodes
 with a kinematic body push and carry others on the way, as a lift does. A script asks a path for places

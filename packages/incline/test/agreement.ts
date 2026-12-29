@@ -93,8 +93,9 @@ export interface Types {
   Joint: Check<Has<Engine.Joint, Defined.Joint>>;
   JointDef: Check<Same<Engine.JointDef, Defined.JointDef>>;
   Layer: Check<Has<Engine.Layer, Defined.Layer>>;
-  Light: Check<Has<Engine.Light, Defined.Light, 'shine'>>;
+  Light: Check<Has<Engine.Light, Defined.Light, 'shine' | 'reaches'>>;
   LightDef: Check<Same<Engine.LightDef, Defined.LightDef>>;
+  LightKind: Check<Same<Engine.LightKind, Defined.LightKind>>;
   LivePoint: Check<Has<Engine.LivePoint, Defined.LivePoint>>;
   LoadSceneOptions: Check<Same<Engine.LoadSceneOptions, Defined.LoadSceneOptions>>;
   Mover: Check<Has<Engine.Mover, Defined.Mover, 'drawnAt'>>;

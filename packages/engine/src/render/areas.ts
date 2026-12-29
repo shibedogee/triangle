@@ -114,8 +114,8 @@ export function boxAround(items: readonly DrawItem[], lens: Lens): Box {
     let minY: number;
     let maxX: number;
     let maxY: number;
-    if ('mesh' in item) {
-      ({ minX, minY, maxX, maxY } = item.mesh);
+    if ('mesh' in item || 'field' in item) {
+      ({ minX, minY, maxX, maxY } = 'mesh' in item ? item.mesh : item.field);
     } else {
       minX = -item.anchorX * item.width;
       minY = -item.anchorY * item.height;

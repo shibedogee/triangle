@@ -30,7 +30,7 @@ const KEYS: Partial<Readonly<Record<PartName, readonly string[]>>> = {
   sprite: ['tint', 'alpha', 'anchor', 'flipX', 'flipY', 'frame', 'blend'],
   text: ['text', 'visibleLetters', 'color', 'size', 'wrap'],
   tilemap: ['tint', 'alpha'],
-  particles: ['active', 'rate'],
+  particles: ['active', 'rate', 'acceleration'],
   trail: ['lifetime'],
   drawing: ['alpha'],
   parallax: ['factor', 'drift'],

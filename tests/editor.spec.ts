@@ -402,6 +402,64 @@ test('a normal map and the height of a light are set in the inspector, and the l
   expect(await run(page, 'scene.find("Stone").sprite.normalMap.width')).toBe('128');
 });
 
+test('directional light shines on the scene from the side that its node is turned to', async ({ page }) => {
+  await create(page, 'Lights');
+  await item(page, 'Moon').click();
+  const kind = page.getByLabel('Kind', { exact: true });
+  await expect(kind).toHaveValue('directional');
+  await expect(page.getByLabel('Radius', { exact: true })).toBeHidden();
+  await page.screenshot({ path: 'test-results/pictures/editor-moon.png' });
+  /** The blue of the scene far away from the moon. */
+  const corner = async (): Promise<number> => {
+    const { width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+    const clip = { x: width * 0.05, y: height * 0.9, width: 40, height: 20 };
+    const { x, y } = (await page.getByLabel('Scene view').boundingBox())!;
+    const picture = await page.screenshot({ clip: { ...clip, x: clip.x + x, y: clip.y + y } });
+    return page.evaluate(async (png) => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)]));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      return data.reduce((sum, value, index) => (index % 4 === 2 ? sum + value : sum), 0) / (data.length / 4);
+    }, [...picture]);
+  };
+  const lit = await corner();
+  await kind.selectOption('point');
+  await expect(page.getByLabel('Radius', { exact: true })).toBeVisible();
+  await expect(async () => expect(await corner()).toBeLessThan(lit - 5)).toPass();
+  await kind.selectOption('directional');
+  await expect(async () => expect(await corner()).toBeCloseTo(lit, 0)).toPass();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Moon").light.kind')).toBe('"directional"');
+});
+
+for (const renderer of ['webgpu', 'webgl2']) {
+  test(`particles are moved by the graphics card if their emitter says so, with ${renderer}`, async ({ page }) => {
+    await create(page, 'Fireworks', renderer);
+    await item(page, 'Fountain').click();
+    const gpu = page.locator('.row', { hasText: 'On the graphics card' }).getByRole('checkbox');
+    await expect(gpu).toBeChecked();
+    // Fewer, since the test has no graphics card, and software takes long for each of them on WebGPU.
+    const rate = page.getByLabel('Rate', { exact: true });
+    await rate.focus();
+    await expect(rate).toHaveValue('4000');
+    await rate.fill('600');
+    await rate.press('Enter');
+    await page.keyboard.press('F5');
+    await expect(page.getByText('● live')).toBeVisible();
+    expect(await run(page, '(scene.find("Firework").particles.burst(1500), scene.find("Firework").particles.count)')).toBe('1500');
+    await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(500)).toPass();
+    await page.screenshot({ path: `test-results/pictures/editor-fireworks-${renderer}.png` });
+    await page.keyboard.press('Shift+F5');
+    await expect(page.getByText('● live')).toBeHidden();
+    await gpu.uncheck();
+    await page.keyboard.press('F5');
+    await expect(page.getByText('● live')).toBeVisible();
+    await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(100)).toPass();
+  });
+}
+
 test('the normal map of a tileset is set in the tile palette, and the light uses it', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Plates').click();

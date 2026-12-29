@@ -372,7 +372,7 @@ export class SceneView {
     const views: View[] = [{
       camera,
       items: this.#list.items,
-      light: this.lights ? collectLight(this.#lighting, lit, eye, () => this.#assets.softDot) : null,
+      light: this.lights ? collectLight(this.#lighting, lit, this.#list, () => this.#assets.softDot) : null,
     }];
     if (this.#all().some(({ ui }) => ui !== null)) {
       const { width: screenWidth } = this.#project.display;

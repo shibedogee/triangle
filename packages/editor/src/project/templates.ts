@@ -63,6 +63,26 @@ export default class Dropper extends Node2D {
 }
 `;
 
+const FIREWORK = `import { expose, Input, Node2D } from 'incline';
+
+/** Bursts at the pointer with each click, and writes how many particles there are. */
+export default class Firework extends Node2D {
+  /** How many a click sends out. */
+  @expose({ min: 0, max: 50000, step: 1000 }) amount = 5000;
+
+  override onUpdate() {
+    if (Input.pressed('launch')) {
+      const { x, y } = Input.pointer.world;
+      this.position.x = x;
+      this.position.y = y;
+      this.particles.burst(this.amount);
+    }
+    const all = this.particles.count + this.scene.find('Fountain')!.particles.count;
+    this.scene.find('Count')!.text.text = \`\${all.toLocaleString()} particles. Click for more.\`;
+  }
+}
+`;
+
 const LAMP = `import { Calc, expose, Input, Node2D, type Vec2 } from 'incline';
 
 /** Carries its light to the pointer. The wheel moves it closer to the wall or further away. */
@@ -257,7 +277,7 @@ export const TEMPLATES: readonly Template[] = [
       ),
   },
   {
-    id: 'lights', name: 'Lights', about: 'A lamp at the pointer, and normal maps',
+    id: 'lights', name: 'Lights', about: 'A lamp at the pointer, moonlight, and normal maps',
     make: async (options) => {
       const [wall, wallNormals] = await bricks();
       const [ball, ballNormals] = await stone();
@@ -272,6 +292,7 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'Stone', layer: 'World', sprite: { texture: 'sprites/stone.png', normalMap: 'sprites/stone_n.png' } },
             { name: 'Plates', position: [-12, 3], layer: 'World', tilemap: { map: 'tiles/plates.tilemap' } },
             { name: 'Lamp', position: [-5, -1], light: { color: '#FFD9A0', intensity: 1.5, radius: 14, height: 2 }, script: { file: 'scripts/lamp.ts' } },
+            { name: 'Moon', position: [12, -8], rotation: 2.2, light: { kind: 'directional', color: '#8FB4FF', intensity: 0.4, height: 0.6 } },
           ],
         },
         {
@@ -354,6 +375,34 @@ export const TEMPLATES: readonly Template[] = [
         },
       );
     },
+  },
+  {
+    id: 'fireworks', name: 'Fireworks', about: 'Thousands of particles, moved by the graphics card',
+    make: async (options) => files(
+      projectFile(options, { input: { actions: { launch: { kind: 'button', bindings: [{ mouse: 0 }, 'Space'] } } } }),
+      {
+        format: 1, name: 'Main',
+        nodes: [
+          { name: 'MainCamera', camera: {} },
+          {
+            name: 'Fountain', position: [0, 10],
+            particles: {
+              gpu: true, max: 50_000, rate: 4000, lifetime: [2, 3.5], speed: [11, 16], angle: [-1.8, -1.34], acceleration: [0, 9.81],
+              size: [0.2, 0.06], color: ['#FFF4C0', '#FF9040', '#C02060'], alpha: [1, 0], blend: 'add',
+            },
+          },
+          {
+            name: 'Firework', script: { file: 'scripts/firework.ts' },
+            particles: {
+              gpu: true, max: 200_000, rate: 0, lifetime: [0.8, 2.5], speed: [0.5, 9], acceleration: [0, 3],
+              size: [0.2, 0.05], color: ['#FFFFFF', '#4CC9F0', '#7B2CBF'], alpha: [1, 0], blend: 'add',
+            },
+          },
+          { name: 'Count', position: [0, -9.5], text: { text: 'Click', size: 0.8, color: '#9AA0B4' } },
+        ],
+      },
+      { 'scripts/firework.ts': FIREWORK },
+    ),
   },
   { id: 'languages', name: 'Three languages', about: 'A script each in TypeScript, JavaScript and CoffeeScript', make: (options) => example('three-languages', options) },
 ];
