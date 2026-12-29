@@ -217,6 +217,12 @@ export declare class Node2D {
    * At equal z, a node is drawn after its parent and its earlier siblings.
    */
   z: number;
+  /**
+   * Keeps the node and everything below it together, for a character that is made of parts: nothing
+   * else is drawn between them. Among others, only the z and the place of this node count. The z of
+   * those below puts them in order among themselves. Default false.
+   */
+  drawsAsOne: boolean;
   /** Changes how the node and everything below it look, such as a glow. The first runs first. */
   readonly effects: EffectList;
   /**

@@ -157,10 +157,15 @@ export function valueAt(track: Pick<TimelineTrack, 'keys'>, kind: TrackKind, tim
   const next = keys[index + 1];
   const moves = next !== undefined && time > from && ease !== 'hold' && kind !== 'step';
   if (!moves) return kind === 'color' ? toColor(value) : value;
-  const part = Easing[ease]((time - from) / (next.time - from));
-  if (kind === 'color') return Color.mix(toColor(value), toColor(next.value), part);
-  if (kind === 'number') return mixNumbers(value as number, next.value as number, part);
+  return mixValues(kind, value, next.value, Easing[ease]((time - from) / (next.time - from)));
+}
+
+/** What is between two values of a track. `part` is 0 at the first one and 1 at the second. */
+export function mixValues(kind: TrackKind, value: TimelineValue, next: TimelineValue, part: number): TimelineValue {
+  if (kind === 'step') return next;
+  if (kind === 'color') return Color.mix(toColor(value), toColor(next), part);
+  if (kind === 'number') return mixNumbers(value as number, next as number, part);
   const [x, y] = value as readonly [number, number];
-  const [nextX, nextY] = next.value as readonly [number, number];
+  const [nextX, nextY] = next as readonly [number, number];
   return [mixNumbers(x, nextX, part), mixNumbers(y, nextY, part)];
 }

@@ -23,7 +23,7 @@ const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Ph
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
 
-const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P']];
+const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P'], ['pose', 'Pose a character', 'T']];
 
 /** Kinds of nodes that are often needed, beside those of each part. */
 export function pickNode(): void {
@@ -85,6 +85,7 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'view.fit', title: 'View: Show the selection, or everything', key: 'F', enabled: inScene, run: () => stage.fit() },
     { id: 'view.grid', title: 'View: Grid', key: 'G', enabled: inScene, run: () => { view.grid.value = !view.grid.value; } },
     { id: 'view.colliders', title: 'View: Colliders', key: 'Alt+C', enabled: inScene, run: () => { view.colliders.value = !view.colliders.value; } },
+    { id: 'view.bones', title: 'View: Bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
     { id: 'view.snap', title: 'View: Snap to grid', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
     ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, key, enabled: inScene, run: () => { tool.value = name; } })),
     { id: 'node.add', title: 'Scene: Add node…', key: 'Ctrl+Shift+A', enabled: inScene, run: pickNode },

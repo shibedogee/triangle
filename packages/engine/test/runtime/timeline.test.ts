@@ -88,7 +88,7 @@ const door = (animations: Record<string, TimelineAnimation>, more: Partial<NodeD
 });
 
 async function play(nodes: readonly NodeDef[], scripts: Record<string, typeof Node2D> = {}) {
-  const started = await startTestGame({ nodes, scripts });
+  const started = await startTestGame({ nodes, scripts, images: { 'a.png': [8, 8] } });
   const find = (name: string): Node2D => started.game.scene.find(name)!;
   return { ...started, find };
 }
@@ -326,6 +326,183 @@ describe('what goes wrong while it plays', () => {
   });
 });
 
+describe('fading from one animation to the next', () => {
+  const idle: TimelineAnimation = { loop: true, tracks: [track('rotation', [0, 0], [2, 0]), track('opacity', [0, 1])] };
+  const walk: TimelineAnimation = {
+    loop: true,
+    tracks: [track('rotation', [0, 1], [2, 1]), track('position', [0, [0, 0]], [1, [2, 4]], [2, [0, 0]]), track('sprite.tint', [0, '#000000']), track('visible', [0, false])],
+  };
+  const walker = (more: Record<string, TimelineAnimation> = {}, fade?: number): NodeDef => ({
+    name: 'Door', timeline: { animations: { idle, walk, ...more }, ...(fade !== undefined && { fade }) }, sprite: { texture: 'a.png', tint: '#FFFFFF' },
+  });
+  const start = async (more?: Record<string, TimelineAnimation>, fade?: number) => {
+    const started = await play([walker(more, fade)]);
+    return { ...started, node: started.find('Door'), timeline: started.find('Door').timeline };
+  };
+
+  test('it goes over evenly from how things are, while the new one plays already', async () => {
+    const { game, node, timeline } = await start();
+    void timeline.play('idle');
+    run(game, 0.5);
+    void timeline.play('walk', { fade: 0.5 });
+    expect(node.rotation).toBe(0);
+    run(game, 0.25);
+    expect(node.rotation).toBeCloseTo(0.5);
+    expect(node.position.x).toBeCloseTo(0.25);
+    expect(node.position.y).toBeCloseTo(0.5);
+    expect([0x7f7f7f, 0x808080]).toContain(node.sprite.tint);
+    // There is nothing between yes and no.
+    expect(node.visible).toBe(false);
+    run(game, 0.25);
+    expect(node.rotation).toBeCloseTo(1);
+    expect(node.position.x).toBeCloseTo(1);
+    run(game, 0.25);
+    expect(node.position.x).toBeCloseTo(1.5);
+  });
+
+  test('what only the one before has changed goes back to how it was before', async () => {
+    const { game, node, timeline } = await start();
+    void timeline.play('idle');
+    void timeline.play('walk');
+    run(game, 1);
+    expect(node.position.x).toBeCloseTo(2);
+    void timeline.play('idle', { fade: 0.2 });
+    run(game, 0.1);
+    expect(node.position.x).toBeCloseTo(1);
+    expect(node.rotation).toBeCloseTo(0.5);
+    run(game, 0.2);
+    expect(node.position).toMatchObject({ x: 0, y: 0 });
+    expect(node.sprite.tint).toBe(0xffffff);
+    expect(node.visible).toBe(true);
+    // It is nobody's any more, so scripts can change it.
+    node.position.x = 7;
+    run(game, 0.2);
+    expect(node.position.x).toBe(7);
+  });
+
+  test('what a script has changed since then stays', async () => {
+    const { game, node, timeline } = await start({ once: { tracks: [track('position', [0, [0, 0]], [0.1, [1, 1]])] } });
+    void timeline.play('once');
+    run(game, 0.2);
+    node.position.set(5, 5);
+    void timeline.play('idle', { fade: 0.1 });
+    run(game, 0.3);
+    expect(node.position).toMatchObject({ x: 5, y: 5 });
+  });
+
+  test('without a fade it stays, and a later fade takes it back', async () => {
+    const { game, node, timeline } = await start({ turn: { tracks: [track('rotation', [0, 3], [1, 3])] } });
+    void timeline.play('walk');
+    run(game, 1);
+    void timeline.play('turn');
+    run(game, 0.5);
+    expect(node.position.x).toBeCloseTo(2);
+    expect(node.rotation).toBe(3);
+    void timeline.play('idle', { fade: 0.1 });
+    run(game, 0.2);
+    expect(node.position.x).toBe(0);
+  });
+
+  test('rotations go the short way round', async () => {
+    const { game, node, timeline } = await start({ spin: { tracks: [track('rotation', [0, 0], [1, 2 * Math.PI - 0.2])] } });
+    void timeline.play('spin');
+    run(game, 1);
+    void timeline.play('idle', { fade: 0.2 });
+    run(game, 0.1);
+    expect(node.rotation).toBeCloseTo(-0.1);
+    run(game, 0.2);
+    expect(node.rotation).toBeCloseTo(0);
+  });
+
+  test('another one can begin before it is over', async () => {
+    const { game, node, timeline } = await start();
+    void timeline.play('idle');
+    void timeline.play('walk', { fade: 1 });
+    run(game, 0.5);
+    void timeline.play('idle', { fade: 1 });
+    expect(node.rotation).toBeCloseTo(0.5);
+    run(game, 0.5);
+    expect(node.rotation).toBeCloseTo(0.25);
+    run(game, 0.6);
+    expect(node.rotation).toBeCloseTo(0);
+    expect(node.position.x).toBeCloseTo(0);
+  });
+
+  test('a pose without any length ends when it is reached, and then the next one comes', async () => {
+    const { game, node, timeline } = await start({ sit: { tracks: [track('rotation', [0, 2])], events: [{ time: 0, event: 'sits' }] } });
+    const log: string[] = [];
+    timeline.onFinish((name) => log.push(name));
+    timeline.onEvent((name) => log.push(name));
+    void timeline.play('idle');
+    void timeline.play('sit', { fade: 0.5, next: 'idle' });
+    run(game, 0.25);
+    expect(node.rotation).toBeCloseTo(1);
+    expect(log).toEqual(['sits']);
+    run(game, 0.26);
+    expect(log).toEqual(['sits', 'sit']);
+    // The next one fades as long.
+    expect(timeline.current).toBe('idle');
+    run(game, 0.24);
+    expect(node.rotation).toBeCloseTo(1, 1);
+    run(game, 0.3);
+    expect(node.rotation).toBeCloseTo(0);
+  });
+
+  test('the timeline can have a fade for all, but what starts by itself is there at once', async () => {
+    const { game, node, timeline } = await start({}, 0.5);
+    expect(timeline.fade).toBe(0.5);
+    void timeline.play('walk', { fade: 0 });
+    expect(node.rotation).toBe(1);
+    void timeline.play('idle');
+    run(game, 0.25);
+    expect(node.rotation).toBeCloseTo(0.5);
+    timeline.fade = 0;
+    void timeline.play('walk');
+    expect(node.rotation).toBe(1);
+    const own = walker({}, 0.5);
+    const other = await play([{ ...own, timeline: { ...own.timeline, autoplay: 'walk' } }]);
+    expect(other.find('Door').rotation).toBe(1);
+  });
+
+  test('pausing holds it, and going to a time or stopping ends it', async () => {
+    const { game, node, timeline } = await start();
+    void timeline.play('idle');
+    void timeline.play('walk', { fade: 0.4 });
+    run(game, 0.2);
+    timeline.pause();
+    run(game, 1);
+    expect(node.rotation).toBeCloseTo(0.5);
+    timeline.time = 1;
+    expect(node.rotation).toBe(1);
+    expect(node.position.x).toBe(2);
+    void timeline.play('idle', { fade: 0.4 });
+    timeline.stop();
+    expect(node.rotation).toBe(0);
+    expect(node.position.x).toBe(0);
+    expect(() => timeline.play('walk', { fade: -1 })).toThrow('fade');
+  });
+
+  test('a body is pushed there', async () => {
+    const lift: NodeDef = {
+      name: 'Door', body: { type: 'kinematic', shapes: [{ kind: 'box', width: 1, height: 1 }] },
+      timeline: { animations: { up: { tracks: [track('position', [0, [0, -4]], [9, [0, -4]])] }, aside: { tracks: [track('z', [0, 1])] } } },
+    };
+    const { game, find } = await play([lift]);
+    const { timeline, body } = find('Door');
+    const { teleports } = body as unknown as FakeBody<Node2D>;
+    void timeline.play('up', { fade: 1 });
+    run(game, 0.5);
+    expect(body.position.y).toBeCloseTo(-2, 1);
+    run(game, 0.6);
+    expect(body.position.y).toBeCloseTo(-4);
+    void timeline.play('aside', { fade: 0.5 });
+    run(game, 1);
+    expect(body.position.y).toBeCloseTo(0);
+    expect(body.velocity.y).toBe(0);
+    expect((body as unknown as FakeBody<Node2D>).teleports).toBe(teleports);
+  });
+});
+
 describe('bodies', () => {
   const lift = (type: 'kinematic' | 'static'): NodeDef =>
     door(
@@ -354,6 +531,16 @@ describe('bodies', () => {
     void find('Door').timeline.play('up');
     run(game, 0.5);
     expect(find('Door').body.position.y).toBeCloseTo(-1.5);
+  });
+
+  test('one that is out of the world is put there', async () => {
+    const { game, find } = await play([lift('kinematic')]);
+    const { timeline, body } = find('Door');
+    body.enabled = false;
+    void timeline.play('up');
+    run(game, 0.5);
+    expect(find('Door').position.y).toBeCloseTo(-1.5);
+    expect(body.position.y).toBeCloseTo(-1.5);
   });
 
   test('pausing stops a body', async () => {

@@ -3,8 +3,8 @@ import type { Joint } from '../physics/types.ts';
 import { type Placement, poseToLocal } from './affine.ts';
 import { pictureOf, worldBounds } from './bounds.ts';
 import type { Camera } from './camera.ts';
+import { type DrawPlace, drawPlaceOf, isInFront } from './draw-order.ts';
 import { boolean, type Check, object, optional, rect, text } from './files/check.ts';
-import type { LayerState } from './graphics.ts';
 import type { Pointer } from './input/pointer.ts';
 import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
@@ -227,9 +227,7 @@ export function makePointerArea(def: PointerAreaDef, owner: NodeState): PointerA
 interface Target {
   readonly area: PointerArea;
   readonly camera: Camera;
-  readonly z: number;
-  /** For layers that sort by height. */
-  readonly height: number;
+  readonly place: DrawPlace;
 }
 
 /** What follows each pointer from node to node. */
@@ -302,25 +300,13 @@ function findTarget(stages: readonly Stage[], x: number, y: number, paused: bool
     for (const state of stage.tree.touchable) {
       const area = state.pointer;
       if (area === null || !area.enabled || state.destroyed || (paused && !state.isUnpaused)) continue;
-      const { z, layer } = placeInOrder(state);
+      const place = drawPlaceOf(state);
+      const { layer } = place;
       if (layer !== null && (!layer.visible || camera.layers?.includes(layer.name) === false)) continue;
       if (!area.contains(at)) continue;
-      const height = layer?.sortBy === 'y' ? state.drawn.ty : -Infinity;
-      if (best === null || z > best.z || (z === best.z && height >= best.height)) {
-        best = { area, camera, z, height };
-      }
+      if (best === null || isInFront(place, best.place)) best = { area, camera, place };
     }
     if (best !== null) return best;
   }
   return null;
-}
-
-/** Works out what the draw list does: a layer sets the z, and nodes below add theirs. */
-function placeInOrder(state: NodeState): { readonly z: number; readonly layer: LayerState | null } {
-  let z = 0;
-  for (let each: NodeState | null = state; each !== null; each = each.parent) {
-    z += each.z;
-    if (each.layer !== null) return { z: z + each.layer.z, layer: each.layer };
-  }
-  return { z, layer: null };
 }

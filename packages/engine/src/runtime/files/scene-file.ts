@@ -40,6 +40,8 @@ export interface NodeDef extends Partial<Readonly<PartDefs>> {
   readonly visible?: boolean;
   /** 0 to 1, for the node and all below it. */
   readonly opacity?: number;
+  /** Nothing else is drawn between the node and those below it, as for a character made of parts. */
+  readonly drawsAsOne?: boolean;
   readonly enabled?: boolean;
   readonly runsWhenPaused?: boolean;
   /** Values that say more about the node, for scripts. Anything that JSON can hold. */
@@ -77,6 +79,7 @@ const ownChecks: Checks<OwnKeys> = {
   z: optional(number),
   visible: optional(boolean),
   opacity: optional(fraction),
+  drawsAsOne: optional(boolean),
   enabled: optional(boolean),
   runsWhenPaused: optional(boolean),
   properties: optional(record(() => {})),

@@ -34,6 +34,8 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
   readonly visible?: boolean;
   /** Default 1. */
   readonly opacity?: number;
+  /** Nothing else is drawn between the node and those below it, as for a character made of parts. */
+  readonly drawsAsOne?: boolean;
   /** Default true. */
   readonly enabled?: boolean;
   /** Default false. */

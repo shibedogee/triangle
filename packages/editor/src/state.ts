@@ -43,6 +43,7 @@ export const view = {
   snapSize: kept('snapSize', 0.5),
   grid: kept('grid', true),
   colliders: kept('colliders', true),
+  bones: kept('bones', true),
   lights: kept('lights', true),
   left: kept('left', 264),
   right: kept('right', 304),

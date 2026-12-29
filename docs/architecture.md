@@ -180,6 +180,26 @@ body is placed once per frame. So the two halves of `runtime/timeline.ts` and `r
   of a prefab animates its own.
 - An `animator` shows frames of a sheet, a `timeline` changes properties, and a tween is for scripts. A timeline
   can also change `sprite.frame`.
+- A fade starts from how things are now, and not from another animation that goes on underneath. So it also
+  starts from what a script or physics has done, such as arms that were limp. What only earlier animations
+  have changed goes back to how it was before them, unless a script has changed it since.
+
+### A character is a node whose parts are nodes
+
+The developer chose characters made of separate pictures for v1.0. Their bones are ordinary nodes: a hand hangs on
+an arm because its node is below it, and it turns around its place, which is the joint. So scripts,
+timelines, prefabs and physics needed nothing new. `drawsAsOne` marks the character, for two things:
+
+- `draw-list.ts` sorts it among the others by its own `z` or height, and its parts only among each other.
+  Without it, every node is sorted by itself, and a player would mix with their own sword. Clicks find what is in front by
+  the same rule (`draw-order.ts`).
+- The editor shows its bones (`scene/bones.ts`, `scene/pose-tool.ts`). The Pose tool turns the last two
+  bones so that a hand gets to where it is dragged, and writes only rotations. The game knows nothing of
+  it, and the poser makes keys of the rotations as of everything else.
+
+A body below another node goes where physics takes it. While it is out of the world (`enabled` is false), it
+is carried along like a node without a body. So a character can have bodies in its arms and legs that sleep
+in its animations, and wake up when it goes limp. `little-buddy/buddy.ts` in the editor's templates does so.
 
 ### The editor shows an animation without changing the scene
 

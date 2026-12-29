@@ -361,6 +361,64 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   expect(await run(page, 'scene.find("Text").timeline.names.join()')).toBe('"go"');
 });
 
+test('the hand of a character is dragged in the scene, and its arm follows', async ({ page }) => {
+  await create(page, 'Little Buddy');
+  await item(page, 'Buddy').click();
+  await expect(page.getByLabel('Draw as one')).toBeChecked();
+  await expect(page.getByLabel('Fade', { exact: true })).toHaveValue('0.25 s');
+  await expect(page.getByLabel('Bones')).toBeChecked();
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('t');
+  await expect(page.getByRole('button', { name: 'Pose', exact: true })).toHaveClass(/on/);
+  // The middle of the room is in the middle of the view.
+  const scale = 32 * (Number.parseInt(await page.getByRole('button', { name: /^\d+ %$/ }).innerText()) / 100);
+  await drag(page, [-1.15 * scale, 8.55 * scale], [-2.4 * scale, 6.6 * scale]);
+  await page.screenshot({ path: 'test-results/pictures/editor-pose.png' });
+  const rotation = page.getByLabel('Rotation', { exact: true });
+  const angles = async (): Promise<number[]> => {
+    const list = [];
+    for (const name of ['ArmL', 'HandL', 'ArmR']) {
+      await item(page, name).click();
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+      list.push(Number.parseFloat(await rotation.inputValue()));
+    }
+    return list;
+  };
+  const [arm, hand, other] = await angles();
+  expect(Math.abs(arm!)).toBeGreaterThan(20);
+  expect(Math.abs(hand!)).toBeGreaterThan(5);
+  expect(other).toBe(0);
+  await page.keyboard.press('Control+z');
+  expect(await angles()).toEqual([0, 0, 0]);
+});
+
+test('Little Buddy is picked up and thrown in the game, and gets up again', async ({ page }) => {
+  await create(page, 'Little Buddy');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  const buddy = 'scene.find("Buddy")';
+  const number = async (line: string): Promise<number> => Number(await run(page, line));
+  const isLimp = (): Promise<string> => run(page, `${buddy}.find("ArmL").body.enabled`);
+  expect(await isLimp()).toBe('false');
+  const { x, y, width, height } = (await page.locator('canvas:visible').first().boundingBox())!;
+  const at = (to: number, down: number) => [x + width / 2 + (to * width) / 40, y + height / 2 + (down * width) / 40] as const;
+  await page.mouse.move(...at(await number(`${buddy}.position.x`), await number(`${buddy}.position.y`)));
+  await page.mouse.down();
+  await page.mouse.move(...at(0, -2), { steps: 10 });
+  await expect(async () => expect(await number(`${buddy}.position.y`)).toBeCloseTo(-2, 0)).toPass();
+  expect(await isLimp()).toBe('true');
+  await page.mouse.move(...at(12, -4), { steps: 5 });
+  await page.screenshot({ path: 'test-results/pictures/editor-buddy.png' });
+  await page.mouse.up();
+  await expect(async () => {
+    expect(await isLimp()).toBe('false');
+    expect(await number(`${buddy}.rotation`)).toBeCloseTo(0, 2);
+  }).toPass({ timeout: 15_000 });
+  const place = await number(`${buddy}.position.x`);
+  expect(Math.abs(place)).toBeLessThan(18.5);
+  expect(await number(`${buddy}.position.y`)).toBeCloseTo(7.1, 0);
+});
+
 /** Drops files onto a part of the page, as if they came from the desktop. */
 async function drop(target: Locator, files: Readonly<Record<string, Uint8Array>>): Promise<void> {
   const data = await target.page().evaluateHandle((all) => {

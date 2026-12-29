@@ -118,7 +118,8 @@ export class DrawList {
   #show(state: NodeState, drawn: Affine, z: number, layer: LayerState | null): void {
     const effects = state.effects?.active ?? [];
     const mask = state.mask?.alive ? state.mask : null;
-    if (state.opacity >= 1 && effects.length === 0 && mask === null) {
+    const isWhole = state.opacity >= 1 && effects.length === 0 && mask === null;
+    if (isWhole && !state.drawsAsOne) {
       this.#fill(state, drawn, z, layer);
       return;
     }
@@ -130,6 +131,14 @@ export class DrawList {
     if (group.length === 0) return;
     this.#layer = layer;
     this.#height = drawn.ty;
+    if (isWhole) {
+      // With the same z they stay next to each other, whatever else there is.
+      for (const item of group.sort((one, other) => one.z - other.z)) {
+        (item as Writable<SpriteDraw>).z = z;
+        this.#push(item);
+      }
+      return;
+    }
     const [only] = group;
     if (group.length === 1 && effects.length === 0 && mask === null && only !== undefined && !('group' in only)) {
       (only as Writable<SpriteDraw>).alpha *= state.opacity;

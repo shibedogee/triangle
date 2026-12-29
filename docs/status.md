@@ -9,7 +9,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding. `game.reloadScripts` puts new code into a running game. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
@@ -42,8 +42,9 @@ Triangle is under MIT-0 (`LICENSE`).
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
-  that is recorded in the scene, changed on the timeline and played by the game; files of Aseprite and LDtk that
-  are dropped, played and imported again; the exported page.
+  that is recorded in the scene, changed on the timeline and played by the game; the hand of a character
+  that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
+  dropped, played and imported again; values of nodes; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
@@ -85,7 +86,8 @@ The developer used it in Firefox on WebGPU, with a real graphics card, and expor
 
 In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
 in Chrome, particles on the graphics card look the same as the others (`tests/render/particles.ts`), and the
-"Lights" and "Fireworks" templates draw and play.
+"Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged with the Pose tool, and
+he was picked up, swung, thrown against a wall, and got up.
 
 Never tried: Safari, a screen to touch, and a large project.
 
@@ -102,7 +104,10 @@ A new project doesn't ask for a script language, which the design still shows. T
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
-template has a lift on a path, a gate on a timeline and grass that leans, without any script.
+template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
+is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
+part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws
+its pictures itself, and its script `buddy.ts` shows how to go from an animation to physics and back.
 
 The copy to try is private. To make it anew, run
 `npm run editor:build` and then `/mnt/project-files/editor-online/make.mjs`, which adds what claude.ai's
@@ -137,7 +142,16 @@ Known gaps of timelines and paths:
 - Events of a timeline aren't heard and methods aren't called while the editor plays an animation, only in the game.
 - A part of an image that was chosen as a rectangle can't be a key, only named slices.
 - Keys go from one to the next with an easing curve. There are no handles for free curves between them.
-- A timeline plays one animation at a time, and doesn't fade from one to the next.
+- A timeline plays one animation at a time. It fades from one to the next, but can't play one on top of
+  another, such as waving while walking. A second timeline on another node can do that, for parts that
+  the first one leaves alone.
+- The editor doesn't show fades, only the game does.
+
+Known gaps of characters:
+
+- Each part is a picture of its own that doesn't bend. Bending one picture was put off until after v1.0.
+- The Pose tool turns two bones at a time, and there are no limits for how far a joint turns.
+- What makes a character limp is a script. Joints can't be made in the editor.
 
 Known gaps in the engine:
 

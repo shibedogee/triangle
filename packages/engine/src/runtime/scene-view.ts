@@ -10,6 +10,7 @@ import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
 import { DisplayState, type Page } from './display.ts';
 import { DrawList } from './draw-list.ts';
+import { type DrawPlace, drawPlaceOf, isInFront } from './draw-order.ts';
 import { parseColor, Place } from './files/check.ts';
 import { usesOf } from './files/files.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
@@ -61,7 +62,7 @@ interface Shown {
 
 const BASE = 'https://project.invalid/';
 /** What only says where a node is and how it is drawn. A change of these makes no part anew. */
-const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'skew', 'layer', 'z', 'visible', 'opacity', 'enabled', 'runsWhenPaused', 'properties', 'script', 'children']);
+const PLACING = new Set(['name', 'tags', 'position', 'rotation', 'scale', 'skew', 'layer', 'z', 'visible', 'opacity', 'drawsAsOne', 'enabled', 'runsWhenPaused', 'properties', 'script', 'children']);
 /** What only a game can do. */
 const NOT_SHOWN = new Set<PartName>(['body', 'mover', 'agent', 'audio', 'pointer', 'parallax', 'animator', 'timeline', 'particles', 'trail']);
 
@@ -276,6 +277,7 @@ export class SceneView {
     node.z = all.z ?? 0;
     node.visible = all.visible ?? true;
     node.opacity = all.opacity ?? 1;
+    node.drawsAsOne = all.drawsAsOne ?? false;
     const name = layer ?? (base as NodeDef).layer;
     state.layer = name === undefined ? null : (this.#context.layers.get(name) ?? null);
     shown.problems.delete('layer');
@@ -440,26 +442,29 @@ export class SceneView {
 
   /** The nodes whose picture is at a place in the world, the one in front first. */
   pick(x: number, y: number, frame: Rect): readonly string[] {
-    const found: { readonly id: string; readonly z: number; readonly order: number }[] = [];
-    let order = 0;
-    const visit = (nodes: readonly ViewNode[], parentZ: number, isUi: boolean): void => {
+    const found: { readonly id: string; readonly isUi: boolean; readonly place: DrawPlace }[] = [];
+    const visit = (nodes: readonly ViewNode[], isUi: boolean): void => {
       for (const { id, def, children } of nodes) {
         const state = this.#shown.get(id)?.state;
         if (state === undefined || !state.visible || state.layer?.visible === false) continue;
-        const z = (state.layer?.z ?? parentZ) + state.z;
         const inUi = isUi || state.ui !== null;
-        order += 1;
         const box = this.boxOf(id, frame);
         const inverse = box && invert(box.at);
         if (box !== null && inverse !== null) {
           const point = apply(inverse, x, y);
-          if (Rect.contains(box.rect, point.x, point.y)) found.push({ id, z: inUi ? Infinity : z, order });
+          if (Rect.contains(box.rect, point.x, point.y)) found.push({ id, isUi: inUi, place: drawPlaceOf(state) });
         }
-        if (def.prefab === undefined) visit(children, z, inUi);
+        if (def.prefab === undefined) visit(children, inUi);
       }
     };
-    visit(this.#nodes, 0, false);
-    return found.sort((a, b) => (a.z === b.z ? b.order - a.order : b.z - a.z)).map(({ id }) => id);
+    visit(this.#nodes, false);
+    // From back to front. They are in the order of the tree so far, and the user interface is over everything.
+    const sorted: typeof found = [];
+    for (const each of found) {
+      const isOver = (other: (typeof found)[number]): boolean => (each.isUi || other.isUi ? each.isUi : isInFront(each.place, other.place));
+      sorted.splice(sorted.findLastIndex(isOver) + 1, 0, each);
+    }
+    return sorted.reverse().map(({ id }) => id);
   }
 
   /** The size of an image that is loaded, in pixels. */

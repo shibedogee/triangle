@@ -250,6 +250,28 @@ describe('bodies move nodes', () => {
     expect(crate.position.x).toBeCloseTo(-2);
   });
 
+  test('a body that is out of the world is carried along, and goes its own way once it is back', async () => {
+    const { game, renderer } = await start([
+      { name: 'Hero', body: circle, children: [{ name: 'Arm', position: [2, 0], sprite, body: circle }] },
+    ]);
+    const [hero, arm] = [game.scene.find('Hero')!, game.scene.find('Hero/Arm')!];
+    arm.body.enabled = false;
+    hero.body.velocity.x = 60;
+    game.advance(STEP);
+    game.advance(STEP * 1.25);
+    expect(arm.position.x).toBe(2);
+    expect(arm.worldPosition.x).toBeCloseTo(4);
+    expect(renderer.lastFrame.sprites[0]?.tx).toBeCloseTo(3.25);
+    arm.rotation = 1;
+    game.advance(STEP * 0.75);
+    expect(arm.rotation).toBe(1);
+    expect(arm.body.rotation).toBeCloseTo(1);
+    arm.body.enabled = true;
+    game.advance(STEP);
+    expect(arm.worldPosition.x).toBeCloseTo(5);
+    expect(arm.position.x).toBeCloseTo(1);
+  });
+
   test('a node that lost its body stays where the body was', async () => {
     const { game, world } = await start([
       { name: 'Ball', body: circle },

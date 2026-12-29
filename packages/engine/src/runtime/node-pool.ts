@@ -87,7 +87,7 @@ export class NodePool<T extends Node2D = Node2D> {
     });
     const { def } = describe(this.#def, options, context);
     if (def.position === undefined) state.node.position.set(0, 0);
-    placeNode(state, { rotation: 0, z: 0, visible: true, opacity: 1, ...def }, this.#at, context);
+    placeNode(state, { rotation: 0, z: 0, visible: true, opacity: 1, drawsAsOne: false, ...def }, this.#at, context);
     state.name = def.name;
     Object.assign(state.node, structuredClone(options.props ?? {}));
     this.#used += 1;

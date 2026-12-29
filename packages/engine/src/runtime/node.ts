@@ -220,6 +220,19 @@ export class Node2D {
     this.#state.z = z;
   }
 
+  /**
+   * Keeps the node and everything below it together, for a character that is made of parts: nothing
+   * else is drawn between them. Among others, only the z and the place of this node count. The z of
+   * those below puts them in order among themselves.
+   */
+  get drawsAsOne(): boolean {
+    return this.#state.drawsAsOne;
+  }
+
+  set drawsAsOne(drawsAsOne: boolean) {
+    this.#state.drawsAsOne = drawsAsOne;
+  }
+
   /** Changes how the node and everything below it look, such as a glow. The first runs first. */
   get effects(): EffectList {
     return (this.#state.effects ??= new EffectList());
