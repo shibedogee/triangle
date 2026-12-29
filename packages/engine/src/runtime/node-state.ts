@@ -63,6 +63,8 @@ export class NodeState implements Placement, PartFields {
   layer: LayerState | null = null;
   visible = true;
   opacity = 1;
+  /** Everything below it is drawn right after it, with nothing else in between. */
+  drawsAsOne = false;
   effects: EffectList | null = null;
   mask: Node2D | null = null;
 

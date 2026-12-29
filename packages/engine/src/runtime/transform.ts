@@ -6,7 +6,8 @@
  * a script never sees an old value, not even inside a contact listener.
  *
  * When a script moves a node, its body and every body below it are teleported along. When physics
- * moves a node, static bodies below it are carried along, and other ones go their own way.
+ * moves a node, static bodies below it are carried along, and so are those that are out of the world
+ * (`enabled` is false). Other ones go their own way.
  *
  * Shapes are never scaled or skewed: doing that to a node or a parent moves the bodies below it, but
  * their shapes stay as they are.
@@ -31,6 +32,9 @@ const local: Placement = { x: 0, y: 0, rotation: 0 };
 function liveBody(state: NodeState): Body<Node2D> | null {
   return state.body !== null && state.body.alive ? state.body : null;
 }
+
+/** Physics doesn't move it, so it goes along with the node above it. */
+const isCarried = ({ type, enabled }: Body<Node2D>): boolean => type === 'static' || !enabled;
 
 function composeWorld(state: NodeState, parent: Readonly<Affine>): Affine {
   compose(
@@ -59,8 +63,8 @@ function followBody(state: NodeState, body: Body<Node2D>, parent: Readonly<Affin
   const { seen } = state;
   const moved =
     body.position.x !== seen.x || body.position.y !== seen.y || body.rotation !== seen.rotation;
-  // A static body stays where it is inside a parent that moves, and syncBody takes it along.
-  const leftBehind = body.type !== 'static' && !sameAffine(seen.parent, parent);
+  // A carried body stays where it is inside a parent that moves, and syncBody takes it along.
+  const leftBehind = !isCarried(body) && !sameAffine(seen.parent, parent);
   if (!moved && !leftBehind) return;
   remember(state, body, parent);
   poseToLocal(state, parent, seen);
@@ -182,7 +186,7 @@ export function syncBody(state: NodeState): void {
   if (body === null) return;
   worldMatrix(state);
   const parent = state.parent?.world ?? IDENTITY;
-  if (body.type === 'static' && !sameAffine(parent, state.seen.parent)) {
+  if (isCarried(body) && !sameAffine(parent, state.seen.parent)) {
     teleportBody(state, body, parent);
   }
 }
@@ -200,7 +204,7 @@ export function placeDrawn(state: NodeState, parent: Readonly<Affine>, alpha: nu
       local.rotation = state.rotation;
       at = local;
     }
-  } else if (body !== null && body.type !== 'static') {
+  } else if (body !== null && !isCarried(body)) {
     body.interpolate(alpha, pose);
     if (poseToLocal(local, parent, pose)) at = local;
   }

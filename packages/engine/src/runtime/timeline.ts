@@ -1,12 +1,13 @@
 import { angleToWorld, apply } from './affine.ts';
 import { carryOut } from './animator.ts';
-import { object, optional, Place, text } from './files/check.ts';
+import { notNegative, object, optional, Place, text } from './files/check.ts';
 import {
   checkTimelineAnimation,
   checkTimelineAnimations,
   durationOf,
   isColorName,
   kindOfTrack,
+  mixValues,
   type TimelineAnimation,
   type TimelineEvent,
   type TimelineTrack,
@@ -25,11 +26,14 @@ export interface TimelineDef {
   readonly animations?: Readonly<Record<string, TimelineAnimation>>;
   /** The animation to start with. */
   readonly autoplay?: string;
+  /** Seconds in which one animation goes over to the next, unless `play` says otherwise. Default 0. */
+  readonly fade?: number;
 }
 
 const checkParts = object<TimelineDef>({
   animations: optional(checkTimelineAnimations),
   autoplay: optional(text),
+  fade: optional(notNegative),
 });
 
 export const checkTimeline = (value: unknown, at: Place): void => {
@@ -49,14 +53,37 @@ export interface PlayTimelineOptions {
   readonly speed?: number;
   /** The second to begin with. Default the start, or the end if it goes backwards. */
   readonly from?: number;
-  /** Plays this one after it. */
+  /** Plays this one after it, with the same fade. */
   readonly next?: string;
+  /**
+   * Seconds in which it goes over from how things are now, while it plays already. What only the
+   * animations before it have changed goes back to how it was before them. Default the `fade` of the
+   * timeline.
+   */
+  readonly fade?: number;
 }
 
 /** Times that differ by less are the same, because sums of frame times are never exact. */
 const EPSILON = 1e-6;
 
 type Holder = Record<string, unknown>;
+
+/** Half of what `value` can be is a pair in the engine, such as a `Vec2`, that changes in place. */
+function copyPair(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  if (Array.isArray(value)) return [...(value as unknown[])];
+  return 'x' in value && 'y' in value ? [value.x, value.y] : value;
+}
+
+/** Bodies store less precise numbers. */
+const isNear = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-3 * Math.max(1, Math.abs(a));
+
+/** Whether there is something between two values. */
+function canMix(kind: TrackKind, value: unknown): value is TimelineValue {
+  if (kind === 'number') return typeof value === 'number';
+  if (kind === 'color') return typeof value === 'number' || (typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value));
+  return kind === 'pair' && Array.isArray(value) && value.length === 2 && value.every((each) => typeof each === 'number');
+}
 
 /** A track with the node that it changes. */
 class Line {
@@ -68,12 +95,22 @@ class Line {
   #isBroken = false;
   #time = 0;
   #value: TimelineValue = 0;
+  /** What a fade goes over from. */
+  #from: TimelineValue | null = null;
+  /** What the property was right after the last change, or undefined before the first. */
+  #left: unknown = undefined;
 
-  constructor(track: TimelineTrack, target: NodeState) {
+  constructor(track: TimelineTrack, target: NodeState, kind = kindOfTrack(track)) {
     this.#track = track;
-    this.#kind = kindOfTrack(track);
+    this.#kind = kind;
     this.#target = target;
     this.#names = track.property.split('.');
+  }
+
+  /** A line that takes the same property to a value and leaves it there. */
+  backTo(value: unknown): Line {
+    const key = { time: 0, value: value as TimelineValue };
+    return new Line({ ...this.#track, keys: [key] }, this.#target, canMix(this.#kind, value) ? this.#kind : 'step');
   }
 
   /** The body that this line moves, if it is one that has to be pushed. */
@@ -81,21 +118,64 @@ class Line {
     const { body } = this.#target;
     const [first] = this.#names;
     const isPlace = first === 'position' || first === 'rotation';
-    return isPlace && body !== null && body.alive && body.type !== 'static' ? this.#target : null;
+    return isPlace && body !== null && body.alive && body.enabled && body.type !== 'static' ? this.#target : null;
   }
 
   get works(): boolean {
     return !this.#isBroken && !this.#target.destroyed;
   }
 
-  read(time: number): TimelineValue {
+  changesSameAs(other: Line): boolean {
+    return this.#target === other.#target && this.#track.property === other.#track.property;
+  }
+
+  /** Whether both change the same, or one of them changes half of what the other does. */
+  meets(other: Line): boolean {
+    const [a, b] = [this.#track.property, other.#track.property];
+    return this.#target === other.#target && (a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`));
+  }
+
+  /** What the property is now. */
+  get now(): unknown {
+    let value: unknown = this.#target.node;
+    for (const name of this.#names) {
+      if (typeof value !== 'object' || value === null) return undefined;
+      value = (value as Holder)[name];
+    }
+    // The part of an image that a sprite shows has an x and a y too, but it is no pair.
+    return this.#names.at(-1) === 'frame' ? value : copyPair(value);
+  }
+
+  /** Whether nothing else has changed the property since this line did. */
+  get isUntouched(): boolean {
+    const [left, now] = [this.#left, this.now];
+    if (left === undefined) return true;
+    if (typeof left === 'number' && typeof now === 'number') return isNear(left, now);
+    if (!Array.isArray(left) || !Array.isArray(now)) return left === now;
+    return left.every((each, index) => isNear(each as number, now[index] as number));
+  }
+
+  /** A fade goes over from how it is now. `time` is where the animation starts. */
+  fadeIn(time: number): void {
+    const { now } = this;
+    this.#from = canMix(this.#kind, now) ? now : null;
+    if (this.#names[0] !== 'rotation' || typeof now !== 'number') return;
+    // The short way round.
+    const turns = Math.round(((valueAt(this.#track, this.#kind, time) as number) - now) / (2 * Math.PI));
+    this.#from = now + turns * 2 * Math.PI;
+  }
+
+  /** `share` is how far a fade is, from 0 to 1. */
+  read(time: number, share: number): TimelineValue {
     this.#time = time;
-    return (this.#value = valueAt(this.#track, this.#kind, time));
+    const value = valueAt(this.#track, this.#kind, time);
+    this.#value = share < 1 && this.#from !== null ? mixValues(this.#kind, this.#from, value, share) : value;
+    return this.#value;
   }
 
   /** Changes a place by what the line says about it. */
-  shift(place: { x: number; y: number; rotation: number }, time: number): void {
-    const value = this.read(time);
+  shift(place: { x: number; y: number; rotation: number }, time: number, share: number): void {
+    const value = (this.#left = this.read(time, share));
     const [first, axis] = this.#names;
     if (first === 'rotation') place.rotation = value as number;
     else if (axis === 'x' || axis === 'y') place[axis] = value as number;
@@ -116,9 +196,10 @@ class Line {
     if (this.#kind === 'color' && typeof holder[name] === 'string' && !isColorName(name) && name !== 'background') {
       // Not a color after all, but a text such as "#FF0000".
       this.#kind = 'step';
-      this.read(this.#time);
+      this.read(this.#time, 1);
     }
     this.#put(holder, name, this.#value);
+    this.#left = Array.isArray(this.#value) ? this.#value : this.now;
     this.#isBroken = false;
   };
 
@@ -126,7 +207,7 @@ class Line {
     const before = holder[name];
     if (before === undefined && !(name in holder)) this.#fail('has');
     const isObject = typeof before === 'object' && before !== null && !Array.isArray(before);
-    if (typeof value === 'object') {
+    if (Array.isArray(value)) {
       if (!isObject) holder[name] = [...value];
       else if (typeof (before as Holder)['set'] === 'function') (before as { set(x: number, y: number): void }).set(value[0], value[1]);
       else if ('x' in before && 'y' in before) Object.assign(before, { x: value[0], y: value[1] });
@@ -200,6 +281,38 @@ class Head {
   }
 }
 
+/** How far one animation has taken the place of those before it. */
+class Fade {
+  readonly #seconds: number;
+  #passed = 0;
+
+  constructor(seconds: number) {
+    this.#seconds = seconds;
+  }
+
+  get isOver(): boolean {
+    return this.#passed >= this.#seconds - EPSILON;
+  }
+
+  /** From 0 to 1. */
+  get share(): number {
+    return this.isOver ? 1 : this.#passed / this.#seconds;
+  }
+
+  /** Returns how long it has been over. */
+  advance(seconds: number): number {
+    this.#passed += seconds;
+    return Math.max(this.#passed - this.#seconds, 0);
+  }
+}
+
+/** How a property was before animations changed it. */
+interface Before {
+  value: unknown;
+  /** The last one that changed it. */
+  line: Line;
+}
+
 /** An animation that is playing, or was played last. */
 interface Run {
   readonly name: string;
@@ -208,6 +321,7 @@ interface Run {
   readonly events: readonly TimelineEvent[];
   readonly lines: readonly Line[];
   readonly speed: number;
+  readonly fade: number;
   readonly next: string | null;
   readonly finished: Promise<void>;
   readonly finish: () => void;
@@ -226,6 +340,8 @@ interface Pose {
 export class Timeline implements PartHooks {
   /** For all animations of this node. 2 is twice as fast. */
   speed = 1;
+  /** Seconds in which one animation goes over to the next, unless `play` says otherwise. */
+  fade: number;
   readonly #owner: NodeState;
   readonly #animations = new Map<string, TimelineAnimation>();
   readonly #autoplay: string | null;
@@ -239,17 +355,24 @@ export class Timeline implements PartHooks {
   #pushHead = new Head(0, false);
   /** The bodies are where the animation has ended. */
   #isSettled = true;
+  /** How far the present animation has faded in, for the pictures and for bodies. */
+  #fade = new Fade(0);
+  #pushFade = new Fade(0);
+  readonly #before: Before[] = [];
+  /** What the present animation doesn't change, on its way back to how it was before. */
+  #leaving: Line[] = [];
   /** The bodies that still have the velocity that they got here. */
   #pushed = new Set<NodeState>();
 
-  constructor(owner: NodeState, { animations = {}, autoplay }: TimelineDef) {
+  constructor(owner: NodeState, { animations = {}, autoplay, fade = 0 }: TimelineDef) {
     this.#owner = owner;
+    this.fade = fade;
     this.#autoplay = autoplay ?? null;
     for (const [name, animation] of Object.entries(animations)) this.#animations.set(name, animation);
   }
 
   enter(): void {
-    if (this.#autoplay !== null && this.#run === null) void this.play(this.#autoplay);
+    if (this.#autoplay !== null && this.#run === null) void this.play(this.#autoplay, { fade: 0 });
   }
 
   #find(name: string): TimelineAnimation {
@@ -272,10 +395,12 @@ export class Timeline implements PartHooks {
   /**
    * Puts everything where the animation starts, and goes on from there. Does nothing if it is
    * playing already, so it can be called in every frame. The promise is done when it ends, and also
-   * when another one takes its place. What an animation has changed stays that way after it.
+   * when another one takes its place. What an animation has changed stays that way after it, unless
+   * the next one has a `fade`.
    */
   play(name: string, options: PlayTimelineOptions = {}): Promise<void> {
-    const { restart = false, speed = 1, next = null } = options;
+    const { restart = false, speed = 1, next = null, fade = this.fade } = options;
+    if (!(fade >= 0 && fade < Infinity)) throw new RangeError(`The fade of "${name}" must be 0 or more seconds, not ${fade}`);
     if (this.#playing && this.#run?.name === name && !restart) {
       this.#paused = false;
       return this.#run.finished;
@@ -290,12 +415,56 @@ export class Timeline implements PartHooks {
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    this.#run = { name, duration, loop, events, lines: this.#connect(name, animation), speed, next, finished, finish };
+    const lines = this.#connect(name, animation);
+    this.#run = { name, duration, loop, events, lines, speed, fade, next, finished, finish };
     this.#playing = true;
     this.#paused = false;
     this.#isSettled = false;
-    this.#goTo(from, true);
+    this.#remember(lines);
+    this.#leaving = fade > 0 ? this.#takeBack(lines) : [];
+    if (fade > 0) {
+      this.#setTime(from, true);
+      this.#fade = new Fade(fade);
+      this.#pushFade = new Fade(fade);
+      for (const line of [...lines, ...this.#leaving]) line.fadeIn(from);
+    } else this.#goTo(from, true);
     return finished;
+  }
+
+  /** Keeps how things are before animations change them. */
+  #remember(lines: readonly Line[]): void {
+    for (const line of lines) {
+      const known = this.#before.find((each) => each.line.changesSameAs(line));
+      if (known === undefined) {
+        this.#before.push({ value: line.now, line });
+        continue;
+      }
+      if (!known.line.isUntouched) known.value = line.now;
+      known.line = line;
+    }
+  }
+
+  /** Lines for what other animations have changed and these lines don't. What was changed since then stays. */
+  #takeBack(lines: readonly Line[]): Line[] {
+    const others = this.#before.filter(({ line }) => !lines.some((each) => each.meets(line)));
+    const [mine, foreign] = [others.filter(({ line }) => line.works && line.isUntouched), others.filter(({ line }) => !(line.works && line.isUntouched))];
+    this.#forget(foreign.map(({ line }) => line));
+    return mine.map((each) => (each.line = each.line.backTo(each.value)));
+  }
+
+  #forget(lines: readonly Line[]): void {
+    for (const line of lines) {
+      const index = this.#before.findIndex((each) => each.line === line);
+      if (index >= 0) this.#before.splice(index, 1);
+    }
+  }
+
+  /** Once the fade is over, nothing holds what has gone back. */
+  #letGo(isBody: boolean): void {
+    if (this.#leaving.length === 0) return;
+    const gone = this.#leaving.filter(({ body }) => (body !== null) === isBody);
+    this.#leaving = this.#leaving.filter((line) => !gone.includes(line));
+    this.#forget(gone);
   }
 
   /** Looks for the nodes of an animation. */
@@ -316,20 +485,27 @@ export class Timeline implements PartHooks {
     return lines;
   }
 
-  /** Puts everything at once to where it is at this time. */
+  /** Puts everything at once to where it is at this time, without a fade. */
   #goTo(time: number, isNew: boolean): void {
-    const { duration, lines } = this.#run!;
+    this.#setTime(time, isNew);
+    this.#fade = this.#pushFade = new Fade(0);
+    this.#write([...this.#run!.lines, ...this.#leaving]);
+    this.#forget(this.#leaving);
+    this.#leaving = [];
+  }
+
+  #setTime(time: number, isNew: boolean): void {
+    const { duration } = this.#run!;
     if (!Number.isFinite(time)) throw new RangeError(`"${this.#run!.name}" has no second ${time}`);
     const inside = Math.min(Math.max(time, 0), duration);
     this.#head = new Head(inside, isNew);
     this.#pushHead = new Head(inside, false);
-    this.#write(lines);
   }
 
   #write(lines: readonly Line[]): void {
     // First all values and then all changes, so that no change is seen by the others half done.
     const working = lines.filter(({ works }) => works);
-    for (const line of working) line.read(this.#head.time);
+    for (const line of working) line.read(this.#head.time, this.#fade.share);
     for (const line of working) callScript(this.#owner, 'a timeline', line.write);
   }
 
@@ -401,18 +577,21 @@ export class Timeline implements PartHooks {
       const run = this.#run;
       if (run === null || !this.playing) return;
       const rate = run.speed * this.speed;
-      if (rate === 0) return;
+      if (this.speed === 0 || (rate === 0 && this.#fade.isOver)) return;
       const passed: TimelineEvent[] = [];
+      const extra = this.#fade.advance(left * Math.abs(this.speed));
       const rest = this.#head.advance(left * rate, run, passed);
-      this.#write(run.lines.filter(({ body }) => body === null));
+      this.#write([...run.lines, ...this.#leaving].filter(({ body }) => body === null));
+      if (this.#fade.isOver) this.#letGo(false);
       const goesOn = (): boolean => this.#run === run && this.playing && !this.#owner.destroyed;
       for (const event of passed) if (goesOn()) this.#happen(event, run.name);
-      if (rest === RUNNING || !goesOn()) return;
+      // At its end it waits until it has faded in.
+      if (rest === RUNNING || !this.#fade.isOver || !goesOn()) return;
       this.#end();
       this.#finished.emit(run.name);
       // A listener may have started another one.
-      if (run.next !== null && !this.#playing) void this.play(run.next);
-      left = rest / Math.abs(rate);
+      if (run.next !== null && !this.#playing) void this.play(run.next, { fade: run.fade });
+      left = Math.min(rate === 0 ? 0 : rest / Math.abs(rate), extra / Math.abs(this.speed));
     }
   }
 
@@ -437,11 +616,12 @@ export class Timeline implements PartHooks {
   #pushBodies(dt: number): Map<NodeState, Pose> | null {
     const run = this.#run;
     if (run === null || this.#isSettled || this.#paused) return null;
-    const lines = run.lines.filter(({ body, works }) => body !== null && works);
+    const lines = [...run.lines, ...this.#leaving].filter(({ body, works }) => body !== null && works);
     if (lines.length === 0) return null;
+    this.#pushFade.advance(dt * Math.abs(this.speed));
     const rest = this.#pushHead.advance(dt * run.speed * this.speed, run, null);
     // The pictures can be a little ahead of the steps, so it may have ended already.
-    if (rest !== RUNNING && !this.#playing) this.#isSettled = true;
+    if (rest !== RUNNING && !this.#playing && this.#pushFade.isOver) this.#isSettled = true;
     const poses = new Map<NodeState, Pose>();
     for (const line of lines) {
       const state = line.body!;
@@ -450,8 +630,9 @@ export class Timeline implements PartHooks {
         refresh(state);
         poses.set(state, (pose = { x: state.x, y: state.y, rotation: state.rotation }));
       }
-      line.shift(pose, this.#pushHead.time);
+      line.shift(pose, this.#pushHead.time, this.#pushFade.share);
     }
+    if (this.#pushFade.isOver) this.#letGo(true);
     for (const [state, { x, y, rotation }] of poses) {
       const parent = parentMatrix(state);
       const at = apply(parent, x, y);

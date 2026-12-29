@@ -286,7 +286,8 @@ export interface Layer {
   visible: boolean;
   /**
    * `z` draws in the order of the scene tree. `y` draws nodes that are lower on the screen later,
-   * for games seen from above.
+   * for games seen from above. Each node counts by itself there, so give a character that is made of
+   * parts `drawsAsOne`.
    */
   sortBy: 'z' | 'y';
   /** Changes how the whole layer looks. */

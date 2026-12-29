@@ -59,6 +59,8 @@ export interface TimelineDef {
   readonly animations?: Readonly<Record<string, TimelineAnimation>>;
   /** The animation to start with. */
   readonly autoplay?: string;
+  /** Seconds in which one animation goes over to the next, unless `play` says otherwise. Default 0. */
+  readonly fade?: number;
 }
 
 /** How to play an animation of a timeline. */
@@ -69,8 +71,14 @@ export interface PlayTimelineOptions {
   readonly speed?: number;
   /** The second to begin with. Default the start, or the end if it goes backwards. */
   readonly from?: number;
-  /** Plays this one after it. */
+  /** Plays this one after it, with the same fade. */
   readonly next?: string;
+  /**
+   * Seconds in which it goes over from how things are now, while it plays already. What only the
+   * animations before it have changed goes back to how it was before them. Default the `fade` of the
+   * timeline.
+   */
+  readonly fade?: number;
 }
 
 /**
@@ -78,13 +86,15 @@ export interface PlayTimelineOptions {
  * opens. The pictures of a sprite are for the `Animator`.
  *
  * Where it changes the place of a body that isn't static, the body is moved by its velocity, so it
- * pushes what is in its way and carries what stands on it.
+ * pushes what is in its way and carries what stands on it. One whose `enabled` is false is only put
+ * there.
  */
 export interface Timeline {
   /**
    * Puts everything where the animation starts, and goes on from there. Does nothing if it is
    * playing already, so it can be called in every frame. The promise is done when it ends, and also
-   * when another one takes its place. What an animation has changed stays that way after it.
+   * when another one takes its place. What an animation has changed stays that way after it, unless
+   * the next one has a `fade`.
    */
   play(name: string, options?: PlayTimelineOptions): Promise<void>;
   /** Stops where it is. */
@@ -103,6 +113,8 @@ export interface Timeline {
   readonly duration: number;
   /** For all animations of this node. 2 is twice as fast. */
   speed: number;
+  /** Seconds in which one animation goes over to the next, unless `play` says otherwise. */
+  fade: number;
   /** The names of all animations. */
   readonly names: readonly string[];
   /** Adds an animation, or replaces the one with that name. */

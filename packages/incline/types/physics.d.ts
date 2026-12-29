@@ -183,7 +183,11 @@ export interface Body {
   bullet: boolean;
   /** False while the body rests and isn't computed. */
   awake: boolean;
-  /** False takes the body out of the world without destroying it. */
+  /**
+   * False takes the body out of the world without destroying it. The node then goes along with the
+   * one above it, and scripts and timelines can move it. A character can go limp this way: the
+   * bodies of its arms and legs are in the world only as long as it does.
+   */
   enabled: boolean;
 
   /** Newtons at the center of mass, for the next step. Call it in `onFixedUpdate`. */

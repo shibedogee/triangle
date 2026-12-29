@@ -43,6 +43,7 @@ export function placeNode(state: NodeState, def: NodeDef, at: Place, context: No
   node.z = def.z ?? node.z;
   node.visible = def.visible ?? node.visible;
   node.opacity = def.opacity ?? node.opacity;
+  node.drawsAsOne = def.drawsAsOne ?? node.drawsAsOne;
   if (def.enabled !== undefined) node.enabled = def.enabled;
   if (def.runsWhenPaused !== undefined) node.runsWhenPaused = def.runsWhenPaused;
   if (def.layer !== undefined) {
