@@ -302,6 +302,19 @@ A body below another node goes where physics takes it. While it is out of the wo
 is carried along like a node without a body. So a character can have bodies in its arms and legs that sleep
 in its animations, and wake up when it goes limp. `little-buddy/buddy.ts` in the editor's templates does so.
 
+### Frames of an animation stay together with what belongs to them
+
+A `.sheet` file keeps the pictures, the lengths and the events of an animation in three lists. The animation editor
+turns them into one list of steps (`stepsOf` in the editor's `project/sheet.ts`), changes that, and writes it back
+(`withSteps`). So a length or an event can't end up at another frame, and `durations` never has another length than
+`frames`, which the engine would refuse. If all frames are as long as each other, only `fps` is written.
+
+- An animation has at least one frame. So deleting the last one deletes the animation, and the editor asks before.
+- How an image could be cut is a guess from its pixels: the smallest size whose cuts go through nothing, or for
+  tiles without space between them, the one at whose cuts the colors change most.
+- The scene shows the first frame of the animation that a sprite starts with, as the game does, and says if there is none of that name.
+- Frames are dragged with pointer events and not with the browser's drag and drop, which tests can't do in Firefox.
+
 ### The editor shows an animation without changing the scene
 
 While the Timeline panel is open, the scene is shown as it is at the playhead, but the document keeps the

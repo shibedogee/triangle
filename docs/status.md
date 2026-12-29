@@ -41,7 +41,7 @@ Triangle is under MIT-0 (`LICENSE`).
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
+  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
@@ -91,6 +91,9 @@ in Chrome, particles on the graphics card look the same as the others (`tests/re
 "Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged to pose him, and
 he was picked up, swung, thrown against a wall, and got up. With the Bones tool, his hand was taken off,
 attached again, given another joint and posed.
+
+There too, an image was sliced into frames by the guess and by dragging a cut. Four of them became an animation: two were
+chosen, made longer and dragged to the end, and deleting all of them asked first. The game played it.
 
 There too, polygons were fitted to the ball and the metal tiles of "Lights", and the ball fell onto the tiles and lay still.
 
@@ -173,6 +176,16 @@ Known gaps of finding a way:
 - A mesh has no ground that is slower to cross, which grids and points have.
 - The editor sees that walls have changed in the scene that is open. It doesn't bake scenes that aren't open, also not for an export.
 - A mesh in a prefab is baked from the walls of the prefab, not from those around it in a scene.
+
+Known gaps of the animation editor:
+
+- All frames of an animation come from one image. Frames that are files of their own, such as `walk1.png` and
+  `walk2.png`, have to be put into one image first.
+- "Move each cut alone" makes named parts of the frames and takes the grid away. If a scene or prefab shows a frame
+  by its number, the grid stays. Numbers in scripts and in keys of timelines aren't looked for.
+- Renaming or deleting an animation changes the nodes in the open scene that start with it. For other scenes and prefabs,
+  the editor says which ones they are, and scripts aren't looked through.
+- Copied frames can only be pasted into animations of the same image.
 
 Known gaps of timelines and paths:
 
