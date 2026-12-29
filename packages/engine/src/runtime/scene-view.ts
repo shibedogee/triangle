@@ -5,6 +5,7 @@
 import { Rect, Vec2 } from '../math.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
 import { type Affine, apply } from './affine.ts';
+import type { PictureSize } from './aspect.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
@@ -73,7 +74,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 const NO_PAGE: Page = {
   visible: true, fullscreen: false, setFullscreen: async () => false, orientation: 'landscape',
-  safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, touch: false, languages: [], reducedMotion: false,
+  safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, measure() {}, touch: false, languages: [], reducedMotion: false,
   online: true, cursor: 'default', vibrate() {}, openUrl() {}, copyText: async () => false,
   openField: () => { throw new Error('Nothing can be typed here'); },
   onChange: null, disconnect() {},
@@ -86,9 +87,10 @@ export class SceneView {
   readonly #renderer: Renderer;
   readonly #sources: SceneViewSources;
   #assets!: Assets;
-  #project!: ReturnType<typeof readProject>;
   #context!: NodeContext;
   #ui!: UiState;
+  /** One object, which everything has that needs the size of the picture. */
+  readonly #picture = { width: 1, height: 1 };
   readonly #root = stateOf(new Node2D('Root'));
   readonly #shown = new Map<string, Shown>();
   readonly #lighting = new LightingState();
@@ -115,7 +117,7 @@ export class SceneView {
     old?.destroy();
     this.#failed.clear();
     const project = readProject(file);
-    this.#project = project;
+    this.picture = project.display;
     const { fetch, ...rest } = this.#sources;
     this.#assets = new Assets(
       {
@@ -128,8 +130,17 @@ export class SceneView {
       { baseUrl: BASE, filter: project.rendering.textureFilter, files: project.files },
     );
     const layers = new Map([...project.layers].map(([name, { z, sortBy }]) => [name, new LayerState(name, z, sortBy)]));
-    this.#context = { assets: this.#assets, project, layers };
-    this.#ui = new UiState(new DisplayState(project.display, NO_PAGE), new InputState({}));
+    this.#context = { assets: this.#assets, project, picture: this.#picture, layers };
+    this.#ui = new UiState(new DisplayState(this.#picture, NO_PAGE), new InputState({}));
+  }
+
+  /** How large the picture of the game is, in pixels: that of the project, or on a screen of another shape. */
+  get picture(): PictureSize {
+    return this.#picture;
+  }
+
+  set picture({ width, height }: PictureSize) {
+    Object.assign(this.#picture, { width, height });
   }
 
   get layers(): ReadonlyMap<string, LayerState> {
@@ -185,7 +196,7 @@ export class SceneView {
       return { ...rest, children: children.map(strip) };
     };
     const wanted = new Set(usesOf(this.#nodes.map(strip), '').keys());
-    const font = this.#project.text.font;
+    const { font } = this.#context.project.text;
     if (/\.(ttf|otf|woff2?|fnt)$/i.test(font)) wanted.add(font);
     return [...wanted].filter((name) => {
       if (/\.(mp3|wav|ogg|m4a|aac|flac|opus|webm)$/i.test(name) || this.#failed.has(name)) return false;
@@ -407,8 +418,7 @@ export class SceneView {
       light: this.lights ? collectLight(this.#lighting, lit, this.#list, () => this.#assets.softDot) : null,
     }];
     if (this.#all().some(({ ui }) => ui !== null)) {
-      const { width: screenWidth } = this.#project.display;
-      const pixels = screenWidth / frame.width;
+      const pixels = this.#picture.width / frame.width;
       this.#ui.begin();
       const items = this.#ui.views(this.#tree, density / pixels * scale).flatMap(({ items }): DrawItem[] => [...items]);
       const middle = { x: (x - frame.x) * pixels, y: (y - frame.y) * pixels };
@@ -446,7 +456,7 @@ export class SceneView {
     const at = { ...worldMatrix(state) };
     if (state.ui !== null) {
       const { width, height, at: place } = state.ui.box;
-      const pixels = frame.width / this.#project.display.width;
+      const pixels = frame.width / this.#picture.width;
       const inWorld: Affine = {
         a: place.a * pixels, b: place.b * pixels, c: place.c * pixels, d: place.d * pixels,
         tx: place.tx * pixels + frame.x, ty: place.ty * pixels + frame.y,

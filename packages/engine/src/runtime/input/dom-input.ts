@@ -1,3 +1,4 @@
+import { type PictureSize, placeInBox } from '../aspect.ts';
 import type { GamepadState } from './gamepad.ts';
 import type { InputState } from './input.ts';
 import type { PointerKind } from './pointer.ts';
@@ -16,9 +17,8 @@ export interface InputWindow extends EventTarget {
 /** Where the game is shown. */
 export interface InputScreen {
   readonly canvas: HTMLCanvasElement;
-  /** Pixels of the game's resolution. */
-  readonly width: number;
-  readonly height: number;
+  /** Pixels of the game's resolution. It can change. */
+  readonly size: PictureSize;
   /** With `focus`, keys count only while the canvas has it. Default `page`. */
   readonly keys?: 'page' | 'focus';
 }
@@ -119,27 +119,22 @@ export function connectInput(input: InputState, window: InputWindow, screen: Inp
 /** How many pixels the wheel means by one step, for each of its units: pixels, lines and pages. */
 const WHEEL_UNITS = [1, 100 / 3, 800];
 
-function connectPointers(input: InputState, { canvas, width, height }: InputScreen, signal: AbortSignal): void {
-  input.width = width;
+function connectPointers(input: InputState, { canvas, size }: InputScreen, signal: AbortSignal): void {
   // Otherwise the browser scrolls and zooms the page, and selects its text.
   canvas.style.touchAction = 'none';
   canvas.style.userSelect = 'none';
 
   /** The picture is in the middle of the canvas's box if that has another shape. */
   const place = (event: PointerEvent): readonly [number, number] => {
-    const box = canvas.getBoundingClientRect();
-    const scale = Math.min(box.width / width, box.height / height);
-    if (!(scale > 0)) return [0, 0];
-    return [
-      (event.clientX - box.left - (box.width - width * scale) / 2) / scale,
-      (event.clientY - box.top - (box.height - height * scale) / 2) / scale,
-    ];
+    const { left, top, scale } = placeInBox(canvas.getBoundingClientRect(), size);
+    return scale > 0 ? [(event.clientX - left) / scale, (event.clientY - top) / scale] : [0, 0];
   };
   const listen = <K extends keyof HTMLElementEventMap>(type: K, act: (event: HTMLElementEventMap[K]) => void): void =>
     canvas.addEventListener(type, act as EventListener, { signal, passive: false });
 
   const update = (event: PointerEvent, buttons = event.buttons): void => {
     const [x, y] = place(event);
+    input.width = size.width;
     input.setPointer(event.pointerId, event.pointerType as PointerKind, x, y, buttons);
   };
   listen('pointerdown', (event) => {

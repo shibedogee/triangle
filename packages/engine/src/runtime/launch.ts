@@ -151,11 +151,24 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (worldResult.status === 'rejected') throw worldResult.reason;
     if (audioResult.status === 'rejected') throw audioResult.reason;
 
-    const connection = connectInput(input, window, { canvas, keys: options.keys ?? 'page', ...project.display });
+    const { width, height } = project.display;
+    /** Everything that needs the size of the picture has this one object. */
+    const picture = { width, height };
+    const connection = connectInput(input, window, { canvas, keys: options.keys ?? 'page', size: picture });
     cleanup.push(() => connection.disconnect());
-    const page = createPage(canvas, window, project.display);
+    const page = createPage(canvas, window, picture);
     cleanup.push(() => page.disconnect());
-    let stopFollowing = (): void => {};
+    let running: Game | null = null;
+    let buffer: readonly [width: number, height: number] = [canvas.width, canvas.height];
+    const stopFollowing = followCanvasSize(canvas, project.display, window, (width, height, size) => {
+      if (running !== null) return running.resize(width, height, size);
+      // Before the game begins, so that its scripts know the size of the picture from the start.
+      buffer = [width, height];
+      renderer.resize(width, height);
+      Object.assign(picture, size);
+      page.measure();
+    });
+    cleanup.push(stopFollowing);
     const game = new Game({
       project,
       renderer,
@@ -166,6 +179,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       input,
       pollInput: () => connection.poll(),
       page,
+      picture,
       storage,
       clock,
       debug: options.debug ?? true,
@@ -180,9 +194,9 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     // From here on the game frees the rest.
     cleanup.length = 0;
     cleanup.push(() => game.destroy());
-    stopFollowing = followCanvasSize(canvas, project.display, window, (width, height) => {
-      game.resize(width, height);
-    });
+    running = game;
+    // Draws the first picture, also for a game that waits.
+    game.resize(...buffer, picture);
     if (options.paused === true) game.pause();
     else game.resume();
     return game;

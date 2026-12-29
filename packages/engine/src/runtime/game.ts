@@ -2,6 +2,7 @@ import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
 import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
+import type { PictureSize } from './aspect.ts';
 import type { Assets, LoadScript } from './assets.ts';
 import { worldBounds } from './bounds.ts';
 import { DebugTools, type GameStats, type LogTarget } from './debug.ts';
@@ -42,6 +43,8 @@ export interface GameParts {
   /** Reads devices that have no events. Called at the start of each frame. */
   readonly pollInput: () => void;
   readonly page: Page;
+  /** How large the picture is, in pixels of the game's resolution. One object, which the game changes. */
+  readonly picture: PictureSize;
   readonly storage: Storage;
   readonly clock: Clock;
   /** Whether help lines and the like are shown, as they are not in a release. */
@@ -66,6 +69,8 @@ export class Game {
   readonly #pointers = new PointerHandler();
   #picture = 0;
   #shown: Picture;
+  /** How far between two physics steps the last picture was. */
+  #alpha = 0;
   /** True while scripts may be running, when nothing that they use can be taken away. */
   #busy = false;
   #state: 'alive' | 'ending' | 'destroyed' = 'alive';
@@ -81,7 +86,7 @@ export class Game {
     const errors = new ScriptErrors(onError);
     const time = new GameTime();
     const play = new PlayState(project.name, project.version, parts.state);
-    const context = { assets, project, layers: graphics.layers };
+    const context = { assets, project, picture: parts.picture, layers: graphics.layers };
     const scenes = new SceneStack(project.startScene, context, errors, {
       isAlive: () => this.#state === 'alive',
       isMoving: () => this.#loop.running,
@@ -89,7 +94,7 @@ export class Game {
       undisturbed: (run) => this.#undisturbed(run),
       restarted: () => this.#startOver(),
     });
-    const display = new DisplayState(project.display, page);
+    const display = new DisplayState(parts.picture, page);
     this.#services = {
       ...{ project, assets, audio, errors, graphics, input, play, scenes, storage, time },
       debug: new DebugTools(parts.debug, parts.onLog),
@@ -186,6 +191,7 @@ export class Game {
   #look(dt: number, alpha: number): void {
     const { scenes, graphics, debug, display, time, ui } = this.#services;
     this.#picture += 1;
+    this.#alpha = alpha;
     const density = this.#parts.renderer.canvas.width / display.width;
     const views: View[] = [];
     ui.begin();
@@ -339,10 +345,17 @@ export class Game {
     this.#parts.input.setVirtual(action, value);
   }
 
-  /** Changes the size of the canvas's drawing buffer, in physical pixels, and draws again. */
-  resize(width: number, height: number): void {
+  /**
+   * Changes the size of the canvas's drawing buffer, in physical pixels, and draws again. `picture` is
+   * how large the picture is from now on, in pixels of the game's resolution.
+   */
+  resize(width: number, height: number, picture: PictureSize): void {
     if (this.#state !== 'alive') return;
     this.#parts.renderer.resize(width, height);
+    this.#undisturbed(() => {
+      if (this.#services.display.resize(picture)) this.#look(0, this.#alpha);
+    });
+    if (this.#state !== 'alive') return;
     // A canvas is empty after its size changed, and the next frame may come late or never.
     this.#draw();
   }
