@@ -1,7 +1,7 @@
 /** Animations of any property: tracks with keys, a playhead, and what the chosen key says. */
 import { batch, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { durationOf, Easing, type TimelineAnimation, type TimelineEvent, type TimelineTrack, type TimelineValue } from 'triangle/editor';
+import { durationOf, Easing, kindOfTrack, type TimelineAnimation, type TimelineEvent, type TimelineTrack, type TimelineValue } from 'triangle/editor';
 import { type Field, PARTS } from '../parts.ts';
 import { type EditNode, findNode, freeName, isEqual, nearName, walk } from '../project/nodes.ts';
 import { active, askName, editDef, kept, project, select, written } from '../state.ts';
@@ -248,7 +248,7 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
                   ])}>⋯</Button>
                 </span>
                 <div {...lane((at) => batch(() => { setAnimation('Add key', (each) => ({ ...each, tracks: each.tracks.with(index, withTrackKey(track, at, valueNow(track, at))) })); chosen.value = [{ track: index, time: at }]; time.value = Math.min(at, length); }))}>
-                  {track.keys.slice(1).map((key, before) => (isEqual(key.value, track.keys[before]!.value) || track.keys[before]!.ease === 'hold' ? null : <span key={`s${key.time}`} class="span" style={`left: ${x(track.keys[before]!.time)}px; width: ${(key.time - track.keys[before]!.time) * scale}px`} />))}
+                  {kindOfTrack(track) !== 'step' && track.keys.slice(1).map((key, before) => (isEqual(key.value, track.keys[before]!.value) || track.keys[before]!.ease === 'hold' ? null : <span key={`s${key.time}`} class="span" style={`left: ${x(track.keys[before]!.time)}px; width: ${(key.time - track.keys[before]!.time) * scale}px`} />))}
                   {track.keys.map((key) => <Key key={key.time} track={index} at={key.time} left={x(key.time)} scale={scale} />)}
                 </div>
               </div>
@@ -361,15 +361,19 @@ function ChosenKey({ animation: shown }: { animation: TimelineAnimation }) {
     <div class="scroll" style={`${box}; flex: none`}>
       {head(what?.field.label ?? track.property)}{seconds}
       <KeyValue track={track} value={key.value} known={what?.field} sheet={whole?.sprite?.texture} script={what === null ? whole?.script?.file : undefined} onChange={(value, drag) => { if (value !== undefined) setAnimation('Change key', (each) => ({ ...each, tracks: each.tracks.with(now.track, withTrackKey(each.tracks[now.track]!, now.time, value as TimelineValue)) }), drag && 'timeline.value'); }} />
-      <Row label="Goes on" title="How it changes from here to the next key"><Select label="Goes on" value={key.ease ?? 'linear'} options={[ease('linear'), ease('hold'), ...EASES.filter((each) => each !== 'linear').map(ease)]} onChange={(value) => {
-        const list = chosen.peek();
-        setAnimation('Change easing', (each) => ({ ...each, tracks: each.tracks.map((one, at) => ({ ...one, keys: one.keys.map((other) => {
-          if (!isChosen(list, at, other.time)) return other;
-          const { ease: _old, ...rest } = other;
-          return value === 'linear' ? rest : { ...rest, ease: value as NonNullable<typeof key.ease> };
-        }) })) }));
-      }} /></Row>
-      <EaseCurve ease={key.ease ?? 'linear'} />
+      {kindOfTrack(track) !== 'step' && (
+        <>
+          <Row label="Goes on" title="How it changes from here to the next key"><Select label="Goes on" value={key.ease ?? 'linear'} options={[ease('linear'), ease('hold'), ...EASES.filter((each) => each !== 'linear').map(ease)]} onChange={(value) => {
+            const list = chosen.peek();
+            setAnimation('Change easing', (each) => ({ ...each, tracks: each.tracks.map((one, at) => ({ ...one, keys: one.keys.map((other) => {
+              if (!isChosen(list, at, other.time)) return other;
+              const { ease: _old, ...rest } = other;
+              return value === 'linear' ? rest : { ...rest, ease: value as NonNullable<typeof key.ease> };
+            }) })) }));
+          }} /></Row>
+          <EaseCurve ease={key.ease ?? 'linear'} />
+        </>
+      )}
     </div>
   );
 }

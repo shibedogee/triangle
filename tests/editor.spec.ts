@@ -239,6 +239,126 @@ test('tiles that are painted are solid in the game', async ({ page }) => {
   expect(await run(page, 'scene.physics.raycast(0, 0, 0, -11)?.other.name')).toBe('"Tilemap"');
 });
 
+/** Drags with the mouse, from and to places relative to the middle of the scene view. */
+async function drag(page: Page, from: readonly [number, number], to: readonly [number, number], key?: string): Promise<void> {
+  const { x, y, width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+  const at = ([dx, dy]: readonly [number, number]) => [x + width / 2 + dx, y + height / 2 + dy] as const;
+  await page.mouse.move(...at(from));
+  if (key !== undefined) await page.keyboard.down(key);
+  await page.mouse.down();
+  await page.mouse.move(...at([(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]));
+  await page.mouse.move(...at(to));
+  await page.mouse.up();
+  if (key !== undefined) await page.keyboard.up(key);
+}
+
+test('a path is drawn, a node follows it in the game, and leans after Alt+drag on a side', async ({ page }) => {
+  await create(page, 'Empty');
+  const view = page.getByLabel('Scene view');
+  await view.focus();
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Path');
+  // A new path is drawn on: a point with handles by dragging, and another by a click.
+  await drag(page, [160, 90], [100, 150]);
+  await drag(page, [-120, 140], [-120, 140]);
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await view.focus();
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Text');
+  await page.getByRole('button', { name: '+ Add component' }).click();
+  await pick(page, 'Path follower');
+  const path = page.getByLabel('Path', { exact: true });
+  await path.fill('Path');
+  await path.press('Enter');
+  await expect(page.getByText('on its path')).toBeVisible();
+  // The follower keeps its path when that gets another name.
+  await item(page, 'Path').click();
+  await page.keyboard.press('F2');
+  await page.keyboard.type('Rail');
+  await page.keyboard.press('Enter');
+  await item(page, 'Text').click();
+  await expect(path).toHaveValue('Rail');
+  await page.getByRole('button', { name: 'Scale', exact: true }).click();
+  await view.focus();
+  await page.keyboard.press('f');
+  const skew = page.getByLabel('Skew', { exact: true });
+  await expect(skew).toHaveValue('0°');
+  await drag(page, [0, -50], [50, -50], 'Alt');
+  await expect(skew).toHaveValue('45°');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(Number(await run(page, 'scene.find("Text").skew'))).toBeCloseTo(Math.PI / 4, 2);
+  const before = Number(await run(page, 'scene.find("Text").follower.progress'));
+  await page.waitForTimeout(300);
+  expect(Number(await run(page, 'scene.find("Text").follower.progress'))).not.toBe(before);
+  const isOnPath = '((me, { path }, to = path.pointAt(path.nearest(me.x, me.y))) => Math.hypot(me.x - to.x, me.y - to.y) < 0.01)(scene.find("Text").worldPosition, scene.find("Rail"))';
+  await expect(async () => expect(await run(page, isOnPath)).toBe('true')).toPass();
+});
+
+test('an animation is made in the scene and on the timeline, and the game plays it', async ({ page }) => {
+  await create(page, 'Empty');
+  const view = page.getByLabel('Scene view');
+  await view.focus();
+  await page.keyboard.press('Control+Shift+A');
+  await pick(page, 'Text');
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.getByRole('button', { name: 'Give Text a timeline' }).click();
+  await page.keyboard.type('go');
+  await page.keyboard.press('Enter');
+  const [x, time] = [page.getByLabel('Position X').first(), page.getByLabel('Time', { exact: true })];
+  const keys = page.locator('.lanes .key');
+  const times = (): Promise<(string | null)[]> => keys.evaluateAll((all) => all.map((key) => key.getAttribute('aria-label')));
+  await expect(x).toHaveValue('0 m');
+  await page.getByRole('button', { name: 'Record' }).click();
+  await time.click();
+  await page.waitForTimeout(50);
+  await time.fill('1');
+  await time.press('Enter');
+  // Moving it makes a track, with a key for how it was and one at the playhead.
+  await view.focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
+  await expect(x).toHaveValue('4 m');
+  expect(await times()).toEqual(['Key at 0 s', 'Key at 1 s']);
+  await page.getByRole('button', { name: 'Record' }).click();
+  // Between the keys, the scene shows it between the places.
+  const ruler = page.getByRole('slider', { name: 'Playhead' });
+  const [first, last] = [(await keys.nth(0).boundingBox())!, (await keys.nth(1).boundingBox())!];
+  const middle = (first.x + last.x + first.width) / 2;
+  await page.mouse.click(middle, (await ruler.boundingBox())!.y + 8);
+  await expect(time).toHaveValue('0.5 s');
+  await expect(x).toHaveValue('2 m');
+  // The last key goes to 0.5 s, and back again.
+  await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(middle + 40, last.y + 5);
+  await page.mouse.move(middle, last.y + 5);
+  await page.mouse.up();
+  expect(await times()).toEqual(['Key at 0 s', 'Key at 0.5 s']);
+  await expect(x).toHaveValue('4 m');
+  await page.keyboard.press('Control+z');
+  expect(await times()).toEqual(['Key at 0 s', 'Key at 1 s']);
+  // The mark beside a setting makes a key of it, and Delete takes out what is chosen.
+  await page.getByRole('button', { name: /^Key for Opacity/i }).click();
+  expect(await times()).toHaveLength(3);
+  await keys.nth(2).click();
+  await page.keyboard.press('Delete');
+  expect(await times()).toHaveLength(2);
+  await page.getByTitle('Add an event at the playhead').click();
+  await page.getByText('Tell listeners').click();
+  await expect(page.getByLabel('Event', { exact: true })).toHaveValue('step');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(time).toHaveValue('1 s');
+  await expect(x).toHaveValue('4 m');
+  // The document has the place where the node really is.
+  await page.getByLabel('Starts with').selectOption('go');
+  await page.getByRole('tab', { name: 'Console' }).click();
+  await expect(x).toHaveValue('0 m');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await expect(async () => expect(await run(page, 'scene.find("Text").position.x')).toBe('4')).toPass();
+  expect(await run(page, 'scene.find("Text").timeline.names.join()')).toBe('"go"');
+});
+
 test('a normal map and the height of a light are set in the inspector, and the light uses them', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Lamp').click();

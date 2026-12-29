@@ -9,7 +9,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, ducking, music that can change on the beat, sounds at a place or a node, priorities. Without Web Audio the game is silent. |
-| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
+| `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property, paths and nodes that follow them, skew, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
@@ -40,7 +40,8 @@ Triangle is under MIT-0 (`LICENSE`).
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; normal maps of sprites and tilesets, and the height of a light; a shader graph on both renderers; the exported page.
+  in scripts; painted tiles that are solid; normal maps of sprites and tilesets, and the height of a light; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; an animation
+  that is recorded in the scene, changed on the timeline and played by the game; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
@@ -70,7 +71,7 @@ All 13 sheets of the design are there. Tried in Chrome:
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.
 - Settings, Export (the check and the sizes), Credits.
 
-Also tried in Chrome: animations from a sheet, painting tiles, prefabs, dropping an image into the scene,
+Also tried in Chrome: animations from a sheet, timelines, paths, painting tiles, prefabs, dropping an image into the scene,
 zip out and in, a folder (the browser's private one stood in for a real one), dragging a collider's handles,
 renaming in scripts, hot reload, and WebGPU as the renderer of the scene and of Play.
 
@@ -96,7 +97,8 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
 
 A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
 needed, since every new script can be in any of the three. The templates start with TypeScript. The "Lights"
-template shows normal maps: its lamp follows the pointer, and the wheel changes its height.
+template shows normal maps: its lamp follows the pointer, and the wheel changes its height. The "Motion" template has a
+lift on a path, a gate on a timeline and grass that leans, without any script.
 
 The copy to try is private. To make it anew, run
 `npm run editor:build` and then `/mnt/project-files/editor-online/make.mjs`, which adds what claude.ai's
@@ -114,6 +116,14 @@ What the editor builds on:
   running game. In the editor, `incline` is a module that hands on the engine of the page.
 - `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
   browser too, which the Export sheet does.
+
+Known gaps of timelines and paths:
+
+- The editor lists what can be animated about each part. Anything else needs its name, with "Another property…".
+- Events of a timeline aren't heard and methods aren't called while the editor plays an animation, only in the game.
+- A part of an image that was chosen as a rectangle can't be a key, only named slices.
+- Keys go from one to the next with an easing curve. There are no handles for free curves between them.
+- A timeline plays one animation at a time, and doesn't fade from one to the next.
 
 Known gaps in the engine:
 

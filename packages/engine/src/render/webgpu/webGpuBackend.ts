@@ -17,13 +17,14 @@ export async function createWebGpuBackend(
       "WebGPU can't draw on this canvas, because it was already used in another way.",
     );
   }
+  const errors = new AbortController();
   device.addEventListener('uncapturederror', (event) => {
     console.error(`WebGPU error: ${event.error.message}`);
-  });
+  }, { signal: errors.signal });
   const renderer = new WebGPURenderer();
   // With a device of our own, PixiJS doesn't try to replace it when it is lost.
   await renderer.init({ ...commonOptions(canvas), gpu: { adapter, device } });
-  return new WebGpuBackend(renderer, device);
+  return new WebGpuBackend(renderer, device, errors);
 }
 
 class WebGpuBackend implements PixiBackend {
@@ -34,9 +35,11 @@ class WebGpuBackend implements PixiBackend {
   readonly lightingGlsl = null;
   onLost: ((reason: string) => void) | null = null;
   readonly #device: GPUDevice;
+  readonly #errors: AbortController;
   #lost = false;
 
-  constructor(renderer: WebGPURenderer, device: GPUDevice) {
+  constructor(renderer: WebGPURenderer, device: GPUDevice, errors: AbortController) {
+    this.#errors = errors;
     this.renderer = renderer;
     this.maxTextureSize = device.limits.maxTextureDimension2D;
     this.#device = device;
@@ -91,6 +94,8 @@ class WebGpuBackend implements PixiBackend {
   }
 
   destroy(): void {
+    // Firefox complains about buffers that go while it still draws the last frame, which nobody sees any more.
+    this.#errors.abort();
     this.renderer.destroy();
     this.#device.destroy();
   }

@@ -287,5 +287,73 @@ export const TEMPLATES: readonly Template[] = [
       );
     },
   },
+  {
+    id: 'motion', name: 'Motion', about: 'A lift on a path, a gate on a timeline, and grass that leans',
+    make: async (options) => {
+      const block = (name: string, x: number, y: number, width: number, height: number) => ({
+        name, position: [x, y] as const, layer: 'World', sprite: { texture: 'sprites/ground.png', size: [width, height] as const, fit: 'tile' as const },
+        body: { type: 'static' as const, shapes: [{ kind: 'box' as const, width, height }] },
+      });
+      const crate = (name: string, x: number, y: number) => ({ name, position: [x, y] as const, layer: 'Entities', sprite: { texture: 'sprites/crate.png' }, body: { shapes: [{ kind: 'box' as const, width: 1, height: 1, friction: 0.8 }] } });
+      const blades = Array.from({ length: 12 }, (_, index) => ({ name: `Blades ${index + 1}`, position: [index * 0.7, 0] as const, sprite: { texture: 'sprites/grass.png', anchor: [0.5, 1] as const } }));
+      return files(
+        projectFile(options),
+        {
+          format: 1, name: 'Main', lighting: { ambient: '#A0A8C8' },
+          nodes: [
+            { name: 'MainCamera', camera: {} },
+            block('Ground', 0, 9, 44, 3), block('Ledge', 2, -1.5, 8, 0.5),
+            {
+              name: 'Rail', position: [-14, 6.5], layer: 'World', path: { points: [{ at: [0, 0], out: [0, -6] }, { at: [10, -8], in: [-6, 0] }] },
+              children: [{ name: 'Lift', follower: { speed: 3, loop: 'pingPong' }, sprite: { texture: 'sprites/crate.png', size: [4, 0.5], fit: 'tile' }, body: { type: 'kinematic', shapes: [{ kind: 'box', width: 4, height: 0.5, friction: 0.8 }] } }],
+            },
+            crate('Crate 1', -14.8, 5.75), crate('Crate 2', -13.3, 5.75),
+            {
+              name: 'Gate', position: [12, 7.5], layer: 'World',
+              timeline: {
+                autoplay: 'open',
+                animations: {
+                  open: {
+                    duration: 3, loop: 'pingPong',
+                    tracks: [
+                      { node: 'Door', property: 'position', keys: [{ time: 0.5, value: [0, -2], ease: 'cubicInOut' }, { time: 2.5, value: [0, -5.5] }] },
+                      { node: 'Lamp', property: 'light.color', keys: [{ time: 0.5, value: '#FF5040' }, { time: 2.5, value: '#50FF80' }] },
+                      { node: 'Sign', property: 'text.text', keys: [{ time: 0, value: 'shut' }, { time: 0.5, value: 'moves' }, { time: 2.5, value: 'open' }] },
+                    ],
+                  },
+                },
+              },
+              children: [
+                { name: 'Door', position: [0, -2], sprite: { texture: 'sprites/crate.png', size: [1, 4], fit: 'tile' }, body: { type: 'kinematic', shapes: [{ kind: 'box', width: 1, height: 4 }] } },
+                { name: 'Lamp', position: [0, -9], light: { color: '#FF5040', radius: 9 } },
+                { name: 'Sign', position: [0, -9], layer: 'UI', text: { text: 'shut', size: 0.8 } },
+              ],
+            },
+            {
+              name: 'Grass', position: [-1.5, 7.5], layer: 'Entities',
+              timeline: {
+                autoplay: 'sway',
+                animations: { sway: { duration: 1.6, loop: 'pingPong', tracks: blades.map(({ name }, index) => ({ node: name, property: 'skew', keys: [{ time: 0, value: -0.1 - 0.05 * (index % 3), ease: 'sineInOut' as const }, { time: 1.6, value: 0.35 + 0.05 * (index % 4) }] })) } },
+              },
+              children: blades,
+            },
+          ],
+        },
+        {
+          'sprites/crate.png': await box(32, 32, '#B98A54', '#7d5a33', 3), 'sprites/ground.png': await box(32, 32, '#5E8F55', '#4d7745', 2),
+          'sprites/grass.png': await picture(32, 48, (context) => {
+            for (const [x, height, color] of [[6, 30, '#4d7745'], [13, 46, '#6FA862'], [20, 38, '#5E8F55'], [27, 26, '#6FA862']] as const) {
+              context.fillStyle = color;
+              context.beginPath();
+              context.moveTo(x - 4, 48);
+              context.lineTo(x, 48 - height);
+              context.lineTo(x + 4, 48);
+              context.fill();
+            }
+          }),
+        },
+      );
+    },
+  },
   { id: 'languages', name: 'Three languages', about: 'A script each in TypeScript, JavaScript and CoffeeScript', make: (options) => example('three-languages', options) },
 ];

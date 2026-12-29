@@ -136,6 +136,46 @@ happens, so it costs nothing.
   `PairBatcher` makes these batches itself, 16 textures at a time.
 - Groups are drawn as surfaces too, and `onSurface` in `painter.ts` has what each effect does there.
 
+### Skew turns the y axis
+
+`skew` leans a node over as in Godot and PixiJS: its y axis is turned by the angle, and keeps its length. So
+rotation, scale and skew together can say every 2D matrix, and a node keeps its look when it gets another
+parent, which rotation and scale alone can't always do. Nodes with a body have neither scale nor skew,
+since shapes of Box2D can't lean.
+
+### Paths and timelines push bodies, and don't place them
+
+A follower or a timeline that moves a body sets its velocity in each physics step, so that it arrives where
+it should be at the end of the step. A lift carries what stands on it, and crates in the way are pushed. What has no
+body is placed once per frame. So the two halves of `runtime/timeline.ts` and `runtime/path.ts` are
+`step`, for bodies, and `tick`, for everything else.
+
+- Curves are cut into short lines (`curve.ts`) and measured along them, so that a follower is
+  equally fast everywhere, also where the handles are long.
+- A timeline knows a property by the name that scripts have for it, such as `sprite.tint`, and writes it as
+  a script would. So every property works, also those that a script adds, and nothing has to be listed in the
+  engine. Mistakes are reported like those of a script, and the rest goes on.
+- What a value is says how it goes from key to key: numbers and pairs evenly, colors through their red,
+  green and blue, and everything else at once. No track needs a type.
+- Nodes are found by name when an animation begins, first below the node with the timeline. So each copy
+  of a prefab animates its own.
+- An `animator` shows frames of a sheet, a `timeline` changes properties, and a tween is for scripts. A timeline
+  can also change `sprite.frame`.
+
+### The editor shows an animation without changing the scene
+
+While the Timeline panel is open, the scene is shown as it is at the playhead, but the document keeps the
+places that the nodes really have. `state.ts` has both: `written` is the document, and `scene` is what is
+shown. They differ by the `poser`, which `scene/timeline.ts` provides.
+
+- All changes go through `editNodes`. The poser runs a change on what is shown, compares each property that
+  can be animated, and makes keys of the differences. So tools, the inspector and shortcuts needn't know about
+  timelines, and whatever is written to the document stays free of what the animation does.
+- Without Record, only what already has a track gets keys, and other changes go to the scene. With Record,
+  everything does.
+- `scene/animatable.ts` lists what can be animated about each part. `test/timeline.test.ts` starts the engine
+  with each entry of it, so the list can't promise something that doesn't work.
+
 ### Export is plain files
 
 An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.
