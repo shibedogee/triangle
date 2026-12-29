@@ -1,42 +1,46 @@
 # Incline, the script API of Triangle
 
-Incline is everything of the engine that game scripts can reach. `types/` defines it, one file per
-area, with a comment on every call. The script editor can use these files for completion and errors.
-
-**This is a definition, not an implementation.** Most areas don't exist in the engine yet. The
-table says which do. `tsc -p packages/incline` checks the definitions and the samples.
+Incline is everything of the engine that game scripts can reach. The engine has all of it.
+`types/` describes it, one file per area, with a comment on every call. The script editor can use
+these files for completion and errors.
 
     import { Node2D, Input, Audio, expose } from 'incline';
 
+`npm run typecheck` compares these files with the engine, in both directions: a call that only one
+of them has, or that takes something else, is an error. It also checks the samples.
+
 ## Areas
 
-| Area | File | Main names | In the engine on 2026-12-28 |
-|---|---|---|---|
-| Nodes and hooks | `node` | `Node2D`, its parts such as `sprite` and `body`, `tween`, `after`, `own` | partly |
-| Script fields, states | `script` | `expose`, `static exposed`, `StateMachine` | `expose` |
-| Scenes, prefabs, reuse | `scene` | `Scenes`, `Scene`, `NodePool` | `Scene`, without prefabs |
-| Whole game | `game` | `Game.state`, `pause`, `restart` | no |
-| Time | `time` | `Time`, timers, `freeze` | no |
-| Events | `events` | `Signal`, `Events` | no |
-| Input | `input` | `Input` actions, pointers, gamepads, rebinding, `node.pointer` | the four action calls |
-| Physics | `physics` | `Physics`, `Body`, `Mover`, joints, rays | bodies, contacts, one ray |
-| Pictures, text, shapes | `graphics` | `Sprite`, `Text`, `Drawing`, `Trail`, `Parallax`, `Graphics`, layers | basic sprites |
-| Effects and shaders | `effects` | `Effects`, `ShaderEffect` | no |
-| Lights | `lighting` | `Light`, `Occluder`, `Lighting` | no |
-| Camera | `camera` | `Camera` | follow, zoom, limits |
-| Animation | `animation` | `Animator` | no |
-| Tweens | `tween` | `Tweens`, `Tween` | no |
-| Particles | `particles` | `Particles` | no |
-| Tile maps | `tilemap` | `Tilemap` | no |
-| Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` | no |
-| Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` | `Audio`, without emitters and effects from scripts |
-| User interface | `ui` | `UiElement`, `Ui` | no |
-| Files | `assets` | `Assets` | partly |
-| Saved games | `save` | `Save`, `Settings` | no |
-| Screen and device | `display` | `Display`, `Device` | no |
-| Debugging | `debug` | `Debug` | no |
-| Numbers and colors | `math` | `Vec2`, `Rect`, `Calc`, `Color`, `Random`, `Noise`, `Easing` | `Vec2`, `Rect` types |
-| Names of a project | `names` | `ProjectNames`, filled in by the editor | no |
+| Area | File | Main names |
+|---|---|---|
+| Nodes and hooks | `node` | `Node2D`, its parts such as `sprite` and `body`, `tween`, `after`, `own` |
+| Script fields, states | `script` | `expose`, `StateMachine` |
+| Scenes, prefabs, reuse | `scene` | `Scenes`, `Scene`, `NodePool` |
+| Whole game | `game` | `Game.state`, `pause`, `restart` |
+| Time | `time` | `Time`, timers, `freeze` |
+| Events | `events` | `Signal`, `Events` |
+| Input | `input` | `Input` actions, pointers, gamepads, rebinding, `node.pointer` |
+| Physics | `physics` | `Physics`, `Body`, `Mover`, joints, rays |
+| Pictures, text, shapes | `graphics` | `Sprite`, `Text`, `Drawing`, `Trail`, `Parallax`, `Graphics`, layers |
+| Effects and shaders | `effects` | `Effects`, `ShaderEffect` |
+| Lights | `lighting` | `Light`, `Occluder`, `Lighting` |
+| Camera | `camera` | `Camera` |
+| Animation | `animation` | `Animator` |
+| Tweens | `tween` | `Tweens`, `Tween` |
+| Particles | `particles` | `Particles` |
+| Tile maps | `tilemap` | `Tilemap` |
+| Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` |
+| Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` |
+| User interface | `ui` | `UiElement`, `Ui` |
+| Files | `assets` | `Assets` |
+| Saved games | `save` | `Save`, `Settings` |
+| Screen and device | `display` | `Display`, `Device` |
+| Debugging | `debug` | `Debug` |
+| Numbers and colors | `math` | `Vec2`, `Rect`, `Calc`, `Color`, `Random`, `Noise`, `Easing` |
+| Names of a project | `names` | `ProjectNames`, which the editor will fill in |
+
+One thing has no effect yet: `Sprite.normalMap` and `Light.height` can be set, but lights don't use
+them.
 
 ## Rules that hold everywhere
 
@@ -51,25 +55,109 @@ table says which do. `tsc -p packages/incline` checks the definitions and the sa
 - Scripts never see objects of PixiJS, zvuk or Box2D, so each of them can be replaced.
 - Shaders are files, written once in WGSL. The editor makes the GLSL, so it can't be done while the
   game runs.
+- Scripts can import `incline`, other scripts of the project, its `.json` files, and modules from an
+  `https://` address. They can't import npm packages by name.
 
 ## The three languages
 
-- **TypeScript** has everything.
-- **JavaScript** has everything, with `static exposed` instead of `@expose`.
-- **CoffeeScript** has everything, also with `@exposed`. The checker reports fields such as
-  `interval: 2` in a class body as unknown when it reads the compiled code ("Property 'interval'
-  does not exist"). The script editor has to leave that message out for CoffeeScript.
+A game can mix TypeScript (`.ts`), JavaScript (`.js`) and CoffeeScript (`.coffee`), and a script can
+import or extend one in another language. All of them run as JavaScript, with the
+same calls. `games/three-languages` is a small game with a script in each.
 
-All three run as JavaScript.
+What is different:
+
+| | TypeScript | JavaScript | CoffeeScript |
+|---|---|---|---|
+| Fields for the inspector | `@expose speed = 5`, or `static exposed` | the same | `@exposed: ['speed']` and `speed: 5`. It has no decorators. |
+| Settings of such a field | `@expose({ min: 0, max: 9 }) speed = 5` | the same | `@exposed: { speed: { min: 0, max: 9 } }` |
+| Changing what every node has, such as `visible` or `z`, in the class body | `visible = false` | the same | Fails when the script is loaded. Write `@visible = false` in `onReady`. |
+| Private fields, `#hits` | yes | yes | No: `#` starts a comment. |
+| `get` and `set` in a class | yes | yes | No. It can use those of the engine and of other scripts. |
+| Types | Written in the script. Building only takes them out. | From comments (`/** @type … */`), if you like | None |
+| `await this.wait(1)` | in a method marked `async` | the same | In any method: `await @wait 1` |
+
+The same in all three, though it may look otherwise:
+
+- Each node has its own lists and objects, also those that a CoffeeScript class body makes with
+  `items: []`. CoffeeScript alone would share them between all nodes, so the engine copies them.
+- `import Enemy from './enemy'` finds the file with any of the three endings.
+- The inspector goes by the first value of a field and by `type` in its settings, not by a type that
+  is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
+  `@expose({ type: 'node' })`.
+- Building a game doesn't stop at type errors. `tsc` finds them, and the script editor will.
+
+Good to know for CoffeeScript:
+
+- Use `=>` for functions that you hand over, such as `@every 2, => @shoot()`, so that `@` is still
+  the node in them.
+- In a class body, `speed: 5` makes a field. `speed = 5` only makes a variable, which `@speed`
+  doesn't find.
+- When the type checker reads the compiled code, it reports fields from a class body as unknown
+  ("Property 'interval' does not exist", TS2339), though they work. The script editor has to
+  leave that message out for CoffeeScript.
+
+The same three lines in each language:
+
+    // TypeScript and JavaScript
+    export default class Coin extends Node2D {
+      @expose({ min: 1 }) worth = 1;
+      onReady() { this.body.onContact(() => Events.emit('coin', this.worth)); }
+    }
+
+    # CoffeeScript
+    export default class Coin extends Node2D
+      @exposed: { worth: { min: 1 } }
+      worth: 1
+      onReady: -> @body.onContact => Events.emit 'coin', @worth
+
+## New code in a running game
+
+`game.reloadScripts(…)` of the engine, for the editor, gives all nodes the new code of their scripts:
+
+- Fields that the game has changed keep their values. Fields that still have their first value get
+  the new one.
+- Private `#fields`, and fields that hold functions or objects such as a `StateMachine`, start anew.
+- The listeners, timers, tweens and waits of the old code end, and so does what it gave to `own`.
+- Then `onHotReload` is called, which calls `onReady` unless the script says otherwise. A script
+  whose `onReady` spawns nodes should write its own.
+
+## What changed while the engine was built
+
+The first version of these files was a plan, from 2026-12-28. Building it on 2026-12-29 changed this.
+
+Renamed or different:
+
+- `Tilemap.area` is the part of the grid with tiles, in cells. It was called `bounds`, which now is
+  in meters, as in the other parts.
+- `onHotReload` runs after a reload as planned, but fields with objects of the old code start anew.
+- A chain shape needs 2 points, or 3 for a loop, and not 4.
+- `surfaceSpeed` above 0 goes to the right on the top of a shape.
+- A `distance` joint holds the center of `b` unless `anchorB` says otherwise.
+- An `Agent` works without a `NavGrid` and then goes straight ahead.
+- A field in a class body such as `visible = false` sets the property of the node. In plain
+  JavaScript it would hide it.
+
+New:
+
+- Nodes in files: `enabled`, `runsWhenPaused`.
+- Physics: `Shape.outline`, and `ignore: null` in a query.
+- Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.
+- Particles: `burst` in files, and `spin`, `acceleration`, `shape` and `blend` for scripts.
+- Text: `letterCount`, `outline`, and `visibleLetters` in files. `Trail.blend`.
+- Input: `Input.nameOf(binding)`, `Gamepad.pressed` and `value`, `Pointer.inside`, `PointerArea.cursor`,
+  and keys as plain texts in `bind`: `Input.bind('jump', ['Space'])`.
+- User interface: `Ui.blur()`, and `width`, `height`, `columns`, `placeholder`, `maxLength`, `edge`,
+  `corner`, `stepSize`, `checked`, `enabled` and `focused` in files. Scripts can also change `padding`,
+  `gap`, `columns`, `align`, `font`, `corner`, `placeholder`, `maxLength`, `stepSize`, `scrollX` and
+  `scrollY`.
+- Exposed fields of the type `'shader'`, which loads the shader with the scene.
 
 ## Notes for the engine
 
-- Upstream Box2D (1b7aa84) has no mouse joint any more. Its motor joint with a spring can do the same.
+- Upstream Box2D (1b7aa84) has no mouse joint any more. Its motor joint with a spring does the same.
 - The audio design has one level of buses because zvuk has no bus inside a bus.
 - Left out on purpose: networking (scripts can use the browser's `fetch` and `WebSocket`),
   translation of texts, bones and meshes.
-
-## Unfinished
-
-- An automatic check that the engine and these definitions agree.
-- A CoffeeScript sample is only checked by hand, with the known message above.
+- `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.
+- The CoffeeScript sample isn't checked by `tsc`. `packages/scripts/test` runs scripts in all three
+  languages.

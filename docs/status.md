@@ -1,7 +1,7 @@
 # Status on 2026-12-29
 
-The engine's remaining parts are being built now, one after the other. This page is meant to be
-enough to go on at any time. There is no editor yet, only its design.
+The engine has everything that Incline, the script API, describes. The visual editor comes next. There
+is only its design. This page is meant to be enough to go on at any time.
 
 | Part | State |
 |---|---|
@@ -15,7 +15,7 @@ enough to go on at any time. There is no editor yet, only its design.
 | `games/three-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
 | `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
-| `packages/incline` | `src` exports what works today. `types` defines the whole API. Its README has the list. |
+| `packages/incline` | The script API. `types` describes all of it, and `npm run typecheck` compares that with the engine. Its README has the differences between TypeScript, JavaScript and CoffeeScript. |
 
 ## Working on it
 
@@ -42,14 +42,26 @@ The code was never reviewed as a whole.
 
 ## Still to build
 
-A check that the engine and `packages/incline/types` agree. After that comes the visual editor.
+The visual editor. The design is linked below, and `/mnt/project-files/editor` has what was found out
+about the script editor.
+
+What the editor can build on:
+
+- `triangle/files` checks and reads every kind of game file, and lists what each uses.
+- `exposedOptions` in `runtime/expose.ts` gives the fields of a script for the inspector.
+- `buildScripts` in `packages/scripts` compiles scripts, and `game.reloadScripts` puts them into a
+  running game. It takes `esbuild-wasm` in a browser, which was never run.
+- `exportGame` in `packages/export` gets all files through a `FileSource`, so that it can run in a
+  browser too. It was only run in Node.
+
+Known gaps in the engine:
 
 - `Sprite.normalMap` and `Light.height` are kept, but lights don't use them yet. Light works out how
   far it gets on the CPU and draws that as a mesh, so normal maps need a second picture of the
   normals and a shader for lights.
-
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
+- The hosted game is the first version. It wasn't published again after the engine grew.
 
 ## Found elsewhere
 

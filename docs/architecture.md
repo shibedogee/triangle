@@ -1,29 +1,35 @@
 # Triangle architecture
 
-Triangle is a 2D-only, visual-first game engine for the web. This is the design of its first
-playable core: sprites, physics, sound and one script language, working together in a browser.
+Triangle is a 2D-only, visual-first game engine for the web. This page has the parts, the
+conventions, and the decisions with their reasons. `status.md` says what works.
 
-## Goals of this step
+## Goals
 
 - The same scene looks the same on WebGPU and on WebGL2.
 - Physics is Box2D's own C code, compiled to WebAssembly.
-- A game is data plus scripts: `project.triangle`, `.scene` files, images and script files. The
-  visual editor will later write the same files that the player reads now.
-
-Not part of this step: the editor, animation, tilemaps, joints, export, hot reload, and
-scripts in JavaScript and CoffeeScript.
+- A game is data plus scripts: `project.triangle`, `.scene` and `.prefab` files, images, sounds,
+  shaders and script files. The visual editor will write the same files that the player reads.
+- Scripts are TypeScript, JavaScript or CoffeeScript, and see only Incline.
 
 ## Parts
 
 | Folder | What it does | May import |
 |---|---|---|
 | `packages/box2d` | Upstream Box2D as WebAssembly, with a small C layer on top. | nothing |
-| `packages/engine/src/render` | Draws a list of sprites on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
-| `packages/engine/src/physics` | Bodies, shapes, contacts and rays, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
+| `packages/shaders` | Makes GLSL for WebGL2 out of WGSL, with naga. Only used while building. | nothing |
+| `packages/engine/src/render` | Draws lists of pictures, meshes, groups and effects on WebGPU or WebGL2. Knows nothing of scenes. | `math.ts` |
+| `packages/engine/src/physics` | Bodies, shapes, contacts, joints and queries, on top of `packages/box2d`. Knows nothing of scenes. | `math.ts`, `packages/box2d` |
 | `packages/engine/src/audio` | Plays sounds and mixes them, on top of zvuk. Knows nothing of scenes. | `math.ts`, `@schmooky/zvuk` |
-| `packages/engine/src/runtime` | Scene tree, scripts, input, the game loop, and loading of game files. | the `types.ts` of the other three, and their `create…` functions |
-| `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` defines the full plan. | `triangle/incline` |
-| `games/first-playable` | A small game that uses all of it. | `triangle/player`, and `incline` in scripts |
+| `packages/engine/src/runtime` | Scene tree, scripts, input, user interface, the game loop, and everything that nodes can have. | the `types.ts` of the other three, and their `create…` functions |
+| `packages/engine/src/runtime/files` | The checks for every kind of game file, and which other files each uses. The export uses it too. | `math.ts` and the like |
+| `packages/incline` | Incline, the script API: what scripts import. `src` passes on the engine's exports, `types` describes them. | `triangle/incline` |
+| `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript |
+| `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
+| `games/*` | Example games. | `triangle/player` or nothing, and `incline` in scripts |
+
+The engine has these entrances: `triangle/player` starts a game, `triangle/page` is the ready-made
+page of an exported game, `triangle/files` reads game files without a browser, and
+`triangle/incline` is what `incline` passes on.
 
 `render/types.ts`, `physics/types.ts` and `audio/types.ts` are the contracts between the parts.
 
@@ -87,10 +93,46 @@ As in the editor design: a script file's default export is a class that extends 
 scene's node *is* an instance of it. `onReady`, `onUpdate(dt)` and `onFixedUpdate(dt)` are its
 hooks, and `@expose` marks fields that the scene file, and later the inspector, can set.
 
-The engine gets scripts through one function, `loadScript(path)`, which returns the module. Today
-the bundler provides it. The editor can later provide modules it compiled itself.
+The engine gets scripts through one function, `loadScript(path)`, which returns the module. Where a
+bundler makes the game, it provides it. An exported game has it from `packages/scripts`, and the
+editor can do the same: `buildScripts` makes one module out of all scripts, whichever language each
+is written in, and `game.reloadScripts` puts new code into a game that is running.
 
-Scripts are TypeScript, JavaScript or CoffeeScript, and all of them run as JavaScript.
+- Everything that runs as JavaScript in the end is compiled the same way, so scripts can import and
+  extend each other across languages. Types are taken out and not checked.
+- What scripts import acts on the game that is running (`runtime/running.ts`), so several games can
+  be on one page.
+- The state of a node is in `NodeState`, apart from the class that scripts extend. A field of a
+  script can't clash with it, and a reload can put a new instance in the place of the old one.
+- Each listener, timer and tween knows which node and which version of its script made it
+  (`Author`). That gives errors their place, and ends what old code has left behind.
+- A script that throws is reported with its file, node and hook. The game goes on.
+
+### What a node has are parts
+
+`runtime/parts.ts` lists the parts of a node (`sprite`, `body`, `ui` …), each with a check for files
+and a function that makes it. Any part with a `draw` method is drawn, and any with `step`, `tick`,
+`enter` or `leave` is called at that time, so a new part needs no changes in the loop.
+
+### Shaders are written once, in WGSL
+
+The developer liked "writing WGSL and having it generate GLSL". naga does that while a game is built, for the
+engine's own effects and for shaders of a game. Both are tested to give the same picture. So a shader
+has to be a file and can't be put together while a game runs in WebGL2.
+
+### Export is plain files
+
+An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.
+All files are checked first with the same code that reads them in the game, so a mistake shows up
+with its place before the game is published. Files that nothing uses are listed and left out. One
+HTML file holds everything and opens without a server. `THIRD-PARTY-NOTICES.txt` is always there.
+
+### Incline is checked against the engine
+
+`packages/incline/test/agreement.ts` compares each type of the definitions with the engine's own.
+The compiler does it, so nothing has to run. The definitions are written by hand all the same,
+because their comments are the documentation, and because scripts should not see what is only for
+the engine.
 
 ### Fixed physics steps, free frame rate
 
