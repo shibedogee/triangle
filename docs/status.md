@@ -89,7 +89,8 @@ The developer used it in Firefox on WebGPU, with a real graphics card, and expor
 In Firefox 146.0.1 with WebGPU on a software driver, the pictures of `tests/render/normals.ts` are the same as
 in Chrome, particles on the graphics card look the same as the others (`tests/render/particles.ts`), and the
 "Lights" and "Fireworks" templates draw and play. In "Little Buddy" a hand was dragged to pose him, and
-he was picked up, swung, thrown against a wall, and got up.
+he was picked up, swung, thrown against a wall, and got up. With the Bones tool, his hand was taken off,
+attached again, given another joint and posed.
 
 In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive, and shown and played on the screen shapes
 "Super ultrawide" and "Tablet". Only the editor's own shapes were tried, no real ultrawide screen and no phone.
