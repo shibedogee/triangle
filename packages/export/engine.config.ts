@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { noticesOf } from './src/notices.ts';
 
@@ -8,7 +9,7 @@ const notices: Plugin = {
   writeBundle: ({ dir }) => writeFileSync(`${dir}/THIRD-PARTY-NOTICES.txt`, noticesOf(['triangle'])),
 };
 
-const source = (name: string): string => new URL(`../engine/src/${name}.ts`, import.meta.url).pathname;
+const source = (name: string): string => join(import.meta.dirname, `../engine/src/${name}.ts`);
 
 /**
  * Builds the engine as modules that exported games use as they are. `page` runs a game in a page,
