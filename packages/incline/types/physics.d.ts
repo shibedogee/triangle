@@ -15,8 +15,8 @@ export type ShapeGeometry =
   /** Convex, 3 to 8 points. */
   | { readonly kind: 'polygon'; readonly points: readonly (readonly [number, number])[] }
   /**
-   * A line of one-sided segments for ground, at least 4 points. Going from left to right,
-   * the solid side is below the line.
+   * A line of one-sided segments for ground: at least 2 points, or 3 for a loop. Going from left
+   * to right, the solid side is below the line. It has no inside.
    */
   | {
       readonly kind: 'chain';
@@ -38,11 +38,14 @@ export type ShapeDef = ShapeGeometry & {
   readonly bounce?: number;
   /** Slows down rolling. 0 to 1, default 0. */
   readonly rollingResistance?: number;
-  /** Moves what lies on it, like a conveyor belt, in m/s. Default 0. */
+  /**
+   * Moves what touches it, like a conveyor belt, in m/s. Default 0. Above 0 goes clockwise around
+   * the shape: to the right on its top.
+   */
   readonly surfaceSpeed?: number;
   /** Reports overlaps and lets everything pass through. Default false. */
   readonly trigger?: boolean;
-  /** Can be jumped through from below and stood on from above. Default false. */
+  /** Can be jumped through from below and stood on from above. Not for triggers. Default false. */
   readonly oneWay?: boolean;
   /** Collision category. Default "Default". */
   readonly category?: CategoryName;
@@ -70,7 +73,7 @@ export interface BodyDef {
   readonly canSleep?: boolean;
 }
 
-/** One shape of a body in the running game. */
+/** One shape of a body in the running game. Changes count from the next physics step on. */
 export interface Shape {
   /** The body it belongs to. */
   readonly body: Body;
@@ -84,13 +87,18 @@ export interface Shape {
   bounce: number;
   /** kg/m². Changes the mass of the body. */
   density: number;
-  /** In m/s, like a conveyor belt. */
+  /** In m/s, like a conveyor belt. Above 0 goes to the right on the top. */
   surfaceSpeed: number;
   /** The shape's collision category. */
   category: CategoryName;
   /** The categories it touches, or null for all. */
   collidesWith: readonly CategoryName[] | null;
-  /** Whether a point in the world is inside. */
+  /**
+   * The points around it, in meters from the body, to draw it. The last point is the first again,
+   * except for a chain without `loop`.
+   */
+  readonly outline: readonly Readonly<Vec2>[];
+  /** Whether a point in the world is inside. A chain has no inside. */
   contains(x: number, y: number): boolean;
   /** The point of the shape that is nearest to a place in the world. */
   nearest(x: number, y: number): Vec2;
@@ -104,9 +112,9 @@ export interface Contact {
   readonly other: Node2D;
   /** The body that was touched. */
   readonly otherBody: Body;
-  /** Index into `shapes` of this body. */
+  /** Index into `shapes` of this body, or -1 if the shape is gone already. */
   readonly shape: number;
-  /** Index into `shapes` of the other body. */
+  /** Index into `shapes` of the other body, or -1 if the shape is gone already. */
   readonly otherShape: number;
   /**
    * Unit vector from this body towards the other: (0, 1) means that it stands on the other one.
@@ -261,7 +269,7 @@ export interface QueryFilter {
   /** Only shapes of these categories. Default all. */
   readonly collidesWith?: readonly CategoryName[];
   /** Leaves out the body of this node, mostly the one that asks. */
-  readonly ignore?: Node2D;
+  readonly ignore?: Node2D | null;
   /** Also finds triggers. Default false. */
   readonly triggers?: boolean;
 }
@@ -278,7 +286,7 @@ export interface RayHit {
   readonly x: number;
   /** Where, in the world. */
   readonly y: number;
-  /** Unit vector out of the surface that was hit. */
+  /** Unit vector out of the surface that was hit. (0, 0) if a moved shape starts inside it. */
   readonly normal: Readonly<Vec2>;
   /** Meters from the start. */
   readonly distance: number;
@@ -300,7 +308,11 @@ interface JointBase {
   readonly b: Node2D | null;
   /** Where the joint holds `a`. Default its center. */
   readonly anchorA?: Point;
-  /** Where the joint holds `b`. Default the same place in the world as `anchorA`. */
+  /**
+   * Where the joint holds `b`. Default the same place in the world as `anchorA`, and for a
+   * `distance` joint the center of `b`. Without `b` it is a place in the world, which a `distance`
+   * joint has to give.
+   */
   readonly anchorB?: Point;
   /** Whether the two bodies collide with each other. Default false. */
   readonly collide?: boolean;
@@ -311,7 +323,11 @@ interface JointBase {
 /**
  * A connection between two bodies.
  *
- * - `revolute`: a hinge. Limits are in radians and the motor in radians per second.
+ * A motor and `value` say how `b` moves as seen from `a`, or how `a` moves in the world if there is
+ * no `b`. A motor that is strong enough pushes past the limits.
+ *
+ * - `revolute`: a hinge. Limits are in radians, from -3.1 to 3.1, and the motor in radians per
+ *   second.
  * - `distance`: a rod, rope or spring between two points.
  * - `prismatic`: slides along a line, such as a lift.
  * - `weld`: holds two bodies together, or bends a little with a spring.
@@ -369,9 +385,15 @@ export interface Joint {
   readonly a: Node2D;
   /** The other node, or null for the world. */
   readonly b: Node2D | null;
-  /** False once it is broken or destroyed, also because one of the bodies is gone. */
+  /**
+   * False once it is broken or destroyed, also because one of the bodies is gone or went to
+   * another scene.
+   */
   readonly alive: boolean;
-  /** Where it is now: the angle of a hinge, the length of a rod, the way along a line. */
+  /**
+   * Where it is now: the angle of a hinge, the length of a rod, the way along a line. Angles and
+   * ways are 0 at the start.
+   */
   readonly value: number;
   /** Newtons that it had to hold in the last step. */
   readonly force: number;
@@ -412,13 +434,22 @@ export interface PhysicsWorld {
   /** How fast bodies have to hit each other for `onHit`, in m/s. Default 1. */
   hitSpeed: number;
 
-  /** The nearest solid shape on the line between two points, or null. */
+  /**
+   * The nearest solid shape on the line between two points, or null. Shapes that the line starts in
+   * don't count.
+   */
   raycast(fromX: number, fromY: number, toX: number, toY: number, filter?: QueryFilter): RayHit | null;
   /** Everything on the line, the nearest first. */
   raycastAll(fromX: number, fromY: number, toX: number, toY: number, filter?: QueryFilter): RayHit[];
-  /** Moves a circle, capsule, box or polygon along a line and returns the first hit, or null. */
+  /**
+   * Moves a circle, capsule, box or polygon along a line and returns the first hit, or null. What it
+   * touches at the start is hit at the distance 0.
+   */
   castShape(shape: ShapeGeometry, fromX: number, fromY: number, toX: number, toY: number, filter?: QueryFilter): RayHit | null;
-  /** The nodes whose bodies are at a point. */
+  /**
+   * The nodes whose bodies are at a point. The ground of a tilemap is made of chains, which have no
+   * inside: ask the tilemap itself which tile is there.
+   */
   nodesAt(x: number, y: number, filter?: QueryFilter): Node2D[];
   /** The nodes whose bodies touch a circle. */
   nodesInCircle(x: number, y: number, radius: number, filter?: QueryFilter): Node2D[];

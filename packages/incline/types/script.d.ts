@@ -37,8 +37,11 @@ type ExposeField = <This, Value>(
  *     @expose speed = 6.9;
  *     @expose({ min: 0, max: 30, unit: 'N s' }) jumpForce = 15;
  *
- * The value in the code is the one used where the scene doesn't set another. JavaScript that runs
- * without a build step and CoffeeScript have no decorators. They use `static exposed`.
+ * The value in the code is the one used where the scene doesn't set another. It also says what the
+ * field holds, or `type` does: types that are written in TypeScript are gone when the game runs.
+ *
+ * It works in TypeScript and JavaScript. CoffeeScript has no decorators and uses `@exposed`, which
+ * is described at `Node2D.exposed`.
  */
 export declare const expose: ExposeField & ((options: ExposeOptions) => ExposeField);
 

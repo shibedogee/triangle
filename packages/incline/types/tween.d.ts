@@ -1,10 +1,11 @@
 import type { Ease } from './math.js';
 import type { Unsubscribe } from './events.js';
 
+/** The names of the properties that are numbers. */
+type NumberKey<T> = { [K in keyof T]: T[K] extends number | null ? K : never }[keyof T];
+
 /** The numbers of an object and what they should become. */
-export type TweenValues<T> = {
-  readonly [K in keyof T as T[K] extends number | null ? K : never]?: number;
-};
+export type TweenValues<T> = { readonly [K in NumberKey<T>]?: number };
 
 /** How to get there. */
 export interface TweenOptions {

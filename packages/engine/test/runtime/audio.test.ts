@@ -1,6 +1,7 @@
-import { Audio, AudioEmitter, Node2D } from 'incline';
+import { Audio, Node2D } from 'incline';
 import { expect, test } from 'vitest';
 import type { AudioOptions } from '../../src/audio/types.ts';
+import { AudioEmitter } from '../../src/runtime/audio-emitter.ts';
 import { readProject } from '../../src/runtime/files/project-file.ts';
 import { FakeAudio, projectFile, startTestGame } from './fakes.ts';
 

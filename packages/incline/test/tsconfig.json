@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "ESNext.Decorators", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "types": ["node", "@webgpu/types"],
+    "skipLibCheck": true,
+    "paths": {
+      "defined": ["../types/index.d.ts"],
+      "engine": ["../../../node_modules/.cache/agreement/incline.d.ts"]
+    }
+  },
+  "include": ["agreement.ts"]
+}

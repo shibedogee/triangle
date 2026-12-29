@@ -37,7 +37,7 @@ export class Place {
 
 export type Check = (value: unknown, at: Place) => void;
 
-interface OptionalCheck {
+export interface OptionalCheck {
   readonly optional: Check;
 }
 

@@ -140,11 +140,16 @@ export interface TextDef {
   readonly align?: TextAlign;
   /** Lines longer than this many meters go on in the next one. Default never. */
   readonly wrap?: number;
-  /** An outline around the letters. */
+  /** A line around the letters: its color, `#RRGGBB`, and its width in meters. Bitmap fonts have none. */
   readonly outline?: { readonly color: string; readonly width: number };
+  /** Shows only so many letters. Default all. */
+  readonly visibleLetters?: number;
 }
 
-/** Text in the world. For text on the screen, use a `label` of the user interface. */
+/**
+ * Text in the world, with its middle at the height of the node. For text on the screen, use a
+ * `label` of the user interface.
+ */
 export interface Text extends Drawn {
   /** The words. */
   text: string;
@@ -154,12 +159,16 @@ export interface Text extends Drawn {
   size: number;
   /** The color of the letters. */
   color: Color;
-  /** Where lines begin or end. */
+  /** `left` begins at the node, `right` ends there, and `center` has its middle there. */
   align: TextAlign;
   /** Lines longer than this many meters go on in the next one. Null is never. */
   wrap: number | null;
   /** Shows only so many letters, for text that appears bit by bit. Null shows all. */
   visibleLetters: number | null;
+  /** How many letters it has, for `visibleLetters`. */
+  readonly letterCount: number;
+  /** A line around the letters, or null. Bitmap fonts have none. */
+  outline: { readonly color: Color; readonly width: number } | null;
   /** How wide the text is now, in meters. */
   readonly width: number;
   /** How high the text is now, in meters. */
@@ -215,7 +224,7 @@ export interface TrailDef {
   readonly color?: string | readonly string[];
   /** From the newest to the oldest point, 0 to 1. Default [1, 0]. */
   readonly alpha?: Ramp;
-  /** An image along the trail. */
+  /** An image that is stretched along the trail, its left side at the newest point. */
   readonly texture?: AssetPath;
   /** Default `normal`. */
   readonly blend?: BlendMode;
@@ -233,6 +242,8 @@ export interface Trail {
   color: Color | readonly Color[];
   /** From the newest to the oldest point, 0 to 1. */
   alpha: Ramp;
+  /** How it is mixed with what is behind it. */
+  blend: BlendMode;
   /** Takes the whole trail away, for example before a teleport. */
   clear(): void;
 }

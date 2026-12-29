@@ -10,19 +10,25 @@ export type Binding =
   | { readonly mouse: number }
   /** Of the standard gamepad: 0 to 3 are the bottom, right, left and top button. */
   | { readonly gamepadButton: number }
-  /** 0 and 1 are x and y of the left stick, 2 and 3 of the right one. */
+  /** 0 and 1 are x and y of the left stick, 2 and 3 of the right one. Only for `analog`. */
   | { readonly gamepadAxis: number }
-  /** A tap on half of the screen. */
+  /** A finger on half of the screen. */
   | { readonly touch: 'left' | 'right' };
 
-/** The bindings of an axis: to -1, to 1, and those that give any value between. */
-export interface AxisBindings {
+/** A binding as it can be written down. A text is a key, so `'Space'` is short for `{ key: 'Space' }`. */
+export type BindingDef = string | Binding;
+
+/**
+ * The bindings of an axis: to -1, to 1, and those that give any value between. A trigger of a
+ * gamepad leads as far to -1 or 1 as it is pressed.
+ */
+export interface AxisBindings<T extends BindingDef = Binding> {
   /** Lead to -1, which is left or up. */
-  readonly negative?: readonly Binding[];
+  readonly negative?: readonly T[];
   /** Lead to 1, which is right or down. */
-  readonly positive?: readonly Binding[];
-  /** Give any value between. */
-  readonly analog?: readonly Binding[];
+  readonly positive?: readonly T[];
+  /** Give any value between: the sticks of a gamepad. */
+  readonly analog?: readonly T[];
 }
 
 /** The mouse, a finger or a pen. */
@@ -47,6 +53,8 @@ export interface Pointer {
   readonly released: boolean;
   /** Which button went down last: 0 is left, 1 middle, 2 right. */
   readonly button: number;
+  /** False for a mouse that has left the picture. */
+  readonly inside: boolean;
 }
 
 /** A gamepad with the standard layout. */
@@ -59,16 +67,23 @@ export interface Gamepad {
   axis(index: number): number;
   /** Whether a button is held. */
   down(button: number): boolean;
+  /** True in the frame in which the button went down. */
+  pressed(button: number): boolean;
+  /** How far a button is pressed, 0 to 1. Only the triggers, 6 and 7, know anything between. */
+  value(button: number): number;
   /** Shakes it, if it can. Both strengths are 0 to 1. */
   rumble(seconds: number, strong?: number, weak?: number): void;
 }
 
-/** What the player used last. */
+/** What the player used last. The mouse counts as part of the keyboard. */
 export type InputDevice = 'keyboard' | 'touch' | 'gamepad';
 
 /**
  * The player's input. Actions such as `jump` are set up in the project settings, so that keys,
  * touch and gamepads all work without extra code.
+ *
+ * A click on an element of the user interface doesn't also set off an action. While an element has
+ * the focus, it keeps the keys and buttons that move the focus and choose.
  */
 export declare const Input: {
   /** -1 to 1. The keys count as all or nothing, a stick as anything between. */
@@ -84,7 +99,7 @@ export declare const Input: {
   pressed(name: ButtonName): boolean;
   /** Like `pressed`, for when the button is let go. */
   released(name: ButtonName): boolean;
-  /** Seconds that the button has been held, or 0. */
+  /** Seconds that the button has been held, or 0. In the frame of letting go, how long it was. */
   heldFor(name: ButtonName): number;
   /** Does as if the player used an action, such as from your own touch buttons. -1 to 1. */
   setVirtual(name: ButtonName | AxisName, value: number): void;
@@ -97,7 +112,10 @@ export declare const Input: {
   readonly pointer: Pointer;
   /** The mouse and all fingers that touch the screen. */
   readonly pointers: readonly Pointer[];
-  /** How far the wheel was turned in this frame. Positive is down. */
+  /**
+   * How far the wheel was turned in this frame, in pixels. Positive is down. The page scrolls with
+   * the wheel until a script has read this once.
+   */
   readonly wheel: number;
   /** The gamepads that are connected. */
   readonly gamepads: readonly Gamepad[];
@@ -111,13 +129,15 @@ export declare const Input: {
   /** What an axis is bound to now. */
   axisBindings(name: AxisName): AxisBindings;
   /** Changes a button and remembers it for the next visit. */
-  bind(name: ButtonName, bindings: readonly Binding[]): void;
+  bind(name: ButtonName, bindings: readonly BindingDef[]): void;
   /** Changes an axis and remembers it for the next visit. */
-  bindAxis(name: AxisName, bindings: AxisBindings): void;
+  bindAxis(name: AxisName, bindings: AxisBindings<BindingDef>): void;
   /** Goes back to the project settings, for one action or for all. */
   resetBindings(name?: ButtonName | AxisName): void;
   /** Waits for the next key or button, for a settings menu. Escape gives null. */
   nextBinding(): Promise<Binding | null>;
+  /** What to call a binding in a menu, in English, such as `W` or `Left mouse button`. */
+  nameOf(binding: Binding): string;
 
   /** How the mouse looks: a CSS cursor such as `crosshair`, or `none`. */
   cursor: string;
@@ -142,11 +162,13 @@ export interface PointerArea {
   enabled: boolean;
   /** Lets the player drag the node. A body is pulled and not teleported. */
   draggable: boolean;
+  /** How the mouse looks over it: a CSS cursor. */
+  cursor: string;
   /** Whether a pointer is over it. */
   readonly hovered: boolean;
   /** Whether it is being dragged. */
   readonly dragging: boolean;
-  /** Called when it is pressed and let go. */
+  /** Called when a finger or the left button is pressed on it and let go there. */
   onClick(listener: (pointer: Pointer) => void): Unsubscribe;
   /** Called when a button or finger goes down on it. */
   onDown(listener: (pointer: Pointer) => void): Unsubscribe;

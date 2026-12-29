@@ -125,7 +125,10 @@ export declare class Node2D {
   onReady(): void;
   /** Called before each picture. `dt` is the time since the last one, in seconds. */
   onUpdate(dt: number): void;
-  /** Called before each physics step. `dt` is always 1/60 s. */
+  /**
+   * Called before each physics step. `dt` is always 1/60 s. It rests with physics while the game
+   * is paused, also with `runsWhenPaused`.
+   */
   onFixedUpdate(dt: number): void;
   /**
    * Called when the node is destroyed or its scene ends, if `onReady` was called. Nodes below
@@ -134,8 +137,10 @@ export declare class Node2D {
   onDestroy(): void;
   /**
    * Called instead of `onReady` when the script was changed while the game plays in the editor.
-   * The new instance already has the values of the old one's fields, except `#private` ones.
-   * Listeners and timers of the old one are gone, so by default this calls `onReady`.
+   * Fields that the game has changed keep their values, except `#private` ones and those that hold
+   * functions or objects of the old code. The listeners, timers and tweens of the old code have
+   * ended, and so has what it gave to `own`. By default this calls `onReady`, which starts them
+   * again.
    */
   onHotReload(): void;
 
@@ -186,7 +191,10 @@ export declare class Node2D {
   z: number;
   /** Changes how the node and everything below it look, such as a glow. The first runs first. */
   readonly effects: EffectList;
-  /** Draws this node and those below only where the picture of another node is. */
+  /**
+   * Draws this node and those below only where the picture of another node is. Effects come after
+   * it, so a glow can go beyond the mask.
+   */
   mask: Node2D | null;
 
   // ---- What it does ----
@@ -293,7 +301,7 @@ export declare class Node2D {
    * `ExposeOptions` for each. It does what the decorator `@expose` does, for languages without
    * decorators:
    *
-   *     static exposed = ['speed', 'jumpForce'];              // JavaScript
+   *     static exposed = ['speed', 'jumpForce'];              // TypeScript and JavaScript
    *     @exposed: { speed: { min: 0, max: 20 } }              # CoffeeScript, in the class body
    */
   static exposed?: readonly string[] | Readonly<Record<string, object>>;

@@ -1,6 +1,6 @@
 import type { AssetPath } from './names.js';
 import type { BlendMode } from './graphics.js';
-import type { Color, Ramp } from './math.js';
+import type { Color, Ramp, Vec2 } from './math.js';
 import type { Unsubscribe } from './events.js';
 
 /** One number for all, or a different one between two for each. */
@@ -20,6 +20,8 @@ export interface ParticlesDef {
   readonly active?: boolean;
   /** Particles per second. Default 20. */
   readonly rate?: number;
+  /** Sends out this many at once at the start. Default 0. */
+  readonly burst?: number;
   /** The most that exist at a time. Default 500. */
   readonly max?: number;
   /** Seconds that it sends out particles. Default no end. */
@@ -32,7 +34,7 @@ export interface ParticlesDef {
   readonly lifetime?: Spread;
   /** m/s at the start. Default 1. */
   readonly speed?: Spread;
-  /** Radians. The default, [0, 2π], is every direction. */
+  /** Radians, from the right side of the node. The default, [0, 2π], is every direction. */
   readonly angle?: Spread;
   /** m/s², such as [0, 9.81] to fall. Default [0, 0]. */
   readonly acceleration?: readonly [x: number, y: number];
@@ -58,8 +60,14 @@ export interface Particles {
   rate: number;
   /** m/s at the start. */
   speed: Spread;
-  /** Radians. */
+  /** Radians, from the right side of the node. */
   angle: Spread;
+  /** Radians per second. */
+  spin: Spread;
+  /** m/s², such as (0, 9.81) to fall. */
+  readonly acceleration: Vec2;
+  /** Where new particles appear. */
+  shape: EmitterShape;
   /** Seconds that each particle lives. */
   lifetime: Spread;
   /** Meters over the life. */
@@ -68,6 +76,8 @@ export interface Particles {
   color: Color | readonly Color[];
   /** 0 to 1 over the life. */
   alpha: Ramp;
+  /** How they are mixed with what is behind them. */
+  blend: BlendMode;
   /** How many exist now. */
   readonly count: number;
   /** Sends out this many at once, also while it isn't active. */

@@ -5,7 +5,7 @@ import type { Unsubscribe } from './events.js';
 
 /** How to play a sound. */
 export interface PlayOptions {
-  /** Mixer bus. Default the one in the clip's import settings, or else "SFX". */
+  /** Mixer bus. Default the one that the project gives the clip, or else "SFX". */
   readonly bus?: BusName;
   /** 0 to 1. Default 1. */
   readonly volume?: number;
@@ -23,7 +23,7 @@ export interface PlayOptions {
   readonly from?: number;
   /** Changes volume and pitch by up to this much at random, so that steps don't sound the same. */
   readonly vary?: { readonly volume?: number; readonly pitch?: number };
-  /** When a bus is full, higher ones push out lower ones. Default 0. */
+  /** When a bus is full, higher ones push out lower ones, and the oldest of equal ones. Default 0. */
   readonly priority?: number;
   /** Plays it at a place in the world, or at a node and follows it. Far away it is quieter. */
   readonly at?: Node2D | Point;
@@ -72,7 +72,7 @@ export type AudioEffect = {
   | { readonly kind: 'highPass'; cutoff: number }
   /** A room. `size` and `mix` are 0 to 1. */
   | { readonly kind: 'reverb'; size: number; mix: number }
-  /** An echo after `time` seconds. `feedback` and `mix` are 0 to 1. */
+  /** An echo after `time` seconds, at most 2. `feedback` and `mix` are 0 to 1. */
   | { readonly kind: 'delay'; time: number; feedback: number; mix: number }
   /** Makes loud sounds quieter from `threshold` decibels on. */
   | { readonly kind: 'compressor'; threshold: number; ratio: number }
@@ -116,13 +116,17 @@ export interface MusicOptions {
   readonly volume?: number;
   /** Default true. */
   readonly loop?: boolean;
-  /** When to change: at once, or on the next beat or bar of the old music. Default `now`. */
+  /**
+   * When to change: at once, or on the next beat or bar of the old music. For that, the project says
+   * how fast that music is: `"bpm": 120` at its clip. Default `now`.
+   */
   readonly when?: 'now' | 'beat' | 'bar';
 }
 
 /**
  * Sounds and the mixer. Browsers allow no sound before the first click or key press. What is
- * played before that is left out, except loops and music, which start then.
+ * played before that is left out, except loops and music, which start then. In a browser that can't
+ * play sound at all, everything here still works and stays silent.
  *
  * A clip that doesn't exist is reported as a warning and plays nothing. It doesn't stop the script.
  */
@@ -133,9 +137,9 @@ export declare const Audio: {
   playOneShot(clip: AssetPath, volume?: number): void;
   /** Plays music on the bus "Music", in place of what plays there. Null fades it out. */
   playMusic(clip: AssetPath | null, options?: MusicOptions): Voice | null;
-  /** Pauses all sounds, or those on one bus. */
+  /** Pauses all sounds, or those on one bus. Sounds that start later play. */
   pauseAll(bus?: BusName): void;
-  /** Goes on after `pauseAll`. */
+  /** Goes on with what `pauseAll` has paused. */
   resumeAll(bus?: BusName): void;
   /** Stops all sounds, or those on one bus. */
   stopAll(bus?: BusName): void;
@@ -143,7 +147,7 @@ export declare const Audio: {
   readonly playing: readonly Voice[];
   /** A bus of the mixer. Throws if there is none with this name. */
   bus(name: BusName): Bus;
-  /** Everything goes through this one. Its only effect is the limiter. */
+  /** Everything goes through this one. Its only effect is a limiter, and it has no `maxVoices`. */
   readonly master: Bus;
   /** Whose place counts for sounds in the world. Null is the camera. */
   listener: Node2D | null;
@@ -157,7 +161,7 @@ export declare const Audio: {
 export interface AudioEmitterDef {
   /** The sound. */
   readonly clip: AssetPath;
-  /** Default the one in the clip's import settings. */
+  /** Default the one that the project gives the clip, or else "SFX". */
   readonly bus?: BusName;
   /** 0 to 1. Default 1. */
   readonly volume?: number;
@@ -177,13 +181,13 @@ export interface AudioEmitterDef {
 
 /** A sound at the place of its node. It stops when the node is destroyed. */
 export interface AudioEmitter {
-  /** The sound. */
+  /** What the next `play()` plays. */
   clip: AssetPath;
   /** 0 to 1. */
   volume: number;
   /** 2 is an octave higher and twice as fast. */
   pitch: number;
-  /** Repeat until stopped. */
+  /** Whether the next `play()` repeats it until it is stopped. */
   loop: boolean;
   /** Whether it is playing. */
   readonly playing: boolean;

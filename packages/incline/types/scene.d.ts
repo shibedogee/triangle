@@ -6,7 +6,7 @@ import type { Unsubscribe } from './events.js';
 
 /** The script of a node in a scene file. */
 export interface ScriptDef {
-  /** Path of the script, in any of the three languages. */
+  /** Path of the script: `.ts`, `.js` or `.coffee`. */
   readonly file: AssetPath;
   /** Values for the fields that the script exposes. */
   readonly props?: Readonly<Record<string, unknown>>;
@@ -32,6 +32,10 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
   readonly visible?: boolean;
   /** Default 1. */
   readonly opacity?: number;
+  /** Default true. */
+  readonly enabled?: boolean;
+  /** Default false. */
+  readonly runsWhenPaused?: boolean;
   /** The node's script. */
   readonly script?: ScriptDef;
   /** Makes this node from a prefab. What else is given here replaces what the prefab says. */

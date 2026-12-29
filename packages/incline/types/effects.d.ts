@@ -136,6 +136,12 @@ export type ShaderValue = number | readonly number[] | Texture;
  * visual shader editor. The editor makes the GLSL for WebGL2 from it when the game is built, so a
  * shader has to be a file and can't be put together while the game runs.
  *
+ * `apply` gets the color of a pixel and returns its new one. Colors are plain ones: alpha isn't
+ * multiplied into them. `uv` goes from (0, 0) at the top left of the picture to (1, 1). In the
+ * shader, `picture(uv)` gives the color at any other place, and `pictureSize()` the width and height
+ * of the picture in meters. The settings are a struct at `@group(1) @binding(0)`. An image takes
+ * two bindings, one for the texture and the next one for its sampler.
+ *
  *     // shaders/fade.wgsl
  *     struct Settings { strength: f32 }
  *     @group(1) @binding(0) var<uniform> settings: Settings;
@@ -149,8 +155,8 @@ export type ShaderValue = number | readonly number[] | Texture;
  */
 export declare class ShaderEffect implements Effect {
   /**
-   * `apply` is called for each pixel and returns its new color. The file has to be loaded, as
-   * those that a scene uses are. `values` fills in the settings by name.
+   * The file has to be loaded. An exposed field with `type: 'shader'` or `Assets.load` does that.
+   * `values` fills in the settings by name.
    */
   constructor(shader: AssetPath, values?: Readonly<Record<string, ShaderValue>>);
   /** False turns it off without taking it away. */

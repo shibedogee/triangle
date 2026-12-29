@@ -1,5 +1,6 @@
-import type { AssetPath } from './names.js';
-import type { Rect, Vec2 } from './math.js';
+import type { AssetPath, CategoryName } from './names.js';
+import type { BlendMode } from './graphics.js';
+import type { Color, Rect, Vec2 } from './math.js';
 import type { Unsubscribe } from './events.js';
 
 /** A place in the grid. Both can be negative. */
@@ -12,17 +13,19 @@ export interface Cell {
 
 /** A tile of a tileset. */
 export interface Tile {
-  /** Its number in the tileset, starting at 0. */
+  /** Its number in the tileset, starting at 0. Further tilesets of a map go on counting. */
   readonly id: number;
   /** Whether bodies collide with it. */
   readonly solid: boolean;
+  /** Whether it can be jumped through from below and stood on from above. */
+  readonly oneWay: boolean;
   /** The terrain it belongs to, or null. */
   readonly terrain: string | null;
   /** Values that were given to it in the asset editor or in Tiled. */
   readonly properties: Readonly<Record<string, string | number | boolean>>;
 }
 
-/** How a tile is placed. */
+/** How a tile is placed: first mirrored, then turned. */
 export interface TilePlacement {
   /** Mirrors it left to right. */
   readonly flipX?: boolean;
@@ -36,24 +39,54 @@ export interface TilePlacement {
 export interface TilemapDef {
   /** The map file, from the editor or from Tiled. */
   readonly map?: AssetPath;
+  /** Which layer of a map from Tiled. Default the first one with tiles. */
+  readonly layer?: string;
   /** The tiles, for a map that a script fills. */
   readonly tileset?: AssetPath;
   /** Width and height of a tile in meters. Default from its pixels and `pixelsPerMeter`. */
   readonly tileSize?: readonly [width: number, height: number];
-  /** Default `square`. */
+  /**
+   * Default that of the map file, or `square`. Hexagons point up, and every second row, starting
+   * with row 1, is shifted to the right.
+   */
   readonly shape?: 'square' | 'isometric' | 'hexagonal';
-  /** Whether solid tiles get a static body. Default true. */
+  /** Whether solid tiles get a static body, which is `node.body`. Default true. */
   readonly collides?: boolean;
+  /** The collision category of solid tiles. Default "Default". */
+  readonly category?: CategoryName;
+  /** Categories that solid tiles touch. Default all. */
+  readonly collidesWith?: readonly CategoryName[];
+  /** Of solid tiles. Default 0.4. */
+  readonly friction?: number;
+  /** Of solid tiles. 0 is no bounce, 1 a full one. Default 0. */
+  readonly bounce?: number;
+  /** `#RRGGBB`. Default white, which leaves the tiles as they are. */
+  readonly tint?: string;
+  /** 0 to 1. Default 1. */
+  readonly alpha?: number;
+  /** Default `normal`. */
+  readonly blend?: BlendMode;
 }
 
-/** A grid of tiles. Its colliders follow when tiles change, at the next physics step. */
+/**
+ * A grid of tiles. The node is at the top left corner of the cell (0, 0), and in an isometric map
+ * at its upper corner. Its colliders follow when tiles change, at the next physics step.
+ */
 export interface Tilemap {
   /** The form of the grid. */
   readonly shape: 'square' | 'isometric' | 'hexagonal';
   /** Width and height of a tile in meters. */
   readonly tileSize: Readonly<Vec2>;
   /** The smallest part of the grid that holds all tiles, counted in cells. */
-  readonly bounds: Rect;
+  readonly area: Rect;
+  /** Around all tiles, in meters from the node, or null if the map is empty. */
+  readonly bounds: Rect | null;
+  /** Multiplied with the tiles. White, `0xffffff`, leaves them as they are. */
+  tint: Color;
+  /** 0 is invisible, 1 is solid. */
+  alpha: number;
+  /** How it is mixed with what is behind it. */
+  blend: BlendMode;
   /** The tile in a cell, or null if it is empty. */
   get(column: number, row: number): Tile | null;
   /** Puts a tile in a cell. Null empties it. */

@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "removeComments": true,
+    "rootDir": "../../engine/src",
+    "outDir": "../../../node_modules/.cache/agreement"
+  },
+  "include": ["../../engine/src"],
+  "exclude": []
+}

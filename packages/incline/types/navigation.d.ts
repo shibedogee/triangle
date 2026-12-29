@@ -28,7 +28,10 @@ export interface PathOptions {
 
 /** A map of where characters can go. */
 export interface NavGrid {
-  /** The way from one place to another as points in the world, or null if there is none. */
+  /**
+   * The way from one place to another as points in the world, or null if there is none. The first
+   * point is the start and the last one the end.
+   */
   findPath(fromX: number, fromY: number, toX: number, toY: number, options?: PathOptions): Vec2[] | null;
   /** Whether a place in the world can be walked on. */
   isOpen(x: number, y: number): boolean;
@@ -61,7 +64,7 @@ export interface AgentDef {
  * moves that, otherwise the node.
  */
 export interface Agent {
-  /** The map that it uses. It has to be set before the first `goTo`. */
+  /** The map that it uses. Without one it goes straight ahead. */
   grid: NavGrid | null;
   /** m/s. */
   speed: number;
@@ -69,7 +72,7 @@ export interface Agent {
   arriveDistance: number;
   /** Goes to a place. The promise gives true on arrival, false if it can't or was sent elsewhere. */
   goTo(x: number, y: number): Promise<boolean>;
-  /** Goes after a node, and looks for a new way as it moves. */
+  /** Goes after a node, and looks for a new way as it moves. Goes on until `stop` or `goTo`. */
   chase(target: Node2D): void;
   /** Stays where it is. */
   stop(): void;
@@ -77,6 +80,6 @@ export interface Agent {
   readonly moving: boolean;
   /** The points it still has to pass. */
   readonly path: readonly Readonly<Vec2>[];
-  /** Called when it arrives. */
+  /** Called when it arrives. When it chases a node, each time it catches up with it. */
   onArrive(listener: () => void): Unsubscribe;
 }
