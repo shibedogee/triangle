@@ -170,7 +170,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     ],
   },
   navmesh: {
-    label: 'Navigation mesh', group: 'Logic', about: 'The ground on which path finders look for their way', color: '#2DD4BF', create: () => ({ area: [[-5, -3], [5, -3], [5, 3], [-5, 3]] }),
+    label: 'Navigation mesh', group: 'Logic', about: 'The ground that characters walk on, without the walls', color: '#2DD4BF', create: () => ({ area: [[-5, -3], [5, -3], [5, 3], [-5, 3]] }),
     fields: [
       number('clearance', 'Clearance', 0.3, { unit: 'm', min: 0, step: 0.05, tip: 'How far ways stay away from walls. About half as much as the characters are wide' }),
       { key: 'blockedBy', label: 'Blocked by', kind: 'categories', tip: 'Only static bodies and solid tiles are in the way' },

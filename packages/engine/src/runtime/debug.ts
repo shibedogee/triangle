@@ -53,14 +53,14 @@ const LINE = 1.5;
 const LETTERS = 14;
 
 /** The colors of navigation meshes and of the ways over them. */
-const MESH = 0x4cc9f0;
+const MESH = 0x2dd4bf;
 const WAY = 0xffb224;
 
 function drawNavigation({ tree }: Stage, drawing: Drawing, lineWidth: number): void {
   for (const state of tree.meshes) {
     const at = worldMatrix(state);
     for (const polygon of state.navmesh!.polygons) {
-      drawing.polygon(polygon.map(({ x, y }) => apply(at, x, y)), { fill: MESH, fillAlpha: 0.12, stroke: MESH, lineWidth: lineWidth / 2 });
+      drawing.polygon(polygon.map(({ x, y }) => apply(at, x, y)), { fill: MESH, fillAlpha: 0.12, stroke: MESH, lineWidth });
     }
   }
   for (const { agent, node2D } of tree.agents) {
