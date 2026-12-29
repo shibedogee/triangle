@@ -27,6 +27,8 @@ export class NodeState implements Placement, PartFields {
   version = 0;
   name: string;
   readonly tags = new Set<string>();
+  /** Values of the scene file for scripts, which know what is in them. */
+  readonly properties: Record<string, any> = {};
 
   parent: NodeState | null = null;
   readonly children: NodeState[] = [];

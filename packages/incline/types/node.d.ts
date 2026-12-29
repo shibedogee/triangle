@@ -170,6 +170,11 @@ export declare class Node2D {
   readonly tags: Set<TagName>;
   /** Whether the node has this tag. */
   hasTag(tag: TagName): boolean;
+  /**
+   * Values that the scene file gives this node, such as the fields of an entity from LDtk. Scripts can
+   * change them and add their own. A script that has fields of its own for the scene uses `expose`.
+   */
+  readonly properties: Record<string, any>;
   /** False from the call to `destroy()` on. */
   readonly alive: boolean;
 

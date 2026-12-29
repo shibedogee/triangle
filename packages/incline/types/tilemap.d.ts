@@ -21,7 +21,7 @@ export interface Tile {
   readonly oneWay: boolean;
   /** The terrain it belongs to, or null. */
   readonly terrain: string | null;
-  /** Values that were given to it in the asset editor or in Tiled. */
+  /** Values that were given to it in the asset editor, in Tiled or in LDtk. */
   readonly properties: Readonly<Record<string, string | number | boolean>>;
 }
 
@@ -72,6 +72,10 @@ export interface TilemapDef {
  * A grid of tiles. The node is at the top left corner of the cell (0, 0), and in an isometric map
  * at its upper corner. Its colliders follow when tiles change, at the next physics step. Lights use the
  * normal map of the tileset, if it has one.
+ *
+ * A map that was imported from LDtk can have further tiles that lie on top of each other or beside the
+ * grid. They are only seen: nothing collides with them, and `get`, `area` and `forEach` don't know them.
+ * `bounds` includes them, and `clear` takes them away too.
  */
 export interface Tilemap {
   /** The form of the grid. */

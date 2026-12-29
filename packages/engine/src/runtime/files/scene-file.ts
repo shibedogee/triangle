@@ -42,6 +42,8 @@ export interface NodeDef extends Partial<Readonly<PartDefs>> {
   readonly opacity?: number;
   readonly enabled?: boolean;
   readonly runsWhenPaused?: boolean;
+  /** Values that say more about the node, for scripts. Anything that JSON can hold. */
+  readonly properties?: Readonly<Record<string, unknown>>;
   readonly script?: ScriptDef;
   /** Makes this node from a prefab. What else is given here replaces what the prefab says. */
   readonly prefab?: string;
@@ -77,6 +79,7 @@ const ownChecks: Checks<OwnKeys> = {
   opacity: optional(fraction),
   enabled: optional(boolean),
   runsWhenPaused: optional(boolean),
+  properties: optional(record(() => {})),
   script: optional(object<ScriptDef>({ file: text, props: optional(record(() => {})) })),
   prefab: optional(text),
   children: optional((value, at) => {

@@ -38,6 +38,8 @@ export interface NodeDef extends Partial<Readonly<ComponentDefs>> {
   readonly enabled?: boolean;
   /** Default false. */
   readonly runsWhenPaused?: boolean;
+  /** Values for `Node2D.properties`. Anything that JSON can hold. */
+  readonly properties?: Readonly<Record<string, unknown>>;
   /** The node's script. */
   readonly script?: ScriptDef;
   /** Makes this node from a prefab. What else is given here replaces what the prefab says. */

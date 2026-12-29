@@ -126,6 +126,48 @@ describe('a tilemap', () => {
   });
 });
 
+describe('loose tiles', () => {
+  test('lie above the grid in their order, mirrored, turned and partly clear', async () => {
+    const file: TilemapFile = {
+      format: 1,
+      tileset: 'tiles.tileset',
+      chunks: [{ column: 0, row: 0, width: 1, cells: [1] }],
+      // The second is mirrored left to right, and the third is a turned one that moves.
+      loose: [[1, 8, 0], [0x80000000 + 2, 40, -16, 0.5], [0xa0000000 + 4, 0, 64]],
+    };
+    const { tilemap, draws, run } = await start({ map: 'maps/level.tilemap', collides: false }, { 'maps/level.tilemap': file });
+    run(1);
+    const [grid, loose] = draws().map(({ mesh }) => mesh);
+    expect([grid!.vertexCount, loose!.vertexCount]).toEqual([4, 12]);
+    const corners = (tile: number) => Array.from({ length: 4 }, (_, i) => [...loose!.positions.slice(8 * tile + 2 * i, 8 * tile + 2 * i + 2)]);
+    expect(corners(0)).toEqual([[0.25, 0], [1.25, 0], [1.25, 1], [0.25, 1]]);
+    expect(corners(1)).toEqual([[2.25, -0.5], [1.25, -0.5], [1.25, 0.5], [2.25, 0.5]]);
+    expect(corners(2)).toEqual([[1, 2], [1, 3], [0, 3], [0, 2]]);
+    expect([loose!.colors![0], loose!.colors![4]]).toEqual([0xffffffff, 0x80ffffff]);
+    expect(loose!.uvs[16]).toBe(3 / 4);
+    const { version } = loose!;
+    run(1);
+    expect(loose!.version).toBe(version);
+    // The fourth tile of the image, and then the fifth, which is in the second row.
+    run(6);
+    expect([loose!.version, loose!.uvs[16]]).toEqual([version + 1, 0]);
+    expect(tilemap.bounds).toEqual({ x: 0, y: -0.5, width: 2.25, height: 3.5 });
+    expect(tilemap.area).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    tilemap.alpha = 0;
+    run(1);
+    expect(draws()).toHaveLength(0);
+    tilemap.alpha = 1;
+    tilemap.clear();
+    run(1);
+    expect(draws()).toHaveLength(0);
+  });
+
+  test('say what is wrong with them', async () => {
+    const file = { format: 1, tileset: 'tiles.tileset', chunks: [], loose: [[1, 2]] };
+    await expect(start({ map: 'maps/level.tilemap' }, { 'maps/level.tilemap': file })).rejects.toThrow('loose[0] must be [cell, x, y] or [cell, x, y, alpha]');
+  });
+});
+
 describe('solid tiles', () => {
   const ball: NodeDef = { name: 'Ball', position: [1.5, 0], body: { shapes: [{ kind: 'circle', radius: 0.4, friction: 0 }] } };
 
