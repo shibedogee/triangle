@@ -1,7 +1,7 @@
 /** The lines over the scene: the grid, colliders, cameras, and the handles of the selected nodes. */
 import { type Affine, apply, cornersOf } from 'triangle/editor';
 import { alwaysShown, type NodeDef } from 'triangle/files';
-import { rulesOf } from '../project/aspect.ts';
+import { rulesOf, screenBox } from '../project/aspect.ts';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
@@ -120,16 +120,23 @@ function drawCamera(context: Context, node: EditNode): void {
   const { x, y, width, height } = stage.frameOf(node);
   const from = stage.toScreen({ x, y });
   const to = stage.toScreen({ x: x + width, y: y + height });
+  const file = project.peek()?.settings.value.peek();
+  const pixel = (to.x - from.x) / stage.display.width;
+  const screen = screenBox(file, settings.screen.peek());
+  const [side, above] = [(screen.width * pixel - (to.x - from.x)) / 2, (screen.height * pixel - (to.y - from.y)) / 2];
+  context.fillStyle = 'rgb(0 0 0 / .7)';
+  // The black edges of the screen that is being tried.
+  if (side > 1) for (const x of [from.x - side, to.x]) context.fillRect(x, from.y, side, to.y - from.y);
+  if (above > 1) for (const y of [from.y - above, to.y]) context.fillRect(from.x, y, to.x - from.x, above);
   context.setLineDash([8, 6]);
   context.lineWidth = 1.5;
   context.strokeStyle = CAMERA;
   context.strokeRect(from.x, from.y, to.x - from.x, to.y - from.y);
   context.setLineDash([]);
-  const rules = rulesOf(project.peek()?.settings.value.peek());
+  const rules = rulesOf(file);
   if (rules.aspect === 'adaptive' && rules.cropLimit > 0) {
     // What has to be seen belongs in here.
     const sure = alwaysShown(rules);
-    const pixel = (to.x - from.x) / stage.display.width;
     const [across, down] = [sure.width * pixel, sure.height * pixel];
     const [left, top] = [(from.x + to.x - across) / 2, (from.y + to.y - down) / 2];
     context.setLineDash([2, 5]);

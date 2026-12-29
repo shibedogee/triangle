@@ -7,7 +7,7 @@ import { Select } from './controls.tsx';
 /** Chooses the screen that the scene is shown and the game is played on. */
 export const ScreenPicker = ({ title }: { title: string }) => (
   <span style="width: 158px" title={title}>
-    <Select label="Screen" value={view.screen.value} options={[{ value: 'project', label: 'Own shape' }, ...SCREENS.map(({ id, name }) => ({ value: id, label: name }))]} onChange={(value) => { view.screen.value = value; }} />
+    <Select label="Screen" value={view.screen.value} options={[{ value: 'project', label: 'Screen: own shape' }, ...SCREENS.map(({ id, name }) => ({ value: id, label: name }))]} onChange={(value) => { view.screen.value = value; }} />
   </span>
 );
 

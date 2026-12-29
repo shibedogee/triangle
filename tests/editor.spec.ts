@@ -804,7 +804,7 @@ test('the page that the editor exports runs', async ({ page, context }) => {
 
 test('the shape of the picture is chosen in the settings, and tried on other screens in the scene and the game', async ({ page }) => {
   await create(page, 'Menu');
-  await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const shape = page.getByRole('radiogroup', { name: 'Shape' });
   const [width, height] = [page.getByLabel('Width', { exact: true }), page.getByLabel('Height', { exact: true })];
   await expect(page.getByRole('radio', { name: /^Forced/ })).toBeChecked();
@@ -854,11 +854,15 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
     return width / height;
   };
   expect(await ratio()).toBeCloseTo(32 / 9, 1);
-  const size = async (): Promise<string> => run(page, '`${Math.round(Display.width)} x ${Math.round(Display.height)}`');
-  expect(await size()).toBe('"2202 x 619"');
+  const shown = async (): Promise<number[]> => JSON.parse(JSON.parse(await run(page, 'JSON.stringify([Display.width, Display.height])')) as string) as number[];
+  // The canvas has whole pixels, so its shape is only nearly that of the screen.
+  const wide = await shown();
+  expect(wide[1]).toBeCloseTo(720 * 0.86);
+  expect(Math.abs(wide[0]! / 2202 - 1)).toBeLessThan(0.01);
   // The running game follows, and what is held at an edge comes along.
   await page.getByLabel('Screen', { exact: true }).selectOption('Phone upright');
-  await expect(async () => expect(await size()).toBe('"1101 x 2385"')).toPass();
+  await expect(async () => expect((await shown())[0]).toBeCloseTo(1280 * 0.86)).toPass();
+  expect(Math.abs((await shown())[1]! / 2385 - 1)).toBeLessThan(0.01);
   expect(await ratio()).toBeCloseTo(9 / 19.5, 1);
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-phone.png' });
 });

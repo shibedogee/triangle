@@ -353,7 +353,12 @@ export class Game {
     if (this.#state !== 'alive') return;
     this.#parts.renderer.resize(width, height);
     this.#undisturbed(() => {
-      if (this.#services.display.resize(picture)) this.#look(0, this.#alpha);
+      const { display } = this.#services;
+      if (!display.resize(picture)) return;
+      // Once so that the cameras know it before scripts ask them, and once with what the scripts have changed.
+      this.#look(0, this.#alpha);
+      display.resized.emit();
+      this.#look(0, this.#alpha);
     });
     if (this.#state !== 'alive') return;
     // A canvas is empty after its size changed, and the next frame may come late or never.

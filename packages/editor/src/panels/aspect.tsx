@@ -47,10 +47,10 @@ export function AspectSettings({ file, onChange }: Props) {
   const percent = Math.round(cropLimit * 1000) / 10;
   return (
     <>
-      <Choices label="Aspect ratio" value={aspect} onChange={(value) => change({ aspect: value === 'forced' ? undefined : value } as Partial<Display>)} options={[
+      <Line label="Aspect ratio" wide><Choices label="Aspect ratio" value={aspect} onChange={(value) => change({ aspect: value === 'forced' ? undefined : value } as Partial<Display>)} options={[
         ['forced', 'Forced', 'The same shape on every screen, with black edges where the screen has another one.'],
         ['adaptive', 'Adaptive', 'Fills the screen and shows about the same amount of the world on each. Wider screens see more at the sides and a little less above and below.'],
-      ]} />
+      ]} /></Line>
       <Line label={aspect === 'forced' ? 'Shape' : 'Made for'} wide>
         <div role="radiogroup" aria-label="Shape" style="display: flex; flex-wrap: wrap; gap: 8px">
           {SHAPES.map((shape) => <Tile key={shape.name} isOn={shape === preset} ratio={shape.ratio} onClick={() => { setCustom(null); setSize(resolutionFor(shape.ratio, rules)); }}>{shape.name}</Tile>)}

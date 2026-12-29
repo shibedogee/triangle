@@ -134,6 +134,30 @@ describe('a game with the aspect "adaptive"', () => {
     expect(renderer.lastFrame.camera).toMatchObject({ width: 150, height: 24 });
   });
 
+  test('what a listener sees and changes belongs to the new shape, also in a paused game', async () => {
+    const seen: number[] = [];
+    class Follower extends Node2D {
+      override onReady() {
+        Display.onResize(() => {
+          const { view } = this.scene.find('Eye')!.camera;
+          seen.push(view.width);
+          this.position.x = view.width / 2;
+        });
+      }
+    }
+    const { canvas, renderer } = await start({ beyondLimit: 'extend' }, {
+      nodes: [
+        { name: 'Eye', camera: {} },
+        { name: 'F', script: { file: 'follower.ts' }, sprite: { texture: 'dot.png' } },
+      ],
+      images: { 'dot.png': [10, 10] },
+      scripts: { 'follower.ts': Follower },
+    });
+    canvas.show(3000, 480);
+    expect(seen).toEqual([150]);
+    expect(renderer.lastFrame.sprites[0]).toMatchObject({ tx: 75 });
+  });
+
   test('elements of the user interface hold on to the edges that are seen', async () => {
     const { canvas, game } = await start({ beyondLimit: 'extend' }, {
       nodes: [{ name: 'B', type: 'Panel', anchor: 'bottomRight', width: 100, height: 50 }],

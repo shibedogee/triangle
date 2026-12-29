@@ -68,13 +68,12 @@ export class DisplayState {
     return this.#size.height;
   }
 
-  /** Gives the picture another size, and tells scripts of it. Returns whether it is another one. */
+  /** Gives the picture another size. Returns whether it is another one, and then `resized` is due. */
   resize({ width, height }: PictureSize): boolean {
     if (width === this.width && height === this.height) return false;
     Object.assign(this.#size, { width, height });
     this.page.measure();
     this.#area = JSON.stringify(this.page.safeArea);
-    this.resized.emit();
     return true;
   }
 
