@@ -247,6 +247,28 @@ body is placed once per frame. So the two halves of `runtime/timeline.ts` and `r
   starts from what a script or physics has done, such as arms that were limp. What only earlier animations
   have changed goes back to how it was before them, unless a script has changed it since.
 
+### Ways are found over three kinds of maps, with one search
+
+The developer wanted what Godot 4.8 has: A*, Dijkstra's algorithm, and navigation meshes with baking. It was built from what these
+do, not from Godot's code. `NavGrid`, `NavPoints` and `NavMesh` are three maps behind one interface, `NavMap`.
+
+- `Frontier` (`nav-search.ts`) is the search itself, for A* and for Dijkstra's algorithm: a heap in typed arrays that are used
+  again. Across a grid of 1,000 x 1,000 cells, a search took about 3 seconds with a list of objects, and takes well under one now.
+- `RouteMap` holds the ways from everywhere to its goals. It is worked out when somebody asks, and again when `changes` of the map says so.
+- `bakeMesh` (`bake-mesh.ts`) grows the walls by the clearance, cuts them out of the area, and splits the rest into convex polygons.
+  Clipper2 does the first two (`clipper2-ts`, a port in TypeScript under the BSL-1.0), because it works in whole numbers, so
+  that corners which should meet do meet. `earcut` makes the triangles, which PixiJS brings along anyway. They are joined as long as they stay convex.
+- Ways over a mesh are the shortest there are (`mesh-paths.ts`). Godot searches from polygon to polygon and pulls the way straight
+  after that, which can end on the wrong side of a wall. Here the search goes from corner to corner instead: only corners of walls
+  can be where a shortest way turns, and which of them see each other is found by looking through the shared sides of polygons.
+  With 1,000 walls, baking took 0.18 s, and the ways from everywhere to one place 0.21 s in Node.
+- Walls are the outlines of static bodies and solid tiles (`nav-walls.ts`). The editor has no bodies, so there they come from the
+  descriptions. Both give the same mesh.
+- A baked mesh keeps a short text, `from`, that stands for all walls that reach into its area. The editor works it out again after each
+  change, and shows the mesh in yellow if it is another one.
+- Clipper2 adds about 27 KB (compressed) to each game, also to those that never bake while they run. Loading it later would
+  make `bake()` something to wait for.
+
 ### A character is a node whose parts are nodes
 
 The developer chose characters made of separate pictures for v1.0. Their bones are ordinary nodes: a hand hangs on

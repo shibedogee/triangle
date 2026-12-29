@@ -434,6 +434,7 @@ test('a navigation mesh is baked around walls, and a node chases another one ove
   await expect(page.locator('.console')).toContainText('Baked the navigation mesh of Navigation again, because walls have changed');
   await page.getByText('Ways', { exact: true }).click();
   expect(await run(page, 'scene.find("Navigation").navmesh.findPath(8, -8, -8, -8).map(({ x, y }) => `${x} ${y}`).join()')).toBe('"8 -8,1 5.5,-1 5.5,-8 -8"');
+  await run(page, 'scene.find("Text 2").agent.speed = 15');
   await expect(async () => expect(await run(page, '((from, to) => Math.hypot(from.x - to.x, from.y - to.y) < 0.2)(scene.find("Text 2").position, scene.find("Text").position)')).toBe('true')).toPass({ timeout: 20_000 });
 });
 

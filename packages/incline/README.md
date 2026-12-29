@@ -32,7 +32,7 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Particles | `particles` | `Particles` |
 | Paths | `path` | `Path`, `Follower` |
 | Tile maps | `tilemap` | `Tilemap` |
-| Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` |
+| Finding a way | `navigation` | `NavMesh`, `NavGrid`, `NavPoints`, `RouteMap`, `Agent`, `Navigation` |
 | Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` |
 | User interface | `ui` | `Button`, `Label`, `Picture`, `Panel`, `Row`, `Column`, `Grid`, `ScrollArea`, `Toggle`, `Slider`, `ProgressBar`, `TextInput`, `Ui` |
 | Files | `assets` | `Assets` |
@@ -141,6 +141,70 @@ them as "Values", and scripts read and change them. They are the same in all thr
 `exposed` fields are for what a script needs, with a kind and a range, and TypeScript knows their types.
 `properties` are for what a level says about its nodes, whatever script they have. TypeScript takes them
 as `any`, so none of the three languages finds a misspelled name there: it is `undefined`.
+
+### Finding a way
+
+An `agent` walks its node somewhere, around what is in the way. It needs a map. There are three kinds, and all of
+them answer the same questions, so an `agent.map` can be any of them:
+
+| Map | Good for | Made with |
+|---|---|---|
+| `NavMesh` | Rooms and open ground with walls of any shape. Ways are straight in every direction. | The part `navmesh`. The editor bakes it. |
+| `NavGrid` | Tile maps, and games in which characters go from cell to cell | `Navigation.createGrid`, `Navigation.fromTilemap` |
+| `NavPoints` | Your own points and lines, such as doors, streets, ladders and ledges to jump from | `Navigation.createPoints` |
+
+An `agent` without a map takes the navigation mesh that it stands on, so with a mesh in the scene nothing has to be set up:
+
+    const arrived = await this.agent.goTo(x, y)      // false if there is no way
+    this.agent.chase(this.scene.find('Player'))      // or "Chases" in the inspector, without a script
+    this.scene.find('Ground').navmesh.findPath(x, y, toX, toY)
+
+There are four ways to look, each with an algorithm of its own:
+
+- `findPath` finds the shortest way from one place to another, with A*. A mesh pulls it straight around the corners, and so does
+  a grid with `smooth`.
+- `routesTo` works out the ways from everywhere to one place at once, with Dijkstra's algorithm. A crowd that goes to the
+  same place shares the result, so each character more costs little. `routes.goals = [player.position]` moves the goal, and
+  `routes.distanceFrom(x, y)` says how long the way is.
+- `grid.canSee` says whether nothing is between two places, and `grid.lineOfCells` gives the cells between them, both along
+  Bresenham's line. For exact lines past walls of any shape there is `Physics.raycast`.
+- `nearest` and `randomPlace` of a mesh give places that can be walked on, for a click on a wall or for someone who wanders about.
+
+A crowd that follows this node, in each language:
+
+    // TypeScript
+    private routes!: RouteMap;
+    override onReady() {
+      this.routes = this.scene.find('Ground')!.navmesh.routesTo(0, 0);
+      for (const node of this.scene.findAll({ tag: 'enemy' })) node.agent.follow(this.routes);
+      this.every(0.25, () => { this.routes.goals = [this.position]; });
+    }
+
+    // JavaScript
+    onReady() {
+      this.routes = this.scene.find('Ground').navmesh.routesTo(0, 0);
+      for (const node of this.scene.findAll({ tag: 'enemy' })) node.agent.follow(this.routes);
+      this.every(0.25, () => { this.routes.goals = [this.position]; });
+    }
+
+    # CoffeeScript
+    onReady: ->
+      @routes = @scene.find('Ground').navmesh.routesTo 0, 0
+      node.agent.follow @routes for node in @scene.findAll tag: 'enemy'
+      @every 0.25, => @routes.goals = [@position]
+
+The calls and what they do are the same in all three. Only TypeScript asks for `!` after `find`, which could return null, and has
+the types `NavMap`, `NavMesh`, `NavGrid`, `NavPoints` and `RouteMap` for fields and parameters. They are types and not classes, so
+none of the languages can write `new NavGrid()`. Names of points can be words or numbers in all three, and `1` and `'1'` are different points.
+
+Good to know:
+
+- A mesh leaves out static bodies and solid tiles. Triggers, one-way platforms and everything that moves aren't in the way.
+- It doesn't notice when a wall is moved, added or destroyed while the game runs. Call `navmesh.bake()` after that: everyone who is on
+  the way looks again. In the editor, a mesh turns yellow when its walls have changed, and Play bakes it again by itself.
+- `clearance` keeps ways away from walls. Half the width of the character is right. For characters of very different sizes, use a mesh for each size.
+- Agents don't walk around each other. With bodies they push each other aside.
+- `Debug.showNavigation = true` shows meshes and the ways that everyone is going, as "Ways" in the editor does while the game plays.
 
 ### What comes from Aseprite and LDtk
 
@@ -408,12 +472,15 @@ Renamed or different:
 - A chain shape needs 2 points, or 3 for a loop, and not 4.
 - `surfaceSpeed` above 0 goes to the right on the top of a shape.
 - A `distance` joint holds the center of `b` unless `anchorB` says otherwise.
-- An `Agent` works without a `NavGrid` and then goes straight ahead.
+- An `Agent` works without a map and then goes straight ahead.
 - A field in a class body such as `visible = false` sets the property of the node. In plain
   JavaScript it would hide it.
 
 Changed before v1.0:
 
+- `Agent.grid` is now `Agent.map`, since it can also be a navigation mesh or your own points. If it is null, the agent takes the
+  navigation mesh of the scene. Before, it went straight ahead. Scripts that set `agent.grid` have to say `agent.map`.
+- An agent on the way looks for another way when the map changes or when it is pushed aside.
 - Elements of the user interface are nodes of their own. They were a part called `ui` of other nodes:
   `node.ui.text` is now `node.text`, `node.ui.onClick(…)` is `node.clicked.on(…)`, and `UiDef` and `UiKind` are gone.
   `image` is called `Picture`, `progress` is `ProgressBar`, `input` is `TextInput` and `scroll` is `ScrollArea`. The
@@ -434,6 +501,8 @@ New:
 - `node.drawsAsOne`, for characters made of several pictures.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.
 - `Path` and `Follower`, for lines that nodes go along.
+- `NavMesh`, `NavPoints` and `RouteMap`; `canSee`, `lineOfCells`, `routesTo` and `changes` of a `NavGrid`; `follow` and `chase` in files
+  of an `Agent`; `Debug.showNavigation`; `Shape.oneWay`. They are the same in all three languages.
 - `Timeline`, for animations of any property of any node, with `fade` from one to the next.
 - A body whose `enabled` is false goes along with the node above it. Before, it stayed where it was.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
