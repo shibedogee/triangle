@@ -36,6 +36,8 @@ In the `go.mod` of your program:
 
 Then `import triangle "triangle-host/go"`. It needs cgo and what the table above says for your system, but
 not CMake. For Windows, run `go run triangle-host/go/webview2` once, which gets the header of WebView2.
+A program for Windows opens a console beside its window, which shows what it prints. To leave the console out:
+`go build -ldflags "-H windowsgui"`. In C with MinGW it is `-mwindows`.
 `go run ./examples/go <folder>` shows a game.
 
 ## Tests
