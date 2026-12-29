@@ -1,4 +1,6 @@
 /** The page of an exported game, as `triangle/page`. Its HTML comes from the export. */
+import { connectHost } from './host/channel.ts';
+import { HostSession } from './host/session.ts';
 import { type GameOptions, RendererUnavailableError, startGame } from './player.ts';
 
 export interface PageOptions extends Pick<GameOptions, 'loadScript' | 'renderer' | 'debug'> {
@@ -27,29 +29,58 @@ function explain(error: unknown): string {
   return `The game could not start. ${error instanceof Error ? error.message : String(error)}`;
 }
 
-/** Starts the game in the canvas of the page, with a bar while it loads, or says why it can't. */
+/** Gives the canvas a size in the middle of the page. 0 lets it fill the page, as the HTML says. */
+function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number): void {
+  const fills = width === 0 || height === 0;
+  const { style } = canvas;
+  [style.position, style.inset, style.margin] = fills ? ['', '', ''] : ['fixed', '0', 'auto'];
+  [style.width, style.height] = fills ? ['', ''] : [`${width}px`, `${height}px`];
+}
+
+/**
+ * Starts the game in the canvas of the page, with a bar while it loads, or says why it can't. If a
+ * program runs the page, that program controls the game: see `docs/embedding.md`.
+ */
 export async function runPage({ project, files, ...options }: PageOptions): Promise<void> {
   const canvas = document.querySelector('canvas')!;
   const progress = document.querySelector('progress');
   const message = document.querySelector<HTMLElement>('#message')!;
+  const show = (text: string): void => {
+    message.textContent = text;
+    message.hidden = false;
+  };
+  let session: HostSession | null = null;
   try {
+    const channel = await connectHost(window, location.href);
+    if (channel !== null) session = new HostSession(channel, { resize: (width, height) => resizeCanvas(canvas, width, height) });
+    const start = await session?.begin();
     const game = await startGame({
       debug: false,
       ...options,
+      ...start,
+      ...session?.listeners,
       canvas,
       project: files === undefined ? new URL(project, document.baseURI) : INSIDE + project,
       ...(files !== undefined && optionsFor(files)),
       onProgress: (done) => {
         if (progress !== null) progress.value = done;
+        session?.listeners.onProgress(done);
       },
     });
+    session?.attach(game);
+    if (channel !== null) {
+      channel.onClose = () => {
+        game.pause();
+        show('The program that runs this game has ended.');
+      };
+    }
     canvas.focus();
     // For the browser's console.
     Object.assign(window, { game });
   } catch (error) {
     console.error(error);
-    message.textContent = explain(error);
-    message.hidden = false;
+    session?.fail(error);
+    show(explain(error));
   }
   progress?.remove();
 }

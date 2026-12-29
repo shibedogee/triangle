@@ -14,9 +14,18 @@ export class PlayState {
   readonly changed = new Signal<boolean>();
   #paused = false;
 
-  constructor(name: string, version: string) {
+  readonly #first: string;
+
+  /** `first` is what `values` begins with, each time that the game starts over. */
+  constructor(name: string, version: string, first: Readonly<GameState> = {}) {
     this.name = name;
     this.version = version;
+    this.#first = JSON.stringify(first);
+    this.#fill();
+  }
+
+  #fill(): void {
+    Object.assign(this.values, JSON.parse(this.#first));
   }
 
   get paused(): boolean {
@@ -32,6 +41,7 @@ export class PlayState {
   /** For a game that starts over. */
   reset(): void {
     for (const key of Object.keys(this.values)) delete this.values[key];
+    this.#fill();
     this.#paused = false;
   }
 }
@@ -63,7 +73,7 @@ export const GameControl = Object.freeze({
   resume(): void {
     play().paused = false;
   },
-  /** Empties `state` and loads the start scene again. */
+  /** Puts `state` back to how it began, which is empty, and loads the start scene again. */
   restart: (): Promise<void> => current('Game').scenes.restart(),
   onPauseChange: (listener: (paused: boolean) => void): Unsubscribe => play().changed.on(listener),
 });

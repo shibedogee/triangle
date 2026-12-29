@@ -2,6 +2,7 @@
   "name": "@triangle/box2d",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "Upstream Box2D as WebAssembly, with a small C layer on top.",
   "exports": "./src/index.ts",

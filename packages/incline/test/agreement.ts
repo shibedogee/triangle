@@ -187,6 +187,7 @@ export interface Values {
   Events: Check<Value<'Events'>>;
   Game: Check<Value<'Game'>>;
   Graphics: Check<Value<'Graphics'>>;
+  Host: Check<Value<'Host'>>;
   Input: Check<Value<'Input'>>;
   Lighting: Check<Value<'Lighting'>>;
   Navigation: Check<Value<'Navigation'>>;

@@ -204,6 +204,8 @@ function openField(
     },
     close() {
       listeners.abort();
+      // Otherwise the page has the focus, and the game may not get keys any more.
+      if (document.activeElement === field) canvas.focus({ preventScroll: true });
       field.remove();
     },
   };

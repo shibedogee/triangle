@@ -19,6 +19,8 @@ export interface InputScreen {
   /** Pixels of the game's resolution. */
   readonly width: number;
   readonly height: number;
+  /** With `focus`, keys count only while the canvas has it. Default `page`. */
+  readonly keys?: 'page' | 'focus';
 }
 
 export interface InputConnection {
@@ -56,11 +58,13 @@ export function connectInput(input: InputState, window: InputWindow, screen: Inp
   const { document, navigator } = window;
   const listeners = new AbortController();
   const { signal } = listeners;
+  const onlyFrom = screen?.keys === 'focus' ? screen.canvas : null;
 
   window.addEventListener(
     'keydown',
     (event) => {
       const key = event as Event & KeyEvent;
+      if (onlyFrom !== null && key.target !== onlyFrom) return;
       if (isTextField(key.target) || isShortcut(key, input)) return;
       if (input.isBound(key.code)) key.preventDefault();
       // A key that was held while the focus came back repeats too, but nobody pressed it.
@@ -80,6 +84,7 @@ export function connectInput(input: InputState, window: InputWindow, screen: Inp
   );
   const release = (): void => input.releaseAll();
   window.addEventListener('blur', release, { signal });
+  onlyFrom?.addEventListener('blur', release, { signal });
   document.addEventListener(
     'visibilitychange',
     () => {

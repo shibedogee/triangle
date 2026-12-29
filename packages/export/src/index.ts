@@ -112,9 +112,18 @@ import { loadScript } from './scripts.js';
 
 await runPage({ project: ${quote(`game/${address(projectFile)}`)}, loadScript${settings} });
 `;
+  // For a page that wants the game as a part of it.
+  const embed = `import { embedGame } from './engine/embed.js';
+import { loadScript } from './scripts.js';
+
+/** Starts the game in an element of the page. docs/embedding.md of Triangle has all options. */
+export const loadGame = (container, options) =>
+  embedGame(container, { project: new URL(${quote(`game/${address(projectFile)}`)}, import.meta.url), loadScript${settings}, ...options });
+`;
   const iconAddress = options.icon === undefined ? null : `game/${address(options.icon)}`;
   files.set('index.html', encode(pageHtml({ title, background, icon: iconAddress, start: { src: 'start.js' } })));
   files.set('start.js', encode(start));
+  files.set('embed.js', encode(embed));
   files.set('scripts.js', encode(scripts.code));
   if (scripts.map !== null) files.set('scripts.js.map', encode(scripts.map));
   files.set('THIRD-PARTY-NOTICES.txt', notices);

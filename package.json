@@ -2,6 +2,7 @@
   "name": "triangle-monorepo",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "Triangle, a 2D-only, visual-first game engine for the web.",
   "workspaces": [

@@ -7,11 +7,13 @@ import { createPage } from './browser-page.ts';
 import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
 import { connectInput, type InputWindow } from './input/dom-input.ts';
 import type { LogTarget } from './debug.ts';
+import type { MessageListener } from './host.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
 import { Game } from './game.ts';
 import type { Clock } from './game-loop.ts';
 import { InputState } from './input/input.ts';
 import type { Node2D } from './node.ts';
+import type { GameState } from './play-state.ts';
 import { type SaveStore, type SettingStore, Storage } from './save.ts';
 
 export interface GameOptions {
@@ -38,6 +40,19 @@ export interface GameOptions {
   readonly debug?: boolean;
   /** Told of what scripts write with `Debug`. By default it goes to the console. */
   readonly onLog?: LogTarget;
+  /** Told of the messages that scripts send with `Host.send`. `game.send` is the way back. */
+  readonly onMessage?: MessageListener;
+  /** What `Game.state` begins with, also after a restart: anything that JSON can hold. */
+  readonly state?: Readonly<GameState>;
+  /** True shows the first picture and waits for `game.resume()`. */
+  readonly paused?: boolean;
+  /**
+   * Which keys are the game's: all of the `page`, which is the default, or those while its canvas has
+   * the `focus`, for a game beside other things. The canvas needs a `tabindex` for that.
+   */
+  readonly keys?: 'page' | 'focus';
+  /** Told that the game has ended, after `game.destroy()`. */
+  readonly onEnd?: () => void;
 }
 
 /** What the game needs of the browser and of the other parts of the engine. */
@@ -136,7 +151,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (worldResult.status === 'rejected') throw worldResult.reason;
     if (audioResult.status === 'rejected') throw audioResult.reason;
 
-    const connection = connectInput(input, window, { canvas, ...project.display });
+    const connection = connectInput(input, window, { canvas, keys: options.keys ?? 'page', ...project.display });
     cleanup.push(() => connection.disconnect());
     const page = createPage(canvas, window, project.display);
     cleanup.push(() => page.disconnect());
@@ -156,6 +171,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       debug: options.debug ?? true,
       onLog: options.onLog ?? logToConsole,
       onError,
+      ...{ onMessage: options.onMessage, state: options.state, onEnd: options.onEnd },
       disconnect: () => {
         connection.disconnect();
         stopFollowing();
@@ -167,7 +183,8 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     stopFollowing = followCanvasSize(canvas, project.display, window, (width, height) => {
       game.resize(width, height);
     });
-    game.resume();
+    if (options.paused === true) game.pause();
+    else game.resume();
     return game;
   } catch (error) {
     // The other way round, because the textures need the renderer.

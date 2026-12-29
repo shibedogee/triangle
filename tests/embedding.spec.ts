@@ -1,0 +1,146 @@
+import { join } from 'node:path';
+import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import * as esbuild from 'esbuild';
+import { openFolder } from '../packages/export/src/folder.ts';
+import { exportGame, type ExportOptions } from '../packages/export/src/index.ts';
+import { collectProblems } from './render/page.ts';
+
+const root = join(import.meta.dirname, '..');
+const TYPES: Record<string, string> = { html: 'text/html', js: 'text/javascript', wasm: 'application/wasm' };
+
+/** Serves an exported game under `/site/`, or under `/site/game/` with a page beside it. */
+async function serve(page: Page, html: string | null, options: Partial<ExportOptions> = {}): Promise<string[]> {
+  const problems = collectProblems(page);
+  const { files } = await exportGame({
+    esbuild,
+    source: openFolder(join(root, 'games/hosted')),
+    engine: openFolder(join(root, 'packages/export/dist')),
+    renderer: 'webgl2',
+    ...options,
+  });
+  await page.route('http://127.0.0.1:4173/site/**', (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/site/'.length));
+    if (path === '' && html !== null) return route.fulfill({ body: html, contentType: 'text/html' });
+    const body = files.get(html === null ? path : path.replace(/^game\//, ''));
+    if (body === undefined) return route.fulfill({ status: 404 });
+    return route.fulfill({ body: Buffer.from(body), contentType: TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'text/html' });
+  });
+  return problems;
+}
+
+interface Embedded {
+  game: import('../packages/engine/src/embed.ts').Game;
+  heard: [string, any][];
+}
+declare global {
+  interface Window {
+    embedded: Embedded;
+  }
+}
+
+test('a web page has a game as a part of it', async ({ page }) => {
+  const problems = await serve(
+    page,
+    `<!doctype html><p>Above</p><div id="box" style="width: 400px"></div><button>Beside</button>
+    <script type="module">
+      import { loadGame } from './game/embed.js';
+      const heard = [];
+      const game = await loadGame(document.querySelector('#box'), {
+        state: { player: 'Ada' },
+        onMessage: (name, data) => heard.push([name, data]),
+      });
+      window.embedded = { game, heard };
+    </script>`,
+  );
+  await page.goto('/site/');
+  await page.waitForFunction(() => window.embedded?.heard.some(([name]) => name === 'hit'));
+  const canvas = page.locator('#box canvas');
+  expect(await canvas.boundingBox()).toMatchObject({ width: 400, height: 225 });
+  await expect(canvas).toHaveAttribute('aria-label', 'Hosted');
+  expect(await page.evaluate(() => window.embedded.heard[0])).toEqual(['hello', { player: 'Ada', connected: true }]);
+
+  // Keys belong to the page until the game is clicked.
+  const height = () => page.evaluate(() => {
+    const { game } = window.embedded;
+    game.pause();
+    const before = game.scene.find('Ball')!.body.velocity.y;
+    game.advance(1 / 60);
+    return game.scene.find('Ball')!.body.velocity.y - before;
+  });
+  await page.keyboard.press('Space');
+  expect(await height()).toBeGreaterThan(-1);
+  await canvas.click();
+  await page.keyboard.press('Space');
+  expect(await height()).toBeLessThan(-1);
+
+  const faster = await page.evaluate(() => {
+    const { game } = window.embedded;
+    const { velocity } = game.scene.find('Ball')!.body;
+    const before = velocity.x;
+    game.send('kick', { x: 5, y: 0 });
+    return velocity.x - before;
+  });
+  expect(faster).toBeGreaterThan(1);
+
+  await page.evaluate(() => window.embedded.game.destroy());
+  await expect(canvas).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+/** A program that answers `ready` with `load`, and writes down what else it hears. */
+function answer(socket: WebSocketRoute, load: object) {
+  const heard: { type: string; name?: string; data?: any }[] = [];
+  socket.onMessage((text) => {
+    const message = JSON.parse(String(text));
+    heard.push(message);
+    if (message.type === 'ready') socket.send(JSON.stringify({ type: 'load', data: load }));
+  });
+  return {
+    heard,
+    send: (type: string, more: object = {}) => socket.send(JSON.stringify({ type, ...more })),
+    of: (type: string, name?: string) => heard.filter((each) => each.type === type && (name === undefined || each.name === name)),
+  };
+}
+
+for (const shape of ['folder', 'html'] as const) {
+  test(`a program controls the game in a browser over a WebSocket, as ${shape}`, async ({ page }) => {
+    const problems = await serve(page, null, { shape });
+    let socket!: WebSocketRoute;
+    let program!: ReturnType<typeof answer>;
+    await page.routeWebSocket('ws://127.0.0.1:4173/talk', (route) => {
+      socket = route;
+      program = answer(route, { state: { player: 'Grace' }, paused: true });
+    });
+    await page.goto('/site/index.html?host=/talk');
+
+    await expect.poll(() => program.of('loaded')).toHaveLength(1);
+    expect(program.heard[0]).toEqual({ type: 'ready', data: { protocol: 1 } });
+    expect(program.of('loaded')).toEqual([{ type: 'loaded', name: 'Hosted', data: { version: '1.0', renderer: 'webgl2' } }]);
+    expect(program.of('progress').at(-1)!.data).toBe(1);
+    expect(program.of('message', 'hello')[0]!.data).toEqual({ player: 'Grace', connected: true });
+    expect(program.of('message', 'hit')).toEqual([]);
+
+    program.send('start');
+    await expect.poll(() => program.of('message', 'hit').length).toBeGreaterThan(0);
+    program.send('setState', { data: { hits: 100 } });
+    program.send('getState');
+    await expect.poll(() => program.of('state').at(0)?.data).toEqual({ player: 'Grace', hits: 100 });
+    program.send('resize', { data: { width: 320, height: 200 } });
+    await expect.poll(() => page.locator('canvas').boundingBox()).toEqual({ x: 480, y: 260, width: 320, height: 200 });
+    program.send('resize');
+    await expect.poll(() => page.locator('canvas').boundingBox()).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    program.send('nonsense');
+    await expect.poll(() => program.of('error').at(0)?.data.message).toContain('"nonsense"');
+    expect(problems).toEqual([]);
+
+    await socket.close();
+    await expect(page.getByRole('alert')).toHaveText('The program that runs this game has ended.');
+  });
+}
+
+test('a page whose program is not there says so', async ({ page }) => {
+  await serve(page, null);
+  await page.routeWebSocket('ws://127.0.0.1:4173/talk', (socket) => void socket.close());
+  await page.goto('/site/index.html?host=ws://evil.test/');
+  await expect(page.getByRole('alert')).toContainText('must be on 127.0.0.1');
+});

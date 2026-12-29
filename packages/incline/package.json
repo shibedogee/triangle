@@ -2,6 +2,7 @@
   "name": "incline",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "Incline, the API that game scripts use.",
   "exports": "./src/index.ts",

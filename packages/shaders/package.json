@@ -2,6 +2,7 @@
   "name": "@triangle/shaders",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "Makes the GLSL for WebGL2 from effects that are written in WGSL.",
   "exports": {

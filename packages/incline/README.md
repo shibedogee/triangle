@@ -19,6 +19,7 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Whole game | `game` | `Game.state`, `pause`, `restart` |
 | Time | `time` | `Time`, timers, `freeze` |
 | Events | `events` | `Signal`, `Events` |
+| The page or program around the game | `host` | `Host.send`, `Host.on` |
 | Input | `input` | `Input` actions, pointers, gamepads, rebinding, `node.pointer` |
 | Physics | `physics` | `Physics`, `Body`, `Mover`, joints, rays |
 | Pictures, text, shapes | `graphics` | `Sprite`, `Text`, `Drawing`, `Trail`, `Parallax`, `Graphics`, layers |
@@ -78,6 +79,8 @@ What is different:
 
 The same in all three, though it may look otherwise:
 
+- Messages with `Host`: what is sent goes through JSON in each of them, so a `Vec2` or a `Date` arrives as a
+  plain object or a text. In CoffeeScript: `@own Host.on 'kick', ({x, y}) => @body.applyImpulse x, y`.
 - Each node has its own lists and objects, also those that a CoffeeScript class body makes with
   `items: []`. CoffeeScript alone would share them between all nodes, so the engine copies them.
 - `import Enemy from './enemy'` finds the file with any of the three endings.
@@ -139,6 +142,8 @@ Renamed or different:
 
 New:
 
+- `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
+  with values from there.
 - Nodes in files: `enabled`, `runsWhenPaused`.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
 - Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.

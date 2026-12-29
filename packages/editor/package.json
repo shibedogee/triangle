@@ -2,6 +2,7 @@
   "name": "@triangle/editor",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "The visual editor of Triangle, which runs in a browser.",
   "scripts": {
