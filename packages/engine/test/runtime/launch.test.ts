@@ -239,15 +239,18 @@ describe('files that are missing or wrong', () => {
     expectAllFreed(noPhysics);
   });
 
-  test('a problem after the game was made still frees everything', async () => {
+  test.each([
+    ['before', 'no layout', []],
+    ['after', 'no frames', ['ready A', 'destroy A']],
+  ])('a problem %s the game was made still frees everything', async (_when, message, expected) => {
     log.length = 0;
     const made = createPlatform({ nodes: [{ name: 'A', script: { file: 'a.ts' } }] });
     const canvas = new FakeCanvas();
-    Object.defineProperty(canvas, 'clientWidth', {
-      get: () => {
-        throw new Error('no layout');
-      },
-    });
+    const fail = () => {
+      throw new Error(message);
+    };
+    if (message === 'no layout') Object.defineProperty(canvas, 'clientWidth', { get: fail });
+    else made.clock.requestFrame = fail;
     await expect(
       launchGame(
         {
@@ -257,8 +260,9 @@ describe('files that are missing or wrong', () => {
         },
         made.platform,
       ),
-    ).rejects.toThrow('no layout');
-    expect(log).toEqual(['ready A', 'destroy A']);
+    ).rejects.toThrow(message);
+    expect(log).toEqual(expected);
+    expect(canvas.observers.size).toBe(0);
     expect(made.renderers[0]?.destroyed).toBe(true);
     expect(made.worlds[0]?.destroyed).toBe(true);
     expect(made.window.key('keydown', 'Space').defaultPrevented).toBe(false);
@@ -402,7 +406,7 @@ describe('a running game', () => {
     expect(window.key('keydown', 'Space').defaultPrevented).toBe(false);
     game.resume();
     game.advance(STEP);
-    game.resize(1, 1);
+    game.resize(1, 1, { width: 1, height: 1 });
     await game.restart();
     expect(clock.waiting).toBe(0);
     expect(log).toEqual(['destroy Ball']);

@@ -7,6 +7,7 @@ import { nameOf, type OpenProject } from '../project/project.ts';
 import { active, addNode, attempt, editDef, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
+import { ScreenPicker } from '../ui/screens.tsx';
 import { pointIndex } from './path-tool.ts';
 import { shownCharacters } from './pose-tool.ts';
 import { elementOf } from './prefabs.ts';
@@ -34,6 +35,7 @@ export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
       <span class="grow" />
       <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
       <Button small title="Show the selection, or everything (F)" onClick={() => stage.fit()}>Fit</Button>
+      <ScreenPicker title="Shows the frame of the camera and the user interface as on this screen" />
       <Check value={settings.snap.value} onChange={(value) => { settings.snap.value = value; }} title="Places on a grid. Ctrl does the opposite while dragging">Snap</Check>
       <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
       <Check value={settings.grid.value} onChange={(value) => { settings.grid.value = value; }}>Grid</Check>

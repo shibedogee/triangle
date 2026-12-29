@@ -1,4 +1,5 @@
 import type { Rect } from '../math.ts';
+import type { PictureSize } from './aspect.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import type { Edges } from './sprite.ts';
@@ -24,6 +25,8 @@ export interface Page {
   readonly orientation: 'landscape' | 'portrait';
   /** What a notch or a rounded corner can cover, as parts of the picture, 0 to 1. */
   readonly safeArea: Edges;
+  /** Works out `safeArea` again, after the picture has got another shape. */
+  measure(): void;
   readonly touch: boolean;
   readonly languages: readonly string[];
   readonly reducedMotion: boolean;
@@ -42,20 +45,36 @@ export interface Page {
 
 /** The picture of one game on its page. */
 export class DisplayState {
-  readonly width: number;
-  readonly height: number;
   readonly page: Page;
   readonly resized = new Signal<void>();
   readonly shown = new Signal<boolean>();
+  /** The one object that everything has that needs the size of the picture. */
+  readonly #size: { -readonly [K in keyof PictureSize]: number };
   #visible: boolean;
   #area = '';
 
-  constructor(size: { readonly width: number; readonly height: number }, page: Page) {
-    this.width = size.width;
-    this.height = size.height;
+  constructor(size: PictureSize, page: Page) {
+    this.#size = size;
     this.page = page;
     this.#visible = page.visible;
     this.#area = JSON.stringify(page.safeArea);
+  }
+
+  get width(): number {
+    return this.#size.width;
+  }
+
+  get height(): number {
+    return this.#size.height;
+  }
+
+  /** Gives the picture another size. Returns whether it is another one, and then `resized` is due. */
+  resize({ width, height }: PictureSize): boolean {
+    if (width === this.width && height === this.height) return false;
+    Object.assign(this.#size, { width, height });
+    this.page.measure();
+    this.#area = JSON.stringify(this.page.safeArea);
+    return true;
   }
 
   get safeArea(): Edges {
@@ -83,7 +102,7 @@ const page = (): Page => current('Device').display.page;
 
 /** The game's picture on the page. */
 export const Display = Object.freeze({
-  /** Pixels of the game's resolution. */
+  /** Pixels of the game's resolution. It changes with the screen if the project's aspect is adaptive. */
   get width(): number {
     return display().width;
   },

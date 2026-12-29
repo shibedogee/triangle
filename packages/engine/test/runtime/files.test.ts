@@ -123,7 +123,7 @@ describe('project files', () => {
       text: { font: 'sans-serif' },
       startScene: 'scenes/test.scene',
       audio: { clips: {}, buses: { Music: {}, SFX: {} } },
-      display: { width: 1280, height: 720, background: 0 },
+      display: { width: 1280, height: 720, background: 0, aspect: 'forced', cropLimit: 0.07, beyondLimit: 'black' },
       rendering: { renderer: 'auto', textureFilter: 'nearest' },
       world: { pixelsPerMeter: 32, gravity: [0, 9.81], subSteps: 4 },
       layers: new Map(),
@@ -137,14 +137,14 @@ describe('project files', () => {
       jump: { kind: 'button', bindings: ['Space', 'Digit1', { gamepadButton: 0 }, { mouse: 2 }, { touch: 'left' }] },
     } as const;
     const project = readWith({
-      display: { width: 640, height: 360, background: '#123456' },
+      display: { width: 640, height: 360, background: '#123456', aspect: 'adaptive', cropLimit: 0, beyondLimit: 'extend' },
       rendering: { renderer: 'webgl2', textureFilter: 'linear' },
       world: { pixelsPerMeter: 16, gravity: [1, 2], subSteps: 8 },
       layers: [{ name: 'Back', z: -5 }],
       input: { actions },
     })();
     expect(project).toMatchObject({
-      display: { width: 640, height: 360, background: 0x123456 },
+      display: { width: 640, height: 360, background: 0x123456, aspect: 'adaptive', cropLimit: 0, beyondLimit: 'extend' },
       rendering: { renderer: 'webgl2', textureFilter: 'linear' },
       world: { pixelsPerMeter: 16, gravity: [1, 2], subSteps: 8 },
       actions,
@@ -155,6 +155,9 @@ describe('project files', () => {
   test.each([
     [{ startScene: undefined }, 'startScene is missing'],
     [{ display: { widht: 1 } }, 'display has an unknown key "widht"'],
+    [{ display: { aspect: 'wide' } }, 'display.aspect must be one of "forced", "adaptive"'],
+    [{ display: { cropLimit: 0.3 } }, 'display.cropLimit must be a number from 0 to 0.25'],
+    [{ display: { beyondLimit: 'crop' } }, 'display.beyondLimit must be one of "black", "extend"'],
     [{ rendering: { renderer: 'opengl' } }, 'rendering.renderer must be one of "auto", "webgpu", "webgl2"'],
     [{ world: { subSteps: 1.5 } }, 'world.subSteps must be a whole number of at least 1'],
     [{ layers: [{ name: 'A', z: 1 }, { name: 'A', z: 2 }] }, 'layers[1].name "A" is used twice'],

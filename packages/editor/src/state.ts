@@ -47,6 +47,8 @@ export const view = {
   colliders: kept('colliders', true),
   bones: kept('bones', true),
   lights: kept('lights', true),
+  /** The screen that the game is tried on, one of `SCREENS`, or `project` for one of its own shape. */
+  screen: kept('screen', 'project'),
   left: kept('left', 264),
   right: kept('right', 304),
   bottom: kept('bottom', 220),

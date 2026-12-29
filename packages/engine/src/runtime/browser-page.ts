@@ -1,4 +1,5 @@
 import type { Rect } from '../math.ts';
+import { type PictureSize, placeInBox } from './aspect.ts';
 import type { Page, TextField } from './display.ts';
 import type { Edges } from './sprite.ts';
 
@@ -10,11 +11,11 @@ export interface PageWindow extends EventTarget {
 
 const NO_EDGES: Edges = Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 });
 
-/** The page that shows the game in `canvas`. */
+/** The page that shows the game in `canvas`. `size` is that of the picture, and can change. */
 export function createPage(
   canvas: HTMLCanvasElement,
   win: PageWindow,
-  size: { readonly width: number; readonly height: number },
+  size: PictureSize,
 ): Page {
   const window = win as Partial<Window> & PageWindow;
   const document = win.document as Partial<Document> & PageWindow['document'];
@@ -22,7 +23,7 @@ export function createPage(
   const listeners = new AbortController();
   const { signal } = listeners;
   const matches = (query: string): boolean => window.matchMedia?.(query).matches ?? false;
-  const measure = createSafeAreaProbe(canvas, window, document);
+  const measure = createSafeAreaProbe(canvas, size, window, document);
   let edges = measure.read();
 
   const page: Page = {
@@ -51,6 +52,9 @@ export function createPage(
     },
     get safeArea() {
       return edges;
+    },
+    measure() {
+      edges = measure.read();
     },
     get touch() {
       return (navigator.maxTouchPoints ?? 0) > 0;
@@ -93,7 +97,7 @@ export function createPage(
   };
 
   const changed = (): void => {
-    edges = measure.read();
+    page.measure();
     page.onChange?.();
   };
   document.addEventListener('visibilitychange', changed, { signal });
@@ -105,6 +109,7 @@ export function createPage(
 /** Only CSS knows the safe area, so an element that nobody sees takes its size from there. */
 function createSafeAreaProbe(
   canvas: HTMLCanvasElement,
+  size: PictureSize,
   window: Partial<Window>,
   document: Partial<Document>,
 ): { read(): Edges; remove(): void } {
@@ -124,13 +129,16 @@ function createSafeAreaProbe(
       if (box.width === 0 || box.height === 0) return NO_EDGES;
       const style = getComputedStyle.call(window as Window, probe);
       const { innerWidth = box.right, innerHeight = box.bottom } = window;
-      const covered = (padding: string, outside: number, size: number): number =>
-        Math.min(Math.max((Number.parseFloat(padding) || 0) - outside, 0) / size, 1);
+      const { left, top, scale } = placeInBox(box, size);
+      const width = size.width * scale;
+      const height = size.height * scale;
+      const covered = (padding: string, outside: number, length: number): number =>
+        Math.min(Math.max((Number.parseFloat(padding) || 0) - outside, 0) / length, 1);
       return {
-        left: covered(style.paddingLeft, box.left, box.width),
-        top: covered(style.paddingTop, box.top, box.height),
-        right: covered(style.paddingRight, innerWidth - box.right, box.width),
-        bottom: covered(style.paddingBottom, innerHeight - box.bottom, box.height),
+        left: covered(style.paddingLeft, left, width),
+        top: covered(style.paddingTop, top, height),
+        right: covered(style.paddingRight, innerWidth - left - width, width),
+        bottom: covered(style.paddingBottom, innerHeight - top - height, height),
       };
     },
     remove: () => probe.remove(),
@@ -144,7 +152,7 @@ const FIELD_KEYS = ['Enter', 'Escape', 'Tab', 'ArrowUp', 'ArrowDown'];
 function openField(
   canvas: HTMLCanvasElement,
   document: Partial<Document>,
-  size: { readonly width: number; readonly height: number },
+  size: PictureSize,
   { text, maxLength }: { readonly text: string; readonly maxLength: number },
 ): TextField {
   const field = document.createElement?.('input');
@@ -195,11 +203,8 @@ function openField(
       return taken;
     },
     place({ x, y, width, height }: Rect) {
-      const box = canvas.getBoundingClientRect();
-      const scale = Math.min(box.width / size.width, box.height / size.height);
-      const left = box.left + (box.width - size.width * scale) / 2 + x * scale;
-      const top = box.top + (box.height - size.height * scale) / 2 + y * scale;
-      const places = { left, top, width: width * scale, height: height * scale };
+      const { left, top, scale } = placeInBox(canvas.getBoundingClientRect(), size);
+      const places = { left: left + x * scale, top: top + y * scale, width: width * scale, height: height * scale };
       for (const [side, value] of Object.entries(places)) field.style.setProperty(side, `${Math.round(value)}px`);
     },
     close() {

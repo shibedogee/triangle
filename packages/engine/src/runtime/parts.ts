@@ -5,6 +5,7 @@ import { Agent, type AgentDef, checkAgent, makeAgent } from './agent.ts';
 import type { Affine } from './affine.ts';
 import { AudioEmitter, type AudioEmitterDef, checkEmitter, makeEmitter } from './audio-emitter.ts';
 import { Animator, type AnimatorDef, checkAnimator, makeAnimator, soundsOf } from './animator.ts';
+import type { PictureSize } from './aspect.ts';
 import type { Assets } from './assets.ts';
 import { Camera, type CameraDef, checkCamera, makeCamera } from './camera.ts';
 import type { DrawList } from './draw-list.ts';
@@ -32,7 +33,9 @@ import { isUiType } from './ui/settings.ts';
 /** What the parts of a node's description can refer to. */
 export interface NodeContext {
   readonly assets: Assets;
-  readonly project: Pick<Project, 'layers' | 'world' | 'display' | 'text'>;
+  readonly project: Pick<Project, 'layers' | 'world' | 'text'>;
+  /** How large the picture is now. */
+  readonly picture: PictureSize;
   readonly layers: ReadonlyMap<string, LayerState>;
 }
 
