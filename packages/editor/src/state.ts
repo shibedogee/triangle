@@ -229,7 +229,7 @@ export function toast(kind: Toast['kind'], title: string, text?: string, action?
   const entry: Toast = { id, kind, title, ...(text !== undefined && { text }), ...(action && { action }) };
   toasts.value = [entry, ...toasts.value].slice(0, 6);
   // Errors stay until they are closed.
-  if (kind !== 'bad') setTimeout(() => dropToast(id), 5000);
+  if (kind !== 'bad') setTimeout(() => dropToast(id), Math.max(5000, (text?.length ?? 0) * 60));
 }
 
 export const dropToast = (id: number): void => void (toasts.value = toasts.value.filter((each) => each.id !== id));
@@ -254,23 +254,26 @@ export interface DialogOptions {
   /** Asks for a line of text, which starts with this. */
   readonly input?: { readonly label: string; readonly value: string; readonly check?: (value: string) => string | null };
   readonly choices?: readonly { readonly value: string; readonly label: string; readonly about?: string }[];
+  /** Asks for one of some options for each of several things. */
+  readonly picks?: { readonly title: string; readonly options: readonly (readonly [value: string, label: string])[]; readonly items: readonly { readonly label: string; readonly color: string; readonly value: string }[] };
   readonly buttons: readonly { readonly label: string; readonly value: string; readonly kind?: 'primary' | 'danger' }[];
 }
 
 export interface OpenDialog extends DialogOptions {
-  readonly answer: (button: string | null, value: string) => void;
+  readonly answer: (button: string | null, value: string, picked: readonly string[]) => void;
 }
 
 export const dialog: Signal<OpenDialog | null> = signal(null);
 
 /** Browsers' own dialogs stop the page and look foreign. Returns null for Cancel. */
-export function ask(options: DialogOptions): Promise<{ readonly button: string; readonly value: string } | null> {
+/** `picked` has the values of `picks`, in their order. */
+export function ask(options: DialogOptions): Promise<{ readonly button: string; readonly value: string; readonly picked: readonly string[] } | null> {
   return new Promise((resolve) => {
     dialog.value = {
       ...options,
-      answer: (button, value) => {
+      answer: (button, value, picked) => {
         dialog.value = null;
-        resolve(button === null ? null : { button, value });
+        resolve(button === null ? null : { button, value, picked });
       },
     };
   });

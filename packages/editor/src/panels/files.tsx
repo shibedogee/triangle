@@ -43,7 +43,7 @@ export function fileMenu(at: Element | { x: number; y: number }, path: string): 
 }
 
 export const addMenu = (at: Element): void => openMenu(at, [
-  { label: 'Import files…', run: () => void chooseFiles().then((files) => addFiles(files)) }, null,
+  { label: 'Import files…', key: 'also .aseprite, .ldtk', run: () => void attempt('Could not add the files', async () => addFiles(await chooseFiles())) }, null,
   { label: 'New scene…', run: () => void attempt('Could not make the scene', newScene) }, { label: 'New script…', run: () => void attempt('Could not make the script', () => newScript()) }, { label: 'New shader…', run: () => void attempt('Could not make the shader', newShader) },
 ]);
 
@@ -75,7 +75,7 @@ export function FileBrowser({ kinds }: { kinds?: readonly string[] }) {
             <span class="thumb" style="width: 100%"><Thumb path={path} /></span><span class="cut" style="font-size: 11px; width: 100%">{nameOf(path)}</span>
           </button>
         ))}
-        {shown.length === 0 && <span class="mut">{all.length === 0 ? 'Drop images, sounds, fonts and Aseprite files here.' : 'No file fits.'}</span>}
+        {shown.length === 0 && <span class="mut">{all.length === 0 ? 'Drop images, sounds, fonts, and files of Aseprite and LDtk here.' : 'No file fits.'}</span>}
       </div>
     </div>
   );

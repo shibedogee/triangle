@@ -218,7 +218,7 @@ export async function importLdtk(data: Uint8Array, options: LdtkOptions): Promis
         : { texture: image.path, frame: { x, y, width, height }, size: [(width * scaleX) / pixelsPerMeter, (height * scaleY) / pixelsPerMeter], anchor: [0, 0] };
       children.push({ name: taken.free('Picture'), ...back, position: level.bgPos === 'Repeat' ? [0, 0] : [left / pixelsPerMeter, top / pixelsPerMeter], sprite });
     }
-    const showsTiles = layers.some(({ autoLayerTiles, gridTiles }) => autoLayerTiles.length + gridTiles.length > 0);
+    const showsTiles = layers.some((layer) => tilesets.has(tilesetOf(layer)) && layer.autoLayerTiles.length + layer.gridTiles.length > 0);
     for (const layer of [...layers].reverse()) {
       const def = layerDefs.get(layer.layerDefUid);
       if (def === undefined) continue;
@@ -255,7 +255,7 @@ export async function importLdtk(data: Uint8Array, options: LdtkOptions): Promis
 
   const makeTiles = (level: Level, layer: Layer, def: LayerDef, showsTiles: boolean): { readonly node: Partial<NodeDef>; readonly offset: readonly [number, number] } | null => {
     const path = `tiles/${name}/${safeName(level.identifier)}-${safeName(layer.__identifier)}`;
-    const set = tilesets.get(layer.overrideTilesetUid ?? layer.__tilesetDefUid ?? -1);
+    const set = tilesets.get(tilesetOf(layer));
     const placed = set === undefined ? null : placeTiles([...layer.autoLayerTiles, ...layer.gridTiles], { ...set, gridSize: layer.__gridSize, pivot: [def.tilePivotX ?? 0, def.tilePivotY ?? 0] });
     const hasTiles = placed !== null && placed.chunks.length + placed.loose.length > 0;
     if (hasTiles) files.set(`${path}.tilemap`, tilemapFile(`${path}.tilemap`, set!.path, placed));
@@ -331,9 +331,11 @@ export async function importLdtk(data: Uint8Array, options: LdtkOptions): Promis
 
   if (missing.size > 0) notes.push(`Left out, because these files are missing: ${[...missing].join(', ')}.`);
   if (hasIcons) notes.push('Pictures from the icons that come with LDtk are left out.');
-  if (lonely.size > 0) notes.push(`A prefab with the name of an entity takes its place when you import the file again. There is none yet for ${[...lonely].join(', ')}.`);
-  return { files, main: scenes[0]!, notes };
+  const tips = lonely.size === 0 ? [] : [`Make a prefab with the name of an entity, such as ${[...lonely][0]}, and import the file again: it takes the place of all of them.`];
+  return { files, main: scenes[0]!, notes, tips };
 }
+
+const tilesetOf = ({ overrideTilesetUid, __tilesetDefUid }: Layer): number => overrideTilesetUid ?? __tilesetDefUid ?? -1;
 
 function tilemapFile(path: string, tileset: string, { chunks, loose }: Pick<PlacedTiles, 'chunks' | 'loose'>): TilemapFile {
   return { format: 1, tileset: relativeTo(path, tileset), chunks, ...(loose.length > 0 && { loose }) };

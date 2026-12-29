@@ -18,19 +18,31 @@ export class Doc<T> {
   path: string;
   readonly value: Signal<T>;
   readonly #saved: Signal<T>;
+  readonly #read: (text: string) => T;
   readonly #write: (value: T) => string;
   readonly dirty: ReadonlySignal<boolean>;
 
-  constructor(path: string, value: T, write: (value: T) => string) {
+  constructor(path: string, text: string, read: (text: string) => T, write: (value: T) => string) {
     this.path = path;
+    const value = read(text);
     this.value = signal(value);
     this.#saved = signal(value);
+    this.#read = read;
     this.#write = write;
     this.dirty = computed(() => this.value.value !== this.#saved.value);
   }
 
   text(): string {
     return this.#write(this.value.peek());
+  }
+
+  /** The file was replaced by another one. */
+  replace(text: string): void {
+    const value = this.#read(text);
+    batch(() => {
+      this.value.value = value;
+      this.#saved.value = value;
+    });
   }
 
   /** `value` is what was written. What has changed since then is still to be saved. */
@@ -209,7 +221,7 @@ export class OpenProject {
   #open<T>(path: string, read: (text: string) => T, write: (value: T) => string): Doc<T> {
     const known = this.#docs.get(path);
     if (known !== undefined) return known as Doc<T>;
-    const doc = new Doc<T>(path, read(this.text(path) ?? ''), write);
+    const doc = new Doc<T>(path, this.text(path) ?? '', read, write);
     this.#docs.set(path, doc);
     this.#docCount.value += 1;
     let first = true;
@@ -256,9 +268,17 @@ export class OpenProject {
     batch(() => {
       let isNew = false;
       for (const [path, bytes] of all) {
-        this.#close(path);
         isNew ||= !this.#files.has(path);
         this.#files.set(path, bytes);
+        const doc = this.#docs.get(path);
+        if (doc === undefined) continue;
+        // What shows it goes on with what is in it now. Nothing before that can be undone.
+        this.history.forget(doc);
+        try {
+          doc.replace(decode(bytes));
+        } catch {
+          this.#close(path);
+        }
       }
       if (isNew) this.paths.value = [...this.#files.keys()].sort(comparePaths);
       // After all are there, since what listens to one can look for another.
