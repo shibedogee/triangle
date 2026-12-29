@@ -1,8 +1,9 @@
 import { Container, Matrix } from 'pixi.js';
 import { DepthSorter } from './depthSorter.ts';
 import { DrawNode } from './drawNode.ts';
+import type { PairProgram } from './spriteBatcher.ts';
 import type { SpriteTexture } from './spriteTexture.ts';
-import type { CameraView, MeshDraw, SpriteDraw } from './types.ts';
+import type { CameraView, LightItem, MeshDraw, SpriteDraw } from './types.ts';
 
 /**
  * How far a sprite with the `nearest` filter is moved up and left, in pixels.
@@ -53,6 +54,7 @@ export class DrawScene {
   readonly #textures: ReadonlySet<unknown>;
   /** What a mesh without a texture gets. */
   readonly #white: SpriteTexture;
+  readonly #program: PairProgram | null;
   /** The nodes in the container, and after them spare ones. */
   readonly #nodes: DrawNode[] = [];
   readonly #sorter = new DepthSorter();
@@ -61,10 +63,14 @@ export class DrawScene {
   /** Its index in the list. */
   #sources = new Uint32Array(0);
 
-  /** `textures` are the ones that sprites and meshes may use. */
-  constructor(textures: ReadonlySet<unknown>, white: SpriteTexture) {
+  /**
+   * `textures` are the ones that sprites and meshes may use. Without a program, they are drawn as
+   * pictures and their normal maps don't matter.
+   */
+  constructor(textures: ReadonlySet<unknown>, white: SpriteTexture, program: PairProgram | null = null) {
     this.#textures = textures;
     this.#white = white;
+    this.#program = program;
   }
 
   /** Sprites and meshes that are in the scene now. */
@@ -108,8 +114,9 @@ export class DrawScene {
       const node = this.#nodes[i]!;
       const at = slot * MATRIX_SIZE;
       const blend = item.blend ?? 'normal';
-      if ('mesh' in item) node.showMesh(item.mesh, (item.mesh.texture ?? this.#white) as SpriteTexture, blend);
-      else node.showSprite(item.texture as SpriteTexture, item.frame, blend);
+      const other = this.#program === null ? null : this.#otherOf(item);
+      if ('mesh' in item) node.showMesh(item.mesh, (item.mesh.texture ?? this.#white) as SpriteTexture, blend, other);
+      else node.showSprite(item.texture as SpriteTexture, item.frame, blend, other);
       node.place(
         matrices[at]!,
         matrices[at + 1]!,
@@ -118,8 +125,16 @@ export class DrawScene {
         matrices[at + 4]!,
         matrices[at + 5]!,
         packColor(item.tint, item.alpha),
+        this.#program === null ? null : ((item as LightItem).distance ?? null),
       );
     }
+  }
+
+  #otherOf({ normalMap }: FlatDraw): SpriteTexture | null {
+    const other = (normalMap ?? null) as SpriteTexture | null;
+    if (other === null || other.destroyed) return null;
+    if (!this.#textures.has(other)) throw new Error('A normal map was made by another renderer.');
+    return other;
   }
 
   /** Makes PixiJS forget the textures that it drew last. Needed when one of them is destroyed. */
@@ -249,7 +264,7 @@ export class DrawScene {
     const nodes = this.#nodes;
     const current = container.children.length;
     for (let i = current; i < count; i++) {
-      container.addChild((nodes[i] ??= new DrawNode()));
+      container.addChild((nodes[i] ??= new DrawNode(this.#program)));
     }
     if (current > count) container.removeChildren(count);
     // Spare nodes save time when the number goes up and down, but not without a limit.

@@ -1,4 +1,4 @@
-import type { BlendMode, DrawItem, GroupDraw, Mesh, MeshDraw, SpriteDraw } from '../render/types.ts';
+import type { BlendMode, DrawItem, GroupDraw, Mesh, MeshDraw, SpriteDraw, Texture } from '../render/types.ts';
 import { type Affine, createAffine, IDENTITY } from './affine.ts';
 import type { LayerState } from './graphics.ts';
 import { stateOf } from './node.ts';
@@ -42,6 +42,7 @@ function createSprite({ texture }: Sprite): Writable<SpriteDraw> {
     alpha: 1,
     blend: 'normal',
     z: 0,
+    normalMap: null,
   };
 }
 
@@ -178,18 +179,28 @@ export class DrawList {
     record.alpha = sprite.alpha;
     record.blend = sprite.blend;
     record.z = z;
+    record.normalMap = sprite.normalMap;
     this.#push(record);
   }
 
-  mesh(mesh: Mesh, at: Readonly<Affine>, z: number, tint = 0xffffff, alpha = 1, blend: BlendMode = 'normal'): void {
+  mesh(
+    mesh: Mesh,
+    at: Readonly<Affine>,
+    z: number,
+    tint = 0xffffff,
+    alpha = 1,
+    blend: BlendMode = 'normal',
+    normalMap: Texture | null = null,
+  ): void {
     if (mesh.indexCount === 0) return;
-    const record = (this.#meshes[this.#meshCount++] ??= { mesh, a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0, tint, alpha, blend, z });
+    const record = (this.#meshes[this.#meshCount++] ??= { mesh, a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0, tint, alpha, blend, z, normalMap });
     record.mesh = mesh;
     place(record, at);
     record.tint = tint;
     record.alpha = alpha;
     record.blend = blend;
     record.z = z;
+    record.normalMap = normalMap;
     this.#push(record);
   }
 

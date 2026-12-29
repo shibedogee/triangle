@@ -121,6 +121,20 @@ The developer liked "writing WGSL and having it generate GLSL". naga does that w
 engine's own effects and for shaders of a game. Both are tested to give the same picture. So a shader
 has to be a file and can't be put together while a game runs in WebGL2.
 
+### Lights read the normals from a second picture
+
+A light is a mesh that ends where its shadows begin, added to a map that the picture is multiplied
+with. If something in a view has a normal map, the view is drawn once more, as which way everything
+faces, and the lights read that (`render/lighting/module.ts`). Without a normal map nothing of this
+happens, so it costs nothing.
+
+- What has no normal map gets the light evenly, as before. It still covers the normals behind it.
+- The faces are kept as directions in the world, so a turned camera needs no extra work. Sprites and
+  tiles that are turned or mirrored turn their normals while they are drawn.
+- A sprite and its normal map need two textures at once, which PixiJS's batcher doesn't know. So
+  `PairBatcher` makes these batches itself, 16 textures at a time.
+- Groups are drawn as surfaces too, and `onSurface` in `painter.ts` has what each effect does there.
+
 ### Export is plain files
 
 An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.

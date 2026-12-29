@@ -61,6 +61,12 @@ export interface PlacedDraw {
   readonly blend?: BlendMode;
   /** Lower is drawn first. Those with equal z are drawn in the order given. */
   readonly z: number;
+  /**
+   * An image whose colors say which way the surface faces, for lights: red is right, green is up and
+   * blue is to the viewer. It shows the same part as the texture, whatever its size. Without one,
+   * light falls on it evenly.
+   */
+  readonly normalMap?: Texture | null | undefined;
 }
 
 /** One sprite to draw. World space is in meters, with x to the right and y down. */
@@ -176,12 +182,22 @@ export interface CameraView {
   readonly rotation: number;
 }
 
+/** The glow of a light. The light itself is in the middle of its texture. */
+export type LightItem = (SpriteDraw | MeshDraw) & {
+  /**
+   * How far the light is in front of the picture, in parts of its radius, which is half the width of
+   * the texture in the world. Normal maps need it, and then the glow must not be turned. Without it,
+   * the light ignores them.
+   */
+  readonly distance?: number | undefined;
+};
+
 /** The light in a view: the picture is multiplied with it. */
 export interface LightDraw {
   /** 0xRRGGBB. The light that is everywhere. */
   readonly ambient: number;
   /** Added to it. */
-  readonly lights: readonly DrawItem[];
+  readonly lights: readonly LightItem[];
 }
 
 /** What one camera sees. */
