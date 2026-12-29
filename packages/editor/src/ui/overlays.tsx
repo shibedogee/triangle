@@ -85,6 +85,11 @@ function DialogBox({ open }: { open: OpenDialog }) {
   const problem = input?.check?.(value) ?? null;
   const main = buttons.find(({ kind }) => kind === 'primary');
   useEffect(() => {
+    // Afterwards, one goes on where one was.
+    const { activeElement: before } = document;
+    return () => { if (before instanceof HTMLElement && before.isConnected && (document.activeElement === document.body || document.activeElement === null)) before.focus({ preventScroll: true }); };
+  }, []);
+  useEffect(() => {
     const field = box.current!.querySelector('input');
     if (field === null) return box.current!.querySelector<HTMLElement>('.cancel')!.focus();
     field.focus();

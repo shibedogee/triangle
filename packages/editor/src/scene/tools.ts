@@ -3,7 +3,7 @@ import { signal, type Signal } from '@preact/signals';
 import { type Affine, apply, invert } from 'triangle/editor';
 import type { NodeDef } from 'triangle/files';
 import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts';
-import { active, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
+import { active, dockTab, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
 import { type Box, displayOf, type Point, round, stage, unite } from './stage.ts';
 import { startPainting } from './tiles.ts';
@@ -12,6 +12,7 @@ export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider'
 export type Shape = NonNullable<NodeDef['body']>['shapes'][number];
 
 export const tool: Signal<Tool> = signal('select');
+tool.subscribe((name) => { if (name === 'paint') dockTab.value = 'Tile palette'; });
 export const hovered: Signal<string | null> = signal(null);
 /** The outline of the tile under the mouse. */
 export const hoveredCell: Signal<readonly Point[] | null> = signal(null);

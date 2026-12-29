@@ -8,7 +8,7 @@ import { beforeClose, beforeSave, newScript } from '../files.ts';
 import { colorOf, fileMenu } from '../panels/files.tsx';
 import { Console } from '../panels/dock.tsx';
 import { hotReload } from '../play/play.ts';
-import { pathOf, walk } from '../project/nodes.ts';
+import { type EditNode, pathOf, walk } from '../project/nodes.ts';
 import { folderOf, nameOf } from '../project/project.ts';
 import { addCommands, askName, attempt, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
@@ -193,11 +193,32 @@ async function renameSymbol(path: string): Promise<void> {
   if (old === undefined || !/^[\w$]+$/.test(old)) return toast('info', 'This can’t be renamed');
   const name = await askName(`Rename ${old}`, `${list.length} places in ${new Set(list.map((each) => each.path)).size} files`, old, 'Rename', (text) => (/^[A-Za-z_$][\w$]*$/.test(text.trim()) ? null : 'This is no name for a symbol'));
   if (name === null || name === old) return;
-  for (const file of new Set(list.map((each) => each.path))) {
-    const places = list.filter((each) => each.path === file && wordAt(each) === old).sort((a, b) => b.from - a.from);
-    let text = open.text(file)!;
-    for (const { from, to } of places) text = text.slice(0, from) + (text[from] === '@' ? '@' : '') + name + text.slice(to);
-    open.textDoc(file).value.value = text;
+  found.value = null;
+  const files = [...new Set(list.map((each) => each.path))];
+  for (const file of files) if ((await exposedOf(file).catch(() => [])).some((field) => field.name === old)) renameProp(file, old, name);
+  for (const file of files) {
+    const edits = list.filter((each) => each.path === file && wordAt(each) === old).map(({ from, to }) => ({ from: open.text(file)![from] === '@' ? from + 1 : from, to, text: name })).sort((x, y) => x.from - y.from);
+    // What is open keeps its cursor and can undo this.
+    if (current?.path === file) applyEdits(edits);
+    else open.textDoc(file).value.value = edits.reduceRight((text, { from, to }) => text.slice(0, from) + name + text.slice(to), open.text(file)!);
+  }
+}
+
+/** Scenes hold values for fields by their names, which change with the script. */
+function renameProp(file: string, old: string, name: string): void {
+  const open = project.peek()!;
+  const change = (node: EditNode): EditNode => {
+    const { script } = node.def;
+    const has = script?.file === file && script.props !== undefined && Object.hasOwn(script.props, old);
+    const children = node.children.map(change);
+    if (!has && children.every((child, index) => child === node.children[index])) return node;
+    return { ...node, children, def: has ? { ...node.def, script: { file, props: Object.fromEntries(Object.entries(script.props!).map(([key, value]) => [key === old ? name : key, value])) } } : node.def };
+  };
+  for (const path of open.filesOfKind('scene', 'prefab')) {
+    const doc = open.scene(path);
+    const model = doc.value.peek();
+    const nodes = model.nodes.map(change);
+    if (nodes.some((node, index) => node !== model.nodes[index])) open.history.change(doc, `Rename ${old}`, { ...model, nodes });
   }
 }
 
