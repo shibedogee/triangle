@@ -37,3 +37,17 @@ export class Names {
 
 /** A name that can be a part of a path on every computer. */
 export const safeName = (name: string): string => name.replace(/[\\/:*?"<>|#%\s]+/g, '_').replace(/^\.+/, '') || 'file';
+
+/** How a file has to write the path of another one, such as `../sprites/a.png`. */
+export function relativeTo(file: string, path: string): string {
+  const from = file.split('/').slice(0, -1);
+  const to = path.split('/');
+  while (from.length > 0 && from[0] === to[0]) {
+    from.shift();
+    to.shift();
+  }
+  return [...from.map(() => '..'), ...to].join('/');
+}
+
+export const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+export const withoutEnding = (path: string): string => path.replace(/\.[^./]+$/, '');

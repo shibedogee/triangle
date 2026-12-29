@@ -114,6 +114,10 @@ export class Node2D {
     return this.#state.tags;
   }
 
+  get properties(): Record<string, any> {
+    return this.#state.properties;
+  }
+
   /** False from the call to `destroy()` on. */
   get alive(): boolean {
     return !this.#state.destroyed;

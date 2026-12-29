@@ -4,4 +4,4 @@ export { type FileContent, type FileKind, FileNames, kindOf, readFile, type Uses
 export { type Project, type ProjectFile, readProject } from './runtime/files/project-file.ts';
 export type { NodeDef, SceneFile } from './runtime/files/scene-file.ts';
 export type { AnimationDef, SheetFile, SliceDef } from './runtime/files/sheet-file.ts';
-export type { TileChunk, TileDef, TilemapFile, TilesetFile } from './runtime/files/tile-files.ts';
+export type { LooseTile, TileChunk, TileDef, TilemapFile, TilesetFile } from './runtime/files/tile-files.ts';

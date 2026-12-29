@@ -36,6 +36,8 @@ function build(def: NodeDef, at: Place, context: NodeContext): Node2D {
 export function placeNode(state: NodeState, def: NodeDef, at: Place, context: NodeContext): void {
   const { node } = state;
   for (const tag of def.tags ?? []) state.tags.add(tag);
+  // The same description can make many nodes, which must not share lists and objects.
+  if (def.properties) Object.assign(state.properties, structuredClone(def.properties));
   if (def.position) node.position.set(...def.position);
   if (def.scale) node.scale.set(...def.scale);
   node.rotation = def.rotation ?? node.rotation;

@@ -8,6 +8,7 @@ import { pictureInGrid } from './files/sheet-file.ts';
 import {
   DIRECTIONS,
   type GridShape,
+  type LooseTile,
   readTilemap,
   readTileset,
   rectangle,
@@ -20,7 +21,7 @@ import type { Edge } from './lighting.ts';
 import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext, PartHooks, Visual } from './parts.ts';
-import { MeshBuilder } from './quads.ts';
+import { MeshBuilder, packColor } from './quads.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 import { checkBlend } from './sprite.ts';
 import { joinOutlines, type TileOutline } from './tile-outlines.ts';
@@ -136,10 +137,10 @@ interface Chunk {
   count: number;
   /** One for each tileset. */
   readonly meshes: MeshBuilder[];
-  isDrawn: boolean;
   /** The moving tiles in it, and what they showed when it was last drawn. */
   moving: readonly TileInfo[];
-  movingKey: string;
+  /** Null until it is drawn, and after it has changed. */
+  movingKey: string | null;
   outlines: readonly TileOutline[] | null;
   shapes: Shape<Node2D>[];
 }
@@ -194,6 +195,10 @@ export class Tilemap implements Visual, PartHooks {
   readonly #outdated = new Set<Chunk>();
   /** The tiles that fit for a terrain, with the sides that they join. */
   readonly #terrains = new Map<string, readonly { readonly id: number; readonly joins: number }[]>();
+  #loose: readonly LooseTile[] = [];
+  readonly #looseMesh = new MeshBuilder(true, true);
+  #looseMoving: readonly TileInfo[] = [];
+  #looseKey: string | null = null;
   #time = 0;
 
   constructor(
@@ -228,7 +233,10 @@ export class Tilemap implements Visual, PartHooks {
   }
 
   /** Puts in what a file holds, without telling anyone. */
-  load(chunks: readonly TileChunk[]): void {
+  load(chunks: readonly TileChunk[], loose: readonly LooseTile[] = []): void {
+    for (const [cell] of loose) this.#assertTile((cell & NUMBER) - 1);
+    this.#loose = loose;
+    this.#looseKey = null;
     for (const { column, row, width, cells } of chunks) {
       cells.forEach((cell, index) => {
         const id = (cell & NUMBER) - 1;
@@ -287,9 +295,8 @@ export class Tilemap implements Visual, PartHooks {
         cells: new Uint32Array(SIZE * SIZE),
         count: 0,
         meshes: [],
-        isDrawn: false,
         moving: [],
-        movingKey: '',
+        movingKey: null,
         outlines: null,
         shapes: [],
       };
@@ -302,7 +309,7 @@ export class Tilemap implements Visual, PartHooks {
     if (before === cell) return false;
     chunk.cells[index] = cell;
     chunk.count += (cell === 0 ? 0 : 1) - (before === 0 ? 0 : 1);
-    chunk.isDrawn = false;
+    chunk.movingKey = null;
     if (!this.#isSolid(before) && !this.#isSolid(cell)) return true;
     this.#outdate(chunk);
     // The outlines of a chunk end where the next one goes on.
@@ -340,6 +347,19 @@ export class Tilemap implements Visual, PartHooks {
 
   /** Around all tiles, in meters from the node. */
   get bounds(): Rect | null {
+    if (this.#loose.length === 0) return this.#gridBounds();
+    this.#buildLoose();
+    const loose = this.#looseMesh.bounds!;
+    const grid = this.#gridBounds() ?? loose;
+    const [x, y] = [Math.min(loose.x, grid.x), Math.min(loose.y, grid.y)];
+    return {
+      x, y,
+      width: Math.max(loose.x + loose.width, grid.x + grid.width) - x,
+      height: Math.max(loose.y + loose.height, grid.y + grid.height) - y,
+    };
+  }
+
+  #gridBounds(): Rect | null {
     const { x, y, width, height } = this.area;
     if (width === 0) return null;
     // The corners of the area are also those of the picture, whatever the shape of the grid.
@@ -449,6 +469,7 @@ export class Tilemap implements Visual, PartHooks {
 
   /** Empties the whole map. */
   clear(): void {
+    this.#loose = [];
     const cells: Cell[] = [];
     this.#visit((_, column, row) => cells.push({ column, row }));
     for (const { column, row } of cells) this.#put(column, row, 0);
@@ -684,6 +705,7 @@ export class Tilemap implements Visual, PartHooks {
   }
 
   draw(list: DrawList, at: Readonly<Affine>, z: number): void {
+    if (this.alpha <= 0) return;
     const { eye } = list;
     // What the camera sees, as a circle around the middle of the picture, seen from the node.
     const determinant = at.a * at.d - at.b * at.c;
@@ -705,6 +727,11 @@ export class Tilemap implements Visual, PartHooks {
         list.mesh(mesh, at, z, this.tint, this.alpha, this.blend, this.#sets[index]!.normalMap),
       );
     }
+    if (this.#loose.length === 0) return;
+    this.#buildLoose();
+    const { minX, minY, maxX, maxY } = this.#looseMesh;
+    if (x + reach < minX || x - reach > maxX || y + reach < minY || y - reach > maxY) return;
+    list.mesh(this.#looseMesh, at, z, this.tint, this.alpha, this.blend, this.#sets[0]!.normalMap);
   }
 
   /** The tile that one with an animation shows now. */
@@ -713,10 +740,12 @@ export class Tilemap implements Visual, PartHooks {
     return animation.infos[Math.floor(this.#time * animation.fps + 1e-6) % animation.infos.length]!;
   }
 
+  #keyOf(moving: readonly TileInfo[]): string {
+    return moving.map((info) => this.#shownBy(info)).join();
+  }
+
   #build(chunk: Chunk): void {
-    const key = chunk.moving.map((info) => this.#shownBy(info)).join();
-    if (chunk.isDrawn && key === chunk.movingKey) return;
-    chunk.isDrawn = true;
+    if (this.#keyOf(chunk.moving) === chunk.movingKey) return;
     const { cells, meshes } = chunk;
     const moving = new Set<TileInfo>();
     this.#sets.forEach(({ texture }, index) => (meshes[index] ??= new MeshBuilder(true, false)).begin(texture));
@@ -740,7 +769,33 @@ export class Tilemap implements Visual, PartHooks {
     }
     for (const mesh of meshes) mesh.end();
     chunk.moving = [...moving];
-    chunk.movingKey = chunk.moving.map((info) => this.#shownBy(info)).join();
+    chunk.movingKey = this.#keyOf(chunk.moving);
+  }
+
+  /** They are one mesh, because only that keeps the order in which they lie on each other. */
+  #buildLoose(): void {
+    if (this.#keyOf(this.#looseMoving) === this.#looseKey) return;
+    const mesh = this.#looseMesh.begin(this.#sets[0]!.texture);
+    const moving = new Set<TileInfo>();
+    for (const [cell, left, top, alpha = 1] of this.#loose) {
+      const info = this.#info((cell & NUMBER) - 1);
+      if (info.animation !== null) moving.add(info);
+      const { frame } = info.animation === null ? info : this.#info(this.#shownBy(info));
+      const [scaleX, scaleY] = [this.#scaleX, this.#scaleY];
+      const { width, height } = frame;
+      const [a, b, c, d] = matrixOf(cell);
+      mesh.quad(
+        a * width * scaleX, b * width * scaleY, c * height * scaleX, d * height * scaleY,
+        // A mirrored side goes back from its far end.
+        (left + Math.max(-a * width, -c * height, 0)) * scaleX,
+        (top + Math.max(-b * width, -d * height, 0)) * scaleY,
+        frame,
+        packColor(0xffffff, alpha),
+      );
+    }
+    mesh.end();
+    this.#looseMoving = [...moving];
+    this.#looseKey = this.#keyOf(this.#looseMoving);
   }
 }
 
@@ -786,7 +841,7 @@ export function makeTilemap(def: TilemapDef, owner: NodeState, at: Place, { asse
     { shape: def.shape ?? source.shape, tileSize: { x, y }, cellPixels: source.cellPixels },
     def.collides === false ? null : material,
   );
-  tilemap.load(source.chunks);
+  tilemap.load(source.chunks, source.loose);
   tilemap.tint = parseColor(def.tint ?? '#ffffff');
   tilemap.alpha = def.alpha ?? 1;
   tilemap.blend = def.blend ?? 'normal';

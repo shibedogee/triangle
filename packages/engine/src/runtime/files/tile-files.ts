@@ -72,7 +72,15 @@ export interface TilemapFile {
   /** Width and height of a tile in meters. Default from its pixels. */
   readonly tileSize?: readonly [width: number, height: number];
   readonly chunks: readonly TileChunk[];
+  /** Tiles that lie anywhere above the grid, the lowest first. Nothing collides with them. */
+  readonly loose?: readonly LooseTile[];
 }
+
+/**
+ * A tile with the bits of a cell, and where the top left corner of its picture is, in pixels of the
+ * tileset from the corner of the map. The last number is its alpha, 1 if it is left out.
+ */
+export type LooseTile = readonly [cell: number, x: number, y: number, alpha?: number];
 
 /** A rectangle full of cells. */
 export interface TileChunk {
@@ -111,12 +119,18 @@ const checkTileset = object<TilesetFile>({
   ),
 });
 
+const checkLoose: Check = (value, at) => {
+  const isRow = Array.isArray(value) && (value.length === 3 || value.length === 4) && value.every(Number.isFinite);
+  if (!isRow || value[0] < 1) at.fail('must be [cell, x, y] or [cell, x, y, alpha]');
+};
+
 const checkTilemapFile = object<TilemapFile>({
   format: oneOf(1),
   tileset: text,
   shape: optional(oneOf('square', 'isometric', 'hexagonal')),
   tileSize: optional(pair(positive)),
   chunks: arrayOf(object<TileChunk>({ column: whole, row: whole, width: integer(1, Infinity), cells: arrayOf(notNegative) })),
+  loose: optional(arrayOf(checkLoose)),
 });
 
 /** A tileset, whatever program made the file. */
@@ -138,6 +152,7 @@ export interface TilemapSource {
   /** `first` is the number of its first tile in cells. */
   readonly tilesets: readonly { readonly first: number; readonly source: TilesetSource }[];
   readonly chunks: readonly TileChunk[];
+  readonly loose?: readonly LooseTile[];
 }
 
 /** Gives the parsed JSON of a file that is loaded. */
@@ -160,11 +175,11 @@ export function readTilemap(json: unknown, file: string, readJson: ReadJson, lay
   if (isTiled(json, 'map')) return readTiledMap(json, file, readJson, layer);
   const at: Place = new Place(file);
   checkTilemapFile(json, at);
-  const { tileset, shape = 'square', tileSize = null, chunks } = json as TilemapFile;
+  const { tileset, shape = 'square', tileSize = null, chunks, loose = [] } = json as TilemapFile;
   if (layer !== null) at.fail(`has only one layer, and none called "${layer}"`);
   const path = relativePath(file, tileset);
   const source = readTileset(readJson(path), path);
-  return { shape, cellPixels: null, tileSize, tilesets: [{ first: 1, source }], chunks };
+  return { shape, cellPixels: null, tileSize, tilesets: [{ first: 1, source }], chunks, loose };
 }
 
 // Files of the program Tiled, saved as JSON. Only what is used here is described.

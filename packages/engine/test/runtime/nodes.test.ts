@@ -469,3 +469,18 @@ describe('destroying', () => {
     expect(() => game.scene.root.destroy()).toThrow("can't be destroyed");
   });
 });
+
+test('nodes keep the values that the scene gives them, also over those of a prefab', async () => {
+  const points = [{ x: 1, y: 2 }];
+  const prefab = { format: 1, node: { name: 'Lift', properties: { speed: 1, points, label: 'up' } } };
+  const { game } = await startTestGame({
+    nodes: [{ name: 'A', prefab: 'lift.prefab', properties: { speed: 3 } }, { name: 'B', prefab: 'lift.prefab' }, { name: 'C' }],
+    files: { 'lift.prefab': JSON.stringify(prefab) },
+  });
+  const [a, b, c] = ['A', 'B', 'C'].map((name) => game.scene.find(name)!);
+  expect(a!.properties).toEqual({ speed: 3, points, label: 'up' });
+  expect(c!.properties).toEqual({});
+  // Each node has its own.
+  a!.properties.points[0].x = 9;
+  expect(b!.properties).toEqual({ speed: 1, points, label: 'up' });
+});
