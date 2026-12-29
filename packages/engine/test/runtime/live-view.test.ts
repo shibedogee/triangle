@@ -50,7 +50,7 @@ test('another size makes the texture anew, and whatever shows it', async () => {
 
 test('a name that no camera has is a problem of the node that uses it', async () => {
   const { view, show } = await open(picture);
-  expect(view.problems.get('Picture')?.get('sprite')).toContain('"map"');
+  expect(view.problems.get('Picture')?.get('sprite')?.message).toContain('"map"');
   await show(picture, map(64));
   expect(view.problems.size).toBe(0);
 });
@@ -68,5 +68,5 @@ test('a layer that is hidden in the editor is still on the textures', async () =
 test('elements are shown before the font of the project is there, and say so if it never comes', async () => {
   const label: NodeDef = { name: 'Words', type: 'Label', text: '' };
   const { view } = await openWith({ files: ['a.fnt'], text: { font: 'a.fnt' } }, label);
-  expect(view.problems.get('Words')?.get('font')).toContain('a.fnt');
+  expect(view.problems.get('Words')?.get('font')?.message).toContain('a.fnt');
 });

@@ -1,6 +1,6 @@
 import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
-import { FileError } from './files/check.ts';
+import { FileError, Place } from './files/check.ts';
 import { detach, findNear, Node2D, SceneNode, stateOf } from './node.ts';
 import { Author } from './running.ts';
 import { type NodeState, refreshRunning } from './node-state.ts';
@@ -224,9 +224,10 @@ export class SceneTree {
     if (camera === null || camera.followName === null) return;
     camera.follow = this.root.find(camera.followName);
     if (camera.follow === null) {
-      throw new FileError(
-        `${origin}.camera.follow: there is no node "${camera.followName}" in the scene`,
-      );
+      throw new FileError(`${origin}.camera.follow: there is no node "${camera.followName}" in the scene`, {
+        place: Place.parse(String(origin)).key('camera').key('follow'),
+        unknown: { kind: 'node', name: camera.followName, known: [] },
+      });
     }
     camera.followName = null;
   }
@@ -242,7 +243,7 @@ export class SceneTree {
       adoptBody(state, body);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new FileError(`${state.origin ?? `"${state.name}"`}.body: ${reason}`, { cause: error });
+      throw new FileError(`${state.origin ?? `"${state.name}"`}.body: ${reason}`, { cause: error, ...(state.origin !== null && { place: Place.parse(state.origin).key('body') }) });
     }
   }
 

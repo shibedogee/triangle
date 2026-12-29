@@ -90,6 +90,10 @@ All sheets of the design are there, with the icons and the sign of its sheet 14.
 - Settings, Export (the check and the sizes), Credits.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
   toolbars of the scene and of Play tries one of them (`src/project/aspect.ts`).
+- Failures: each message has a change that solves it with one click, or goes to where it is (`src/remedies.ts`). A scene, or
+  the project's own file, that can't be read is repaired or shown at its line. `tests/failures.spec.ts` goes through them, and
+  `packages/editor/test/remedies.test.ts` through each kind of mistake. A browser that stops saving
+  was only imitated, and a folder that the browser asks for again wasn't tried.
 - Where the browser doesn't have the graphics API that a project insists on, the scene and Play offer "Switch to Automatic"
   (`src/project/graphics.ts`). An exported game names the one that it needs.
 

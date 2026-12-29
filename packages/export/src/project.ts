@@ -1,7 +1,7 @@
 /** Reads a project for the export: which files belong to the game, and what is wrong with them. */
 import { buildScripts, type BuildOptions, type BuiltScripts, isScript, ScriptBuildError } from '@triangle/scripts';
 import { ShaderError, shaderToGlsl } from '@triangle/shaders';
-import { FileNames, kindOf, type Project, readFile, readProject } from 'triangle/files';
+import { FileNames, kindOf, LoadError, type Project, readFile, readProject } from 'triangle/files';
 
 /** The files of a project or of the built engine, wherever they are kept. Paths use `/`. */
 export interface FileSource {
@@ -15,6 +15,10 @@ export interface Problem {
   readonly kind: 'error' | 'warning';
   /** With the place in it, where that is known. */
   readonly message: string;
+  /** What says more about it, for tools: a `FileError`, a `LoadError` and the like. */
+  readonly error?: Error;
+  /** Where it is in a script or a shader. The line and the column start at 1. */
+  readonly place?: { readonly path: string; readonly line: number; readonly column: number };
 }
 
 /** What is never part of a game: hidden files, what tools keep beside a project, and sources of pictures. */
@@ -41,8 +45,6 @@ export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | '
   readonly needsGlsl: (project: Project) => boolean;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /** What can name other files. */
 const isText = (path: string): boolean =>
   ['scene', 'prefab', 'sheet', 'json', 'bitmapFont', 'script', 'text'].includes(kindOf(path));
@@ -50,7 +52,8 @@ const isText = (path: string): boolean =>
 export async function readGame(options: ReadOptions): Promise<GameFiles> {
   const { source, projectFile, onlyUsed } = options;
   const problems: Problem[] = [];
-  const fail = (message: string): void => void problems.push({ kind: 'error', message });
+  const fail = (error: Error, place?: Problem['place'], kind: Problem['kind'] = 'error'): void => void problems.push({ kind, message: error.message, error, ...(place && { place }) });
+  const missing = (path: string, message: string, usedIn: string): LoadError => new LoadError(path, message, { isMissing: true, usedIn: [usedIn] });
 
   const found = (await source.list()).filter((path) => !LEFT_OUT.test(path) && path !== projectFile);
   const known = new Set(found);
@@ -72,9 +75,9 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
   const names = new FileNames(found);
 
   const start = names.resolve(project.startScene);
-  if (!known.has(start)) fail(`${projectFile}: startScene is ${start}, which is not in the project`);
+  if (!known.has(start)) fail(missing(start, `${projectFile}: startScene is ${start}, which is not in the project`, `${projectFile}: startScene`));
   for (const path of Object.keys(project.audio.clips)) {
-    if (!known.has(path)) problems.push({ kind: 'warning', message: `${projectFile}: audio.clips.${path} is not in the project` });
+    if (!known.has(path)) fail(missing(path, `${projectFile}: audio.clips.${path} is not in the project`, `${projectFile}: audio.clips.${path}`), undefined, 'warning');
   }
 
   /** Reads a scene and the like as the game will do, and looks if what it uses is there. */
@@ -83,14 +86,14 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     if (!(kind === 'scene' || kind === 'prefab' || kind === 'sheet' || kind === 'json' || kind === 'bitmapFont')) return [];
     try {
       const { needs } = readFile(path, kind, (await readText(path))!);
-      return [...needs].flatMap(([name, [place = path]]) => {
+      return [...needs].flatMap(([name, places]) => {
         const used = names.resolve(name);
         if (known.has(used)) return [used];
-        fail(`${place} uses ${name}, which is not in the project`);
+        fail(new LoadError(name, `${places[0] ?? path} uses ${name}, which is not in the project`, { isMissing: true, usedIn: places }));
         return [];
       });
     } catch (error) {
-      fail(messageOf(error));
+      fail(error instanceof Error ? error : new Error(String(error)));
       return [];
     }
   };
@@ -138,19 +141,20 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
       files.set(`${path}.glsl`, new TextEncoder().encode(shaderToGlsl(new TextDecoder().decode(data))));
     } catch (error) {
       if (!(error instanceof ShaderError)) throw error;
-      fail(`${path}: ${error.message}`);
+      const { line, column } = error;
+      fail(new LoadError(path, `${path}: ${error.message}`, { cause: error }), { path, line, column });
     }
   }
 
   let built: BuiltScripts = { code: '', map: null, warnings: [], ignored: [], files: [] };
   try {
     built = await buildScripts({ ...options, scripts: [...scripts].sort(), read: readText });
-    for (const { path, line, message } of built.warnings) {
-      problems.push({ kind: 'warning', message: `${path}:${line}: ${message}` });
+    for (const { path, line, column, message } of built.warnings) {
+      problems.push({ kind: 'warning', message: `${path}:${line}: ${message}`, place: { path, line, column } });
     }
   } catch (error) {
     if (!(error instanceof ScriptBuildError)) throw error;
-    fail(error.message);
+    fail(error);
   }
   // A script that another one imports is used, whatever it is called there.
   const inScripts = new Set(built.files);

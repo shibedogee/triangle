@@ -10,7 +10,7 @@ import { Console } from '../panels/dock.tsx';
 import { hotReload } from '../play/play.ts';
 import { pathOf, walk } from '../project/nodes.ts';
 import { folderOf, nameOf } from '../project/project.ts';
-import { beforeClose, addCommands, askName, attempt, editEverywhere, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
+import { type Action, beforeClose, addCommands, askName, attempt, editEverywhere, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
@@ -175,7 +175,7 @@ const head = (): number => current?.view.state.selection.main.head ?? 0;
 
 async function goToDefinition(path: string): Promise<void> {
   const [first] = await askNow('definition', path, head());
-  if (first === undefined) return toast('info', 'There is nothing to go to');
+  if (first === undefined) return toast('info', 'There is nothing to go to', 'The cursor has to be on a name.', { label: 'Find where it is used', run: () => findUses(path) });
   batch(() => { openScript.value = first.path; wanted.value = { path: first.path, line: first.line, column: first.from - lineStart(first) + 1 }; });
 }
 /** Only the start of the file is known for places, so the column comes from the text of the line. */
@@ -192,7 +192,7 @@ async function renameSymbol(path: string): Promise<void> {
   const open = project.peek()!;
   const wordAt = ({ path: file, from, to }: Found): string => (open.text(file) ?? '').slice(from, to).replace(/^@/, '');
   const old = list[0] && wordAt(list[0]);
-  if (old === undefined || !/^[\w$]+$/.test(old)) return toast('info', 'This can’t be renamed');
+  if (old === undefined || !/^[\w$]+$/.test(old)) return toast('info', 'This can’t be renamed', 'It is a word of the language or of the engine.', { label: 'Find where it is used', run: () => findUses(path) });
   const name = await askName(`Rename ${old}`, `${list.length} places in ${new Set(list.map((each) => each.path)).size} files`, old, 'Rename', (text) => (/^[A-Za-z_$][\w$]*$/.test(text.trim()) ? null : 'This is no name for a symbol'));
   if (name === null || name === old) return;
   found.value = null;
@@ -236,12 +236,18 @@ async function fixNow(path: string, { from, to, code, fix }: Problem): Promise<v
   if (found !== undefined) editFile(path, found.edits);
 }
 
+/** The way to the first problem of a kind in the script. */
+function toProblem(path: string, isMeant: (problem: Problem) => boolean, label: string): readonly Action[] {
+  const problem = (problemsOf.peek().get(path) ?? []).find(isMeant);
+  return problem === undefined ? [] : [{ label, run: () => { current?.view.dispatch({ selection: { anchor: problem.from }, effects: EditorView.scrollIntoView(problem.from, { y: 'center' }) }); current?.view.focus(); } }];
+}
+
 async function quickFix(path: string, problem?: Problem, at?: Element): Promise<void> {
   const place = head();
   const near = problem !== undefined ? [problem] : (problemsOf.value.get(path) ?? []).filter(({ from, to, fixable }) => fixable && from <= place && to >= place);
   const fixes: Fix[] = [];
   for (const { from, to, code } of near) fixes.push(...(await askNow('fixes', path, from, to, code)));
-  if (fixes.length === 0) return toast('info', 'No quick fix for this');
+  if (fixes.length === 0) return toast('info', 'No quick fix here', undefined, ...toProblem(path, ({ fixable }) => fixable, 'Go to the next one'));
   const box = current?.view.coordsAtPos(place);
   openMenu(at ?? { x: box?.left ?? 400, y: (box?.bottom ?? 300) + 4 }, fixes.map(({ title, edits }): MenuEntry => ({ label: title, run: () => applyEdits(edits) })));
 }
@@ -251,7 +257,7 @@ async function formatNow(isSaving = false): Promise<void> {
   if (path === undefined || isTypes(path)) return;
   const edits = await askNow('format', path);
   if (edits !== null) applyEdits(edits);
-  else if (!isSaving) toast('info', 'The script can be formatted once its mistakes are fixed');
+  else if (!isSaving) toast('info', 'The script can be formatted once its mistakes are fixed', undefined, ...toProblem(path, ({ severity }) => severity === 'error', 'Go to the mistake'));
 }
 
 beforeSave.push(async () => { if (formatOnSave.peek() && current !== null && workspace.peek() === 'Script') await formatNow(true); });

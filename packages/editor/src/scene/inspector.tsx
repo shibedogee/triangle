@@ -5,21 +5,23 @@ import { crossingOf, knotOf } from 'triangle/editor';
 import { type CameraTextureDef, hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
 import { ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
-import { type EditNode, isEqual, pathOf, withKey } from '../project/nodes.ts';
+import { changeNode, childNames, type EditNode, findNode, freeName, fromDef, insertNodes, isEqual, pathOf, walk, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { active, addNode, askName, attempt, editDef, messageOf, project, scene, sceneDoc, select, selection, setKey, setPartKey, view } from '../state.ts';
+import { changeBase, type Trouble, troublesOf } from '../remedies.ts';
+import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, view } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { withDocs } from '../scripts/language.ts';
-import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, NumberField, Row, Select, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
+import { Problem, Ways } from '../ui/ways.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
-import { refit, shapesFor } from './fit.ts';
+import { refit, shapesFor, untangled } from './fit.ts';
 import { CameraTexture } from './camera-texture.tsx';
 import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
-import { bakeMeshes, newMesh, setMesh } from './mesh-tool.ts';
+import { bakeMeshes, clearanceThatFits, newMesh, setMesh } from './mesh-tool.ts';
 import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
 import { NoShade, ShadeOf } from './shadows.tsx';
 import { round, stage } from './stage.ts';
@@ -33,14 +35,29 @@ const folded = signal<ReadonlySet<string>>(new Set());
 
 export function Inspector() {
   const node = active.value;
-  const model = scene.value;
-  if (node === null) return <>{<div class="head"><span class="grow">Inspector</span></div>}{model === null ? null : <SceneSettings />}</>;
+  return node === null ? <Nothing model={scene.value !== null} /> : <Everything node={node} />;
+}
+
+const Nothing = ({ model }: { model: boolean }) => <><div class="head"><span class="grow">Inspector</span></div>{model && <SceneSettings />}</>;
+
+function Everything({ node }: { node: EditNode }) {
   const { id, def } = node;
   const count = selection.value.length;
   const inherited = inheritedDef(node);
   const whole = { ...inherited, ...def };
   const element = isUiType(whole.type) ? whole.type : null;
   const names = partsOf(whole);
+  const { value: wanted } = revealed;
+  useEffect(() => {
+    if (wanted?.id !== id) return;
+    revealed.value = null;
+    const section = element !== null && wanted.part in ELEMENTS[element].fields.reduce((all, { key }) => ({ ...all, [key]: true }), {}) ? 'element' : wanted.part === 'script' || (names as readonly string[]).includes(wanted.part) ? wanted.part : null;
+    if (section === null) return;
+    if (folded.peek().has(section)) folded.value = new Set([...folded.peek()].filter((each) => each !== section));
+    requestAnimationFrame(() => showBriefly(document.querySelector(`.section[data-section="${section}"]`)));
+  }, [wanted, id]);
+  /** Those that no section shows. */
+  const others = [...(stage.drawn.value >= 0 ? (stage.view.value?.problems.get(id)?.keys() ?? []) : [])].filter((part) => part !== 'script' && !(names as readonly string[]).includes(part) && !(element !== null && ELEMENTS[element].fields.some(({ key }) => key === part)));
   return (
     <>
       <div class="head"><span class="grow">Inspector</span><span>{count > 1 ? `${count} nodes, showing the last` : typeOf(def).label}</span></div>
@@ -50,6 +67,7 @@ export function Inspector() {
           <Row label="Prefab"><FileField label="Prefab" kinds={['prefab']} value={def.prefab} onChange={(path) => { if (path !== undefined) setKey(id, 'prefab', path); }} />
             <Button small flat title="Make it an ordinary node" onClick={() => unpack(node)}>Unpack</Button></Row>
         )}
+        {others.map((part) => <Told key={part} {...troubleOf(id, part)!} />)}
         {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
         {element === null && <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />}
         {element === null && <Holder node={node} />}
@@ -112,7 +130,7 @@ function Values({ id, own = {}, inherited = {} }: { id: string; own: OwnValues |
             {typeof value === 'number' ? <NumberField label={name} value={value} onChange={(next, dragging) => set(next ?? 0, dragging ? `properties.${name}` : null)} />
               : typeof value === 'boolean' ? <Check value={value} onChange={set}>{value ? 'Yes' : 'No'}</Check>
                 : typeof value === 'string' ? <TextField label={name} value={value} onChange={set} {...(value.includes('\n') && { lines: 3 })} />
-                  : <TextField label={name} mono value={JSON.stringify(value)} onChange={(text) => void attempt(`Change ${name}`, () => set(JSON.parse(text)))} />}
+                  : <TextField label={name} mono value={JSON.stringify(value)} onChange={(text) => void attempt(`This is no value that ${name} can have`, () => set(JSON.parse(text)), { label: 'Keep it as a text', run: () => set(text) })} />}
             {isOwn && <Button small flat icon="close" title={name in inherited ? `Go back to the prefab’s ${name}` : `Take ${name} out`} onClick={() => set(undefined)} />}
           </Row>
         );
@@ -205,18 +223,27 @@ function Turn({ node: { id, def }, inherited, hasBody }: { node: Pick<EditNode, 
 
 // Parts
 
-export function Section({ name, title, icon, children, onMenu, problem }: { name: string; title: string; icon?: IconName; children?: preact.ComponentChildren; onMenu?: (button: Element) => void; problem?: string | undefined }) {
+export function Section({ name, title, icon, children, onMenu, problem }: { name: string; title: string; icon?: IconName; children?: preact.ComponentChildren; onMenu?: (button: Element) => void; problem?: Trouble | undefined }) {
   const isFolded = folded.value.has(name);
   return (
     <>
-      <div class="section">
+      <div class="section" data-section={name}>
         <button type="button" class="caret" aria-expanded={!isFolded} aria-label={title} onClick={() => { const next = new Set(folded.value); if (!next.delete(name)) next.add(name); folded.value = next; }}><Icon name={isFolded ? 'fold' : 'unfold'} /></button>
         {icon && <Icon name={icon} />}<span class="grow">{title}</span>
         {onMenu && <Button small flat icon="more" title={`More about ${title}`} onClick={(event) => onMenu(event.currentTarget)} />}
       </div>
-      {!isFolded && <>{problem !== undefined && <div class="note bad">{problem}</div>}{children}</>}
+      {!isFolded && <>{problem !== undefined && <Told {...problem} />}{children}</>}
     </>
   );
+}
+
+/** What is wrong with something of the selected node. */
+const Told = (problem: Trouble) => <div class="note bad"><Problem {...problem} here={active.value?.def.name ?? ''} /></div>;
+
+/** What the engine says about one setting or component of a node. */
+function troubleOf(id: string, part: string): Trouble | undefined {
+  const error = stage.view.value?.problems.get(id)?.get(part);
+  return error && { message: error.message, error, about: { node: { file: scenePath.value!, id, part } } };
 }
 
 let copied: { readonly name: PartName; readonly value: unknown } | null = null;
@@ -229,7 +256,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
   const from = (inherited[name] ?? {}) as Readonly<Record<string, unknown>>;
   const whole = { ...from, ...own };
   const sheet = name === 'animator' ? ((whole.source as string | undefined) ?? def.sprite?.texture ?? inherited.sprite?.texture) : name === 'camera' ? undefined : (whole.texture as string | undefined);
-  const problem = stage.view.value?.problems.get(id)?.get(name);
+  const problem = troubleOf(id, name);
   const set = (key: string, value: unknown, drag: string | null): void => {
     // What a mesh is made from and the mesh change together.
     if (name === 'navmesh') setMesh(id, `Change ${key}`, (mesh) => withKey(mesh, key as keyof typeof mesh, value as undefined), drag);
@@ -253,7 +280,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       {name === 'tilemap' && <MapTools node={node} />}
       {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}
       {name === 'navmesh' && <MeshTools node={node} />}
-      {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
+      {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <NoPath id={id} />}
       {name === 'timeline' && <TimelineTools id={id} timeline={whole as NonNullable<NodeDef['timeline']>} isOwn={def.timeline !== undefined} prefab={def.prefab} />}
       {name === 'light' && whole.shadows === true && <NoShade id={id} />}
       {name === 'occluder' && <ShadeOf id={id} />}
@@ -268,8 +295,7 @@ function ElementPart({ node, type, inherited }: { node: EditNode; type: UiType; 
   const { label, icon, fields } = ELEMENTS[type];
   const whole = { ...inherited, ...def } as Readonly<Record<string, unknown>>;
   const [own, from] = [def, inherited] as unknown as readonly Readonly<Record<string, unknown>>[];
-  const found = stage.view.value?.problems.get(id);
-  const problem = fields.map(({ key }) => found?.get(key)).find((each) => each !== undefined);
+  const problem = fields.map(({ key }) => troubleOf(id, key)).find((each) => each !== undefined);
   /** What another kind has no use for goes. */
   const become = (next: UiType): void => editDef(id, `Make it a ${ELEMENTS[next].label}`, (each) => {
     const kept = UI_SETTINGS.filter((key) => !hasSetting(next, key)).reduce((all, key) => withKey(all, key, undefined), each);
@@ -332,7 +358,7 @@ export function Shapes({ node: { id, def }, body }: { node: EditNode; body: NonN
           {def.body !== undefined && SHAPE_FIELDS[shape.kind]!.map((field) => (
             <FieldRow key={field.key} field={field} value={(shape as unknown as Record<string, unknown>)[field.key]} onChange={(value, key) => editShape(id, index, (each) => withKey(each, field.key, value), key && `shape.${key}`)} />
           ))}
-          {shape.kind === 'polygon' && crossingOf(shape.points) !== null && <div class="note">Its line crosses itself. The game can’t use it like this.</div>}
+          {shape.kind === 'polygon' && crossingOf(shape.points) !== null && <div class="note">Its line crosses itself. The game can’t use it like this. <a onClick={() => editShape(id, index, (each) => (each.kind === 'polygon' ? { ...each, points: untangled(each.points) } : each))}>Untangle it</a></div>}
           {isLine && <div class="row mut">Double-click on its line for a new corner, or on a corner to take it out.</div>}
         </>
       )}
@@ -363,18 +389,36 @@ function PathTools({ id, path }: { id: string; path: NonNullable<NodeDef['path']
   );
 }
 
+function NoPath({ id }: { id: string }) {
+  const paths = [...walk(scene.value!.nodes)].map(({ node }) => node).filter((node) => node.def.path !== undefined || inheritedDef(node).path !== undefined);
+  const follow = ({ def }: EditNode): void => setPartKey(id, 'follower', 'path', def.name);
+  const [first] = paths;
+  return (
+    <div class="note">It has no path yet.{' '}
+      {first === undefined ? <a onClick={() => editNodes('Add a path', (nodes) => { const path = fromDef({ name: freeName('Path', childNames(nodes, null)), path: PARTS.path.create() as NonNullable<NodeDef['path']>, position: findNode(nodes, id)!.def.position ?? [0, 0] }); return changeNode(insertNodes(nodes, scene.peek()!.kind === 'prefab' ? nodes[0]!.id : null, Infinity, [path]), id, (each) => ({ ...each, def: { ...each.def, follower: { ...each.def.follower, path: path.def.name } } })); })}>Add one</a>
+        : paths.length === 1 ? <a onClick={() => follow(first)}>Follow {first.def.name}</a>
+          : <a onClick={() => pick('Path to follow', paths.map((each) => ({ label: each.def.name, about: pathOf(scene.peek()!.nodes, each.id), icon: typeOf(each.def).icon, run: () => follow(each) })))}>Choose one</a>}
+    </div>
+  );
+}
+
 function MeshTools({ node }: { node: EditNode }) {
   const { navmesh, prefab } = node.def;
   if (navmesh === undefined) return <div class="note">It is made in the prefab. <a onClick={() => openFile(prefab!)}>Open it</a></div>;
   const count = navmesh.baked?.polygons.length;
   const isStale = stage.view.value?.isMeshStale(node.id) ?? false;
   const bake = (): void => void bakeMeshes([node]);
+  const makeRoom = (): void => {
+    const clearance = clearanceThatFits(node.id, navmesh);
+    if (clearance !== null) return setMesh(node.id, 'Change clearance', (mesh) => ({ ...mesh, clearance }));
+    toast('info', 'Walls fill all of the area', 'No clearance helps there.', { label: 'Take all that the camera shows', run: () => setMesh(node.id, 'Change area', (mesh) => ({ ...mesh, area: newMesh(node.id).area })) });
+  };
   return (
     <>
       <Row label="Mesh"><span class="mono">{count === undefined ? 'not baked' : count === 1 ? '1 polygon' : `${count} polygons`}</span><span class="grow" /><Button small icon="navmesh" on={isStale} title="Makes the mesh again from the walls that are there now" onClick={bake}>Bake</Button></Row>
       {isStale && <div class="note">Walls have changed since it was baked. <a onClick={bake}>Bake it again</a></div>}
       {count === undefined && <div class="note">The game makes it when it is first needed. Baked here, it is there from the start.</div>}
-      {count === 0 && <div class="note">There is no room to walk. Take a smaller clearance or a larger area.</div>}
+      {count === 0 && <div class="note">There is no room to walk. <a onClick={makeRoom}>Take a clearance that fits</a></div>}
       <div class="row mut">Drag the corners and sides of its area in the scene. Double-click on the line for a new corner, or on a corner to take it out.</div>
     </>
   );
@@ -428,10 +472,18 @@ export function pickPart(node: EditNode): void {
 
 // The script and what it exposes
 
+function OtherBase({ file, base, type }: { file: string; base: string; type: string }) {
+  const change = changeBase(project.value!, file, base, type);
+  return (
+    <div class="note bad">This node is a {type}, and the script is for a {base}. Its class has to say “extends {type}”.
+      <Ways ways={[change ?? { label: `Open ${nameOf(file)}`, run: () => openFile(file) }]} /></div>
+  );
+}
+
 function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; script: NodeDef['script']; element: UiType | null }) {
   const [fields, setFields] = useState<readonly ExposedField[] | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const file = script?.file;
   const builds = buildCount.value;
   useEffect(() => {
@@ -442,7 +494,7 @@ function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; sc
       setFields(list);
       setError(null);
       withDocs(file, list).then((next) => { if (!isOver) setFields(next); }).catch(console.warn);
-    }, (reason: unknown) => { if (!isOver) setError(messageOf(reason)); });
+    }, (reason: unknown) => { if (!isOver) setError(reason); });
     baseOf(file).then((name) => { if (!isOver) setBase(name); }, () => { if (!isOver) setBase(null); });
     return () => { isOver = true; };
   }, [file, builds, problems.value]);
@@ -456,14 +508,14 @@ function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; sc
   const unknown = fields === null ? [] : Object.keys(props).filter((name) => !fields.some((field) => field.name === name));
   const groups = [...new Set((fields ?? []).map(({ options }) => options.group))];
   return (
-    <Section name="script" title="Script" icon="node-script" problem={error ?? undefined} onMenu={(button) => openMenu(button, [
+    <Section name="script" title="Script" icon="node-script" problem={error === null ? undefined : troublesOf(error)[0]} onMenu={(button) => openMenu(button, [
       { label: 'Edit', icon: 'pen', run: () => openFile(file) },
       { label: 'Choose another…', icon: 'search', run: () => chooseFile('Script', ['script'], (path) => editDef(id, 'Change script', (each) => ({ ...each, script: { ...each.script, file: path } }))) },
       { label: 'Go back to the first values', icon: 'reset', disabled: Object.keys(props).length === 0, run: () => editDef(id, 'Reset script', (each) => ({ ...each, script: { file } })) },
       null, { label: 'Remove', icon: 'delete', danger: true, disabled: def.script === undefined, run: () => editDef(id, 'Remove script', (each) => withKey(each, 'script', undefined)) },
     ])}>
       <Row label="File"><FileField label="Script" kinds={['script']} value={file} onChange={(path) => editDef(id, 'Change script', (each) => withKey(each, 'script', path === undefined ? undefined : { file: path }))} /></Row>
-      {base !== null && base !== type && <div class="note bad">This node is a {type}, and the script is for a {base}. Its class has to say “extends {type}”.</div>}
+      {base !== null && base !== type && <OtherBase file={file} base={base} type={type} />}
       {groups.map((group) => (
         <div key={group ?? ''}>
           {group !== undefined && <div class="row mut" style="font-weight: 600">{group}</div>}

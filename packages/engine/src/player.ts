@@ -10,6 +10,7 @@ export type { AudioPlayer, Bus } from './audio/types.ts';
 export type { PhysicsStats } from './physics/types.ts';
 export { RendererUnavailableError } from './render/types.ts';
 export type { RendererBackend, RendererPreference } from './render/types.ts';
+export { LoadError, NameError } from './errors.ts';
 export { FileError } from './runtime/files/check.ts';
 export type * from './runtime/files/project-file.ts';
 export type * from './runtime/files/scene-file.ts';

@@ -13,7 +13,7 @@ import { Button, Check, ColorField, Empty, NumberField, Row, Select, show, Split
 import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
-import { wanted } from '../scripts/goto.ts';
+import { goTo, wanted } from '../scripts/goto.ts';
 import { add, arrange, change, codeOf, connect, disconnect, type Graph, type GraphNode, hasPicture, HEAD_HEIGHT, heightOf, isProperty, type Kind, kindOf, labelOf, nodeOf, readGraph, refuse, refuseName, remove, rename, ROW_HEIGHT, SAMPLES, SHOWN, TYPES, typeOf, warningsOf, widthOf, wireInto, writeCode, writeGraph } from './graph.ts';
 import { createGlPreview, createGpuPreview, type Preview, samplePicture, type Source, type Values } from './preview.ts';
 
@@ -395,6 +395,11 @@ function Code({ graph, built }: { graph: Graph | null; built: Built }) {
     const ids = new Set(graph?.nodes.map(({ id }) => id));
     return built.glsl.trimEnd().split('\n').map((text) => { const name = /^\s+\w+ (\w+?)_? = /.exec(text)?.[1]; return { text, id: name !== undefined && ids.has(name) ? name : null }; });
   }, [built.glsl, graph]);
+  /** The line itself, or the node that it was written from. */
+  const showMistake = (line: number): void => {
+    if (graph === null) goTo({ path: openShader.peek()!, line, column: 1 });
+    else chosen.value = writeCode(graph)[line - 1]?.id ?? chosen.peek();
+  };
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" style="gap: 4px; padding: 0 8px">
@@ -403,14 +408,14 @@ function Code({ graph, built }: { graph: Graph | null; built: Built }) {
       </div>
       {tab === 'problems' ? (
         <div class="scroll console">
-          {built.error !== null && <div class="line error"><span>error</span><span class="grow">{built.error.message}</span></div>}
+          {built.error !== null && <div class="line error"><span>error</span><span class="grow">{built.error.message}</span>{built.error.line !== null && <a onClick={() => showMistake(built.error!.line!)}>Show</a>}</div>}
           {warnings.map(({ id, message }) => <div key={id} class="line warn"><span>warning</span><span class="grow">{message}</span><a onClick={() => { chosen.value = id; }}>Show</a></div>)}
           {count === 0 && <div class="line mut">No problems. The shader builds for WebGPU and WebGL2.</div>}
         </div>
       ) : (
         <div style="flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line)">
           {graph !== null && tab !== 'glsl' && <Lines lines={writeCode(graph)} about="WGSL · written from the graph · runs on WebGPU" />}
-          {tab !== 'wgsl' && (built.error === null ? <Lines lines={glsl} about="GLSL · generated from the WGSL, read only · runs on WebGL2" /> : <div class="note bad" style="margin: 10px; flex: 1; align-self: start; white-space: pre-wrap">{built.error.message}</div>)}
+          {tab !== 'wgsl' && (built.error === null ? <Lines lines={glsl} about="GLSL · generated from the WGSL, read only · runs on WebGL2" /> : <div class="note bad" style="margin: 10px; flex: 1; align-self: start; white-space: pre-wrap">{built.error.message}{built.error.line !== null && <> <a onClick={() => showMistake(built.error!.line!)}>Go to it</a></>}</div>)}
         </div>
       )}
     </div>
@@ -447,6 +452,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
   const isSmooth = settings.rendering?.textureFilter === 'linear';
   const [previews, setPreviews] = useState<{ readonly gl: Preview | null; readonly gpu: Preview | null; readonly nodes: Preview | null } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState(0);
   const [targets] = useState(() => new Map<'webgl2' | 'webgpu', HTMLCanvasElement>());
   useEffect(() => {
     let made: { gl: Preview | null; gpu: Preview | null; nodes: Preview | null } | null = null;
@@ -474,7 +480,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
       setReady((count) => count + 1);
     });
     return () => { isOver = true; };
-  }, [previews, built.source]);
+  }, [previews, built.source, attempts]);
   const [probed, setProbed] = useState(0);
   useEffect(() => {
     if (previews?.nodes == null || probe === null || !thumbs.value) return;
@@ -522,6 +528,7 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
   const shownLooks = look.value === 'both' ? (['webgpu', 'webgl2'] as const) : [look.value];
   const node = graph?.nodes.find(({ id }) => id === chosen.value);
   const usual = built.source?.settings.find(({ name }) => name !== 'time');
+  const usage = useRef<HTMLDivElement>(null);
   const wide = picture === null ? 1 : picture.width / picture.height;
   return (
     <div class="scroll">
@@ -531,15 +538,15 @@ function About({ path, doc, graph, built }: { path: string; doc: Doc<string>; gr
           <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{each === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>{isMissing ? <span class="mut" style={`width: ${side}px; text-align: center`}>not in this browser</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${each === 'webgpu' ? 'WebGPU' : 'WebGL2'}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
         ); })}
       </div>
-      {failed !== null && <div class="note bad">{failed}</div>}
+      {failed !== null && <div class="note bad">{failed} <a onClick={() => setAttempts((count) => count + 1)}>Try again</a></div>}
       <div class="row" style="padding-top: 8px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} small on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
       <Row label="Show on"><Select label="Picture" value={picturePath} options={[{ value: '', label: 'Sample' }, ...pictures.map((each) => ({ value: each, label: nameOf(each) }))]} onChange={(value) => { pictureOf.value = value; }} /></Row>
       <Row label="Behind it"><Check value={isChecked.value} onChange={(value) => { isChecked.value = value; }}>Checker</Check></Row>
       <div class="section"><span class="grow">Properties</span><span class="mut" style="font-weight: 400">set from scripts</span></div>
       {graph !== null ? <GraphProperties doc={doc} graph={graph} /> : <TextProperties source={built.source} />}
       {node !== undefined && graph !== null && <NodeFields key={node.id} doc={doc} graph={graph} node={node} />}
-      <div class="section"><span class="grow">Use it from a script</span><Button small flat icon="copy" onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(`const effect = this.effects.add(new ShaderEffect('${path}'));`); toast('good', 'Copied'); })}>Copy</Button></div>
-      <div class="mono" style="margin: 6px 12px; padding: 8px; background: var(--well); border: 1px solid var(--border); border-radius: 4px; font-size: 10.5px; line-height: 1.6; overflow-wrap: anywhere; user-select: text">const effect = this.effects.add(<br />&nbsp; new ShaderEffect('{path}'));{usual && <><br />effect.set('{usual.name}', {usual.count === 1 ? show(usual.range?.[1] ?? 1) : usual.count === 3 ? `0x${hexOf(Array.isArray(usual.first) ? usual.first : [1, 1, 1]).slice(1)}` : `[${Array.from({ length: usual.count }, () => 1).join(', ')}]`});</>}</div>
+      <div class="section"><span class="grow">Use it from a script</span><Button small flat icon="copy" onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(`const effect = this.effects.add(new ShaderEffect('${path}'));`); toast('good', 'Copied'); }, { label: 'Select it', run: () => { getSelection()?.selectAllChildren(usage.current!); } })}>Copy</Button></div>
+      <div ref={usage} class="mono" style="margin: 6px 12px; padding: 8px; background: var(--well); border: 1px solid var(--border); border-radius: 4px; font-size: 10.5px; line-height: 1.6; overflow-wrap: anywhere; user-select: text">const effect = this.effects.add(<br />&nbsp; new ShaderEffect('{path}'));{usual && <><br />effect.set('{usual.name}', {usual.count === 1 ? show(usual.range?.[1] ?? 1) : usual.count === 3 ? `0x${hexOf(Array.isArray(usual.first) ? usual.first : [1, 1, 1]).slice(1)}` : `[${Array.from({ length: usual.count }, () => 1).join(', ')}]`});</>}</div>
       <div class="row" style="padding-bottom: 14px; align-items: baseline"><span class="label">Used by</span><span class="grow">{open.usersOf(path).map((each) => <a key={each} style="display: block" onClick={() => openFile(each)}>{nameOf(each)}</a>)}{open.usersOf(path).length === 0 && <span class="mut">nothing yet</span>}</span></div>
     </div>
   );

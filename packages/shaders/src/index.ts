@@ -4,6 +4,15 @@ import { effectModule, FRAGMENT_ENTRY, VERTEX_ENTRY } from '../../engine/src/ren
 /** Thrown when a shader has a mistake in it. The message says where. */
 export class ShaderError extends Error {
   override readonly name = 'ShaderError';
+  /** From 1, in the author's part of the shader. 0 if it isn't known. */
+  readonly line: number;
+  readonly column: number;
+
+  constructor(message: string, line = 0, column = 0, options?: ErrorOptions) {
+    super(line === 0 ? message : `${message} (line ${line}, column ${column})`, options);
+    this.line = line;
+    this.column = column;
+  }
 }
 
 /**
@@ -36,7 +45,6 @@ export function toGlsl(module: string, own = module, stage: 'fragment' | 'vertex
     // naga counts lines in the whole module.
     const linesBefore = module.slice(0, Math.max(module.indexOf(own), 0)).split('\n').length - 1;
     const [, line, column] = /wgsl:(\d+):(\d+)/.exec(formatted) ?? [];
-    const place = line === undefined ? '' : ` (line ${Number(line) - linesBefore}, column ${column})`;
-    throw new ShaderError(message + place, { cause });
+    throw line === undefined ? new ShaderError(message, 0, 0, { cause }) : new ShaderError(message, Number(line) - linesBefore, Number(column), { cause });
   }
 }

@@ -287,7 +287,7 @@ export function SlicePanel({ tools, onDone }: { tools: OpenSheet; onDone: () => 
     <div class="slice-side">
       <div class="scroll">
         <div class="row" style="padding-top: 8px"><Button small on={tool === 'even'} title="All frames have the same size" onClick={() => choose('even')}>Same size</Button><Button small on={tool === 'uneven'} title="Each frame has cuts of its own" onClick={() => choose('uneven')}>Different sizes</Button></div>
-        {tool === 'even' ? <EvenSettings tools={tools} onSplit={() => choose('uneven')} /> : <UnevenSettings tools={tools} />}
+        {tool === 'even' ? <EvenSettings tools={tools} onSplit={() => choose('uneven')} /> : <UnevenSettings tools={tools} onEven={() => choose('even')} />}
       </div>
       {has && <div class="row done"><Button kind="primary" style="flex: 1" onClick={onDone}>Go on to animations</Button></div>}
     </div>
@@ -344,7 +344,7 @@ function EvenSettings({ tools, onSplit }: { tools: OpenSheet; onSplit: () => voi
   );
 }
 
-function UnevenSettings({ tools }: { tools: OpenSheet }) {
+function UnevenSettings({ tools, onEven }: { tools: OpenSheet; onEven: () => void }) {
   const { sheet, picture, pixels, change } = tools;
   const { slices = {} } = sheet;
   const names = Object.keys(slices);
@@ -352,7 +352,7 @@ function UnevenSettings({ tools }: { tools: OpenSheet }) {
   const [one] = chosen;
   const find = async (): Promise<void> => {
     const found = findParts(pixels);
-    if (found.length === 0) return toast('info', 'No frames found', 'There is no empty space between them. Drag over the image for each one, or start from cuts of the same size.');
+    if (found.length === 0) return toast('info', 'No frames found', 'There is no empty space between them. Drag over the image for each one, or start from cuts of the same size.', { label: 'Cut into the same size', run: onEven });
     if (names.length > 0 && !(await confirm('Find frames again?', `The ${names.length} parts that are there make place for ${found.length} new ones.`, 'Find them'))) return;
     const added = partNames(found.length, []);
     batch(() => { change('Find frames', withSlices(sheet, Object.fromEntries(found.map((rect, index) => [added[index]!, rect])))); chosenParts.value = []; });

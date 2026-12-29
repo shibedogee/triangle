@@ -84,6 +84,14 @@ export async function runPage({ project, files, ...options }: PageOptions): Prom
     console.error(error);
     session?.fail(error);
     show(explain(error));
+    // Most often a file didn't arrive. A program that runs the page decides this by itself.
+    if (session === null) {
+      const again = document.createElement('button');
+      again.textContent = 'Try again';
+      again.onclick = () => location.reload();
+      message.append(again);
+      again.focus();
+    }
   }
   progress?.remove();
 }

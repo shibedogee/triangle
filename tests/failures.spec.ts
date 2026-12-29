@@ -1,0 +1,281 @@
+/** Each failure has a way out: something that solves it with one click, or else goes to where it is. */
+import { expect, test, type Page } from '@playwright/test';
+import { zip } from '../packages/export/src/zip.ts';
+import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { image } from './scene/scene.ts';
+
+let editor: BuiltEditor;
+test.beforeAll(async () => { editor = await serveEditor(); });
+test.afterAll(() => editor.close());
+
+// The errors that the tests provoke are in the browser's console too. Nothing else may be.
+let problems: string[] = [];
+test.beforeEach(async ({ page }) => { problems = await problemsOf(page); });
+const onlyAbout = (...words: readonly RegExp[]): void => {
+  expect(problems.filter((each) => !words.some((word) => word.test(each)))).toEqual([]);
+};
+
+const bytes = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
+const HERO = Uint8Array.from(image(`${'a'.repeat(16)}\n`.repeat(8) + `${'b'.repeat(16)}\n`.repeat(8), { a: [90, 200, 255, 255], b: [60, 120, 220, 255] }));
+const PROJECT = { format: 1, name: 'Mistakes', startScene: 'scenes/main.scene', rendering: { renderer: 'webgl2' }, layers: [{ name: 'Front', z: 10 }], input: { actions: { jump: { kind: 'button', bindings: [{ key: 'Space' }] } } } };
+const scene = (...nodes: readonly object[]): string => JSON.stringify({ format: 1, name: 'Main', nodes }, null, 2);
+
+async function packed(files: Readonly<Record<string, string | Uint8Array<ArrayBuffer>>>): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+  const all = { 'project.triangle': JSON.stringify(PROJECT), 'scenes/main.scene': scene(), ...files };
+  return { name: 'mistakes.zip', mimeType: 'application/zip', buffer: Buffer.from(await zip(new Map(Object.entries(all).map(([path, data]) => [path, typeof data === 'string' ? bytes(data) : data])))) };
+}
+
+async function open(page: Page, files: Parameters<typeof packed>[0]): Promise<void> {
+  await page.goto(editor.address);
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open zip…' }).click();
+  await (await chooser).setFiles(await packed(files));
+}
+const way = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
+const shot = (page: Page, name: string): Promise<unknown> | undefined => (process.env.SHOTS === undefined ? undefined : page.screenshot({ path: `${process.env.SHOTS}/${name}.png` }));
+
+test('a game that doesn’t start says what helps, and starts once it is solved', async ({ page }) => {
+  await open(page, { 'art/hero.png': HERO, 'scenes/main.scene': scene({ name: 'Hero', sprite: { texture: 'art/heroo.png' } }) });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('The game didn’t start')).toBeVisible();
+  await shot(page, 'play');
+  await page.locator('.main').getByRole('button', { name: 'Use hero.png' }).first().click();
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('hero.png is used for heroo.png now');
+  onlyAbout(/heroo\.png/);
+});
+
+test('several reasons why a game doesn’t start are each solved or shown', async ({ page }) => {
+  await open(page, { 'scenes/main.scene': scene({ name: 'Hero', sprite: { texture: 'art/lion.png' } }, { name: 'Bird', sprite: { texture: 'art/parrot.png' } }) });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.locator('.trouble')).toHaveCount(2);
+  await shot(page, 'play-several');
+  await page.locator('.trouble', { hasText: 'parrot.png' }).getByRole('button', { name: 'Take “Sprite” out' }).click();
+  await expect(page.locator('.trouble')).toHaveCount(0);
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('.main').getByRole('button', { name: 'Choose a file for lion.png…' }).click();
+  await (await chooser).setFiles({ name: 'anything.png', mimeType: 'image/png', buffer: Buffer.from(HERO) });
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  onlyAbout(/lion\.png|parrot\.png/);
+});
+
+test('an error of a script is changed from the console', async ({ page }) => {
+  await open(page, { 'hero.ts': "export default class Hero extends Node2D {\n  override onUpdate(): void {\n    if (Input.pressed('jmp')) this.position.y -= 1;\n  }\n}\n", 'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.ts' } }) });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  const line = page.locator('.console .line.error').first();
+  await expect(line).toContainText('jmp');
+  await shot(page, 'console');
+  await line.getByRole('button', { name: 'Change it to “jump”' }).click();
+  // The running game goes on with it.
+  await expect(page.locator('.console')).toContainText('Reloaded the scripts');
+  await page.locator('.tabs').getByText('Script', { exact: true }).click();
+  await expect(page.locator('.cm-content')).toContainText("Input.pressed('jump')");
+  onlyAbout(/jmp/);
+});
+
+test('a scene that can’t be read is repaired, and its mistakes are solved in it', async ({ page }) => {
+  await open(page, { 'art/hero.png': HERO, 'scenes/main.scene': '{ "format": 1, "name": "Main", // mine\n  "nodes": [{ "name": "Hero", "layer": "Frnt", "sprite": { "texture": "art/hero.png" } }], }' });
+  await expect(page.getByText('This scene can’t be read')).toBeVisible();
+  await shot(page, 'unreadable');
+  await way(page, 'Repair it').click();
+  await expect(page.locator('.tree')).toContainText('Hero');
+  const badge = page.locator('.problems');
+  await expect(badge).toContainText('Frnt');
+  await badge.getByRole('button').first().click();
+  await expect(page.locator('.note.bad')).toContainText('Frnt');
+  await page.waitForTimeout(300);
+  await shot(page, 'scene');
+  await badge.getByRole('button', { name: 'Change it to “Front”' }).click();
+  await expect(badge).toBeHidden();
+  await expect(page.locator('.note.bad')).toBeHidden();
+  onlyAbout(/JSON|Frnt/);
+});
+
+test('a text with a mistake is shown at its line, and saved once it is solved', async ({ page }) => {
+  await open(page, { 'scenes/main.scene': '{ "format": 1,\n  "name": "Main"\n  "nodes": [] }' });
+  await way(page, /^Open main\.scene:\d$/).click();
+  const text = page.getByLabel('scenes/main.scene');
+  await expect(text).toBeFocused();
+  await way(page, 'Save text').click();
+  await shot(page, 'text');
+  await way(page, 'Go to the mistake').click();
+  await text.fill(scene({ name: 'Hero' }));
+  await way(page, 'Save text').click();
+  await way(page, 'Open it').click();
+  await expect(page.locator('.tree')).toContainText('Hero');
+  onlyAbout(/JSON/);
+});
+
+test('a project with a broken project file is repaired and opened', async ({ page }) => {
+  await open(page, { 'project.triangle': JSON.stringify({ ...PROJECT, wings: 2, display: { width: 'wide' } }) });
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Could not open the file');
+  await expect(toast.getByRole('button', { name: 'Download project.triangle' })).toBeVisible();
+  await shot(page, 'project');
+  await toast.getByRole('button', { name: 'Repair it and open' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await expect(page.locator('.toast')).toContainText('project.triangle.old');
+  onlyAbout(/project\.triangle/);
+});
+
+test('a zip without a project asks for another one', async ({ page }) => {
+  await page.goto(editor.address);
+  const chooser = page.waitForEvent('filechooser');
+  await way(page, 'Open zip…').click();
+  await (await chooser).setFiles({ name: 'other.zip', mimeType: 'application/zip', buffer: Buffer.from(await zip(new Map([['a.txt', bytes('a')]]))) });
+  const again = page.waitForEvent('filechooser');
+  await way(page, 'Choose another zip…').click();
+  await (await again).setFiles(await packed({}));
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  onlyAbout(/no Triangle project/);
+});
+
+test('an export that fails says what helps, and tries again', async ({ page }) => {
+  await open(page, { 'art/hero.png': HERO, 'scenes/main.scene': scene({ name: 'Hero', wings: 2, sprite: { texture: 'art/heroo.png' } }) });
+  await expect(page.getByText('Mistakes', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await way(page, 'Only check').click();
+  const note = page.locator('.page .note.bad');
+  await expect(note).toBeVisible();
+  await shot(page, 'export');
+  await note.getByRole('button', { name: 'Take “wings” out' }).click();
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(note).toContainText('heroo.png');
+  await note.getByRole('button', { name: 'Use hero.png' }).click();
+  await note.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('Packing', { exact: true })).toBeVisible({ timeout: 20_000 });
+  onlyAbout(/wings|heroo\.png/);
+});
+
+test('a project goes over to the window that one works in', async ({ page, context }) => {
+  await open(page, { 'scenes/main.scene': scene({ name: 'Hero' }) });
+  await expect(page.locator('.tree')).toContainText('Hero');
+  const other = await context.newPage();
+  await other.goto(editor.address);
+  await other.getByRole('button', { name: /^Mistakes In this browser/ }).click();
+  await expect(other.locator('.toast')).toContainText('open in another window');
+  await way(other, 'Work here instead').click();
+  await expect(page.locator('.toast')).toContainText('saved from another window now');
+  await other.locator('.tree .item', { hasText: 'Hero' }).click();
+  await other.getByLabel('Scene view').focus();
+  await other.keyboard.press('Shift+ArrowRight');
+  await expect(other.getByText('saved', { exact: true })).toBeVisible();
+  await expect(other.getByLabel('Position X').first()).toHaveValue('1 m');
+  onlyAbout();
+});
+
+const choose = (page: Page, name: string): Promise<void> => page.locator('.tree .item', { hasText: name }).first().click();
+const sheet = (page: Page, name: string): Promise<void> => page.locator('.tabs').getByText(name, { exact: true }).click();
+const link = (page: Page, text: string | RegExp) => page.locator('.note').getByText(text, { exact: true });
+
+test('the notes of the inspector solve what they tell', async ({ page }) => {
+  await open(page, {
+    'button.js': 'export default class Go extends Node2D {}',
+    'scenes/main.scene': scene(
+      { name: 'Guard', follower: { loop: 'pingPong' } },
+      { name: 'Bow', body: { type: 'static', shapes: [{ kind: 'polygon', points: [[0, 0], [2, 2], [2, 0], [0, 2]] }] } },
+      { name: 'Ways', navmesh: { area: [[-1, -1], [1, -1], [1, 1], [-1, 1]], clearance: 1.5 } },
+      { name: 'Go', type: 'Button', script: { file: 'button.js' } },
+    ),
+  });
+  await choose(page, 'Guard');
+  await link(page, 'Add one').click();
+  await expect(page.locator('.tree')).toContainText('Path');
+  await expect(link(page, 'Add one')).toBeHidden();
+  await choose(page, 'Bow');
+  await link(page, 'Untangle it').click();
+  await expect(link(page, 'Untangle it')).toBeHidden();
+  await choose(page, 'Ways');
+  await page.getByRole('button', { name: 'Bake', exact: true }).click();
+  await link(page, 'Take a clearance that fits').click();
+  await expect(link(page, 'Take a clearance that fits')).toBeHidden();
+  await choose(page, 'Go');
+  await way(page, 'Change the script to “extends Button”').click();
+  await expect(page.locator('.note.bad')).toBeHidden();
+  onlyAbout(/button\.js|extends/);
+});
+
+test('a timeline that moves a node that is gone, and a layer that is taken out, have a way back', async ({ page }) => {
+  await open(page, {
+    'scenes/main.scene': scene(
+      { name: 'Gate', layer: 'Front', timeline: { animations: { open: { length: 1, tracks: [{ node: 'Doors', property: 'position', keys: [{ time: 0, value: [0, 0] }] }] } } }, children: [{ name: 'Door' }] },
+    ),
+  });
+  const badge = page.locator('.problems');
+  await choose(page, 'Gate');
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await page.locator('.lane .name a', { hasText: 'Doors?' }).click();
+  await page.locator('.palette').getByRole('option', { name: /^Door/ }).click();
+  await expect(page.locator('.lane .name a', { hasText: /^Door / })).toBeVisible();
+  await expect(badge).toBeHidden();
+  await way(page, 'Settings').click();
+  await page.getByRole('button', { name: 'Take it out', exact: true }).last().click();
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByLabel('Name of the layer')).toHaveValue('Front');
+  onlyAbout(/Doors/);
+});
+
+test('a shader with a mistake is shown at its line', async ({ page }) => {
+  await open(page, { 'glow.wgsl': '@fragment\nfn effect() -> @location(0) vec4f {\n  return vec4f(brightness);\n}\n' });
+  await sheet(page, 'Shaders');
+  await page.locator('.item', { hasText: 'glow.wgsl' }).click();
+  await link(page, 'Go to it').click();
+  await expect(page.locator('.cm-activeLine')).toContainText('brightness');
+  onlyAbout();
+});
+
+test('a tempo that puts the changes out of their order takes those out that are in its way', async ({ page }) => {
+  await open(page, { 'song.wav': 'no sound', 'project.triangle': JSON.stringify({ ...PROJECT, audio: { clips: { 'song.wav': { bpm: 120, tempoChanges: [{ time: 4, bpm: 90 }, { beat: 10, bpm: 100 }] } } } }) });
+  await sheet(page, 'Audio');
+  await expect(link(page, 'Choose another file…')).toBeVisible();
+  const tempo = page.getByLabel('Beats per minute', { exact: true });
+  await tempo.click();
+  await tempo.press('Control+a');
+  await tempo.pressSequentially('240');
+  await tempo.press('Enter');
+  await way(page, 'Change it, and take those out').click();
+  await expect(page.getByLabel(/^Tempo change \d$/)).toHaveCount(1);
+  await expect(tempo).toHaveValue(/^240/);
+  onlyAbout();
+});
+
+test('a renamed file is renamed in the code too', async ({ page }) => {
+  await open(page, { 'art/hero.png': HERO, 'hero.ts': "const NAMES = ['hero.png'];\nexport default class Hero extends Node2D {\n  override onReady(): void { Assets.texture(NAMES[0]!); }\n}\n" });
+  await sheet(page, 'Assets');
+  await page.getByText('hero.png').first().click();
+  await way(page, 'Rename or move…').click();
+  await page.getByRole('dialog').locator('input').fill('art/knight.png');
+  await page.keyboard.press('Enter');
+  const toast = page.locator('.toast', { hasText: 'Renamed to' });
+  await expect(toast).toBeVisible();
+  const change = toast.getByRole('button', { name: 'Change it there too' });
+  if (await change.isVisible()) await change.click();
+  await sheet(page, 'Script');
+  await expect(page.locator('.cm-content')).toContainText('knight.png');
+  onlyAbout();
+});
+
+test('changes that can’t be saved are saved with the next click, or downloaded', async ({ page }) => {
+  await open(page, { 'scenes/main.scene': scene({ name: 'Hero' }) });
+  await choose(page, 'Hero');
+  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const { transaction } = IDBDatabase.prototype;
+    Object.assign(window, { mend: () => { IDBDatabase.prototype.transaction = transaction; } });
+    IDBDatabase.prototype.transaction = () => { throw new Error('The disk is full'); };
+  });
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Shift+ArrowRight');
+  const toast = page.locator('.toast', { hasText: 'The changes could not be saved' });
+  await expect(toast).toContainText('The disk is full');
+  const saved = page.waitForEvent('download');
+  await toast.getByRole('button', { name: 'Download the project' }).click();
+  expect((await saved).suggestedFilename()).toBe('mistakes.zip');
+  await page.evaluate('mend()');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  onlyAbout(/disk is full/);
+});

@@ -21,6 +21,15 @@ export function setMesh(id: string, label: string, change: (mesh: MeshDef) => Me
   editDef(id, label, (def) => (def.navmesh === undefined ? def : { ...def, navmesh: baked(id, change(def.navmesh)) }), key);
 }
 
+/** The largest clearance with which there is room to walk, of some smaller ones. Null if there is no room at all. */
+export function clearanceThatFits(id: string, { clearance = 0.3, ...mesh }: MeshDef): number | null {
+  for (const part of [0.75, 0.5, 0.35, 0.25, 0.1, 0]) {
+    const next = round(clearance * part, 2);
+    if ((baked(id, { ...mesh, clearance: next }).baked?.polygons.length ?? 0) > 0) return next;
+  }
+  return null;
+}
+
 const meshes = (): EditNode[] => [...walk(scene.peek()?.nodes ?? [])].map(({ node }) => node).filter(({ def }) => def.navmesh !== undefined);
 
 /** Bakes the meshes of these nodes, or all of the scene. Returns the names of the nodes. */

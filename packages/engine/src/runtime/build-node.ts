@@ -65,7 +65,7 @@ export function placeNode(state: NodeState, def: NodeDef, at: Place, context: No
     const known = [...layers.keys()].join(', ') || 'none';
     state.layer =
       layers.get(def.layer) ??
-      at.key('layer').fail(`"${def.layer}" is not a layer of the project. Its layers are: ${known}`);
+      at.key('layer').fail(`"${def.layer}" is not a layer of the project. Its layers are: ${known}`, undefined, { kind: 'layer', name: def.layer, known: [...layers.keys()] });
   }
 }
 
@@ -74,7 +74,7 @@ function buildScript(def: NodeDef, script: ScriptDef, at: Place, assets: Assets)
   const Script = assets.script(script.file);
   const Base = engineClassOf(Script);
   if (Base !== engineClassFor(def)) {
-    at.fail(`(${script.file}) can't be used here, because "${name}" is a ${type}. Its class has to extend ${type}`);
+    at.fail(`(${script.file}) can't be used here, because "${name}" is a ${type}. Its class has to extend ${type}`, undefined, { kind: 'class', name: Base.name, known: [type] });
   }
   const node = createScript(Script, Base, script.file, name, at);
   setProps(node, script, at);
@@ -100,7 +100,7 @@ export function setProps(node: SceneNode, { file, props = {} }: ScriptDef, at: P
     const place = at.key('props').key(key);
     if (!exposed.includes(key)) {
       const known = exposed.join(', ') || 'nothing';
-      place.fail(`is not a field that ${file} exposes. It exposes: ${known}`);
+      place.fail(`is not a field that ${file} exposes. It exposes: ${known}`, undefined, { kind: 'field', name: key, known: exposed });
     }
     const initial = fields[key];
     if (isSimple(initial) && typeof value !== typeof initial) {

@@ -266,7 +266,7 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
   const buses: Readonly<Record<string, BusDef & MasterDef>> = { Music: {}, SFX: {}, ...others };
   const checkName = (name: string | undefined, place: Place): void => {
     if (name !== undefined && !Object.hasOwn(buses, name)) {
-      place.fail(`is "${name}", but the buses are: ${Object.keys(buses).join(', ')}`);
+      place.fail(`is "${name}", but the buses are: ${Object.keys(buses).join(', ')}`, undefined, { kind: 'bus', name, known: Object.keys(buses) });
     }
   };
   for (const [path, clip] of Object.entries(clips)) {

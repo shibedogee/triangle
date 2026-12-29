@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { chooseFiles } from '../files.ts';
 import type { Category, ProjectInfo } from '../project/store.ts';
-import { askName, attempt } from '../state.ts';
+import { askName, attempt, SolvableError } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { Modal } from '../ui/overlays.tsx';
 import { categories, categorize, changeCategory, setPicture } from './actions.ts';
@@ -90,7 +90,7 @@ export async function choosePicture(info: ProjectInfo): Promise<void> {
   const isImage = await image.decode().then(() => image.naturalWidth > 0 && image.naturalHeight > 0, () => false);
   if (!isImage) {
     URL.revokeObjectURL(image.src);
-    throw new Error(`${file.name} is no image that this browser can read`);
+    throw new SolvableError(`${file.name} is no image that this browser can read`, { label: 'Choose another…', run: () => attempt('Could not use the picture', () => choosePicture(info)) });
   }
   open.value = <Cropper info={info} image={image} />;
 }

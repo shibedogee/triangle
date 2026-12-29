@@ -423,6 +423,23 @@ shown. They differ by the `poser`, which `scene/timeline.ts` provides.
 - `scene/animatable.ts` lists what can be animated about each part. `test/timeline.test.ts` starts the engine
   with each entry of it, so the list can't promise something that doesn't work.
 
+### A failure comes with what solves it
+
+Each message about a failure has a way out: something that solves it with one click, or else a way straight to
+where it is. This holds for new messages too, and the types ask for it where they can.
+
+- The errors of the engine say more than their text (`packages/engine/src/errors.ts`). `NameError` has the wrong name
+  and those that there are, `LoadError` the file and what uses it, and `FileError` the place in the file.
+- `src/remedies.ts` finds what helps from that: the name that was meant, what can be added or taken out, the file
+  that is nearly called the same. It tries a change on the file first, and only offers it if the file is right then.
+  What it offers is found anew on the click, because files can change while a message is shown.
+- All changes go through the history of the project, and the message that says so has an Undo. Scripts are built
+  at once, and a running game gets them.
+- `toast` doesn't compile for a failure without an action, and `attempt` offers "Try again" where nothing better is known.
+  An error that knows what helps in its own case is a `SolvableError`.
+- `ui/ways.tsx` shows all of it: in messages, the console, the inspector, the scene, Export, and where a game doesn't start.
+- What a message leads to is unfolded, scrolled to and lit up (`revealed`, `revealedSetting` and `revealedText` in `state.ts`).
+
 ### The list of projects can be read by older editors
 
 - What the list knows of a project (picture, category, when it was deleted) are fields of its entry that may be missing. The

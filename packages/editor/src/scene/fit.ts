@@ -1,5 +1,5 @@
 /** Shapes for bodies that fit what a node shows. */
-import { cutHoles, type Outline } from 'triangle/editor';
+import { crossingOf, cutHoles, type Outline } from 'triangle/editor';
 import { round, stage } from './stage.ts';
 import type { Shape } from './tools.ts';
 
@@ -50,4 +50,17 @@ export function refit(shapes: readonly Shape[], index: number, kind: string, id:
   const old = shapes[index]!;
   const next = shapesFor(kind, id).map((shape) => ({ ...shape, ...settingsOf(old) }) as Shape);
   return shapes.flatMap((each, at) => (at === index ? next : isOutline(kind) && each.kind === kind && sameSettings(each, old) ? [] : [each]));
+}
+
+/** The corners in another order, so that the line around them doesn't cross itself. */
+export function untangled(points: Outline): Outline {
+  let result = points;
+  // Each turn makes the line shorter, so it ends by itself. The limit is for numbers that are too close.
+  for (let turn = 0; turn < 1000; turn++) {
+    const crossing = crossingOf(result);
+    if (crossing === null) break;
+    const [one, other] = [Math.min(...crossing), Math.max(...crossing)];
+    result = [...result.slice(0, one + 1), ...result.slice(one + 1, other + 1).reverse(), ...result.slice(other + 1)];
+  }
+  return result;
 }

@@ -1,5 +1,6 @@
 import { createEngine, type Engine, type Sound } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
+import { LoadError } from '../errors.ts';
 import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
 import { CEILING, LIMITER_DELAY } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
@@ -86,7 +87,7 @@ class Sounds {
     try {
       buffer = await this.#engine.context.decodeAudioData(file);
     } catch (error) {
-      throw new Error(`${path} is not a sound that the browser can read`, { cause: error });
+      throw new LoadError(path, `${path} is not a sound that the browser can read`, { cause: error });
     }
     this.#buffers.set(path, buffer);
     this.#ready.set(path, this.#engine.createSound(path, buffer));

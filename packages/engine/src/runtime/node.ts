@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import type { Vec2 } from '../math.ts';
 import { compose, poseToLocal } from './affine.ts';
 import { EffectList } from './effects.ts';
@@ -615,8 +616,9 @@ function partOf<K extends PartName>(node: SceneNode, name: K): Parts[K] {
         'the initial value of a field',
     );
   }
-  throw new Error(
+  throw new NameError(
     `"${node.name}" has no ${name}. Add one to the node in the scene, or check has('${name}') first`,
+    'part', name, [], node.name,
   );
 }
 

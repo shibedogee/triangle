@@ -1,21 +1,30 @@
 /** What is shown while the game runs: its picture, the nodes as they are now, and how long frames take. */
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { incline } from 'triangle/editor';
 import { ELEMENTS, KIND_ORDER, PARTS } from '../parts.ts';
-import { goTo } from '../scripts/goto.ts';
+import { troublesOf } from '../remedies.ts';
 import { screenBox } from '../project/aspect.ts';
 import { AUTOMATIC } from '../project/graphics.ts';
 import { findNode, type EditNode } from '../project/nodes.ts';
-import { editDef, kept, project, scene, scenePath, toast, view } from '../state.ts';
+import { editDef, kept, project, scene, scenePath, toast, view, workspace } from '../state.ts';
 import { Button, Check, ColorField, NumberField, Row, Select, Split, TextField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { ScreenPicker } from '../ui/screens.tsx';
+import { Problem, solving, useWays, Ways } from '../ui/ways.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
 import { Section } from '../scene/inspector.tsx';
 import { failure, frames, game, holder, inspect, isMuted, progress, renderer, restart, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, start, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
+
+/** Folds the panels around the game, and brings them back. */
+function fillWindow(): void {
+  const { left, right, bottom } = view;
+  const before = [left.peek(), right.peek(), bottom.peek()] as const;
+  batch(() => { left.value = 0; right.value = 0; bottom.value = 0; size.value = 'fit'; });
+  toast('info', 'The game fills the window', undefined, { label: 'Show the panels again', run: () => batch(() => { [left.value, right.value, bottom.value] = before; }) });
+}
 
 type LiveNode = InstanceType<typeof incline.Node2D>;
 
@@ -31,7 +40,7 @@ export function PlayScreen() {
   return (
     <>
       <div class="panel" style={`width: ${view.left.value}px`}>
-        <div class="head"><span class="grow">Running nodes</span>{game.value === null ? <span>starting…</span> : <Live />}</div>
+        <div class="head"><span class="grow">Running nodes</span>{game.value === null ? <span>{state.value === 'starting' ? 'starting…' : ''}</span> : <Live />}</div>
         <LiveTree />
         <Watches />
       </div>
@@ -51,7 +60,7 @@ export function PlayScreen() {
           <Toggle icon="navmesh" label="Ways" title="Shows navigation meshes, and the ways that path finders are going" value={showNavigation} onChange={setNavigation} />
           <Toggle icon="profiler" label="Stats" title="Shows how long frames take" value={showStats} />
           <Toggle icon="muted" label="Mute" title="Mute" value={isMuted} onChange={setMuted} />
-          <Button small icon="fullscreen" title="Full screen" disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'This page may not fill the screen'))} />
+          <Button small icon="fullscreen" title="Full screen" disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'The browser doesn’t let this page fill the screen', undefined, { label: 'Fill the window', run: fillWindow }))} />
         </div>
         <Picture />
       </div>
@@ -75,8 +84,7 @@ function Picture() {
       {state.value === 'starting' && failed === null && <div class="empty" style="position: absolute; inset: 0"><b>Starting…</b><progress value={progress.value} /></div>}
       {failed !== null && (
         <div class="empty" style="position: absolute; inset: 0"><b>The game didn’t start</b>
-          <pre style="margin: 0; white-space: pre-wrap; text-align: left; max-width: 700px; font: 12px/1.5 var(--mono); color: var(--bad-text); overflow: auto">{failed.message}</pre>
-          <div style="display: flex; gap: 8px">{failed.place && <Button kind="primary" icon="go-to" onClick={() => goTo(failed.place!)}>Open {failed.place.path}</Button>}{failed.missing !== null && <Button kind="primary" icon="fix" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}<Button icon="restart" onClick={() => void tryAgain()}>Try again</Button><Button icon="back" onClick={stop}>Back to the scene</Button></div>
+          <Failure {...failed} />
         </div>
       )}
       {state.value === 'paused' && <span class="badge" style="top: 10px; left: 50%; transform: translateX(-50%); color: var(--accent)">Paused</span>}
@@ -85,6 +93,27 @@ function Picture() {
   );
 }
 const area = signal({ width: 800, height: 450 });
+
+/** Why the game didn't start, and what helps. It starts again as soon as something was solved. */
+function Failure({ error, place, missing }: NonNullable<typeof failure.value>) {
+  const troubles = troublesOf(error, { place });
+  const [first] = troubles;
+  const own = useWays(first!);
+  const ways = troubles.length > 1 || missing !== null ? [] : solving(own, startOver);
+  return (
+    <>
+      <div class="troubles">{troubles.map((each, index) => (troubles.length === 1 ? <span key={index}>{each.message}</span> : <Problem key={index} {...each} onSolved={startOver} />))}</div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
+        {missing !== null && <Button kind="primary" icon="fix" onClick={() => void tryAgain(true)} title={AUTOMATIC}>Switch to Automatic</Button>}
+        <Ways ways={ways} large />
+        <Button icon="restart" onClick={() => void tryAgain()}>Try again</Button><Button icon="back" onClick={stop}>Back to the scene</Button>
+      </div>
+    </>
+  );
+}
+
+/** Not where the fix has led somewhere else. */
+const startOver = (): void => { if (workspace.peek() === 'Scene' && failure.peek() !== null) void tryAgain(); };
 
 function Stats() {
   void tick.value;
@@ -193,7 +222,7 @@ function LiveInspector() {
   };
   return (
     <>
-      <div class="head"><span class="grow">Inspector</span>{game.value === null ? <span>starting…</span> : <Live />}</div>
+      <div class="head"><span class="grow">Inspector</span>{game.value === null ? <span>{state.value === 'starting' ? 'starting…' : ''}</span> : <Live />}</div>
       <div class="scroll">
         <div class="note">Edits made while playing are thrown away on Stop.{source !== null && <> <a onClick={keep}>Keep changes</a></>}</div>
         <Row label="Name"><b class="cut">{node.name}</b></Row>

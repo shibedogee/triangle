@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
 import { addFiles, chooseFiles, deleteFile, download, filesOfDrop, newScene, newScript, newShader, newTimingTest, openFile, renameFile } from '../files.ts';
-import { folderOf, nameOf } from '../project/project.ts';
+import { folderOf, nameOf, PROJECT_FILE } from '../project/project.ts';
 import { active, attempt, chosenFile, editDef, kept, project, toast } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
@@ -36,7 +36,7 @@ export function fileMenu(at: Element | { x: number; y: number }, path: string): 
     { label: 'Rename or move…', icon: 'rename', run: () => void renameFile(path) },
     { label: 'Download', icon: 'download', run: () => download(nameOf(path), project.peek()!.bytes(path)!) },
     null,
-    { label: 'Delete…', icon: 'delete', danger: true, run: () => void deleteFile(path) },
+    { label: 'Delete…', icon: 'delete', danger: true, disabled: path === PROJECT_FILE, run: () => void deleteFile(path) },
   ]);
 }
 

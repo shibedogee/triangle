@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import type { EffectDraw, ShaderSource, ShaderValue, Texture } from '../render/types.ts';
 import { current } from './running.ts';
 
@@ -69,7 +70,7 @@ function maker<K extends EffectKind>(kind: K) {
     for (const [name, value] of Object.entries(settings)) {
       if (name === 'enabled') continue;
       if (!(name in defaults)) {
-        throw new Error(`Effects.${kind} has no setting "${name}". It has: ${Object.keys(defaults).join(', ')}`);
+        throw new NameError(`Effects.${kind} has no setting "${name}". It has: ${Object.keys(defaults).join(', ')}`, 'setting', name, Object.keys(defaults));
       }
       if (typeof value !== 'number') throw new TypeError(`"${name}" of Effects.${kind} must be a number`);
     }
@@ -142,7 +143,7 @@ export class ShaderEffect implements Effect, EffectDraw {
 
   #unknown(name: string): never {
     const { name: file, settings, textures } = this.source;
-    const known = [...settings.map((setting) => setting.name), ...textures.map((texture) => texture.name)].join(', ') || 'none';
-    throw new Error(`${file} has no setting "${name}". Its settings are: ${known}`);
+    const known = [...settings.map((setting) => setting.name), ...textures.map((texture) => texture.name)];
+    throw new NameError(`${file} has no setting "${name}". Its settings are: ${known.join(', ') || 'none'}`, 'setting', name, known);
   }
 }

@@ -1,17 +1,17 @@
 /** The Export sheet: makes a web page out of the project, in the browser. */
 import { signal } from '@preact/signals';
 import { exportGame, ExportError, type ExportedGame, type FileSource, zip } from '@triangle/export';
-import { ScriptBuildError } from '@triangle/scripts';
 import { kindOf } from 'triangle/files';
 import { download, fileName, openFile } from '../files.ts';
 import { startNaga } from '../play/play.ts';
 import type { Bytes } from '../project/store.ts';
 import { canOpenFolders, pickFolder } from '../project/store.ts';
-import { beforeClose, kept, messageOf, project, toast } from '../state.ts';
+import { troublesOf } from '../remedies.ts';
+import { beforeClose, kept, project, toast } from '../state.ts';
 import { esbuild } from '../scripts/build.ts';
-import { goTo } from '../scripts/goto.ts';
 import { Button, Check, Select, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
+import { Problem, Ways } from '../ui/ways.tsx';
 
 type Shape = 'zip' | 'html' | 'folder';
 const shape = kept<Shape>('export.shape', 'zip');
@@ -41,8 +41,12 @@ async function load(path: string): Promise<Response> {
 
 const step = (text: string): void => { steps.value = [...steps.value.map((each) => ({ ...each, state: each.state === 'now' ? 'done' as const : each.state })), { text, state: 'now' }]; };
 
+/** Whether the last try was more than a check. */
+let delivers = false;
+
 async function run(deliver: boolean): Promise<void> {
   if (isBusy.peek()) return;
+  delivers = deliver;
   const open = project.peek()!;
   isBusy.value = true;
   steps.value = [];
@@ -136,7 +140,7 @@ export function ExportSheet() {
               <div class="row"><b class="grow">{show(done.size)}</b><span class="mut">{done.zipped !== null && `${show(done.zipped)} as a zip`}</span></div>
               {[...groups].sort((a, b) => b[1] - a[1]).map(([name, size]) => <div key={name} style="padding: 4px 12px; display: grid; gap: 3px"><span style="display: flex"><span class="grow">{name}</span><span class="mono">{show(size)}</span></span><span style="height: 6px; background: var(--well); border-radius: 3px"><span style={`display: block; height: 6px; border-radius: 3px; background: var(--select); width: ${(size / done.size) * 100}%`} /></span></div>)}
               <div class="section">Warnings</div>
-              {done.game.warnings.map((each) => <div key={each} class="note">{each}</div>)}
+              {troublesOf(new ExportError(done.game.warnings)).map((each) => <div key={each.message} class="note"><Problem {...each} /></div>)}
               {done.game.warnings.length === 0 && <div class="row" style="color: var(--good)">None</div>}
               {done.game.unused.length > 0 && <><div class="section">Nothing names these</div>{done.game.unused.map((path) => <div key={path} class="row"><a class="cut" onClick={() => openFile(path)}>{path}</a></div>)}<div class="row mut">{onlyUsed.value ? 'They were left out.' : 'They are in the export all the same.'}</div></>}
             </>
@@ -148,7 +152,11 @@ export function ExportSheet() {
 }
 
 function Failure({ error }: { error: unknown }) {
-  const list = error instanceof ExportError ? error.problems.map(({ message }) => ({ message, place: null })) : error instanceof ScriptBuildError ? error.problems.map((each) => ({ message: each.message, place: each.path === '' ? null : each })) : [{ message: messageOf(error), place: null }];
-  return <div class="note bad" style="margin: 0; max-width: 760px; display: grid; gap: 6px; white-space: pre-wrap">{list.map(({ message, place }, index) => <span key={index}>{message} {place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}</span>)}</div>;
+  return (
+    <div class="note bad" style="margin: 0; max-width: 760px; display: grid; gap: 6px; white-space: pre-wrap">
+      {troublesOf(error).map((each, index) => <Problem key={index} {...each} />)}
+      <Ways ways={[{ label: 'Try again', run: () => run(delivers) }]} />
+    </div>
+  );
 }
 

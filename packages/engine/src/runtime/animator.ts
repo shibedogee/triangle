@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import { Audio } from './audio.ts';
 import { object, optional, Place, record, text } from './files/check.ts';
 import { type AnimationDef, type AnimationEvent, checkAnimation, findPicture, type SheetFile } from './files/sheet-file.ts';
@@ -96,7 +97,7 @@ export class Animator implements PartHooks {
   #find(name: string): AnimationDef {
     const def = this.#own.get(name) ?? this.#sheet?.animations?.[name];
     if (def !== undefined) return def;
-    throw new Error(`"${this.#owner.name}" has no animation "${name}". It has: ${this.names.join(', ') || 'none'}`);
+    throw new NameError(`"${this.#owner.name}" has no animation "${name}". It has: ${this.names.join(', ') || 'none'}`, 'animation', name, this.names);
   }
 
   /** The names of all animations. */

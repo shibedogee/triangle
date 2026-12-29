@@ -903,9 +903,10 @@ test('a file of Aseprite becomes an animated sprite, and can be imported again',
   // The second time, it asks first.
   await page.getByRole('tab', { name: 'Assets' }).last().click();
   await drop(page.getByRole('listbox', { name: 'Files' }), { 'red hero.aseprite': twoColors([0, 0, 255], [0, 255, 0]) });
+  await page.locator('.toast', { hasText: 'Imported red hero.aseprite' }).getByRole('button', { name: 'Close' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Import' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  await expect(page.getByText('Imported red hero.aseprite')).toHaveCount(2);
+  await expect(page.getByText('Imported red hero.aseprite')).toBeVisible();
 });
 
 /** Two rows of four people, each 32 by 32 pixels, with some space around them. The second row has another color. */

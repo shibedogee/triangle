@@ -8,8 +8,8 @@ import { AUTOMATIC } from '../project/graphics.ts';
 import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
-import { askName, editEverywhere, project, toast } from '../state.ts';
-import { Button, Check, ColorField, Line, NumberField, Select, TextField } from '../ui/controls.tsx';
+import { askName, editEverywhere, project, revealedSetting, toast } from '../state.ts';
+import { Button, Check, ColorField, Line, NumberField, Select, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { openMenu } from '../ui/overlays.tsx';
@@ -33,6 +33,12 @@ export function SettingsSheet() {
   const perMeter = file.world?.pixelsPerMeter ?? 32;
   const [gx, gy] = file.world?.gravity ?? [0, 9.81];
   const renderer = file.rendering?.renderer ?? 'auto';
+  const { value: wanted } = revealedSetting;
+  useEffect(() => {
+    if (wanted === null) return;
+    revealedSetting.value = null;
+    showBriefly(document.getElementById(`settings-${wanted}`));
+  }, [wanted]);
   return (
     <div class="body">
       <div class="panel" style="width: 220px"><div class="head">Project settings</div>
@@ -162,7 +168,7 @@ function LayerList() {
   /** A game doesn't start with nodes on a layer that isn't there. */
   const remove = (name: string, index: number): void => {
     const changed = editEverywhere('Remove layer', (def) => withLayer(def, name, undefined), () => set('Remove layer', layers.toSpliced(index, 1)));
-    if (changed.length > 0) toast('info', `The nodes on ${name} are on the layer of their parents now`, `Changed in ${changed.map(nameOf).join(', ')}. Undo brings the layer back.`);
+    if (changed.length > 0) toast('info', `The nodes on ${name} are on the layer of their parents now`, `Changed in ${changed.map(nameOf).join(', ')}.`, { label: 'Undo', run: () => { history.undo(); } });
   };
   return (
     <>

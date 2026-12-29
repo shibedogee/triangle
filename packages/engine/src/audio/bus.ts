@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import { EFFECT_SETTINGS, readSettings } from './effects.ts';
 import type { EffectState } from './effects.worklet.ts';
 import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef, MasterBus } from './types.ts';
@@ -120,7 +121,7 @@ export class MixerBus implements Bus {
     settings: Partial<Omit<AudioEffectOf<K>, 'kind'>> = {},
   ): AudioEffectOf<K> {
     if (!Object.hasOwn(EFFECT_SETTINGS, kind)) {
-      throw new Error(`There is no effect "${kind}". The kinds are: ${Object.keys(EFFECT_SETTINGS).join(', ')}`);
+      throw new NameError(`There is no effect "${kind}". The kinds are: ${Object.keys(EFFECT_SETTINGS).join(', ')}`, 'effect', kind, Object.keys(EFFECT_SETTINGS));
     }
     const effect = new BusEffect({ ...settings, kind } as EffectDef, this.#changed);
     this.#effects = [...this.#effects, effect];
@@ -170,7 +171,7 @@ export class MixerMaster extends MixerBus implements MasterBus {
 export function findBus(buses: ReadonlyMap<string, Bus>, name: string): Bus {
   const bus = buses.get(name);
   if (bus === undefined) {
-    throw new Error(`There is no bus "${name}". The mixer has: ${[...buses.keys()].join(', ')}`);
+    throw new NameError(`There is no bus "${name}". The mixer has: ${[...buses.keys()].join(', ')}`, 'bus', name, buses.keys());
   }
   return bus;
 }

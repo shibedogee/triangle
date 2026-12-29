@@ -4,6 +4,7 @@ import { buildScripts, type Esbuild, isScript, ScriptBuildError, type ScriptProb
 import * as wasm from 'esbuild-wasm';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
 import { type ExposeOptions, exposedOptions, incline, typeOfScript } from 'triangle/editor';
+import { LoadError } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { beforeClose, messageOf, project } from '../state.ts';
 
@@ -217,7 +218,7 @@ const same = (value: unknown): unknown => value;
 async function classIn(path: string): Promise<new () => incline.SceneNode> {
   const { loadScript } = await build();
   const { default: Script } = (await loadScript(path)) as { default?: new () => incline.SceneNode };
-  if (typeof Script !== 'function') throw new Error(`${path} has no default export. It needs "export default class … extends Node2D"`);
+  if (typeof Script !== 'function') throw new LoadError(path, `${path} has no default export. It needs "export default class … extends Node2D"`);
   return Script;
 }
 

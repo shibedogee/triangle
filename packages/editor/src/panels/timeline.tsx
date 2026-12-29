@@ -237,14 +237,15 @@ function Lanes({ animation: shown }: { animation: TimelineAnimation }) {
             const { node, what } = targetOf(nodes, from.id, track);
             const label = what?.field.label ?? track.property;
             const isAt = hasKeyAt(track, time.value);
+            const another = (): void => pick('Node to animate', [...walk(nodes)].map(({ node: each }) => ({ label: each.def.name, icon: typeOf(each.def).icon, about: each.id === from.id ? 'The node with the timeline' : '', run: () => setAnimation('Change node of track', (all) => ({ ...all, tracks: all.tracks.with(index, retarget(track, each, from)) })) })));
             return (
               <div key={`${track.node}:${track.property}`} class={`lane ${chosen.value.some((each) => each.track === index) ? 'selected' : ''}`}>
-                <span class="name" title={node === null ? `There is no node ${track.node}` : `${track.node ?? node.def.name}: ${track.property}`}>
-                  <a class="cut grow" style={node === null ? 'color: var(--bad-text)' : 'color: inherit'} onClick={() => { if (node !== null) select([node.id]); }}><span class="mut">{node === null ? `${track.node}?` : node.def.name}</span> {label}</a>
+                <span class="name" title={node === null ? `There is no node ${track.node}. Click to choose another` : `${track.node ?? node.def.name}: ${track.property}`}>
+                  <a class="cut grow" style={node === null ? 'color: var(--bad-text)' : 'color: inherit'} onClick={() => { if (node !== null) select([node.id]); else another(); }}><span class="mut">{node === null ? `${track.node}?` : node.def.name}</span> {label}</a>
                   <button type="button" class={`key-mark ${isAt ? 'on' : ''}`} aria-label={`Key for ${label} of ${track.node ?? from.def.name}`} title={isAt ? 'Take this key out' : 'Key at the playhead'} onClick={() => setAnimation(isAt ? 'Remove key' : 'Add key', (each) => (isAt ? withoutKeys(each, [{ track: index, time: time.peek() }]) : { ...each, tracks: each.tracks.with(index, withTrackKey(track, time.peek(), valueNow(track, time.peek()))) }))}><Icon name={isAt ? 'key' : 'key-empty'} size={14} /></button>
                   <Button small flat icon="more" title="More about this track" onClick={(event) => openMenu(event.currentTarget, [
                     { label: 'Choose all keys', icon: 'select-all', run: () => { chosen.value = track.keys.map((key) => ({ track: index, time: key.time })); } },
-                    { label: 'Another node…', icon: 'node', run: () => pick('Node to animate', [...walk(nodes)].map(({ node: each }) => ({ label: each.def.name, icon: typeOf(each.def).icon, about: each.id === from.id ? 'The node with the timeline' : '', run: () => setAnimation('Change node of track', (all) => ({ ...all, tracks: all.tracks.with(index, retarget(track, each, from)) })) }))) },
+                    { label: 'Another node…', icon: 'node', run: another },
                     null, { label: 'Delete the track', icon: 'delete', danger: true, run: () => batch(() => { chosen.value = []; setAnimation('Delete track', (each) => ({ ...each, tracks: each.tracks.toSpliced(index, 1) })); }) },
                   ])} />
                 </span>

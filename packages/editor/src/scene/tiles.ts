@@ -5,7 +5,9 @@ import { kindOf } from 'triangle/files';
 import { formatJson } from '../project/format.ts';
 import type { Doc } from '../project/project.ts';
 import { fromFile, toFile } from '../project/references.ts';
-import { active, attempt, project, setPartKey, toast } from '../state.ts';
+import { walk } from '../project/nodes.ts';
+import { replaceFile } from '../remedies.ts';
+import { active, attempt, project, runCommand, scene, select, setPartKey, toast } from '../state.ts';
 import { type Point, stage } from './stage.ts';
 import type { Gesture } from './tools.ts';
 
@@ -132,11 +134,12 @@ export function startPainting(from: Point, event: PointerEvent): Gesture | null 
   const node = active.peek();
   const view = stage.view.peek();
   if (map === null || node === null || view === null) {
-    toast('info', 'Select a tile map first', 'Then choose tiles in the Tile palette and paint them here.');
+    const other = [...walk(scene.peek()?.nodes ?? [])].find(({ node: { def } }) => def.tilemap !== undefined)?.node;
+    toast('info', 'Select a tile map first', 'Then choose tiles in the Tile palette and paint them here.', other === undefined ? { label: 'Add one…', run: () => runCommand('node.add') } : { label: `Select ${other.def.name}`, run: () => select([other.id]) });
     return null;
   }
   if (map.foreign) {
-    toast('info', 'This map was made with Tiled', 'Change it there. The editor shows the new one after you add it again.');
+    toast('info', 'This map was made with Tiled', 'Change it there, and choose the changed file here.', replaceFile(map.path, 'Choose the changed file…'));
     return null;
   }
   const { doc, set } = map;

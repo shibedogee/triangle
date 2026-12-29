@@ -1,4 +1,5 @@
 import type { Rect, Vec2 } from '../math.ts';
+import { NameError } from '../errors.ts';
 import type { Shape, ShapeDef } from '../physics/types.ts';
 import type { BlendMode, Frame, Texture } from '../render/types.ts';
 import type { Affine } from './affine.ts';
@@ -405,7 +406,7 @@ export class Tilemap implements Visual, PartHooks {
     const tiles = terrain === null ? [] : this.#terrains.get(terrain);
     if (tiles === undefined) {
       const known = [...this.#terrains.keys()].join(', ') || 'none';
-      throw new Error(`There is no terrain "${terrain}" in the tileset. Its terrains are: ${known}`);
+      throw new NameError(`There is no terrain "${terrain}" in the tileset. Its terrains are: ${known}`, 'terrain', terrain!, this.#terrains.keys());
     }
     const [any] = tiles;
     for (const { column, row } of cells) this.#put(column, row, any === undefined ? 0 : any.id + 1);

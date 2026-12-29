@@ -62,10 +62,19 @@ export const view = {
 
 // The scene that is being edited
 
-export const sceneDoc = computed((): Doc<SceneModel> | null => {
+const opened = computed((): Doc<SceneModel> | Error | null => {
   const [open, path] = [project.value, scenePath.value];
-  return open === null || path === null || !open.paths.value.includes(path) ? null : open.scene(path);
+  if (open === null || path === null || !open.paths.value.includes(path)) return null;
+  void open.rewritten.value;
+  try {
+    return open.scene(path);
+  } catch (error) {
+    return error as Error;
+  }
 });
+export const sceneDoc = computed((): Doc<SceneModel> | null => (opened.value instanceof Error ? null : opened.value));
+/** Why the open scene can't be read. */
+export const sceneProblem = computed((): Error | null => (opened.value instanceof Error ? opened.value : null));
 
 /** Lets the timeline show the scene as it is at another time, and catch what is changed about it then. */
 export interface Poser {
@@ -224,7 +233,11 @@ export function moveNodes(ids: readonly string[], parent: string | null, index: 
   if (model === null || (parent === null && model.kind === 'prefab')) return;
   const moved = topmost(model.nodes, ids);
   const stray = moved.find((node) => placing.holder(model.nodes, parent, node) !== parent);
-  if (stray !== undefined) return toast('warn', `${stray.def.name} can’t go there`, 'Elements of the user interface are on the screen. Below them, only other elements can be seen, and nothing that is in the world.');
+  if (stray !== undefined) {
+    const place = placing.holder(model.nodes, parent, stray);
+    return toast('info', `${stray.def.name} can’t go there`, 'Elements of the user interface are on the screen. Below them, only other elements can be seen, and nothing that is in the world.',
+      { label: place === null ? 'Put it at the top' : `Put it below ${findNode(model.nodes, place)?.def.name}`, run: () => moveNodes([stray.id], place, Infinity) });
+  }
   for (const node of moved) for (const { node: below } of walk([node])) if (below.id === parent) return;
   editNodes('Move in tree', (nodes) => relocated(nodes, moved, parent, index));
 }
@@ -251,23 +264,56 @@ export const placing = {
 };
 const keepPlace = (node: EditNode, parent: string | null): NodeDef => placing.keep(node, parent);
 
-// Messages
+// Messages. One about a failure always has a way out: something that solves it with one click, or else goes to where it is.
+
+export interface Action {
+  readonly label: string;
+  /** For a large button. Without one it says whether the button solves the problem or leads to it. */
+  readonly icon?: IconName;
+  readonly run: () => unknown;
+}
+
+/** What helps against a failure. Without `fixes`, it only goes to where the reason is. */
+export interface Remedy extends Action {
+  readonly fixes?: boolean;
+}
+
+/** An error that knows what helps against it. */
+export class SolvableError extends Error {
+  readonly remedies: readonly Remedy[];
+
+  constructor(message: string, ...remedies: readonly [Remedy, ...Remedy[]]) {
+    super(message);
+    this.remedies = remedies;
+  }
+}
+
+/** remedies.ts knows what helps against the errors of the engine, and sets this. */
+export const helping = { remediesOf: (_error: unknown): readonly Remedy[] => [] };
+
+/** Where the user interface should go to, until it has: a part of a node, of the settings, and a line of a file that is shown as text. */
+export const revealed: Signal<{ readonly id: string; readonly part: string } | null> = signal(null);
+export const revealedSetting: Signal<string | null> = signal(null);
+export const revealedText: Signal<{ readonly path: string; readonly line: number; readonly column: number } | null> = signal(null);
 
 export interface Toast {
   readonly id: number;
   readonly kind: 'good' | 'info' | 'warn' | 'bad';
   readonly title: string;
   readonly text?: string;
-  readonly action?: { readonly label: string; readonly run: () => void };
+  readonly actions: readonly Action[];
 }
 
 export const toasts: Signal<readonly Toast[]> = signal([]);
 let toastCount = 0;
 
-export function toast(kind: Toast['kind'], title: string, text?: string, action?: Toast['action']): void {
+export function toast(kind: 'good' | 'info', title: string, text?: string, ...actions: readonly Action[]): void;
+export function toast(kind: Toast['kind'], title: string, text: string | undefined, ...actions: readonly [Action, ...Action[]]): void;
+export function toast(kind: Toast['kind'], title: string, text?: string, ...actions: readonly Action[]): void {
   const id = (toastCount += 1);
-  const entry: Toast = { id, kind, title, ...(text !== undefined && { text }), ...(action && { action }) };
-  toasts.value = [entry, ...toasts.value].slice(0, 6);
+  const entry: Toast = { id, kind, title, actions, ...(text !== undefined && { text }) };
+  // The same again takes the place of the first one, which may be for how things were before.
+  toasts.value = [entry, ...toasts.value.filter((each) => each.kind !== kind || each.title !== title || each.text !== text)].slice(0, 6);
   // Errors stay until they are closed.
   if (kind !== 'bad') setTimeout(() => dropToast(id), Math.max(5000, (text?.length ?? 0) * 60));
 }
@@ -276,14 +322,15 @@ export const dropToast = (id: number): void => void (toasts.value = toasts.value
 
 export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** Runs something that can fail, and says so. */
-export async function attempt<T>(what: string, run: () => T | Promise<T>): Promise<T | undefined> {
+/** Runs something that can fail, and says so. `others` help where the error doesn't tell what does. */
+export async function attempt<T>(what: string, run: () => T | Promise<T>, ...others: readonly Action[]): Promise<T | undefined> {
   try {
     return await run();
   } catch (error) {
     if ((error as Error).name === 'AbortError') return undefined;
     console.error(error);
-    toast('bad', what, messageOf(error));
+    const [first = { label: 'Try again', run: () => attempt(what, run, ...others) }, ...more] = [...helping.remediesOf(error), ...others];
+    toast('bad', what, messageOf(error), first, ...more);
     return undefined;
   }
 }

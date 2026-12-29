@@ -5,7 +5,7 @@
 import { signal, type Signal } from '@preact/signals';
 import { apply, invert } from 'triangle/editor';
 import { changeNode, type EditNode, findNode, findParent, withKey } from '../project/nodes.ts';
-import { active, editNodes, poser, project, relocated, scene, select, toast, view as settings } from '../state.ts';
+import { active, editDef, editNodes, poser, project, relocated, scene, select, toast, view as settings } from '../state.ts';
 import { canBePart, canHold, canMoveJoint, characterFor, jointFor, layerOf, moveJoint } from './attach.ts';
 import { bonesOf, chainOf, characterAt, charactersIn, reach, turnBack } from './bones.ts';
 import { inheritedDef } from './prefabs.ts';
@@ -230,7 +230,7 @@ export function attach(id: string, holder: string): void {
       return joint === null ? result : moveJoint(result, id, joint.box, joint.to, joint.position);
     });
     select([id]);
-    if (part.def.body !== undefined && was === null) toast('info', `${part.def.name} has a physics body`, `Physics moves it by itself in the game, so it won’t stay on ${other.def.name}. Take the body out if it should.`);
+    if (part.def.body !== undefined && was === null) toast('info', `${part.def.name} has a physics body`, `Physics moves it by itself in the game, so it won’t stay on ${other.def.name}.`, { label: 'Take the body out', run: () => editDef(id, 'Remove body', (def) => withKey(def, 'body', undefined)) });
   });
 }
 

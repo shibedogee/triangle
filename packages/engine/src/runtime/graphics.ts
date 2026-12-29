@@ -1,4 +1,5 @@
 import type { Rect } from '../math.ts';
+import { NameError } from '../errors.ts';
 import type { GraphicsFeature, Renderer, RendererBackend, Texture } from '../render/types.ts';
 import { EffectList } from './effects.ts';
 import type { Project } from './files/project-file.ts';
@@ -65,7 +66,7 @@ export function findLayer(layers: ReadonlyMap<string, LayerState>, name: string)
   const layer = layers.get(name);
   if (layer !== undefined) return layer;
   const known = [...layers.keys()].join(', ') || 'none';
-  throw new Error(`"${name}" is not a layer of the project. Its layers are: ${known}`);
+  throw new NameError(`"${name}" is not a layer of the project. Its layers are: ${known}`, 'layer', name, layers.keys());
 }
 
 const graphics = (): GraphicsState => current('Graphics').graphics;

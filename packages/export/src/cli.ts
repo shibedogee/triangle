@@ -55,7 +55,7 @@ async function run(): Promise<void> {
     ...(values.debug === true && { debug: true }),
   });
   for (const note of notes) console.log(note);
-  for (const warning of warnings) console.warn(`Warning: ${warning}`);
+  for (const { message } of warnings) console.warn(`Warning: ${message}`);
   if (unused.length > 0) console.warn(`No file names these: ${unused.join(', ')}`);
 
   let size = 0;

@@ -1,3 +1,4 @@
+import { NameError } from '../../errors.ts';
 import type { Frame } from '../../render/types.ts';
 import {
   arrayOf,
@@ -157,8 +158,8 @@ export function findPicture(
   if (typeof picture === 'string') {
     const slice = sheet?.slices?.[picture];
     if (slice !== undefined) return slice;
-    const known = Object.keys(sheet?.slices ?? {}).join(', ') || 'none';
-    throw new Error(`There is no slice "${picture}" in the image. Its slices are: ${known}`);
+    const known = Object.keys(sheet?.slices ?? {});
+    throw new NameError(`There is no slice "${picture}" in the image. Its slices are: ${known.join(', ') || 'none'}`, 'slice', picture, known);
   }
   const grid = sheet?.grid;
   if (grid === undefined) {

@@ -7,7 +7,8 @@ import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
 import { type GraphicsApi, missingApi, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import type { OpenProject } from '../project/project.ts';
-import { beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
+import { type Action, beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
+import { troublesOf } from '../remedies.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
 import { build, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
 
@@ -19,6 +20,10 @@ export interface LogLine {
   readonly place: Place | null;
   /** How often it came in a row. */
   readonly count: number;
+  /** What failed, to find what helps against it. */
+  readonly error?: unknown;
+  /** What helps, where that is known already. */
+  readonly ways?: readonly Action[];
 }
 
 export type PlayState = 'stopped' | 'starting' | 'running' | 'paused';
@@ -26,7 +31,7 @@ export type PlayState = 'stopped' | 'starting' | 'running' | 'paused';
 export const state: Signal<PlayState> = signal('stopped');
 export const game: Signal<Game | null> = signal(null);
 /** Why the last start failed. `missing` is the graphics API that the browser doesn't have. */
-export const failure: Signal<{ readonly message: string; readonly place: Place | null; readonly missing: GraphicsApi | null } | null> = signal(null);
+export const failure: Signal<{ readonly error: unknown; readonly place: Place | null; readonly missing: GraphicsApi | null } | null> = signal(null);
 export const progress = signal(0);
 export const logs: Signal<readonly LogLine[]> = signal([]);
 export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto');
@@ -53,10 +58,10 @@ const told = new Set<string>();
 
 // The console
 
-export function log(level: LogLine['level'], text: string, place: Place | null = null): void {
+export function log(level: LogLine['level'], text: string, place: Place | null = null, help: Pick<LogLine, 'error' | 'ways'> = {}): void {
   const last = logs.peek().at(-1);
   if (last?.text === text && last.level === level && last.place?.path === place?.path && last.place?.line === place?.line) logs.value = [...logs.peek().slice(0, -1), { ...last, count: last.count + 1 }];
-  else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: startedAt === 0 ? 0 : (performance.now() - startedAt) / 1000, level, text, place, count: 1 }];
+  else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: startedAt === 0 ? 0 : (performance.now() - startedAt) / 1000, level, text, place, count: 1, ...help }];
 }
 
 /** Imports of Incline are fine, but do nothing. Each start of the game tells it once for each script. */
@@ -94,7 +99,7 @@ function reportError(error: unknown): void {
   console.error(error);
   const place = places.ofError(error);
   const isScript = error instanceof ScriptError;
-  log('error', isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}  (${error.hook} of "${error.node}")` : messageOf(error), place);
+  log('error', isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}  (${error.hook} of "${error.node}")` : messageOf(error), place, { error });
 }
 
 // Starting and stopping
@@ -189,10 +194,10 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     console.error(error);
     canvas?.remove();
     const place = (error as { problems?: readonly Place[] }).problems?.[0] ?? places.ofError(error);
-    const message = messageOf(error);
-    log('error', message, place?.path ? place : null);
+    const about = { place: place?.path ? place : null };
+    for (const each of error instanceof AggregateError ? troublesOf(error, about) : [{ message: messageOf(error), error, about }]) log('error', each.message, about.place, { error: each.error });
     batch(() => {
-      failure.value = { message, place: place?.path ? place : null, missing: missingApi(error) };
+      failure.value = { error, place: place?.path ? place : null, missing: missingApi(error) };
       state.value = 'stopped';
     });
   }
@@ -312,7 +317,10 @@ export async function reload(): Promise<Built | null> {
 export function evaluate(code: string, selected: unknown): void {
   const running = game.peek();
   log('log', `> ${code}`);
-  if (running === null) return log('warn', 'Start the game first. Then "scene" and "game" are its scene and the game itself.');
+  if (running === null) {
+    const run = async (): Promise<void> => { await start(); if (game.peek() !== null) evaluate(code, null); };
+    return log('warn', 'The game isn’t running. In it, "scene" and "game" are its scene and the game itself.', null, { ways: [{ label: 'Start it and run the line', run }] });
+  }
   try {
     const incline = (globalThis as Record<symbol, unknown>)[Symbol.for('triangle.incline')] as object;
     const given = ['game', 'scene', 'selected', 'console'];

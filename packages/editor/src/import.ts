@@ -1,7 +1,7 @@
 /** Takes in files of other programs: they become files of the project, which games can read. */
 import type { Imported, LdtkOptions, Solidity } from '@triangle/importers';
 import type { SceneFile } from 'triangle/files';
-import { addFiles, bytesOf, chooseFiles, FOLDERS, pathOfFile } from './files.ts';
+import { addFiles, bytesOf, chooseFiles, FOLDERS, openFile, pathOfFile } from './files.ts';
 import { formatJson } from './project/format.ts';
 import { nameOf } from './project/project.ts';
 import type { Bytes } from './project/store.ts';
@@ -20,7 +20,7 @@ export async function importForeign(files: readonly File[], folder?: string): Pr
   const added: string[] = [];
   // One that fails doesn't stop the others.
   const each = async (file: File, run: () => Promise<string | null>): Promise<void> => {
-    const path = await attempt(`Could not import ${file.name}`, run);
+    const path = await attempt(`Could not import ${file.name}`, run, { label: 'Choose another file…', run: async () => { await addFiles(await chooseFiles(), folder); } });
     if (path != null) added.push(path);
   };
   /** What the LDtk files needed. */
@@ -30,7 +30,11 @@ export async function importForeign(files: readonly File[], folder?: string): Pr
   // A folder with an LDtk file mostly has more in it than belongs into the game.
   const rest = projects.length === 0 ? files : files.filter((file) => !used.has(file) && !pathOfFile(file).includes('/') && !/\.ldtkl?$/i.test(file.name));
   for (const file of rest.filter(({ name }) => isAseprite(name))) await each(file, () => addAseprite(file, folder));
-  if (rest.some(({ name }) => /\.ldtkl$/i.test(name))) toast('warn', 'Import the .ldtk file too', 'Files that end in .ldtkl are levels of an LDtk project. Import them together with it.');
+  if (rest.some(({ name }) => /\.ldtkl$/i.test(name))) {
+    toast('warn', 'Import the .ldtk file too', 'Files that end in .ldtkl are levels of an LDtk project. Import them together with it.', {
+      label: 'Choose the .ldtk file…', run: async () => { const chosen = await chooseFiles({ accept: '.ldtk' }); if (chosen.length > 0) await importForeign([...files, ...chosen], folder); },
+    });
+  }
   const plain = rest.filter(({ name }) => !isForeign(name));
   if (plain.length > 0) added.push(...(await addFiles(plain, folder)));
   return added;
@@ -52,7 +56,7 @@ async function take({ files, main, notes, tips = [] }: Imported, from: string): 
   chosenFile.value = main;
   const names = [...files.keys()].map(nameOf);
   const made = names.length > 6 ? `Made ${names.length} files.` : `Made ${names.join(', ')}.`;
-  toast(notes.length > 0 ? 'warn' : 'good', `Imported ${from}`, [made, ...notes, ...tips].join('\n'));
+  toast(notes.length > 0 ? 'warn' : 'good', `Imported ${from}`, [made, ...notes, ...tips].join('\n'), { label: 'Show it', run: () => openFile(main) });
 }
 
 async function addAseprite(file: File, folder: string | undefined): Promise<string | null> {

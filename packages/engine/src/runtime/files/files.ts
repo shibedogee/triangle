@@ -1,4 +1,5 @@
 /** What kinds of files a project has, how those that are text are read, and which others they use. */
+import { NameError } from '../../errors.ts';
 import { soundsOf } from '../animator.ts';
 import { isLiveTexture } from '../live-texture.ts';
 import { filesOf } from '../parts.ts';
@@ -68,7 +69,10 @@ export class FileNames {
     const path = name.startsWith('res://') ? name.slice(6) : name;
     if (path.includes('/') || this.#listed.has(path)) return path;
     const found = this.#paths.get(path);
-    if (found === null) throw new Error(`Several files are called "${path}". Use the whole path of one`);
+    if (found === null) {
+      const known = [...this.#listed].filter((each) => each.endsWith(`/${path}`));
+      throw new NameError(`Several files are called "${path}". Use the whole path of one`, 'file', path, known);
+    }
     return found ?? path;
   }
 }

@@ -497,7 +497,7 @@ export function makeCamera(def: CameraDef, owner: NodeState, at: Place, context:
   if (def.deadZone) [camera.deadZone.x, camera.deadZone.y] = def.deadZone;
   camera.followName = def.follow ?? null;
   for (const [index, name] of (def.layers ?? []).entries()) {
-    if (!context.layers.has(name)) at.key('layers').index(index).fail(`"${name}" is not a layer of the project`);
+    if (!context.layers.has(name)) at.key('layers').index(index).fail(`"${name}" is not a layer of the project`, undefined, { kind: 'layer', name, known: [...context.layers.keys()] });
   }
   camera.layers = def.layers ?? null;
   if (def.texture !== undefined) {

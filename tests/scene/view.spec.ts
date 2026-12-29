@@ -39,7 +39,7 @@ async function show(page: Page, backend: RendererBackend): Promise<{ before: Pic
     view.forget(['tiles.tileset']);
     await view.show(nodes, '#606080');
     const after = await take();
-    const wrong = [...view.problems.values()].flatMap((each) => [...each.values()]);
+    const wrong = [...view.problems.values()].flatMap((each) => [...each.values()].map(({ message }) => message));
     view.destroy();
     return { pictures: [before, after], wrong };
   }, { backend, project, nodes, png: [...tiles] });
@@ -78,7 +78,7 @@ test('a sprite with an animator shows the first frame of what it starts with', a
     const node = (id: string, animator?: object): ViewNode => ({ id, def: { name: id, sprite: { texture: 'hero.png' }, ...(animator && { animator }) }, children: [] });
     await view.show([node('plain'), node('walks', { autoplay: 'walk' }), node('lies', { autoplay: 'lie' }), node('waits', {}), node('wrong', { autoplay: 'run' })], null);
     const size = (id: string): number[] => { const { width, height } = view.boxOf(id, { x: 0, y: 0, width: 20, height: 11.25 })!.rect; return [width * 32, height * 32]; };
-    const result = { sizes: ['plain', 'walks', 'lies', 'waits', 'wrong'].map(size), wrong: [...view.problems].map(([id, each]) => [id, ...each.values()]) };
+    const result = { sizes: ['plain', 'walks', 'lies', 'waits', 'wrong'].map(size), wrong: [...view.problems].map(([id, each]) => [id, ...[...each.values()].map(({ message }) => message)]) };
     view.destroy();
     return result;
   }, { project, png: [...tiles] });

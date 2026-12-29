@@ -11,6 +11,8 @@ import { askName, attempt, chosenFile, confirm, project, toast, view } from '../
 import { Button, Check, NumberField, Row, Select, Split } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
+import { press } from '../ui/ways.tsx';
+import { replaceFile } from '../remedies.ts';
 import { fileMenu } from './files.tsx';
 
 type EffectKind = EffectDef['kind'];
@@ -165,7 +167,9 @@ export function AudioSheet() {
   const buses = busesOf(open);
   const setBus = (name: string, next: BusDef & MasterDef, label = `Change ${name}`, key: string | null = null): void => change(label, { buses: { ...open.settings.value.peek().audio?.buses, [name]: next } }, key);
   const setClip = (next: ClipDef, key: string | null = null): void => {
-    if (next.bpm !== undefined && tempoMapOf(next) === null) return toast('info', 'The tempo stays as it was', 'With that, a tempo change would come before the one in front of it.');
+    if (next.bpm !== undefined && tempoMapOf(next) === null) {
+      return toast('info', 'The tempo stays as it was', 'With that, a tempo change would come before the one in front of it.', { label: 'Change it, and take those out', run: () => setClip(inOrder(next)) });
+    }
     change(`Change ${nameOf(file!)}`, { clips: { ...listed, [file!]: next } }, key);
   };
   const bus = Object.hasOwn(buses, chosenBus.value) || chosenBus.value === 'Master' ? chosenBus.value : 'SFX';
@@ -304,11 +308,20 @@ function Bus({ name, def, buses, onChange, onRemove }: { name: string; def: BusD
 
 // One clip
 
+/** The clip with its tempo changes one after the other. Those that come before the one in front of them even then go. */
+function inOrder(def: ClipDef): ClipDef {
+  const changes = [...(def.tempoChanges ?? [])];
+  if (changes.every(({ beat }) => beat !== undefined)) changes.sort((a, b) => a.beat! - b.beat!);
+  else if (changes.every(({ time }) => time !== undefined)) changes.sort((a, b) => a.time! - b.time!);
+  const kept = changes.reduce<readonly TempoChange[]>((list, change) => (tempoMapOf({ ...def, tempoChanges: [...list, change] }) === null ? list : [...list, change]), []);
+  return withKey(def, 'tempoChanges', kept.length === 0 ? undefined : kept);
+}
+
 /** The places where the music gets faster or slower. */
 function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDef, key: string | null) => void }) {
   const { tempoChanges: changes = [] } = def;
   const map = tempoMapOf(def);
-  if (map === null) return <div class="note bad">The tempo changes of this clip in the project file aren’t in their order.</div>;
+  if (map === null) return <div class="note bad">The tempo changes of this clip in the project file aren’t in their order. <a onClick={() => onChange(inOrder(def), null)}>Put them in order</a></div>;
   const set = (next: readonly TempoChange[], key: string | null = null): void => onChange(withKey(def, 'tempoChanges', next.length === 0 ? undefined : next), key);
   const last = changes.at(-1);
   const beatOf = (change: TempoChange): number => change.beat ?? map.beatAt(change.time);
@@ -400,7 +413,7 @@ function Clip({ path, def }: { path: string; def: ClipDef }) {
         <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))))}>Trim to selection</Button>
         <Button small icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
       </div>
-      {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound.</div> : <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} style="height: 130px; width: 100%; background: var(--well); cursor: text; touch-action: none"
+      {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound. <a onClick={() => void press(replaceFile(path))}>Choose another file…</a></div> : <canvas ref={canvas} role="img" aria-label={`The sound wave of ${nameOf(path)}`} style="height: 130px; width: 100%; background: var(--well); cursor: text; touch-action: none"
         onPointerDown={(event) => { from.current = place(event); event.currentTarget.setPointerCapture(event.pointerId); setRange(null); }}
         onPointerMove={(event) => { if (from.current === null) return; const at = place(event); if (Math.abs(at - from.current) > 0.005) setRange({ from: Math.min(from.current, at), to: Math.max(from.current, at) }); }} onPointerUp={() => { from.current = null; }} />}
     </div>

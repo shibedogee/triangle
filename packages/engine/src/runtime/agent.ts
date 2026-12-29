@@ -76,7 +76,7 @@ export class Agent implements PartHooks {
 
   link(find: (name: string) => SceneNode | null): void {
     if (this.#first === null || this.#aim !== null) return;
-    const node = find(this.#first) ?? this.#at.key('chase').fail(`names the node "${this.#first}", which isn't in the scene`);
+    const node = find(this.#first) ?? this.#at.key('chase').fail(`names the node "${this.#first}", which isn't in the scene`, undefined, { kind: 'node', name: this.#first, known: [] });
     this.#aim = { kind: 'node', node: node as Node2D };
     this.#sinceLook = LOOK_AGAIN;
   }

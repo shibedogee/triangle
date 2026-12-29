@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import { Signal } from './signal.ts';
 
 /** What to do in one state of a `StateMachine`. All of it can be left out. */
@@ -64,6 +65,6 @@ export class StateMachine<State extends string> {
 
   #find(state: State): StateDef {
     if (Object.hasOwn(this.#states, state)) return this.#states[state];
-    throw new Error(`There is no state "${state}". The states are: ${Object.keys(this.#states).join(', ')}`);
+    throw new NameError(`There is no state "${state}". The states are: ${Object.keys(this.#states).join(', ')}`, 'state', state, Object.keys(this.#states));
   }
 }

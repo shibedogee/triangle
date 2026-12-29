@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
 import { nameOf } from '../project/project.ts';
 import { openFile } from '../files.ts';
-import { commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
+import { attempt, commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
 import { Button } from './controls.tsx';
 import { Icon, iconOfFile } from './icon.tsx';
 import type { IconName } from './icons.ts';
@@ -149,11 +149,11 @@ export function Toasts() {
   const icons = { good: 'saved', info: 'info', warn: 'warning', bad: 'error' } as const;
   return (
     <div class="toasts" role="status">
-      {toasts.value.map(({ id, kind, title, text, action }) => (
+      {toasts.value.map(({ id, kind, title, text, actions }) => (
         <div key={id} class="toast">
           <Icon name={icons[kind]} />
-          <span class="grow"><b>{title}</b>{text && <><br /><span class="mut">{text}</span></>}</span>
-          {action && <button type="button" onClick={() => { dropToast(id); action.run(); }}>{action.label}</button>}
+          <span class="grow"><b>{title}</b>{text && <><br /><span class="mut">{text}</span></>}
+            {actions.length > 0 && <span class="ways">{actions.map(({ label, run }) => <button key={label} type="button" onClick={() => { dropToast(id); void attempt(`“${label}” didn’t work`, async () => run()); }}>{label}</button>)}</span>}</span>
           <button type="button" aria-label="Close" class="mut" onClick={() => dropToast(id)}><Icon name="close" /></button>
         </div>
       ))}

@@ -1,5 +1,6 @@
 import type { Vec2 } from '../../math.ts';
 import { Vec2 as Vec } from '../../math.ts';
+import { NameError } from '../../errors.ts';
 import { Place } from '../files/check.ts';
 import type { InputAction } from '../files/project-file.ts';
 import { api, current } from '../running.ts';
@@ -618,7 +619,7 @@ export class InputState {
     const action = this.#actions.get(name);
     if (action !== undefined) return action;
     const known = [...this.#actions.keys()].join(', ') || 'none';
-    throw new Error(`There is no input action "${name}". The project's actions are: ${known}`);
+    throw new NameError(`There is no input action "${name}". The project's actions are: ${known}`, 'action', name, this.#actions.keys());
   }
 }
 

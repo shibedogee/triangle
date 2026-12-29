@@ -1,3 +1,4 @@
+import { LoadError, NameError } from '../errors.ts';
 import type { Renderer, ShaderSource, Texture, TextureFilter, TextureSource } from '../render/types.ts';
 import { parseJson, type Place } from './files/check.ts';
 import { type FileKind, FileNames, kindOf, outlinedImages, readFile, type Uses, usesOf } from './files/files.ts';
@@ -48,10 +49,10 @@ export async function fetchFile(
   try {
     response = await fetch(url);
   } catch (error) {
-    throw new Error(`${path} could not be loaded: ${messageOf(error)}`, { cause: error });
+    throw new LoadError(path, `${path} could not be loaded: ${messageOf(error)}`, { cause: error });
   }
   if (!response.ok) {
-    throw new Error(`${path} could not be loaded: the server answered ${response.status}`);
+    throw new LoadError(path, `${path} could not be loaded: the server answered ${response.status}`, { isMissing: response.status === 404 });
   }
   return response;
 }
@@ -181,7 +182,8 @@ export class Assets {
       } catch (error) {
         const more = places.length > 1 ? ` and ${places.length - 1} more` : '';
         const used = places.length === 0 ? '' : `. It is used in ${places[0]}${more}`;
-        errors.push(new Error(messageOf(error) + used, { cause: error }));
+        const { path = name, isMissing = false } = error instanceof LoadError ? error : {};
+        errors.push(new LoadError(path, messageOf(error) + used, { cause: error, isMissing, usedIn: places }));
       }
     };
     onProgress?.(files.size === 0 ? 1 : 0);
@@ -239,7 +241,7 @@ export class Assets {
           const font = await this.#sources.loadFont(family, await response.arrayBuffer());
           return { value: font.family, free: () => font.remove() };
         } catch (error) {
-          throw new Error(`${path} is not a font that the browser can read`, { cause: error });
+          throw new LoadError(path, `${path} is not a font that the browser can read`, { cause: error });
         }
       }
       case 'shader':
@@ -272,7 +274,7 @@ export class Assets {
     try {
       return await this.#sources.decodeImage(await response.blob());
     } catch (error) {
-      throw new Error(`${path} is not an image that the browser can read`, { cause: error });
+      throw new LoadError(path, `${path} is not an image that the browser can read`, { cause: error });
     }
   }
 
@@ -305,7 +307,7 @@ export class Assets {
         path.endsWith('.coffee') && error instanceof TypeError && /getter|readonly/.test(error.message)
           ? '. What a node only has for reading, such as "sprite" or "scene", can\'t be a field in the class body'
           : '';
-      throw new Error(`${path} could not be loaded: ${messageOf(error)}${hint}`, { cause: error });
+      throw new LoadError(path, `${path} could not be loaded: ${messageOf(error)}${hint}`, { cause: error });
     }
     const script = checkScript(module, path);
     return { value: script, needs: exposedFiles(script, path) };
@@ -356,7 +358,7 @@ export class Assets {
     const texture = this.#liveNames.get(name);
     if (texture !== undefined) return texture;
     const known = [...this.#liveNames.keys()].join(', ') || 'none';
-    throw new Error(`No camera draws a texture called "${name}". Those of the scene's cameras are: ${known}`);
+    throw new NameError(`No camera draws a texture called "${name}". Those of the scene's cameras are: ${known}`, 'camera', name, this.#liveNames.keys());
   }
 
   /** Makes the textures of all cameras in these nodes, so that others can show them. */
@@ -522,7 +524,8 @@ export class Assets {
 function checkScript(module: unknown, path: string): ScriptClass {
   const exported = (module as { default?: unknown } | null | undefined)?.default;
   if (isNodeClass(exported)) return exported;
-  throw new Error(
+  throw new LoadError(
+    path,
     `${path} must have a class that extends Node2D as its default export, such as ` +
       '"export default class Player extends Node2D { … }", or one that extends an element such as Button',
   );

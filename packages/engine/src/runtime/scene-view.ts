@@ -3,6 +3,7 @@
  * What can't be shown is left out and listed as a problem, because a scene is often half done.
  */
 import { Rect, Vec2 } from '../math.ts';
+import { NameError } from '../errors.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
 import { type Affine, apply, IDENTITY } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
@@ -70,8 +71,11 @@ export interface SceneViewSources extends Omit<AssetSources, 'loadScript' | 'loa
 interface Shown {
   readonly state: NodeState;
   source: ViewNode;
-  problems: Map<string, string>;
+  problems: Problems;
 }
+
+/** What is wrong with a node, by its part. */
+type Problems = Map<string, Error>;
 
 /** What an occluder can take its shape from. `points` are its own. */
 export type Shade = 'points' | 'body' | 'tiles' | 'picture';
@@ -88,7 +92,7 @@ const strip = ({ def, children }: ViewNode): NodeDef => {
   return { ...rest, children: children.map(strip) };
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+const errorOf = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
 const NO_PAGE: Page = {
   visible: true, fullscreen: false, setFullscreen: async () => false, orientation: 'landscape',
@@ -117,7 +121,7 @@ export class SceneView {
   readonly #list = new DrawList();
   #nodes: readonly ViewNode[] = [];
   /** Files that could not be loaded, with the reason. They are tried again once they change. */
-  readonly #failed = new Map<string, string>();
+  readonly #failed = new Map<string, Error>();
   /** Whether baked navigation meshes are out of date, by the id of their node. Empty after each change. */
   readonly #staleMeshes = new Map<string, boolean>();
   #loading = 0;
@@ -215,7 +219,7 @@ export class SceneView {
       if (missing.length === 0) break;
       this.#loading += 1;
       await Promise.all(missing.map((path) =>
-        this.#assets.load([path]).then(() => { loadedAny = true; }, (error) => void this.#failed.set(path, messageOf(error)))));
+        this.#assets.load([path]).then(() => { loadedAny = true; }, (error) => void this.#failed.set(path, errorOf(error)))));
       this.#loading -= 1;
       this.clear();
       this.#reconcile();
@@ -236,7 +240,7 @@ export class SceneView {
       try {
         return !this.#assets.hasAll(name);
       } catch (error) {
-        this.#failed.set(name, messageOf(error));
+        this.#failed.set(name, errorOf(error));
         return false;
       }
     });
@@ -290,7 +294,7 @@ export class SceneView {
         follower.path = null;
         follower.link((name) => findNear(state, name));
       } catch (error) {
-        shown?.problems.set('follower', messageOf(error));
+        shown?.problems.set('follower', errorOf(error));
       }
       if (follower.path !== null && follower.active) follower.settle();
       else if (shown !== undefined) this.#putInPlace(shown, shown.source.def);
@@ -360,23 +364,24 @@ export class SceneView {
     state.layer = name === undefined ? null : (this.#context.layers.get(name) ?? null);
     shown.problems.delete('layer');
     if (name !== undefined && state.layer === null) {
-      shown.problems.set('layer', `"${name}" is not a layer of the project`);
+      const problem = `"${name}" is not a layer of the project`;
+      shown.problems.set('layer', new NameError(problem, 'layer', name, this.#context.layers.keys()));
     }
   }
 
-  #expand(def: NodeDef, problems: Map<string, string>): Partial<NodeDef> {
+  #expand(def: NodeDef, problems: Problems): Partial<NodeDef> {
     try {
       return this.#assets.expand(def, new Place(def.name));
     } catch (error) {
       const reason = this.#failed.get(def.prefab!);
-      if (reason !== undefined || !this.loading) problems.set('prefab', reason ?? messageOf(error));
+      if (reason !== undefined || !this.loading) problems.set('prefab', reason ?? errorOf(error));
       return {};
     }
   }
 
   #make(source: ViewNode): Shown {
     const { def } = source;
-    const problems = new Map<string, string>();
+    const problems: Problems = new Map();
     if (def.prefab === undefined) return { state: this.#makeNode(def, problems), source, problems };
     const strip = (each: ViewNode): NodeDef => ({ ...each.def, children: each.children.map(strip) });
     const full = this.#expand({ ...def, children: source.children.map(strip) }, problems);
@@ -386,7 +391,7 @@ export class SceneView {
   }
 
   /** A node with what can be seen of it. */
-  #makeNode(def: NodeDef, problems: Map<string, string>): NodeState {
+  #makeNode(def: NodeDef, problems: Problems): NodeState {
     const state = stateOf(new (isUiType(def.type) ? classOf(def.type) : Node2D)(def.name));
     if (state.ui !== null) this.#makeElement(state.ui, def, problems);
     // There is no body, but a navigation mesh goes around it.
@@ -395,13 +400,13 @@ export class SceneView {
     return state;
   }
 
-  #makeElement(element: ElementState, def: NodeDef, problems: Map<string, string>): void {
+  #makeElement(element: ElementState, def: NodeDef, problems: Problems): void {
     element.context = this.#elements;
     const reason = this.#failed.get(this.#context.project.text.font);
     if (reason !== undefined && def.font === undefined && hasSetting(element.type, 'font')) problems.set('font', reason);
     const onProblem = (key: string, error: unknown): void => {
       const reason = this.#failed.get(String(def[key as 'texture']));
-      if (reason !== undefined || !this.loading) problems.set(key, reason ?? messageOf(error));
+      if (reason !== undefined || !this.loading) problems.set(key, reason ?? errorOf(error));
     };
     const at = new Place(def.name);
     const usable = UI_SETTINGS.filter((key) => {
@@ -417,19 +422,19 @@ export class SceneView {
     applySettings(element, Object.fromEntries(usable.map((key) => [key, def[key]])), onProblem);
   }
 
-  #makeInside(parent: NodeState, def: NodeDef, problems: Map<string, string>): void {
+  #makeInside(parent: NodeState, def: NodeDef, problems: Problems): void {
     const state = this.#makeNode(def, problems);
     try {
       placeNode(state, { ...def, tags: undefined } as unknown as NodeDef, new Place(def.name), this.#context);
     } catch (error) {
-      problems.set(def.name, messageOf(error));
+      problems.set(def.name, errorOf(error));
     }
     state.parent = parent;
     parent.children.push(state);
     for (const child of def.children ?? []) this.#makeInside(state, child, problems);
   }
 
-  #makeParts(state: NodeState, def: NodeDef, problems: Map<string, string>): void {
+  #makeParts(state: NodeState, def: NodeDef, problems: Problems): void {
     for (const name of partsIn(def)) {
       const part = def[name];
       if (name === 'body' || NOT_SHOWN.has(name)) continue;
@@ -439,7 +444,7 @@ export class SceneView {
       } catch (error) {
         if (name !== 'animator') setPart(state, name, null);
         const file = [...this.#failed].find(([path]) => JSON.stringify(part).includes(JSON.stringify(path)));
-        if (file !== undefined || !this.loading) problems.set(name, file?.[1] ?? messageOf(error));
+        if (file !== undefined || !this.loading) problems.set(name, file?.[1] ?? errorOf(error));
       }
     }
   }
@@ -449,13 +454,16 @@ export class SceneView {
     if (sprite === null || autoplay === undefined) return;
     const sheet = source === undefined ? sprite.sheet : this.#assets.sheet(source);
     const animation = animations?.[autoplay] ?? sheet?.animations?.[autoplay];
-    if (animation === undefined) throw new Error(`There is no animation "${autoplay}" to start with`);
+    if (animation === undefined) {
+      const known = Object.keys({ ...sheet?.animations, ...animations });
+      throw new NameError(`There is no animation "${autoplay}" to start with`, 'animation', autoplay, known);
+    }
     sprite.frame = findPicture(animation.frames[0]!, sheet, sprite.texture.width);
   }
 
   /** What is wrong with nodes, by their id and the part. */
-  get problems(): ReadonlyMap<string, ReadonlyMap<string, string>> {
-    const all = new Map<string, ReadonlyMap<string, string>>();
+  get problems(): ReadonlyMap<string, ReadonlyMap<string, Error>> {
+    const all = new Map<string, ReadonlyMap<string, Error>>();
     for (const [id, { problems }] of this.#shown) if (problems.size > 0) all.set(id, problems);
     return all;
   }

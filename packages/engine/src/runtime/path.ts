@@ -174,7 +174,7 @@ export class Follower implements PartHooks {
       return;
     }
     const at = this.#at.key('path');
-    const target = find(name) ?? at.fail(`names the node "${name}", which isn't in the scene`);
+    const target = find(name) ?? at.fail(`names the node "${name}", which isn't in the scene`, undefined, { kind: 'node', name, known: [] });
     if (!target.has('path')) at.fail(`names the node "${name}", which has no path`);
     this.path = target as Node2D;
   }

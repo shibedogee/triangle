@@ -33,7 +33,7 @@ function start(): Promise<void> {
     if ('error' in data) ask?.reject(new Error(data.error));
     else ask?.resolve(data.value as never);
   };
-  worker.onerror = (event) => toast('bad', 'The script editor’s helper has stopped', event.message);
+  worker.onerror = (event) => toast('bad', 'The script editor’s helper has stopped', event.message, { label: 'Start it again', run: startAgain });
   started = (async () => {
     const response = await fetch(new URL('types.json', document.baseURI));
     if (!response.ok) throw new Error(`types.json: ${response.status}`);
@@ -96,7 +96,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
       } while (again && !signalEnd.aborted);
     } catch (error) {
       console.error(error);
-      toast('bad', 'The scripts could not be checked', messageOf(error).split('\n')[0]);
+      toast('bad', 'The scripts could not be checked', messageOf(error).split('\n')[0], { label: 'Check again', run: soon });
     } finally {
       isBusy = false;
     }
@@ -128,6 +128,18 @@ export async function askNow<K extends keyof Asked>(what: K, ...input: Asked[K][
   return askWorker(what, ...input);
 }
 
+/** Begins with a new worker, as if the script sheet were opened for the first time. */
+function startAgain(): void {
+  worker?.terminate();
+  worker = null;
+  started = null;
+  for (const { reject } of waiting.values()) reject(new Error('The helper was started again'));
+  waiting.clear();
+  following?.end.abort();
+  following = null;
+  follow();
+}
+
 /** The languages are looked after from the first time that the script sheet is open. */
 let following: { readonly open: OpenProject; readonly end: AbortController } | null = null;
 export function follow(): void {
@@ -137,7 +149,7 @@ export function follow(): void {
   following = { open, end: new AbortController() };
   void followScripts(open, following.end.signal).catch((error: unknown) => {
     console.error(error);
-    toast('bad', 'The script editor can’t look things up', messageOf(error));
+    toast('bad', 'The script editor can’t look things up', messageOf(error), { label: 'Try again', run: startAgain });
   });
 }
 

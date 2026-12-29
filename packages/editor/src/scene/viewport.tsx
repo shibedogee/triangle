@@ -1,15 +1,18 @@
 /** The picture of the scene with its tools. */
-import { effect } from '@preact/signals';
+import { batch, effect, signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
 import { addFiles, filesOfDrop, openFile } from '../files.ts';
 import { AUTOMATIC, rendererOf, switchToAutomatic } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { active, addNode, attempt, editDef, poser, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
+import { findNode } from '../project/nodes.ts';
+import type { Trouble } from '../remedies.ts';
+import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, scene, scenePath, sceneProblem, select, selection, view as settings } from '../state.ts';
 import { Button, NumberField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
-import { forCommand, openMenu } from '../ui/overlays.tsx';
+import { forCommand, openMenu, pick } from '../ui/overlays.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
+import { useWays, Ways } from '../ui/ways.tsx';
 import { changeArea } from './mesh-tool.ts';
 import { pointIndex } from './path-tool.ts';
 import { link } from './bone-tool.ts';
@@ -27,6 +30,9 @@ const TIPS: Partial<Readonly<Record<Tool, string>>> = {
   scale: 'Alt+drag a side to skew',
   bones: 'Makes a character of pictures: attach its parts to each other, move their joints, and pose it',
 };
+/** Goes up when the picture should be set up once more. */
+const attempts = signal(0);
+
 /** What is dragged from the file browser or the tree. */
 export const DRAG_FILE = 'application/x-triangle-file';
 
@@ -77,7 +83,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       removeEventListener('keydown', key);
       removeEventListener('keyup', key);
     };
-  }, [open, rendererOf(open.settings.value.value)]);
+  }, [open, rendererOf(open.settings.value.value), attempts.value]);
   useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value, boneMode.value, link.value]; stage.draw(); }), []);
 
   const hover = (at: Point, element: HTMLElement): void => {
@@ -104,7 +110,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       ref={size} class="view" tabIndex={0} role="application" aria-label="Scene view"
       onContextMenu={(event) => event.preventDefault()}
       onPointerDown={(event) => {
-        if (scene.peek() === null || (event.target as Element).closest('button')) return;
+        if (scene.peek() === null || (event.target as Element).closest('button, .problems')) return;
         event.currentTarget.focus({ preventScroll: true });
         event.currentTarget.setPointerCapture(event.pointerId);
         const from = pointOf(event, event.currentTarget);
@@ -200,18 +206,38 @@ function Problems() {
     return (
       <div class="empty" style="position: absolute; inset: 0"><b>The scene can’t be shown</b><span>{message}</span>
         {missing === null
-          ? <span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span>
+          ? <><span class="mut">The editor needs WebGPU or WebGL2. Look whether hardware acceleration is on in the settings of the browser.</span><Button kind="primary" icon="restart" onClick={() => { attempts.value += 1; }}>Try again</Button></>
           : <><span class="mut">This project is set to {missing === 'webgpu' ? 'WebGPU' : 'WebGL2'} only.</span><Button kind="primary" icon="fix" title={AUTOMATIC} onClick={() => switchToAutomatic(project.peek()!, missing)}>Switch to Automatic</Button></>}
       </div>
     );
   }
+  if (sceneProblem.value !== null) return <Unreadable error={sceneProblem.value} />;
   if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button icon="add" onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
-  const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, message]) => ({ id, part, message })));
-  if (problems.length === 0) return null;
+  const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, error]) => ({ message: messageOf(error), error, about: { node: { file: scenePath.value!, id, part } } })));
+  const [first] = problems;
+  if (first === undefined) return null;
+  const nameOfNode = (id: string): string => findNode(scene.peek()!.nodes, id)?.def.name ?? '';
+  const choose = (): void => pick('Problems in the scene', problems.map(({ message, about: { node } }) => ({ label: nameOfNode(node.id), about: message, key: `${node.id} ${node.part}`, icon: 'error', run: () => showPart(node.id, node.part) })));
   return (
-    <button type="button" class="badge" style="right: 10px; top: 10px; max-width: 360px; pointer-events: auto; cursor: pointer; background: var(--bad-wash); color: var(--bad-text); text-align: left"
-      onClick={() => select([problems[0]!.id])}>{problems[0]!.message}{problems.length > 1 ? ` (and ${problems.length - 1} more)` : ''}</button>
+    <div class="badge problems" role="alert" onPointerDown={(event) => event.stopPropagation()} onDblClick={(event) => event.stopPropagation()}>
+      <button type="button" title={`Show ${nameOfNode(first.about.node.id)}`} onClick={() => showPart(first.about.node.id, first.about.node.part)}>{first.message}</button>
+      <SceneWays {...first} more={problems.length > 1 ? [{ label: `${problems.length - 1} more…`, run: choose }] : []} />
+    </div>
   );
+}
+
+const showPart = (id: string, part: string): void => batch(() => { select([id]); revealed.value = { id, part }; });
+
+function SceneWays({ more, ...trouble }: Trouble & { more: readonly Action[] }) {
+  const { node } = trouble.about;
+  const { value: chosen } = active;
+  return <Ways ways={[...useWays(trouble, chosen?.id === node?.id ? chosen?.def.name : undefined), ...more]} />;
+}
+
+/** For a scene file that is no JSON, or has something in it that no scene has. */
+function Unreadable({ error }: { error: Error }) {
+  const ways = useWays({ error, about: {} });
+  return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>This scene can’t be read</b><span>{messageOf(error)}</span><div style="display: flex; gap: 8px"><Ways ways={ways} large /></div></div>;
 }
 
 export function openNodeMenu(at: { readonly clientX: number; readonly clientY: number }): void {

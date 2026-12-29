@@ -250,3 +250,9 @@ export function Empty({ title, children }: { title: string; children?: Component
 export const Line = ({ label, about, wide = false, children }: { label: string; about?: string; wide?: boolean; children: ComponentChildren }) => (
   <div style={`display: grid; grid-template-columns: 190px minmax(0, ${wide ? 660 : 420}px); gap: 4px 16px; align-items: center; min-height: 30px`}><span class="mut">{label}</span><div style="display: flex; gap: 8px; align-items: center">{children}</div>{about && <><span /><span class="mut" style="margin-bottom: 4px">{about}</span></>}</div>
 );
+
+/** Scrolls to something and lights it up for a moment, for what a message leads to. */
+export function showBriefly(element: Element | null | undefined): void {
+  element?.scrollIntoView({ block: 'center' });
+  element?.animate([{ backgroundColor: 'rgb(255 178 36 / .4)' }, { backgroundColor: 'transparent' }], { duration: 1600, easing: 'ease-out' });
+}

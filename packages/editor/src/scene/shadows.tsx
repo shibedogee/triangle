@@ -1,7 +1,7 @@
 /** Tells in the inspector why there is no shadow, and what to do about it. */
 import { type PartName, typeOf } from '../parts.ts';
-import { changeNode, contains, type EditNode, pathOf, walk } from '../project/nodes.ts';
-import { editNodes, scene } from '../state.ts';
+import { changeNode, contains, type EditNode, findNode, pathOf, walk, withKey } from '../project/nodes.ts';
+import { editDef, editNodes, scene } from '../state.ts';
 import { pick } from '../ui/overlays.tsx';
 import { inheritedDef } from './prefabs.ts';
 import { stage } from './stage.ts';
@@ -50,7 +50,8 @@ export function ShadeOf({ id }: { id: string }) {
   const view = stage.view.value;
   if (view === null || view.loading) return null;
   const shade = view.shadeOf(id);
+  const node = findNode(scene.value?.nodes ?? [], id);
   return shade === null
-    ? <div class="note">There is nothing here to cast a shadow of. It takes the shape of a body, of solid tiles, or of a sprite.</div>
+    ? <div class="note">There is nothing here to cast a shadow of. It takes the shape of a body, of solid tiles, or of a sprite.{node?.def.occluder !== undefined && <> <a onClick={() => editDef(id, 'Remove Occluder', (def) => withKey(def, 'occluder', undefined))}>Take the Occluder out</a></>}</div>
     : <div class="row mut">Casts a shadow of {SHAPES[shade]}, in lights with Shadows on.</div>;
 }

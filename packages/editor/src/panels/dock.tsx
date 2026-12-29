@@ -9,6 +9,7 @@ import { DOCK_HEIGHT, dockTab, view } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
+import { useWays, Ways } from '../ui/ways.tsx';
 import { AnimationDock } from './animation.tsx';
 import { FileBrowser } from './files.tsx';
 import { TilePalette } from './tile-palette.tsx';
@@ -45,6 +46,17 @@ export function Dock({ tabs = Object.keys(TABS) }: { tabs?: readonly string[] })
   );
 }
 
+function LogEntry({ time, level, text, place, count, error = null, ways = [] }: LogLine) {
+  const help = useWays({ error, about: { place } });
+  return (
+    <div class={`line ${level}`}>
+      <span class="mut">{time.toFixed(2)}</span>
+      <span class="grow">{text}{count > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{count}</span>}<Ways ways={[...ways, ...(error === null ? [] : help.filter(({ fixes }) => fixes || place === null))]} /></span>
+      {place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}
+    </div>
+  );
+}
+
 export function Console() {
   const list = useRef<HTMLDivElement>(null);
   const [text, setText] = useState('');
@@ -63,9 +75,7 @@ export function Console() {
       </div>
       <div ref={list} class="scroll console" role="log" onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; isAtEnd.current = scrollHeight - scrollTop - clientHeight < 20; }}>
         {problems.value.map((each, index) => <div key={`problem ${index}`} class="line error"><span class="mut">build</span><span class="grow">{each.message}</span>{each.path !== '' && <a onClick={() => goTo(each)}>{each.path}:{each.line}</a>}</div>)}
-        {shown.map(({ id, time, level, text: line, place, count: times }) => (
-          <div key={id} class={`line ${level}`}><span class="mut">{time.toFixed(2)}</span><span class="grow">{line}{times > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{times}</span>}</span>{place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}</div>
-        ))}
+        {shown.map((each) => <LogEntry key={each.id} {...each} />)}
         {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log or console.log shows up here, and so do errors.</div>}
       </div>
       <form style="flex: none; display: flex; border-top: 1px solid var(--line); align-items: center; padding: 0 10px; gap: 6px" onSubmit={(event) => {

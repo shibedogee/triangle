@@ -1,5 +1,6 @@
 import type { AudioSystem, PlayOptions, SyncedOptions, SyncedTrack, SyncedTracks, Voice } from '../audio/types.ts';
 import { type Tempo, TempoMap } from '../audio/tempo.ts';
+import { NameError } from '../errors.ts';
 import { current } from './running.ts';
 import { Signal, type Unsubscribe } from './signal.ts';
 
@@ -64,7 +65,8 @@ export class Song {
       tracks.find((track) => track.name === name) ??
       tracks.find(({ clip }) => clip === name || clip.endsWith(`/${name}`));
     if (found !== undefined) return found;
-    throw new Error(`This song has no track "${name}". Its tracks are: ${tracks.map((track) => track.name).join(', ')}`);
+    const known = tracks.map((track) => track.name);
+    throw new NameError(`This song has no track "${name}". Its tracks are: ${known.join(', ')}`, 'track', name, known);
   }
 
   get loaded(): Promise<void> {

@@ -1,9 +1,24 @@
 /** Small checks for parsed JSON. Each one either passes or throws an error that says where. */
 import type { Rect } from '../../math.ts';
+import type { Unknown } from '../../errors.ts';
+
+interface FileErrorOptions extends ErrorOptions {
+  readonly place?: Place;
+  readonly unknown?: Unknown | undefined;
+}
 
 /** A problem in a file of the game. The message starts with the file and the place in it. */
 export class FileError extends Error {
   override readonly name = 'FileError';
+  /** Where it is, if that is known. */
+  readonly place: Place | null;
+  readonly unknown: Unknown | null;
+
+  constructor(message: string, { place, unknown, ...options }: FileErrorOptions = {}) {
+    super(message, options);
+    this.place = place ?? null;
+    this.unknown = unknown ?? null;
+  }
 }
 
 /** A place in a file, such as `nodes[3].body` in `scenes/level_01.scene`. */
@@ -14,6 +29,12 @@ export class Place {
   constructor(file: string, path = '') {
     this.file = file;
     this.path = path;
+  }
+
+  /** Reads a place that `toString` wrote. No path has a colon in it. */
+  static parse(text: string): Place {
+    const [file = '', path = ''] = text.split(': ', 2);
+    return new Place(file, path);
   }
 
   key(name: string): Place {
@@ -29,9 +50,9 @@ export class Place {
   }
 
   /** `problem` reads on from the place, as in "must be a number". */
-  fail(problem: string, cause?: unknown): never {
+  fail(problem: string, cause?: unknown, unknown?: Unknown): never {
     const message = this.path === '' ? `${this.file}: ${problem}` : `${this} ${problem}`;
-    throw new FileError(message, cause === undefined ? undefined : { cause });
+    throw new FileError(message, { place: this, unknown, ...(cause !== undefined && { cause }) });
   }
 }
 
@@ -62,7 +83,7 @@ export function object<T>(checks: Checks<T>): Check {
     if (!isObject(value)) return at.fail('must be an object');
     for (const key of Object.keys(value)) {
       if (!known.has(key)) {
-        at.fail(`has an unknown key "${key}". The known keys are: ${[...known].join(', ')}`);
+        at.fail(`has an unknown key "${key}". The known keys are: ${[...known].join(', ')}`, undefined, { kind: 'key', name: key, known: [...known] });
       }
     }
     for (const [key, check] of entries) {
@@ -120,7 +141,8 @@ export function oneOf(...values: readonly (string | number)[]): Check {
   const list = values.map((value) => JSON.stringify(value)).join(', ');
   return (value, at) => {
     if (!values.includes(value as string)) {
-      at.fail(`must be ${values.length === 1 ? list : `one of ${list}`}`);
+      const unknown = typeof value === 'string' ? { kind: 'value' as const, name: value, known: values.map(String) } : undefined;
+      at.fail(`must be ${values.length === 1 ? list : `one of ${list}`}`, undefined, unknown);
     }
   };
 }

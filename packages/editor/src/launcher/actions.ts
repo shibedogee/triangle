@@ -5,7 +5,7 @@ import { convertFiles } from '../project/convert.ts';
 import { formatJson } from '../project/format.ts';
 import { decode, encode, PROJECT_FILE } from '../project/project.ts';
 import { type Bytes, type Category, openDatabase, type ProjectInfo } from '../project/store.ts';
-import { ask, attempt, confirm, kept, messageOf, project, toast } from '../state.ts';
+import { type Action, ask, attempt, confirm, kept, messageOf, project, toast } from '../state.ts';
 import { categoriesOf, commonName, isDeleted, isOver, KEPT_DAYS, listed, numbered, type Sort } from './list.ts';
 import { pictureOf } from './pictures.ts';
 
@@ -51,10 +51,10 @@ export function go(to: typeof place.value): void {
 }
 
 /** Does one thing at a time, and says what. */
-export async function doing(what: string, problem: string, run: () => Promise<unknown>): Promise<void> {
+export async function doing(what: string, problem: string, run: () => Promise<unknown>, ...others: readonly Action[]): Promise<void> {
   if (busy.peek() !== null) return;
   busy.value = what;
-  await attempt(problem, run);
+  await attempt(problem, run, ...others);
   busy.value = null;
 }
 
@@ -123,7 +123,7 @@ async function giveNames(infos: readonly ProjectInfo[], names: readonly string[]
   const database = await openDatabase();
   const open = await openIds();
   const done: ProjectInfo[] = [];
-  const failed: string[] = [];
+  const failed: { readonly info: ProjectInfo; readonly name: string; readonly why: string }[] = [];
   for (const [index, info] of infos.entries()) {
     const name = names[index]!;
     try {
@@ -136,11 +136,13 @@ async function giveNames(infos: readonly ProjectInfo[], names: readonly string[]
       await database.changeProjects([info.id], (now) => ({ ...now, name }));
       done.push(info);
     } catch (error) {
-      failed.push(`${info.name}: ${messageOf(error)}`);
+      failed.push({ info, name, why: `${info.name}: ${messageOf(error)}` });
     }
   }
   await refresh();
-  if (failed.length > 0) toast('bad', failed.length === 1 ? 'A project could not be renamed' : `${failed.length} projects could not be renamed`, failed.join('\n'));
+  if (failed.length > 0) toast('bad', failed.length === 1 ? 'A project could not be renamed' : `${failed.length} projects could not be renamed`, failed.map(({ why }) => why).join('\n'), {
+    label: 'Try again', run: () => doing('Renaming…', 'Could not rename', () => giveNames(failed.map(({ info }) => info), failed.map(({ name }) => name))),
+  });
   return done;
 }
 

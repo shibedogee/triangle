@@ -1,24 +1,27 @@
 /** What can be done with projects and their files. */
 import { batch } from '@preact/signals';
 import { zip } from '@triangle/export';
-import { kindOf, type ProjectFile } from 'triangle/files';
-import { savesItself } from './autosave.ts';
+import { kindOf, type ProjectFile, readProject } from 'triangle/files';
+import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
 import { finishPicture } from './launcher/pictures.ts';
 import { convertFiles, type Left } from './project/convert.ts';
 import { formatJson } from './project/format.ts';
 import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
-import { type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
+import { useInstead } from './project/instead.ts';
+import { mended } from './project/mend.ts';
+import { askForFolder, type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
 import { timingTest } from './project/rhythm/index.ts';
 import { type Language, type NewProject, starterScript, type Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
 import { toDef } from './project/nodes.ts';
 import {
   active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, openScene, openScript, openShader, project,
-  scenePath, selection, toast, workspace,
+  scenePath, selection, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
+import { goTo } from './scripts/goto.ts';
 import { SAMPLES, writeGraph } from './shader/graph.ts';
 
 /** Converts a project of an older version, and keeps a copy of how it was. Returns what someone has to look at. */
@@ -50,8 +53,41 @@ function tellOfUpdate(left: readonly Left[], isOld: boolean): void {
   const copy = isOld ? '' : ' The project as it was is in the list of projects, with “(before the update)” after its name.';
   const how = 'Buttons, labels and the like are nodes of their own now, no longer parts of other nodes. Scenes, prefabs and scripts were changed to fit.';
   if (left.length === 0) return toast('good', 'This project was updated', how + copy);
+  const [{ path: at, line: from }] = left as readonly [Left];
   for (const { path, line, text } of left) log('warn', `Still to update${line > 0 ? '' : ` in ${path}`}: ${text}`, line > 0 ? { path, line, column: 1 } : null);
-  toast('bad', `This project was updated, up to ${left.length === 1 ? 'one place' : `${left.length} places`}`, `${how} The console lists what has to be changed by hand.${copy}`, { label: 'Show the console', run: () => { dockTab.value = 'Console'; } });
+  toast('bad', `This project was updated, up to ${left.length === 1 ? 'one place' : `${left.length} places`}`, `${how} The console lists what has to be changed by hand.${copy}`, { label: from > 0 ? `Open ${nameOf(at)}:${from}` : `Open ${nameOf(at)}`, run: () => (from > 0 ? goTo({ path: at, line: from, column: 1 }) : openFile(at)) }, { label: 'Show the console', run: () => { dockTab.value = 'Console'; } });
+}
+
+/** A project whose own file is missing or broken can't be opened, so what helps is offered here. */
+function checkSettings(files: ReadonlyMap<string, Bytes>, given: ProjectInfo, store: FileStore): void {
+  const data = files.get(PROJECT_FILE);
+  if (data === undefined) {
+    throw new SolvableError(`${given.name} has no ${PROJECT_FILE}, so it is no Triangle project`,
+      { label: 'Choose another folder…', run: openFolder }, ...(given.kind === 'folder' ? [{ label: 'Make a new project in it', run: () => rewriteSettings(given, store, given.name, null) }] : []));
+  }
+  const text = decode(data);
+  try {
+    readProject(JSON.parse(text) as ProjectFile, PROJECT_FILE);
+  } catch (error) {
+    const save = { label: `Download ${PROJECT_FILE}`, run: () => download(PROJECT_FILE, text, 'application/json') };
+    // Nobody but a newer version knows what is in it.
+    if (Number(/"format"\s*:\s*(\d+)/.exec(text)?.[1]) > 1) throw new SolvableError(messageOf(error), { label: 'Choose another folder…', run: openFolder }, save);
+    const scenes = [...files.keys()].filter((path) => kindOf(path) === 'scene').sort();
+    const better = mended(text, given.name, scenes[0]);
+    throw new SolvableError(messageOf(error),
+      { label: better === null ? 'Start with new settings' : 'Repair it and open', run: () => rewriteSettings(given, store, given.name, better, scenes[0], text) },
+      save);
+  }
+}
+
+/** Writes the project file anew, and keeps the old one beside it. */
+async function rewriteSettings(info: ProjectInfo, store: FileStore, name: string, next: string | null, scene = 'scenes/main.scene', old?: string): Promise<void> {
+  const files = new Map<string, Bytes>([[PROJECT_FILE, encode(next ?? formatJson({ format: 1, name, startScene: scene }))]]);
+  if (old !== undefined) files.set(`${PROJECT_FILE}.old`, encode(old));
+  else if ((await store.read(scene)) === null) files.set(scene, encode(formatJson({ format: 1, name: 'Main', nodes: [] })));
+  await store.writeAll(files);
+  await show(info, store);
+  if (old !== undefined) toast('good', `Repaired ${PROJECT_FILE}`, `The file as it was is ${PROJECT_FILE}.old in the project.`);
 }
 
 async function show(given: ProjectInfo, store: FileStore): Promise<void> {
@@ -59,6 +95,7 @@ async function show(given: ProjectInfo, store: FileStore): Promise<void> {
   // The list may be older than what is kept.
   const info = (await database.projects()).find(({ id }) => id === given.id) ?? given;
   const files = await store.readAll();
+  checkSettings(files, given, store);
   const left = await bringUpToDate(info, store, files);
   const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
@@ -88,7 +125,10 @@ export const openProject = async (info: ProjectInfo): Promise<void> => show(info
 export async function importProject(files: ReadonlyMap<string, Bytes>, fallback: string): Promise<void> {
   // Zips and dropped folders often have one folder around everything.
   const file = [...files.keys()].filter((path) => nameOf(path) === PROJECT_FILE).sort((a, b) => a.length - b.length)[0];
-  if (file === undefined) throw new Error(`There is no ${PROJECT_FILE} in it, so it is no Triangle project`);
+  if (file === undefined) {
+    throw new SolvableError(`There is no ${PROJECT_FILE} in it, so it is no Triangle project`,
+      { label: 'Choose another zip…', run: async () => importFiles(await chooseFiles({ accept: '.zip' })) }, { label: 'Choose a folder…', run: openFolder });
+  }
   const root = folderOf(file);
   const id = crypto.randomUUID();
   const store = (await openDatabase()).files(id);
@@ -100,20 +140,24 @@ export async function createProject(template: Template, options: NewProject, fol
   const files = await template.make(options);
   if (folder === undefined) return importProject(files, options.name);
   const store = await folderStore(folder);
-  if ((await store.readAll()).has(PROJECT_FILE)) throw new Error(`The folder ${folder.name} has a project already`);
+  if ((await store.readAll()).has(PROJECT_FILE)) {
+    throw new SolvableError(`The folder ${folder.name} has a project already`,
+      { label: 'Open it', run: () => openIn(folder) }, { label: 'Choose another folder…', run: async () => createProject(template, options, await pickFolder()) });
+  }
   files.set('.gitignore', encode('build/\ndist/\n'));
   await store.writeAll(files);
   await show({ id: crypto.randomUUID(), name: options.name, kind: 'folder', folder, opened: Date.now(), renderer: options.renderer }, store);
 }
 
-export async function openFolder(): Promise<void> {
-  if (canOpenFolders()) {
-    const folder = await pickFolder();
-    for (const known of await (await openDatabase()).projects()) {
-      if (known.folder !== undefined && (await known.folder.isSameEntry(folder))) return openProject(known);
-    }
-    return show({ id: crypto.randomUUID(), name: folder.name, kind: 'folder', folder, opened: Date.now(), renderer: 'auto' }, await folderStore(folder));
+async function openIn(folder: FileSystemDirectoryHandle): Promise<void> {
+  for (const known of await (await openDatabase()).projects()) {
+    if (known.folder !== undefined && (await known.folder.isSameEntry(folder))) return openProject(known);
   }
+  await show({ id: crypto.randomUUID(), name: folder.name, kind: 'folder', folder, opened: Date.now(), renderer: 'auto' }, await folderStore(folder));
+}
+
+export async function openFolder(): Promise<void> {
+  if (canOpenFolders()) return openIn(await pickFolder());
   const files = await chooseFiles({ folder: true });
   if (files.length > 0) await importFiles(files);
 }
@@ -198,8 +242,11 @@ export const beforeSave: (() => Promise<void>)[] = [];
 export async function save(): Promise<void> {
   const open = project.peek();
   if (open === null) return;
+  // Right after the key or the click, since browsers only ask then.
+  if (open.info.folder !== undefined) await askForFolder(open.info.folder);
   for (const run of beforeSave) await run().catch(console.warn);
   const count = await open.save();
+  saveProblem.value = null;
   open.asked.value += 1;
   if (count > 0) toast('good', count === 1 ? 'Saved' : `Saved ${count} files`);
 }
@@ -410,13 +457,14 @@ export async function renameFile(path: string): Promise<void> {
     });
     const { changed, named } = await done!;
     const text = [changed.length > 0 && `Changed in ${changed.map(nameOf).join(', ')}.`, named.length > 0 && `The code of ${named.map(nameOf).join(', ')} still has the old name.`].filter(Boolean).join(' ');
-    toast(named.length > 0 ? 'warn' : 'good', `Renamed to ${nameOf(to)}`, text || undefined);
+    if (named.length === 0) toast('good', `Renamed to ${nameOf(to)}`, text || undefined);
+    else toast('warn', `Renamed to ${nameOf(to)}`, text, { label: 'Change it there too', run: () => useInstead(open, path, to, ['script']) }, { label: `Open ${nameOf(named[0]!)}`, run: () => openFile(named[0]!) });
   });
 }
 
 export async function deleteFile(path: string): Promise<void> {
   const open = project.peek()!;
-  if (path === PROJECT_FILE) return toast('warn', 'A project can’t be without its project file');
+  if (path === PROJECT_FILE) return toast('info', 'A project can’t be without its project file', undefined, { label: 'Open the settings', run: () => { workspace.value = 'Settings'; } });
   const users = open.usersOf(path);
   const text = users.length === 0 ? 'Nothing in the project names it.' : `It is used by ${users.map(nameOf).join(', ')}. What uses it will not work until you change that.`;
   if (!(await confirm(`Delete ${nameOf(path)}?`, `${text}\nThis can’t be undone.`, 'Delete file', true))) return;

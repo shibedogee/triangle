@@ -61,7 +61,7 @@ function Home() {
       <div class="heading"><h1 class="grow">Projects</h1>
         <Button icon="open-folder" onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>Open folder…</Button>
         <Button icon="zip" onClick={() => void doing('Reading the file…', 'Could not open the file', async () => importFiles(await chooseFiles({ accept: '.zip' })))}>Open zip…</Button></div>
-      {!lasts.value && <div class="note" style="margin: 0">This page can’t keep anything in the browser. Download your project before you close it.</div>}
+      {!lasts.value && <div class="note" style="margin: 0">This page can’t keep anything in the browser. Download your project before you close it{canOpenFolders() ? <>, or work in <a onClick={() => void doing('Opening…', 'Could not open the folder', openFolder)}>a folder of this computer</a></> : null}.</div>}
       {living.value?.length === 0 && <span class="mut">Nothing here yet. Start with a template below, or drop a project folder or zip onto this page.</span>}
       {living.value !== null && <Projects />}
       <NewProject />

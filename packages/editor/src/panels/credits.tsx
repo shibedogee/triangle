@@ -11,9 +11,11 @@ export function CreditsPage() {
   const [error, setError] = useState<string | null>(null);
   const [words, setWords] = useState('');
   const [chosen, setChosen] = useState<License | null>(null);
-  useEffect(() => {
+  const load = (): void => {
+    setError(null);
     fetch(new URL('credits.json', document.baseURI)).then((response) => { if (!response.ok) throw new Error(`credits.json: ${response.status}`); return response.json() as Promise<Credits>; }).then(setCredits, (reason: unknown) => setError(messageOf(reason)));
-  }, []);
+  };
+  useEffect(load, []);
   const list = (title: string, about: string, licenses: readonly License[]) => (
     <>
       <h2>{title}</h2><span class="mut">{about}</span>
@@ -29,7 +31,7 @@ export function CreditsPage() {
       <div class="page">
         <div style="display: flex; gap: 12px; align-items: center"><h1 class="grow">Credits and licenses</h1><input class="field" style="width: 240px" type="search" placeholder="Search" aria-label="Search the credits" value={words} onInput={(event) => setWords(event.currentTarget.value)} /></div>
         <span>Triangle is built on the work of many others. Click a name to read its license.</span>
-        {error !== null && <div class="note bad" style="margin: 0">{error}</div>}
+        {error !== null && <div class="note bad" style="margin: 0">{error} <a onClick={load}>Try again</a></div>}
         {credits !== null && list('In every exported game', 'The engine, its renderer, physics and sound. Exports carry these licenses in THIRD-PARTY-NOTICES.txt.', credits.game)}
         {credits !== null && list('In the editor only', 'The code editor, the compilers and the interface.', credits.editor.filter(({ name }) => !own.has(name)))}
         <span class="mut">The interface shows the fonts Inter, JetBrains Mono and Space Grotesk, all under the SIL Open Font License 1.1, from Google Fonts.</span>

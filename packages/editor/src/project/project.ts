@@ -1,6 +1,6 @@
 /** An open project: its files, what was changed in them, and undo. */
 import { batch, computed, signal, type ReadonlySignal, type Signal } from '@preact/signals';
-import { kindOf, type ProjectFile, readProject } from 'triangle/files';
+import { FileError, kindOf, Place, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
 import { canName, isQuotedIn, Moves } from './references.ts';
@@ -167,6 +167,15 @@ export class History {
   }
 }
 
+/** Reads JSON. An error says in which file it is. */
+function parse(text: string, path: string): any {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    throw new FileError(`${path} is not valid JSON: ${(error as Error).message}`, { place: new Place(path), cause: error });
+  }
+}
+
 export class OpenProject {
   readonly info: ProjectInfo;
   readonly #store: FileStore;
@@ -182,6 +191,8 @@ export class OpenProject {
   readonly #listeners = new Set<(path: string) => void>();
   readonly #urls = new Map<string, string>();
   readonly #unwatch = new Map<string, () => void>();
+  /** Goes up when files get another content from outside of what is open, so that one that couldn't be read can be tried again. */
+  readonly rewritten = signal(0);
   /** Goes up when someone asks to save, which is also when a running game takes over the scripts. */
   readonly asked = signal(0);
   /** What is being written. All of it is done one after the other, so that nothing old comes last. */
@@ -276,12 +287,12 @@ export class OpenProject {
   }
 
   json<T extends object>(path: string): Doc<T> {
-    return this.#open(path, (text) => JSON.parse(text) as T, formatJson);
+    return this.#open(path, (text) => parse(text, path) as T, formatJson);
   }
 
   scene(path: string): Doc<SceneModel> {
     const kind = kindOf(path) === 'prefab' ? 'prefab' : 'scene';
-    return this.#open(path, (text) => readModel(JSON.parse(text), kind, path), (model) => formatJson(writeModel(model)));
+    return this.#open(path, (text) => readModel(parse(text, path), kind, path), (model) => formatJson(writeModel(model)));
   }
 
   onChange(listener: (path: string) => void): () => void {
@@ -319,6 +330,7 @@ export class OpenProject {
           this.#close(path);
         }
       }
+      this.rewritten.value += 1;
       if (isNew) this.paths.value = [...this.#files.keys()].sort(comparePaths);
       // After all are there, since what listens to one can look for another.
       for (const path of all.keys()) this.#changed(path);

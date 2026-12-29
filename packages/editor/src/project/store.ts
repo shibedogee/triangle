@@ -189,9 +189,14 @@ type Permitted = FileSystemDirectoryHandle & {
   requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
 };
 
-export async function folderStore(folder: FileSystemDirectoryHandle): Promise<FileStore> {
+/** Browsers ask again after a while whether the page may still write into a folder. */
+export async function askForFolder(folder: FileSystemDirectoryHandle): Promise<void> {
   const answer = await (folder as Permitted).requestPermission?.({ mode: 'readwrite' });
   if (answer !== undefined && answer !== 'granted') throw new Error(`The browser may not use the folder ${folder.name}`);
+}
+
+export async function folderStore(folder: FileSystemDirectoryHandle): Promise<FileStore> {
+  await askForFolder(folder);
   const folderOf = async (path: string, create: boolean): Promise<[FileSystemDirectoryHandle, string]> => {
     const parts = path.split('/');
     const name = parts.pop()!;

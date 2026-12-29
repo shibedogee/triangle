@@ -1,5 +1,7 @@
 /** How changes speed up and slow down. Each curve goes from 0 at 0 to 1 at 1. */
 
+import { NameError } from './errors.ts';
+
 type Curve = (t: number) => number;
 
 const FAMILIES = ['sine', 'quad', 'cubic', 'quart', 'expo', 'circ', 'back', 'elastic', 'bounce'] as const;
@@ -52,7 +54,7 @@ export function easeOf(ease: Ease): Curve {
   if (typeof ease === 'function') return ease;
   const curve = Object.hasOwn(Easing, ease) ? Easing[ease] : undefined;
   if (curve === undefined) {
-    throw new Error(`There is no easing curve "${ease}". The names are: ${Object.keys(Easing).join(', ')}`);
+    throw new NameError(`There is no easing curve "${ease}". The names are: ${Object.keys(Easing).join(', ')}`, 'easing', ease, Object.keys(Easing));
   }
   return curve;
 }

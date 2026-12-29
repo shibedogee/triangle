@@ -1,6 +1,6 @@
 /** The frame of the editor: the bar at the top, the sheet that is open, and the bar below. */
 import { effect, signal } from '@preact/signals';
-import type { FunctionComponent } from 'preact';
+import { Component, type ComponentChildren, type FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { followSaving, saveProblem, savesItself } from './autosave.ts';
 import { registerCommands } from './commands.ts';
@@ -18,10 +18,12 @@ import { stage } from './scene/stage.ts';
 import { SceneTree } from './scene/tree.tsx';
 import { Toolbar, Viewport } from './scene/viewport.tsx';
 import { closeProject } from './files.ts';
-import { attempt, commands, handleKey, project, runCommand, scenePath, selection, SHEET_ICONS, TABS, view, workspace } from './state.ts';
+import { remediesOf } from './remedies.ts';
+import { attempt, commands, handleKey, messageOf, project, runCommand, scenePath, selection, SHEET_ICONS, TABS, view, workspace } from './state.ts';
 import { Button, Split } from './ui/controls.tsx';
 import { Icon, Logo } from './ui/icon.tsx';
 import { Dialog, forCommand, Menu, type MenuEntry, menuOwner, openMenu, Picker, Toasts } from './ui/overlays.tsx';
+import { Ways } from './ui/ways.tsx';
 import { sheets } from './sheets.ts';
 
 const page = signal<'credits' | 'shortcuts' | null>(null);
@@ -53,6 +55,26 @@ export function App() {
   );
 }
 
+/** Keeps what is around a part of the editor that has stopped, and lets one go on. */
+class Boundary extends Component<{ children: ComponentChildren }, { error: unknown }> {
+  override state = { error: null };
+
+  override componentDidCatch(error: unknown): void {
+    console.error(error);
+    this.setState({ error });
+  }
+
+  override render() {
+    const { error } = this.state;
+    if (error === null) return this.props.children;
+    return (
+      <div class="empty" style="flex: 1; background: var(--well)"><b>This part of the editor has stopped</b><span>{messageOf(error)}</span>
+        <div style="display: flex; gap: 8px"><Ways ways={[...remediesOf(error), { label: 'Show it again', icon: 'restart', run: () => this.setState({ error: null }) }, { label: 'Download the project', icon: 'download', run: () => runCommand('file.download') }]} large /></div>
+      </div>
+    );
+  }
+}
+
 function Editor() {
   const open = project.value!;
   useEffect(() => followProject(open), [open]);
@@ -66,8 +88,10 @@ function Editor() {
       {/* The game goes on while another sheet is open. */}
       {isPlaying && <div class="body" style={workspace.value === 'Scene' ? '' : 'position: absolute; visibility: hidden; pointer-events: none; width: 100%; height: 80%'}><PlayScreen /></div>}
       {isPlaying && workspace.value === 'Scene' && <><Split size={view.bottom} side="bottom" min={120} /><Dock tabs={['Console', 'Profiler', 'Assets']} /></>}
-      {!isPlaying && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
-      {Sheet !== undefined && (workspace.value !== 'Physics' || isPlaying) && <Sheet />}
+      <Boundary key={workspace.value}>
+        {!isPlaying && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
+        {Sheet !== undefined && (workspace.value !== 'Physics' || isPlaying) && <Sheet />}
+      </Boundary>
       <StatusBar />
     </div>
   );

@@ -1,6 +1,6 @@
 /** Makes a web page out of a project. Runs in Node and in browsers. */
 import type { BuildOptions } from '@triangle/scripts';
-import type { ProjectFile } from 'triangle/files';
+import { LoadError, type ProjectFile } from 'triangle/files';
 import { pageHtml } from './html.ts';
 import { type FileSource, type Problem, readGame } from './project.ts';
 import { bundlePage } from './single.ts';
@@ -43,7 +43,7 @@ export interface ExportOptions {
 export interface ExportedGame {
   /** What to put on a web server, by path. */
   readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
-  readonly warnings: readonly string[];
+  readonly warnings: readonly Problem[];
   /** What is good to know, but nothing to change. */
   readonly notes: readonly string[];
   /** Files of the project that nothing names. */
@@ -86,7 +86,7 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   const gameFiles = new Map([[projectFile, encode(JSON.stringify(changed))], ...game.files]);
   const icon = options.icon === undefined ? undefined : gameFiles.get(options.icon);
   if (options.icon !== undefined && icon === undefined) {
-    throw new Error(`The icon ${options.icon} is not in the project`);
+    throw new LoadError(options.icon, `The icon ${options.icon} is not in the project`, { isMissing: true });
   }
   const notices = await engine.read('THIRD-PARTY-NOTICES.txt');
   if (notices === null) throw new Error('The engine is not built. Run "npm run engine" first');
@@ -95,7 +95,7 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
     ...(debug ? ['debug: true'] : []),
   ].map((setting) => `, ${setting}`).join('');
   const done = {
-    warnings: game.problems.map(({ message }) => message),
+    warnings: game.problems,
     notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
     unused: game.unused,
   };

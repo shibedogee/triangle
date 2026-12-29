@@ -1,3 +1,4 @@
+import { NameError } from '../errors.ts';
 import { angleToWorld, apply } from './affine.ts';
 import { carryOut } from './animator.ts';
 import { notNegative, object, optional, Place, text } from './files/check.ts';
@@ -40,7 +41,7 @@ export const checkTimeline = (value: unknown, at: Place): void => {
   checkParts(value, at);
   const { animations = {}, autoplay } = value as TimelineDef;
   if (autoplay !== undefined && !Object.hasOwn(animations, autoplay)) {
-    at.key('autoplay').fail(`names the animation "${autoplay}", which isn't there. ${listNames(Object.keys(animations))}`);
+    at.key('autoplay').fail(`names the animation "${autoplay}", which isn't there. ${listNames(Object.keys(animations))}`, undefined, { kind: 'animation', name: autoplay, known: Object.keys(animations) });
   }
 };
 
@@ -378,7 +379,7 @@ export class Timeline implements PartHooks {
   #find(name: string): TimelineAnimation {
     const animation = this.#animations.get(name);
     if (animation !== undefined) return animation;
-    throw new Error(`The timeline of "${this.#owner.name}" has no animation "${name}". ${listNames(this.names)}`);
+    throw new NameError(`The timeline of "${this.#owner.name}" has no animation "${name}". ${listNames(this.names)}`, 'animation', name, this.names);
   }
 
   /** The names of all animations. */

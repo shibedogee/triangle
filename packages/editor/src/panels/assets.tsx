@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
 import { deleteFile, download, openFile, renameFile } from '../files.ts';
 import { decode, nameOf, PROJECT_FILE } from '../project/project.ts';
-import { attempt, chosenFile, project, view, workspace } from '../state.ts';
+import { repaired } from '../project/spots.ts';
+import { placeInJson, replaceFile } from '../remedies.ts';
+import { attempt, chosenFile, messageOf, project, revealedText, SolvableError, toast, view, workspace } from '../state.ts';
 import { Button, Empty, Row, Select, Split } from '../ui/controls.tsx';
 import { imageNow, SheetEditor, useImage } from './animation.tsx';
 import { playClip } from './audio.tsx';
@@ -15,13 +17,15 @@ const sizeOf = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes <
 export function AssetsSheet() {
   const open = project.value!;
   const file = chosenFile.value !== null && open.paths.value.includes(chosenFile.value) ? chosenFile.value : null;
-  const image = file !== null && ['texture', 'sheet'].includes(kindOf(file)) ? imageNow() : null;
+  const isText = file !== null && revealedText.value?.path === file;
+  const image = file !== null && !isText && ['texture', 'sheet'].includes(kindOf(file)) ? imageNow() : null;
+  useEffect(() => { if (!isText) revealedText.value = null; }, [file]);
   return (
     <div class="body">
       <div class="panel" style={`width: ${Math.max(view.left.value, 220) + 60}px`}><div class="head">Project files</div><FileBrowser /></div>
       <Split size={view.left} side="left" />
       <div class="main"><div class="panel" style="flex: 1; min-height: 0">
-        {file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <SheetEditor key={image} image={image} tall /> : <Look key={file} path={file} />}
+        {file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <SheetEditor key={image} image={image} tall /> : isText ? <TextLook key={`${file} as text`} path={file} /> : <Look key={file} path={file} />}
       </div></div>
       <Split size={view.right} side="right" />
       <div class="panel" style={`width: ${view.right.value || 304}px`}>{file !== null && <Details key={file} path={file} />}</div>
@@ -47,7 +51,7 @@ function FontLook({ path }: { path: string }) {
   const [text, setText] = useState('Sphinx of black quartz, judge my vow. 0123456789');
   useEffect(() => {
     const face = new FontFace(family, `url(${project.peek()!.url(path)})`);
-    void attempt('Could not read the font', async () => { await face.load(); document.fonts.add(face); setReady(true); });
+    void attempt('Could not read the font', async () => { await face.load(); document.fonts.add(face); setReady(true); }, replaceFile(path));
     return () => void document.fonts.delete(face);
   }, []);
   return <div class="scroll" style="padding: 20px; display: grid; gap: 16px; align-content: start"><input class="field" aria-label="Sample text" value={text} onInput={(event) => setText(event.currentTarget.value)} />{isReady && [16, 24, 40, 72].map((size) => <div key={size} style={`font: ${size}px/1.2 '${family}'; overflow-wrap: anywhere`}>{text}</div>)}</div>;
@@ -61,11 +65,39 @@ function TextLook({ path }: { path: string }) {
   const [text] = useState(() => (data === null || isLarge ? '' : decode(data)));
   if (isLarge) return <Empty title={nameOf(path)}><span>This file is too large to show.</span></Empty>;
   const isProject = path === PROJECT_FILE;
+  const isJson = ['json', 'scene', 'prefab', 'sheet'].includes(kindOf(path));
+  const goTo = (from: number, to = from): void => {
+    const area = field.current!;
+    area.focus();
+    area.setSelectionRange(from, to);
+    // The lines of the field don't wrap.
+    area.scrollTop = Math.max((area.value.slice(0, from).split('\n').length - 6) * (area.scrollHeight / area.value.split('\n').length), 0);
+  };
+  useEffect(() => {
+    const { value: place } = revealedText;
+    if (place?.path !== path || field.current === null) return;
+    const lines = field.current.value.split('\n');
+    const from = lines.slice(0, place.line - 1).reduce((sum, { length }) => sum + length + 1, 0);
+    goTo(from + place.column - 1, from + (lines[place.line - 1]?.length ?? 0));
+  }, [revealedText.value]);
+  const save = async (): Promise<void> => {
+    const next = field.current!.value;
+    if (isJson) {
+      try { JSON.parse(next); } catch (error) {
+        const better = repaired(next);
+        const at = placeInJson(next, [error as Error]);
+        const show = { label: 'Go to the mistake', run: () => goTo(at, at + 1) };
+        throw better === null ? new SolvableError(messageOf(error), show) : new SolvableError(messageOf(error), { label: 'Repair and save it', run: async () => { field.current!.value = better; await save(); } }, show);
+      }
+    }
+    await open.write(path, next);
+    toast('good', `Saved ${nameOf(path)}`, undefined, ...(isJson && kindOf(path) !== 'json' ? [{ label: 'Open it', run: () => { revealedText.value = null; openFile(path); } }] : []));
+  };
   return (
     <>
       <div class="tool"><span class="grow mut">{isProject ? 'Change this in the project settings' : path.endsWith('.tileset') || path.endsWith('.tilemap') ? 'Select a node with this map to paint in it, or change the text here' : 'Plain text'}</span>
-        {!isProject && <Button small onClick={() => void attempt('This is no valid JSON', async () => { const next = field.current!.value; if (kindOf(path) === 'json') JSON.parse(next); await open.write(path, next); })}>Save text</Button>}</div>
-      <textarea ref={field} class="field mono" style="flex: 1; border: 0; border-radius: 0; resize: none; padding: 12px" readOnly={isProject} aria-label={path} defaultValue={text} spellcheck={false} />
+        {!isProject && <Button small icon="save" onClick={() => void attempt('This is no valid JSON', save)}>Save text</Button>}</div>
+      <textarea ref={field} class="field mono" wrap="off" style="flex: 1; border: 0; border-radius: 0; resize: none; padding: 12px" readOnly={isProject} aria-label={path} defaultValue={text} spellcheck={false} />
     </>
   );
 }

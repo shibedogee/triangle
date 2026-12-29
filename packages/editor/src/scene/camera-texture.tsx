@@ -42,7 +42,7 @@ export function CameraTexture({ node, texture, isOwn }: { node: EditNode; textur
           <Row label="Size">{size('width', 'Width of the texture')}{size('height', 'Height of the texture')}</Row>
           <Row label="Refresh" title="How often it is drawn in a second. Less often saves power, and looks like an old screen. With 0 it is drawn once, and again when a script asks for it"><NumberField label="Refresh" unit="fps" step={1} min={0} placeholder="as the game" value={texture.fps} onChange={(value, dragging) => change('fps', value ?? undefined, dragging ? 'fps' : null)} /></Row>
           <Row label=""><Check value={texture.transparent === true} onChange={(value) => change('transparent', value || undefined)} title="Leaves out the background color of the game">See-through background</Check></Row>
-          {others.length > 0 && <div class="note">{others[0]!.node.def.name}{others[0]!.path === scenePath.value ? '' : ` in ${nameOf(others[0]!.path)}`} draws on a texture with this name too. If both are in the game at once, only the last of them is seen.</div>}
+          {others.length > 0 && <div class="note">{others[0]!.node.def.name}{others[0]!.path === scenePath.value ? '' : ` in ${nameOf(others[0]!.path)}`} draws on a texture with this name too. If both are in the game at once, only the last of them is seen. <a onClick={() => rename(node, texture.name, newTextureName(texture.name, all), others)}>Give this one another name</a></div>}
           {!showsTexture(scene.value?.nodes ?? [], texture.name) && <div class="note">Nothing here shows this texture yet. Choose “{pathOfTexture(texture.name)}” as the texture of something, or <a onClick={show}>show it on a new sprite</a>.</div>}
         </>
       )}
