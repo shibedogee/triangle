@@ -103,6 +103,7 @@ In Firefox 146.0.1, on WebGPU and WebGL2, the "Menu" template was made adaptive,
 Also in Firefox 146.0.1 with WebGPU: a file of Aseprite, and "Typical_2D_platformer_example" of LDtk's samples, were
 dropped into the scene and played. In Chrome, "WorldMap_GridVania_layout" too, with 17 levels.
 The "Menu" template was played there too: its slider, its button into the game, and the one back.
+So was "Pathfinding": its mesh was baked again, and the hero went to a click behind two walls, with the ways shown.
 
 A project from before v1.0, in which elements were a part of other nodes, is converted when it is opened
 (`src/project/convert.ts`): scenes, prefabs, timelines and scripts. Tried with projects made for the tests, not with a
