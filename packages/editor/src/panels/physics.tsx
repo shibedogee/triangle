@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import type { NodeDef } from 'triangle/files';
 import { PARTS } from '../parts.ts';
-import { type EditNode, walk } from '../project/nodes.ts';
+import { walk } from '../project/nodes.ts';
 import { start } from '../play/play.ts';
 import { categories, FieldRow } from '../scene/fields.tsx';
 import { shapesFor } from '../scene/fit.ts';
@@ -11,7 +11,7 @@ import { elementOf, expandedDef } from '../scene/prefabs.ts';
 import { stage } from '../scene/stage.ts';
 import { type Shape, shapeIndex, tool } from '../scene/tools.ts';
 import { Toolbar } from '../scene/viewport.tsx';
-import { active, editDef, project, scene, scenePath, select, selection, setPartKey } from '../state.ts';
+import { active, editDef, editEverywhere, project, scene, scenePath, select, selection, setPartKey } from '../state.ts';
 import { Button, NumberField, Row } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 
@@ -58,7 +58,6 @@ const isWith = (one: Collider, category: string): boolean => one.collidesWith ==
 
 /** Lets two categories collide or not, in all scenes and prefabs. */
 function setPair(a: string, b: string, collide: boolean): void {
-  const open = project.peek()!;
   const all = categories();
   const change = <T extends Collider>(value: T): T => {
     const others = [...(categoryOf(value) === a ? [b] : []), ...(categoryOf(value) === b ? [a] : [])].filter((other) => isWith(value, other) !== collide);
@@ -73,17 +72,7 @@ function setPair(a: string, b: string, collide: boolean): void {
     const tilemap = next.tilemap && change(next.tilemap);
     return tilemap === next.tilemap ? next : { ...next, tilemap: tilemap! };
   };
-  const changeNode = (node: EditNode): EditNode => {
-    const def = changeDef(node.def);
-    const children = node.children.map(changeNode);
-    return def === node.def && children.every((child, index) => child === node.children[index]) ? node : { ...node, def, children };
-  };
-  for (const path of open.filesOfKind('scene', 'prefab')) {
-    const doc = open.scene(path);
-    const model = doc.value.peek();
-    const nodes = model.nodes.map(changeNode);
-    if (nodes.some((node, index) => node !== model.nodes[index])) open.history.change(doc, `Let ${a} and ${b} ${collide ? 'collide' : 'pass'}`, { ...model, nodes });
-  }
+  editEverywhere(`Let ${a} and ${b} ${collide ? 'collide' : 'pass'}`, changeDef);
 }
 
 function Matrix() {

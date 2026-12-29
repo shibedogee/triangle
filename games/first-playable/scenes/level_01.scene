@@ -20,7 +20,8 @@
       {"name": "Hills 1", "position": [10, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
       {"name": "Hills 2", "position": [30, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
       {"name": "Hills 3", "position": [50, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
-      {"name": "Hills 4", "position": [70, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}}
+      {"name": "Hills 4", "position": [70, 17.5], "sprite": {"texture": "sprites/hills.png", "size": [20, 6]}},
+      {"name": "Valley", "position": [40, 21.5], "sprite": {"texture": "sprites/hills.png", "frame": {"x": 0, "y": 184, "width": 640, "height": 8}, "size": [80, 2]}}
     ]},
     {"name": "Ground left", "tags": ["ground"], "position": [12, 20.75], "layer": "World", "body": {"type": "static", "shapes": [{"kind": "box", "width": 24, "height": 3.5, "category": "World"}]}, "children": [
       {"name": "Tile 1", "position": [-10, 0], "sprite": {"texture": "sprites/ground.png"}},

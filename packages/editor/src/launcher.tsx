@@ -15,7 +15,8 @@ const busy = signal<string | null>(null);
 export const refreshProjects = async (): Promise<void> => {
   const database = await openDatabase();
   lasts.value = database.lasts;
-  projects.value = await database.projects();
+  // The one that was open last comes first.
+  projects.value = (await database.projects()).sort((a, b) => b.opened - a.opened);
 };
 
 const doing = async (what: string, problem: string, run: () => Promise<unknown>): Promise<void> => {

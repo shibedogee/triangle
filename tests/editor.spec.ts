@@ -1377,6 +1377,81 @@ test('the normal map of a tileset is set in the tile palette, and the light uses
   expect(await run(page, 'scene.find("Plates").tilemap.area.width')).toBe('12');
 });
 
+test('files that tiles are made of can be renamed and moved, and the picture stays', async ({ page }) => {
+  await create(page, 'Lights');
+  const look = async (): Promise<string> => { await page.mouse.move(5, 5); return (await page.getByLabel('Scene view').screenshot()).toString('base64'); };
+  let before = '';
+  await expect(async () => { before = await look(); expect(await look()).toBe(before); }).toPass();
+  for (const [from, to] of [['plates.png', 'art/metal.png'], ['plates.tileset', 'metal.tileset'], ['plates.tilemap', 'maps/deep/metal.tilemap']] as const) {
+    await page.getByLabel('Search files').fill(from);
+    await page.getByRole('option', { name: from }).first().click({ button: 'right' });
+    await page.getByText('Rename or move…').click();
+    await page.getByRole('dialog').locator('input').fill(to);
+    await page.getByRole('button', { name: 'Rename', exact: true }).click();
+    await expect(page.locator('.toast', { hasText: to.split('/').at(-1)! }).or(page.getByText(/^✓ saved$/)).first()).toBeVisible();
+  }
+  await expect(page.getByText('✓ saved')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /My game/ }).click();
+  await expect(async () => expect(await look()).toBe(before)).toPass();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  expect(await run(page, 'scene.find("Plates").tilemap.area.width')).toBe('12');
+});
+
+test('a layer is renamed and removed in all scenes and prefabs at once, and the game still starts', async ({ page }) => {
+  await create(page, 'Physics toy');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const world = page.getByLabel('Name of the layer').nth(1);
+  await expect(world).toHaveValue('World');
+  await world.fill('Things');
+  await world.press('Enter');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  // The dropped things are prefabs, and are on that layer too.
+  await expect(async () => expect(Number(await run(page, 'scene.root.children.length'))).toBeGreaterThan(0)).toPass();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('div', { has: page.getByLabel('Name of the layer') }).filter({ hasNot: page.getByLabel('Name of the layer').nth(1) }).getByTitle('Take it out').nth(1).click();
+  await expect(page.locator('.toast', { hasText: 'are on the layer of their parents now' })).toBeVisible();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  await expect(page.locator('.console .line.error')).toHaveCount(0);
+});
+
+test('the console shows what scripts write and what fails later, with the lines', async ({ page }) => {
+  await create(page, 'Top-down');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  await page.locator('.cm-content .cm-line', { hasText: 'export default' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText("onReady() { console.log('hello', [1, 2]); Debug.log('there');");
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText("setTimeout(() => { throw new Error('too late'); }, 10); }");
+  await page.keyboard.press('F5');
+  await tab(page, 'Scene');
+  const line = (text: string) => page.locator('.console .line', { hasText: text });
+  await expect(line('hello [1, 2]')).toContainText('scripts/player.ts:2');
+  await expect(line('there')).toContainText('scripts/player.ts:2');
+  await expect(line('Error: too late')).toContainText('scripts/player.ts:3');
+  expect(problems.splice(0)).toEqual(['too late']);
+});
+
+test('the page of shortcuts opens with its key and closes with Escape, and small windows have all buttons while a game runs', async ({ page }) => {
+  await create(page, 'Top-down');
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Shift+?');
+  await expect(page.getByRole('heading', { name: 'Shortcuts' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Shortcuts' })).toBeHidden();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('● live')).toBeVisible();
+  for (const width of [1440, 1280, 1120, 1024]) {
+    await page.setViewportSize({ width, height: 720 });
+    await expect(page.getByRole('button', { name: 'Export' })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
   await create(page, 'Empty');
   await tab(page, 'Shaders');

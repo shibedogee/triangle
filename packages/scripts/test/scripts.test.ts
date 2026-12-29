@@ -325,3 +325,18 @@ describe('importing Incline anyway', () => {
     expect(ignored.map(({ path, line, column }) => `${path}:${line}:${column}`)).toEqual(places);
   });
 });
+
+test('a page can take what scripts write to the console, except where they have a console of their own', async () => {
+  const files = {
+    'scripts/a.ts': `console.log('plain'); { const console = { log: () => {} }; console.log('own'); }`,
+    'scripts/b.coffee': `console.warn 'coffee'`,
+  };
+  const written: string[] = [];
+  const write = (text: string) => void written.push(text);
+  Object.assign(globalThis, { testConsole: { log: write, warn: write } });
+  const { loadScript } = await load(files, { console: 'testConsole' });
+  await loadScript('scripts/a.ts');
+  await loadScript('scripts/b.coffee');
+  expect(written).toEqual(['plain', 'coffee']);
+  expect((await build(files)).code).toContain('console.log("plain")');
+});

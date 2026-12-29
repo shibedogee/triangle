@@ -63,7 +63,7 @@ export function Console() {
         {shown.map(({ id, time, level, text: line, place, count: times }) => (
           <div key={id} class={`line ${level}`}><span class="mut">{time.toFixed(2)}</span><span class="grow">{line}{times > 1 && <span class="chip" style="cursor: default; margin-left: 8px">×{times}</span>}</span>{place && <a onClick={() => goTo(place)}>{place.path}:{place.line}</a>}</div>
         ))}
-        {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log and console errors show up here.</div>}
+        {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log or console.log shows up here, and so do errors.</div>}
       </div>
       <form style="flex: none; display: flex; border-top: 1px solid var(--line); align-items: center; padding: 0 10px; gap: 6px" onSubmit={(event) => {
         event.preventDefault();

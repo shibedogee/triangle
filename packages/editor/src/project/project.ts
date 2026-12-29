@@ -72,6 +72,8 @@ interface Change {
   before: unknown;
   after: unknown;
   readonly key: string | null;
+  /** The same for all that are one step. */
+  readonly group: object;
   time: number;
 }
 
@@ -82,6 +84,17 @@ export class History {
   readonly version = signal(0);
   /** Told of the file, to show it. */
   onJump: (doc: Doc<unknown>) => void = () => {};
+  #group: object | null = null;
+
+  /** Makes one step of all that changes in `run`, in however many files. */
+  together(run: () => void): void {
+    this.#group = {};
+    try {
+      batch(run);
+    } finally {
+      this.#group = null;
+    }
+  }
 
   /** Changes with the same key soon after each other count as one, such as while dragging. */
   change<T>(doc: Doc<T>, label: string, next: T, key: string | null = null): void {
@@ -94,7 +107,7 @@ export class History {
       last.after = next;
       last.time = now;
     } else {
-      this.#done.push({ label, doc: doc as Doc<unknown>, before, after: next, key, time: now });
+      this.#done.push({ label, doc: doc as Doc<unknown>, before, after: next, key, group: this.#group ?? {}, time: now });
       if (this.#done.length > 300) this.#done.shift();
     }
     this.#undone.length = 0;
@@ -116,14 +129,20 @@ export class History {
   }
 
   #move(from: Change[], to: Change[], which: 'before' | 'after'): string | null {
-    const change = from.pop();
-    if (change === undefined) return null;
-    to.push(change);
-    change.time = 0;
-    change.doc.value.value = change[which];
-    this.version.value += 1;
-    this.onJump(change.doc);
-    return change.label;
+    const last = from.at(-1);
+    if (last === undefined) return null;
+    batch(() => {
+      for (let change = last; change?.group === last.group; change = from.at(-1)!) {
+        from.pop();
+        to.push(change);
+        change.time = 0;
+        change.doc.value.value = change[which];
+      }
+      this.version.value += 1;
+    });
+    // One that has changed several files belongs to none of them.
+    if (to.at(-2)?.group !== last.group) this.onJump(last.doc);
+    return last.label;
   }
 
   get canUndo(): boolean {

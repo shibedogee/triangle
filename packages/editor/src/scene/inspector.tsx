@@ -31,7 +31,7 @@ const folded = signal<ReadonlySet<string>>(new Set());
 export function Inspector() {
   const node = active.value;
   const model = scene.value;
-  if (node === null) return <>{<div class="head"><span>Inspector</span></div>}{model === null ? null : <SceneSettings />}</>;
+  if (node === null) return <>{<div class="head"><span class="grow">Inspector</span></div>}{model === null ? null : <SceneSettings />}</>;
   const { id, def } = node;
   const count = selection.value.length;
   const inherited = inheritedDef(node);

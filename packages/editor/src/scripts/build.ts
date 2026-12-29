@@ -26,6 +26,19 @@ const SHARED = Symbol.for('triangle.incline');
 (globalThis as Record<symbol, unknown>)[SHARED] = incline;
 const INCLINE = `const incline = globalThis[Symbol.for('triangle.incline')];\n${Object.keys(incline).map((name) => `export const ${name} = incline.${name};`).join('\n')}\n`;
 
+/** Where scripts find what they get as `console`. It writes to the browser's own console and to the editor's. */
+const CONSOLE = 'triangleConsole';
+type Level = 'log' | 'warn' | 'error';
+let onConsole: (level: Level, values: readonly unknown[]) => void = () => {};
+export const scriptConsole: Console = Object.create(console, Object.fromEntries(Object.entries({ log: 'log', info: 'log', debug: 'log', warn: 'warn', error: 'error' } as const).map(([name, level]) => [name, {
+  value: (...values: unknown[]): void => {
+    console[name as Level](...values);
+    onConsole(level, values);
+  },
+}])));
+(globalThis as Record<string, unknown>)[CONSOLE] = scriptConsole;
+export const followConsole = (follow: typeof onConsole): void => void (onConsole = follow);
+
 export interface Built {
   readonly loadScript: LoadScript;
   readonly warnings: readonly ScriptProblem[];
@@ -59,7 +72,7 @@ async function run(open: OpenProject): Promise<Built> {
   isBuilding.value = true;
   try {
     const { code, map, warnings, ignored } = await buildScripts({
-      esbuild: await esbuild(), scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, sourceMap: 'separate',
+      esbuild: await esbuild(), scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, console: CONSOLE, sourceMap: 'separate',
       read: async (path) => open.text(path),
     });
     const places = new Places(map);

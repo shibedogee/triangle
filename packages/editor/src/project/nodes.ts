@@ -55,6 +55,15 @@ export function findParent(nodes: readonly EditNode[], id: string): EditNode | n
   return null;
 }
 
+/** Changes what the nodes are, at all depths. Those that stay the same are the same objects. */
+export function mapDefs(nodes: readonly EditNode[], change: (def: NodeDef) => NodeDef): readonly EditNode[] {
+  const next = nodes.map((node) => {
+    const [def, children] = [change(node.def), mapDefs(node.children, change)];
+    return def === node.def && children === node.children ? node : { ...node, def, children };
+  });
+  return next.some((node, index) => node !== nodes[index]) ? next : nodes;
+}
+
 export const contains = (node: EditNode, id: string): boolean => node.id === id || node.children.some((child) => contains(child, id));
 
 /** The names from the top of the scene to the node, as `scene.find` takes them. */
