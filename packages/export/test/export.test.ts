@@ -41,6 +41,7 @@ test('a folder has the page, the engine, the scripts and the files of the game',
   );
   expect([...files.keys()].sort()).toEqual([
     'THIRD-PARTY-NOTICES.txt',
+    'embed.js',
     'engine/incline.js',
     'engine/page.js',
     ...['art/old.png', 'art/sea.png', 'c.prefab', 'fish.png', 'fish.sheet', 'glow.wgsl', 'glow.wgsl.glsl', 'level_2.scene', 'main.scene', 'project.triangle'].map((path) => `game/${path}`),
@@ -53,6 +54,7 @@ test('a folder has the page, the engine, the scripts and the files of the game',
   expect(JSON.parse(decode(files.get('game/project.triangle'))).files).toContain('art/sea.png');
   expect(decode(files.get('index.html'))).toContain('<title>Fish &amp; &lt;chips&gt;</title>');
   expect(decode(files.get('start.js'))).toContain("loadScript, renderer: \"webgl2\" });");
+  expect(decode(files.get('embed.js'))).toContain("new URL(\"game/project.triangle\", import.meta.url), loadScript, renderer: \"webgl2\", ...options }");
   expect(decode(files.get('game/glow.wgsl.glsl'))).toContain('#version 300 es');
 });
 

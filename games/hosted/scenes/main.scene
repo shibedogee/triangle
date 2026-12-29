@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "Main",
+  "nodes": [
+    { "name": "Camera", "camera": {} },
+    { "name": "Label", "position": [0, -4.5], "text": { "text": "", "size": 0.8 } },
+    {
+      "name": "Floor",
+      "position": [0, 5],
+      "body": { "type": "static", "shapes": [{ "kind": "box", "width": 18, "height": 0.5 }] },
+      "drawing": {}
+    },
+    {
+      "name": "Ball",
+      "position": [0, -2],
+      "body": { "shapes": [{ "kind": "circle", "radius": 0.6, "bounce": 0.7 }] },
+      "drawing": {},
+      "script": { "file": "scripts/ball.ts" }
+    }
+  ]
+}

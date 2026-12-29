@@ -25,6 +25,7 @@ export { expose, type ExposeOptions } from './runtime/expose.ts';
 export type { NodeDef, ScriptDef } from './runtime/files/scene-file.ts';
 export type { AnimationDef, AnimationEvent } from './runtime/files/sheet-file.ts';
 export { Graphics, type LayerState as Layer } from './runtime/graphics.ts';
+export { Host } from './runtime/host.ts';
 export type { AxisBindings, Binding, BindingDef } from './runtime/input/bindings.ts';
 export type { Gamepad } from './runtime/input/gamepad.ts';
 export { Input, type InputDevice } from './runtime/input/input.ts';

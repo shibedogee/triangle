@@ -6,6 +6,7 @@ export * from './scene.js';
 export * from './game.js';
 export * from './time.js';
 export * from './events.js';
+export * from './host.js';
 export * from './input.js';
 export * from './physics.js';
 export * from './graphics.js';

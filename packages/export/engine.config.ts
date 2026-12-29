@@ -12,7 +12,8 @@ const source = (name: string): string => new URL(`../engine/src/${name}.ts`, imp
 
 /**
  * Builds the engine as modules that exported games use as they are. `page` runs a game in a page,
- * `player` is for pages of your own, and `incline` is what scripts import.
+ * `embed` puts one into a page of somebody else, `player` is for pages that load a game by
+ * themselves, and `incline` is what scripts import.
  */
 export default defineConfig({
   root: import.meta.dirname,
@@ -26,7 +27,7 @@ export default defineConfig({
     // Audio code and WebAssembly are files of their own, which the browser loads by address.
     assetsInlineLimit: 0,
     rollupOptions: {
-      input: { incline: source('incline'), page: source('page'), player: source('player') },
+      input: { embed: source('embed'), incline: source('incline'), page: source('page'), player: source('player') },
       preserveEntrySignatures: 'strict',
       output: { entryFileNames: '[name].js', chunkFileNames: '[name]-[hash].js', assetFileNames: '[name]-[hash][extname]' },
     },

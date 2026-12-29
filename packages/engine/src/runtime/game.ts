@@ -11,9 +11,10 @@ import { EventHub } from './events.ts';
 import type { Project } from './files/project-file.ts';
 import { type Clock, type FrameTiming, GameLoop, STEP } from './game-loop.ts';
 import { GraphicsState } from './graphics.ts';
+import { HostMessages, type MessageListener } from './host.ts';
 import type { InputState } from './input/input.ts';
 import { type Node2D, stateOf } from './node.ts';
-import { PlayState } from './play-state.ts';
+import { type GameState, PlayState } from './play-state.ts';
 import { PointerHandler } from './pointer-area.ts';
 import { bind, type Services, unbind } from './running.ts';
 import { replaceScripts } from './reload.ts';
@@ -47,6 +48,12 @@ export interface GameParts {
   readonly debug: boolean;
   readonly onLog: LogTarget;
   readonly onError: (error: Error) => void;
+  /** Told of messages from the scripts. Undefined if nobody wants them. */
+  readonly onMessage?: MessageListener | undefined;
+  /** What `Game.state` begins with. */
+  readonly state?: Readonly<GameState> | undefined;
+  /** Called last, when everything is freed. */
+  readonly onEnd?: (() => void) | undefined;
   /** Called when the game ends, to stop listening to the page. */
   readonly disconnect: () => void;
 }
@@ -73,7 +80,7 @@ export class Game {
     this.#shown = { views: [], background: graphics.background };
     const errors = new ScriptErrors(onError);
     const time = new GameTime();
-    const play = new PlayState(project.name, project.version);
+    const play = new PlayState(project.name, project.version, parts.state);
     const context = { assets, project, layers: graphics.layers };
     const scenes = new SceneStack(project.startScene, context, errors, {
       isAlive: () => this.#state === 'alive',
@@ -88,6 +95,7 @@ export class Game {
       debug: new DebugTools(parts.debug, parts.onLog),
       display,
       events: new EventHub(),
+      host: new HostMessages(parts.onMessage, onError),
       tweens: new TweenList(),
       ui: new UiState(display, input),
     };
@@ -209,6 +217,16 @@ export class Game {
     return this.#services.debug.stats;
   }
 
+  /** The name from the project settings. */
+  get name(): string {
+    return this.#parts.project.name;
+  }
+
+  /** The version from the project settings. */
+  get version(): string {
+    return this.#parts.project.version;
+  }
+
   /** The graphics API that draws the game. */
   get backend(): RendererBackend {
     return this.#parts.renderer.backend;
@@ -274,7 +292,7 @@ export class Game {
   }
 
   #startOver(): void {
-    const { audio, errors, input, play, time, tweens, events, ui } = this.#services;
+    const { audio, errors, input, play, time, tweens, events, host, ui } = this.#services;
     audio.stopAll();
     ui.reset();
     errors.forget();
@@ -283,6 +301,7 @@ export class Game {
     time.reset();
     tweens.reset();
     events.clear();
+    host.clear();
     this.#loop.reset();
   }
 
@@ -302,6 +321,17 @@ export class Game {
       replaceScripts(states, (path) => assets.script(path));
       for (const { tree } of this.#services.scenes.stages) tree.reloaded();
     });
+  }
+
+  /** Sends a message to the scripts, which hear it with `Host.on(name, …)`. `data` is what JSON can hold. */
+  send(name: string, data?: unknown): void {
+    if (this.#state !== 'alive') return;
+    this.#undisturbed(() => this.#services.host.receive(name, data));
+  }
+
+  /** What the scripts keep in `Game.state`. The page can read and change it at any time. */
+  get state(): GameState {
+    return this.#services.play.values;
   }
 
   /** Lets the page drive an input action. See `InputState.setVirtual`. */
@@ -376,5 +406,6 @@ export class Game {
     page.disconnect();
     renderer.onLost = null;
     renderer.destroy();
+    this.#parts.onEnd?.();
   }
 }

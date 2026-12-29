@@ -498,3 +498,34 @@ test('gamepads have names, triggers and a rumble', async () => {
   game.advance(STEP);
   expect(Input.gamepads).toEqual([]);
 });
+
+describe('a game that is only a part of a page', () => {
+  const start = () =>
+    startTestGame({
+      project: { input: { actions } },
+      scripts: { 'w.ts': Watcher },
+      nodes: [{ name: 'W', script: { file: 'w.ts' } }],
+      options: { keys: 'focus' },
+    });
+
+  test('takes keys only while its canvas has the focus', async () => {
+    const { game, window, canvas } = await start();
+    const watcher = game.scene.find('W') as Watcher;
+    const elsewhere = window.key('keydown', 'Space');
+    game.advance(STEP);
+    const here = window.key('keydown', 'Space', { target: canvas });
+    game.advance(STEP);
+    expect(watcher.frames).toEqual(['-', 'pd']);
+    expect([elsewhere.defaultPrevented, here.defaultPrevented]).toEqual([false, true]);
+  });
+
+  test('lets go of all keys when the focus goes elsewhere in the page', async () => {
+    const { game, window, canvas } = await start();
+    const watcher = game.scene.find('W') as Watcher;
+    window.key('keydown', 'Space', { target: canvas });
+    game.advance(STEP);
+    canvas.dispatchEvent(new Event('blur'));
+    game.advance(STEP);
+    expect(watcher.frames).toEqual(['pd', 'r']);
+  });
+});

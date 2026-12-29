@@ -17,7 +17,8 @@ export declare const Game: {
   readonly version: string;
   /**
    * Values that stay when the scene changes: `Game.state.coins += 1`. They are gone when the page
-   * is closed, unless `Save` stores them.
+   * is closed, unless `Save` stores them. A page or program that embeds the game can give the first
+   * values, and can read and change all of them.
    */
   readonly state: GameState;
   /** Whether the game is paused. */
@@ -29,7 +30,7 @@ export declare const Game: {
   pause(): void;
   /** Goes on after a pause. */
   resume(): void;
-  /** Empties `state` and loads the start scene again. */
+  /** Puts `state` back to how it began, which is empty, and loads the start scene again. */
   restart(): Promise<void>;
   /** Called when the game is paused or goes on. */
   onPauseChange(listener: (paused: boolean) => void): Unsubscribe;

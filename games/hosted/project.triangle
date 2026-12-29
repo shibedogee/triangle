@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "name": "Hosted",
+  "startScene": "scenes/main.scene",
+  "display": { "width": 640, "height": 360, "background": "#1B2036" },
+  "input": { "actions": { "kick": { "kind": "button", "bindings": ["Space"] } } }
+}

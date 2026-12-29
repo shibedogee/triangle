@@ -12,16 +12,22 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions, mouse, fingers and gamepads, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, particles, trails, tilemaps (own files and Tiled), lights with shadows, movers, path finding. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript and CoffeeScript of a game, with esbuild and the CoffeeScript compiler. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
+| `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
 | `packages/export` | Exports a game as a folder, a zip or one HTML file: `npm run export -- <project folder> --out <path>`. Checks all files first. |
+| `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
 | `games/three-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
 | `packages/shaders` | Makes the GLSL for WebGL2 out of WGSL, with naga. `npm run shaders` rebuilds the engine's own. |
 | `packages/incline` | The script API. `types` describes all of it, and `npm run typecheck` compares that with the engine. Its README has the differences between TypeScript, JavaScript and CoffeeScript. |
 
+Triangle is under MIT-0 (`LICENSE`).
+
 ## Working on it
 
 - `npm ci --ignore-scripts`, then `npm run dev` for the game and `npm run check` for all tests. The
   browser tests need Chrome at `/usr/bin/google-chrome`, or its path in `CHROME_PATH`.
+- `npm run test:host` tests `packages/host`. It isn't a part of `npm run check`, since it needs a C++
+  compiler and the web view of the system: `packages/host/README.md` has the names of the packages.
 - `docs/architecture.md` has the parts, the conventions and the decisions with their reasons.
 - The repository is kept as one file, `triangle.bundle`. The `README.md` beside it says how to save.
 - The sounds of the game are made by `games/first-playable/sounds/make.mjs`, so they are our own.
@@ -40,7 +46,12 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 - With sound, the built game ran in Firefox 162 on Linux with WebGL2 and a virtual sound card. All six
   clips played, and the recording had sound in it. The developer has heard it on a real computer.
 
-Never tested: Safari and phones, and the touch buttons on a touch screen.
+- `packages/host` on Linux: a game in a window of its own and in one of another program, with GTK 3 and
+  GTK 4, as C++20 and C++11, from C and Go (and by hand from Python), with WebGL2 and software rendering. Saved games are still there
+  in the next run. The parts without a window also ran with checks for wrong memory use and for threads.
+- For Windows, `packages/host` and the Go example build with MinGW, and the parts without a window work under Wine.
+
+Never tested: `packages/host` with a real WebView2, with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
 ## The editor
@@ -105,6 +116,8 @@ What the editor builds on:
 
 Known gaps in the engine:
 
+- In a native window, `Device.openUrl` does nothing, and there is no WebGPU on Linux. A program can have
+  one window at a time that `packages/host` opens itself.
 - Sprites and tilesets have normal maps; text, shapes and particles don't. A shader of the project that
   moves a picture doesn't move its normals.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which

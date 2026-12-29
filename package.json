@@ -2,6 +2,7 @@
   "name": "triangle-monorepo",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT-0",
   "type": "module",
   "description": "Triangle, a 2D-only, visual-first game engine for the web.",
   "workspaces": [
@@ -22,6 +23,7 @@
     "shaders": "npm run library -w @triangle/shaders",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit && node node_modules/typescript/bin/tsc -p packages/incline && node packages/incline/test/check-agreement.ts",
     "test": "vitest run",
+    "test:host": "npm run --silent engine && packages/host/test.sh",
     "test:browser": "npm run editor:build && playwright test",
     "check": "npm run typecheck && npm test && npm run build && npm run test:browser"
   },
