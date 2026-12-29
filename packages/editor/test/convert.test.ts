@@ -256,3 +256,16 @@ test('a script that others extend is converted with them, and files without elem
   expect([...changed.keys()].sort()).toEqual(['main.scene', 'scripts/base.js', 'scripts/blue.js']);
   expect(convertProject(new Map([['a.scene', scene({ name: 'A', properties: { ui: 'mine' } })]])).files.size).toBe(0);
 });
+
+test('a script without an import, whose class is called like its element, gets the element under another name', () => {
+  const { changed } = convert({
+    'a.scene': scene(
+      { name: 'Go', ui: { kind: 'button' }, script: { file: 'button.js' } },
+      { name: 'Stop', ui: { kind: 'button' }, script: { file: 'stop.js' } },
+    ),
+    'button.js': "export default class Button extends Node2D {\n  onReady() { this.ui.text = 'Go'; }\n}\n",
+    'stop.js': "export default class Stop extends Node2D {\n  onReady() { this.ui.text = 'Stop'; }\n}\n",
+  });
+  expect(changed.get('button.js')).toBe("import { Button as ButtonElement } from 'incline';\n\nexport default class Button extends ButtonElement {\n  onReady() { this.text = 'Go'; }\n}\n");
+  expect(changed.get('stop.js')).toBe("export default class Stop extends Button {\n  onReady() { this.text = 'Stop'; }\n}\n");
+});

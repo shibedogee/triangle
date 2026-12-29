@@ -9,7 +9,7 @@ export const INCLINE_NAMES = [
   'UiElement', 'Vec2',
 ] as const;
 
-/** The developer's own words for a script that imports Incline anyway. It is neither an error nor a warning. */
+/** What the console tells a script that imports Incline anyway. It is neither an error nor a warning. */
 export const ALREADY_IMPORTED = 'Engine classes are already imported, so this is ignored.';
 
 /** Comments, texts, and the imports of Incline that bring no name of their own, such as `* as incline`. */

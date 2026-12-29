@@ -366,7 +366,8 @@ function About({ path }: { path: string | null }) {
       <div class="head">Reference</div>
       <div class="scroll">
         <div style="padding: 10px 12px; display: grid; gap: 8px">
-          {help === null ? <span class="mut">Put the cursor on a name to see what it is. Ctrl+Space lists what fits. <a onClick={() => { openScript.value = 'incline/names.md'; }}>All names of the engine</a></span> : <><span class="mono" style="white-space: pre-wrap; overflow-wrap: anywhere">{help.signature}</span>{help.docs !== '' && <span class="mut" style="white-space: pre-wrap">{help.docs}</span>}</>}
+          {help === null ? <span class="mut">Put the cursor on a name to see what it is. Ctrl+Space lists what fits.</span> : <><span class="mono" style="white-space: pre-wrap; overflow-wrap: anywhere">{help.signature}</span>{help.docs !== '' && <span class="mut" style="white-space: pre-wrap">{help.docs}</span>}</>}
+          <span><a onClick={() => { openScript.value = 'incline/names.md'; }}>All names of the engine</a></span>
         </div>
         <div class="section"><span class="grow">Exposed to the inspector</span><span class="mono mut small">@expose</span></div>
         {fields.map(({ name, options, first }) => <div key={name} class="row mono" title={options.tooltip}><span class="label">{name}</span><span class="grow cut">{first === undefined ? '' : JSON.stringify(first)} {options.unit ?? ''}</span></div>)}

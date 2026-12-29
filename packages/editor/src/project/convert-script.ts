@@ -102,6 +102,9 @@ export function convertScript(path: string, source: string, uses: readonly Scrip
       const wanted = isTaken ? `${element} as ${name}` : name;
       const next = [...new Set([...names.map((each) => (each === 'Node2D' && !isStillUsed ? wanted : each)), wanted])];
       text = text.replace(pattern, (all, inside: string) => all.replace(inside, ` ${next.join(', ')} `));
+    } else if (isTaken) {
+      // Names of Incline are there without an import, but only under their own name.
+      text = `import { ${element} as ${name} } from 'incline'${path.endsWith('.coffee') ? '' : ';'}\n\n${text}`;
     }
     // What the class had for itself and now has a meaning.
     text.split('\n').forEach((line, index) => {
