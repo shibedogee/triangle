@@ -2,26 +2,16 @@
 import { autocompletion, type Completion as Choice, type CompletionContext, type CompletionResult, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
-import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, StreamLanguage, syntaxHighlighting } from '@codemirror/language';
-import { coffeeScript } from '@codemirror/legacy-modes/mode/coffeescript';
-import { wgsl } from './wgsl.ts';
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { type Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state';
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip } from '@codemirror/view';
-import { tags } from '@lezer/highlight';
+import { coffeeScript } from './coffeescript.ts';
+import { colors } from './colors.ts';
 import { askNow } from './language.ts';
 import type { Problem, Signature } from './protocol.ts';
-
-const colors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.modifier, tags.operatorKeyword, tags.controlKeyword, tags.definitionKeyword, tags.moduleKeyword, tags.self], color: '#B79CFF' },
-  { tag: [tags.typeName, tags.className, tags.namespace], color: '#4CC9F0' },
-  { tag: [tags.string, tags.special(tags.string), tags.regexp], color: '#7BC96F' },
-  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: '#FFB224' },
-  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: '#8A92A6', fontStyle: 'italic' },
-  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.function(tags.definition(tags.variableName)), tags.function(tags.definition(tags.propertyName)), tags.meta], color: '#FFD580' },
-  { tag: tags.invalid, color: '#FF8A8A' },
-]);
+import { wgsl } from './wgsl.ts';
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--well)', color: 'var(--text)' },
@@ -43,7 +33,7 @@ const theme = EditorView.theme({
 }, { dark: true });
 
 export function languageOf(path: string): Extension {
-  if (path.endsWith('.coffee')) return [StreamLanguage.define(coffeeScript), EditorState.languageData.of(() => [{ commentTokens: { line: '#' } }])];
+  if (path.endsWith('.coffee')) return coffeeScript;
   if (path.endsWith('.wgsl')) return wgsl;
   return javascript({ typescript: path.endsWith('.ts') });
 }
