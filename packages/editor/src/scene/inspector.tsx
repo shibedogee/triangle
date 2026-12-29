@@ -1,6 +1,7 @@
 /** Everything about the selected node. */
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
+import { knotOf } from 'triangle/editor';
 import type { NodeDef } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
 import { PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
@@ -12,6 +13,7 @@ import { Button, Check, ColorField, NumberField, Row, Select, TextField } from '
 import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
 import { inheritedDef } from './prefabs.ts';
+import { curveOf, isSmooth, pointIndex, removePoint, setKnot, setSmooth } from './path-tool.ts';
 import { round, stage } from './stage.ts';
 import { createMap, openMap } from './tiles.ts';
 import { rename } from './tree.tsx';
@@ -90,9 +92,11 @@ function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inhe
   const skew = def.skew ?? inherited.skew ?? 0;
   const move = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'position', index === 0 ? [value ?? 0, y] : [x, value ?? 0], dragging ? 'position' : null);
   const scale = (index: number) => (value: number | null, dragging: boolean): void => setKey(id, 'scale', index === 0 ? [value ?? 1, sy] : [sx, value ?? 1], dragging ? 'scale' : null);
+  void stage.drawn.value;
+  const follows = (stage.view.value?.progressAt(id, 0, 0) ?? null) !== null;
   return (
     <>
-      <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>
+      {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>}
       <Row label="Rotation" changed={def.rotation !== undefined} onReset={() => setKey(id, 'rotation', undefined)}><NumberField label="Rotation" unit="°" step={1} value={toShown(angle, '°')} onChange={(value, dragging) => setKey(id, 'rotation', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'rotation' : null)} /></Row>
       {hasBody
         ? def.scale !== undefined && <div class="note bad">Nodes with a body can’t have a scale. <a onClick={() => setKey(id, 'scale', undefined)}>Take it out</a></div>
@@ -144,6 +148,8 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       ))}
       {name === 'body' && <Shapes node={node} body={whole as unknown as NonNullable<NodeDef['body']>} />}
       {name === 'tilemap' && <MapTools node={node} />}
+      {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}
+      {name === 'follower' && problem === undefined && stage.view.value?.progressAt(id, 0, 0) === null && whole.active !== false && <div class="note">It has no path yet. Choose a node with one, or put this node below it.</div>}
       {name === 'occluder' && <div class="row mut">Lights with shadows see its shape.</div>}
     </Section>
   );
@@ -201,6 +207,26 @@ export function Shapes({ node: { id, def }, body }: { node: EditNode; body: NonN
   );
 }
 
+function PathTools({ id, path }: { id: string; path: NonNullable<NodeDef['path']> }) {
+  const count = path.points.length;
+  const index = Math.min(pointIndex.value, count - 1);
+  const { at: [x, y] } = knotOf(path.points[index]!);
+  const smooth = isSmooth(path.points[index]!);
+  const move = (place: readonly [number, number], dragging: boolean): void => setKnot(id, index, (knot) => ({ ...knot, at: place }), dragging ? 'path' : null);
+  return (
+    <>
+      <Row label="Length"><span class="mono">{Number(curveOf(path).length.toFixed(2))} m</span><span class="grow" /><Button small on={tool.value === 'path'} title="Draw in the scene (P)" onClick={() => { tool.value = tool.value === 'path' ? 'select' : 'path'; }}>Draw</Button></Row>
+      <Row label={`Point ${index + 1} of ${count}`}>
+        <Button small flat title="The one before" disabled={count === 1} onClick={() => { pointIndex.value = (index - 1 + count) % count; }}>‹</Button>
+        <Button small flat title="The next one" disabled={count === 1} onClick={() => { pointIndex.value = (index + 1) % count; }}>›</Button>
+        <Button small on={smooth} title="Round, or a corner. Alt+drag a point to bend it by hand" onClick={() => setSmooth(id, path, index, !smooth)}>Round</Button>
+        <Button small flat title="Take the point out (Delete)" disabled={count === 1} onClick={() => { tool.value = 'path'; removePoint(); }}>✕</Button>
+      </Row>
+      <Row label="Place"><NumberField label="Point X" unit="m" value={x} onChange={(value, dragging) => move([value ?? 0, y], dragging)} /><NumberField label="Point Y" unit="m" value={y} onChange={(value, dragging) => move([x, value ?? 0], dragging)} /></Row>
+    </>
+  );
+}
+
 function MapTools({ node: { id, def } }: { node: EditNode }) {
   if (def.tilemap?.map === undefined) {
     return <div class="row"><Button style="width: 100%" onClick={() => chooseFile('Image with the tiles', ['texture'], (image) => { const perMeter = project.peek()!.settings.value.peek().world?.pixelsPerMeter ?? 32; const least = Math.min(perMeter, stage.view.peek()?.imageSize(image)?.height ?? perMeter); void createMap(id, def.name, image, [least, least]).then(() => { tool.value = 'paint'; }); })}>New map from an image…</Button></div>;
@@ -222,6 +248,7 @@ export function pickPart(node: EditNode): void {
         const { scale: _scale, skew: _skew, ...rest } = next;
         return def.scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
       });
+      if (name === 'path') { pointIndex.value = 1; tool.value = 'path'; }
       if (name === 'body') { shapeIndex.value = 0; if (view.colliders.peek()) stage.draw(); }
     };
     if (needs === undefined) put();

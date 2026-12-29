@@ -3,7 +3,7 @@ import { batch, computed, effect, signal, type Signal } from '@preact/signals';
 import type { NodeDef } from 'triangle/files';
 import type { PartName } from './parts.ts';
 import {
-  changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, removeNodes,
+  changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, keepNames, removeNodes,
   type SceneModel, toDef, topmost, walk, withKey,
 } from './project/nodes.ts';
 import { type Doc, nameOf, type OpenProject } from './project/project.ts';
@@ -185,7 +185,7 @@ export function moveNodes(ids: readonly string[], parent: string | null, index: 
       const def = keepPlace(node, parent);
       return name === node.def.name && def === node.def ? node : { ...node, def: { ...def, name } };
     });
-    return insertNodes(rest, parent, index - before, placed);
+    return keepNames(nodes, insertNodes(rest, parent, index - before, placed));
   });
 }
 

@@ -1,7 +1,7 @@
 import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
 import { FileError } from './files/check.ts';
-import { detach, Node2D, stateOf } from './node.ts';
+import { detach, findNear, Node2D, stateOf } from './node.ts';
 import { Author } from './running.ts';
 import { type NodeState, refreshRunning } from './node-state.ts';
 import type { Scene } from './scene.ts';
@@ -138,6 +138,7 @@ export class SceneTree {
     try {
       for (const state of entering) {
         this.#findCameraTarget(state);
+        for (const part of state.hooks) part.link?.((name) => findNear(state, name));
         this.createBody(state);
       }
     } catch (error) {

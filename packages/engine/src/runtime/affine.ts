@@ -1,3 +1,5 @@
+import type { Vec2 } from '../math.ts';
+
 /** A 2D transform: `x' = a * x + c * y + tx` and `y' = b * x + d * y + ty`. */
 export interface Affine {
   a: number;
@@ -65,6 +67,10 @@ export function compose(
   out.d = (d * cosY - b * sinY) * scaleY;
   out.tx = a * x + c * y + tx;
   out.ty = b * x + d * y + ty;
+}
+
+export function apply({ a, b, c, d, tx, ty }: Readonly<Affine>, x: number, y: number): Vec2 {
+  return { x: a * x + c * y + tx, y: b * x + d * y + ty };
 }
 
 function isUnturned(matrix: Readonly<Affine>): boolean {

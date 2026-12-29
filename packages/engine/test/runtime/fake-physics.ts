@@ -220,7 +220,11 @@ export class FakeBody<T> implements Body<T> {
     return { ...this.velocity };
   }
 
-  moveTo(): void {}
+  moveTo(x: number, y: number, rotation = this.rotation): void {
+    this.velocity.x = (x - this.#pose.x) * 60;
+    this.velocity.y = (y - this.#pose.y) * 60;
+    this.angularVelocity = (rotation - this.#pose.rotation) * 60;
+  }
   applyForce(): void {}
   applyForceAt(): void {}
   applyImpulseAt(): void {}

@@ -7,12 +7,13 @@ import { nameOf, type OpenProject } from '../project/project.ts';
 import { active, addNode, attempt, editDef, project, scene, scenePath, select, selection, view as settings } from '../state.ts';
 import { Button, Check, NumberField, useSize } from '../ui/controls.tsx';
 import { forCommand, openMenu } from '../ui/overlays.tsx';
+import { pointIndex } from './path-tool.ts';
 import { type Point, round, stage } from './stage.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
 import { changeCorner, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
 
 const TOOLS: readonly (readonly [Tool, string, string])[] = [
-  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'],
+  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'],
 ];
 /** What is dragged from the file browser or the tree. */
 export const DRAG_FILE = 'application/x-triangle-file';
@@ -61,7 +62,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       removeEventListener('keyup', key);
     };
   }, [open]);
-  useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value]; stage.draw(); }), []);
+  useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value]; stage.draw(); }), []);
 
   const hover = (at: Point, element: HTMLElement): void => {
     const world = stage.toWorld(at);
@@ -149,6 +150,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       <Problems />
       <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
+      {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
     </div>
   );
 }

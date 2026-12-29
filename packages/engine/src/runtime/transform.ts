@@ -149,6 +149,12 @@ export function place(state: NodeState, x: number, y: number, rotation: number):
   afterMove(state);
 }
 
+/** Puts a node at a place in the world, whatever its parent is. */
+export function placeInWorld(state: NodeState, x: number, y: number, rotation: number): void {
+  const local = { x: state.x, y: state.y, rotation: state.rotation };
+  if (poseToLocal(local, parentMatrix(state), { x, y, rotation })) place(state, local.x, local.y, local.rotation);
+}
+
 /** Scales and skews a node. */
 export function reshape(state: NodeState, scaleX: number, scaleY: number, skew: number): void {
   assertFinite(state, 'scale', scaleX);

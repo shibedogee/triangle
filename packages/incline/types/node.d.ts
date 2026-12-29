@@ -8,6 +8,7 @@ import type { LayerName, TagName } from './names.js';
 import type { LivePoint, Vec2 } from './math.js';
 import type { Owned } from './events.js';
 import type { Particles, ParticlesDef } from './particles.js';
+import type { Follower, FollowerDef, Path, PathDef } from './path.js';
 import type { PointerArea, PointerAreaDef } from './input.js';
 import type { Scene } from './scene.js';
 import type { Drawing, DrawingDef, Parallax, ParallaxDef, Sprite, SpriteDef, Text, TextDef, Trail, TrailDef } from './graphics.js';
@@ -49,6 +50,10 @@ export interface Components {
   occluder: Occluder;
   /** An element of the game's user interface. */
   ui: UiElement;
+  /** A line that other nodes can follow. */
+  path: Path;
+  /** Goes along a path. */
+  follower: Follower;
   /** Reacts to the mouse and to touch. */
   pointer: PointerArea;
   /** Finds its way to a place. */
@@ -87,6 +92,10 @@ export interface ComponentDefs {
   occluder: OccluderDef;
   /** Makes a `UiElement`. */
   ui: UiDef;
+  /** Makes a `Path`. */
+  path: PathDef;
+  /** Makes a `Follower`. */
+  follower: FollowerDef;
   /** Makes a `PointerArea`. */
   pointer: PointerAreaDef;
   /** Makes an `Agent`. */
@@ -299,6 +308,8 @@ export declare class Node2D {
   /** The node as an element of the user interface. */
   readonly ui: UiElement;
   /** Clicks, touches and drags on the node. */
+  readonly path: Path;
+  readonly follower: Follower;
   readonly pointer: PointerArea;
   /** Finds the node's way to a place. */
   readonly agent: Agent;

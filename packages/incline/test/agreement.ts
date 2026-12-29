@@ -115,6 +115,11 @@ export interface Types {
   ParallaxDef: Check<Same<Engine.ParallaxDef, Defined.ParallaxDef>>;
   Particles: Check<Has<Engine.Particles, Defined.Particles, 'bounds'>>;
   ParticlesDef: Check<Same<Engine.ParticlesDef, Defined.ParticlesDef>>;
+  Follower: Check<Has<Engine.Follower, Defined.Follower, 'link' | 'settle'>>;
+  FollowerDef: Check<Same<Engine.FollowerDef, Defined.FollowerDef>>;
+  Path: Check<Has<Engine.Path, Defined.Path, 'curve'>>;
+  PathDef: Check<Same<Engine.PathDef, Defined.PathDef>>;
+  PathPoint: Check<Same<Engine.PathPoint, Defined.PathPoint>>;
   PathOptions: Check<Same<Engine.PathOptions, Defined.PathOptions>>;
   PhysicsWorld: Check<Has<Engine.PhysicsWorld, Defined.PhysicsWorld>>;
   PixelSource: Check<Same<Engine.PixelSource, Defined.PixelSource>>;

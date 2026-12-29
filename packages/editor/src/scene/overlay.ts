@@ -3,6 +3,7 @@ import { type Affine, apply, cornersOf } from 'triangle/editor';
 import type { NodeDef } from 'triangle/files';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
 import { active, project, scene, selection, view as settings, workspace } from '../state.ts';
+import { curveOf, pathHandles } from './path-tool.ts';
 import { expandedDef } from './prefabs.ts';
 import { marked, type Point, stage } from './stage.ts';
 import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
@@ -14,6 +15,7 @@ const SELECT = '#4cc9f0';
 const BODY = '#5bd68a';
 const CAMERA = '#b79cff';
 const PIVOT = '#ffb224';
+const LINE = '#ff9ec4';
 
 const path = (context: Context, points: readonly Point[], closed: boolean): void => {
   context.beginPath();
@@ -129,11 +131,35 @@ function drawCamera(context: Context, node: EditNode): void {
   context.setLineDash([]);
 }
 
+/** The line that others can follow, with arrows that say which way it goes. */
+function drawPath(context: Context, node: EditNode): void {
+  const def = node.def.path!;
+  const isActive = node === active.peek();
+  const at = stage.matrixOf(node.id);
+  const curve = curveOf(def);
+  path(context, curve.outline().map(({ x, y }) => stage.toScreen(apply(at, x, y))), false);
+  context.lineWidth = isActive ? 2 : 1.3;
+  context.strokeStyle = context.fillStyle = LINE;
+  context.globalAlpha = isActive ? 1 : 0.7;
+  context.stroke();
+  const size = curve.length * Math.hypot(at.a, at.b) * stage.scale.peek();
+  const arrows = Math.min(Math.floor(size / 90) + 1, 40);
+  for (let index = 0; size > 30 && index < arrows; index++) {
+    const { x, y, dx, dy } = curve.placeAt((curve.length * (index + 0.5)) / arrows);
+    const from = stage.toScreen(apply(at, x, y));
+    const to = stage.toScreen(apply(at, x + dx, y + dy));
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    path(context, [0, 2.4, -2.4].map((turn) => ({ x: from.x + 6 * Math.cos(angle + turn), y: from.y + 6 * Math.sin(angle + turn) })), true);
+    context.fill();
+  }
+  context.globalAlpha = 1;
+}
+
 function drawMark(context: Context, node: EditNode): void {
   const { def, id } = node;
   const { tx, ty } = stage.matrixOf(id);
   const { x, y } = stage.toScreen({ x: tx, y: ty });
-  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : ['S', SELECT];
+  const [letter, color] = def.camera ? ['C', CAMERA] : def.light ? ['L', def.light.color ?? PIVOT] : def.audio ? ['♪', CAMERA] : def.particles ? ['✦', '#c9ceda'] : def.drawing ? ['✎', '#e97b5a'] : def.path ? ['P', LINE] : ['S', SELECT];
   context.fillStyle = 'rgb(28 31 38 / .9)';
   context.strokeStyle = color;
   context.lineWidth = 1.2;
@@ -166,7 +192,7 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
 }
 
 function drawHandles(context: Context): void {
-  for (const { kind, at, to } of [...handlesOf(), ...shapeHandles()]) {
+  for (const { kind, at, to, on } of [...handlesOf(), ...shapeHandles(), ...pathHandles()]) {
     const { x, y } = stage.toScreen(at);
     context.lineWidth = 1.5;
     if (kind === 'x' || kind === 'y') {
@@ -193,8 +219,13 @@ function drawHandles(context: Context): void {
       context.fillStyle = PIVOT;
       context.fillRect(x - 4, y - 4, 8, 8);
     } else {
-      context.fillStyle = '#12141a';
-      context.strokeStyle = SELECT;
+      if (kind === 'bend') {
+        context.strokeStyle = LINE;
+        path(context, [{ x, y }, to!], false);
+        context.stroke();
+      }
+      context.fillStyle = on ? LINE : '#12141a';
+      context.strokeStyle = on === undefined && kind !== 'bend' ? SELECT : LINE;
       context.beginPath();
       if (kind === 'point') context.arc(x, y, 5, 0, 2 * Math.PI);
       else context.rect(x - 4, y - 4, 8, 8);
@@ -210,6 +241,7 @@ export function drawOverlay(context: Context, width: number, height: number): vo
   if (settings.grid.peek()) drawGrid(context, width, height);
   drawBodies(context, model.nodes);
   for (const { node } of walk(model.nodes)) if (node.def.camera !== undefined) drawCamera(context, node);
+  for (const { node } of walk(model.nodes)) if (node.def.path !== undefined) drawPath(context, node);
   for (const node of marked(model.nodes)) drawMark(context, node);
   const over = hovered.peek();
   if (over !== null && !selection.peek().includes(over)) drawBox(context, over, 'rgb(76 201 240 / .55)', 1);

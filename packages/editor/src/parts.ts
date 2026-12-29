@@ -3,11 +3,11 @@ import type { NodeDef } from 'triangle/files';
 
 export type PartName =
   | 'sprite' | 'text' | 'drawing' | 'animator' | 'body' | 'mover' | 'camera' | 'audio' | 'particles' | 'trail'
-  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent';
+  | 'tilemap' | 'parallax' | 'light' | 'occluder' | 'pointer' | 'ui' | 'agent' | 'path' | 'follower';
 
 export type FieldKind =
   | 'number' | 'pair' | 'text' | 'multiline' | 'boolean' | 'choice' | 'color' | 'file' | 'node' | 'ramp' | 'colors'
-  | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges';
+  | 'loop' | 'rect' | 'layer' | 'bus' | 'animation' | 'slice' | 'category' | 'categories' | 'font' | 'edges';
 
 export interface Field {
   readonly key: string;
@@ -20,6 +20,8 @@ export interface Field {
   readonly max?: number;
   readonly step?: number;
   readonly choices?: readonly string[];
+  /** For `node`: only nodes with this part. */
+  readonly part?: PartName;
   /** Kinds of files, as `kindOf` names them. */
   readonly accept?: readonly string[];
   readonly tip?: string;
@@ -150,6 +152,18 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
       number('snap', 'Snap to ground', 0.1, { unit: 'm', min: 0, step: 0.05 }), { key: 'collidesWith', label: 'Stopped by', kind: 'categories' },
     ],
   },
+  path: {
+    label: 'Path', group: 'Logic', about: 'A line that others can follow, straight or curved', color: '#FF9EC4', create: () => ({ points: [[-2, 0], [2, 0]] }),
+    fields: [boolean('closed', 'Closed', false, { tip: 'Goes from the last point back to the first' })],
+  },
+  follower: {
+    label: 'Path follower', group: 'Logic', about: 'Goes along a path, as a guard or a lift does', color: '#FF9EC4', create: () => ({ loop: 'pingPong' }),
+    fields: [
+      { key: 'path', label: 'Path', kind: 'node', part: 'path', tip: 'The node with the path. If empty, the one above' }, number('speed', 'Speed', 2, { unit: 'm/s', step: 0.1, tip: 'Below 0 it goes backwards' }),
+      number('progress', 'Start', 0, { min: 0, max: 1, step: 0.01, tip: 'From 0 to 1. In the scene, drag the node along the path' }), { key: 'loop', label: 'At the end', kind: 'loop', default: true },
+      boolean('rotate', 'Turn along', false, { tip: 'Turns the node the way the path goes' }), boolean('active', 'Active', true),
+    ],
+  },
   agent: {
     label: 'Path finder', group: 'Logic', about: 'Finds its way to a place', color: '#B79CFF', create: () => ({}),
     fields: [number('speed', 'Speed', 3, { unit: 'm/s', min: 0 }), number('arriveDistance', 'Arrives within', 0.1, { unit: 'm', min: 0, step: 0.05 })],
@@ -194,7 +208,7 @@ export const fromShown = (value: number, unit?: string): number => (unit === '°
 /** What a node is called in the tree, by the first thing that says what it is for. */
 export function typeOf(def: NodeDef): { readonly label: string; readonly color: string } {
   if (def.prefab !== undefined) return { label: 'Prefab', color: '#7BC96F' };
-  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail'];
+  const order: readonly PartName[] = ['camera', 'ui', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'path'];
   const name = order.find((each) => def[each] !== undefined);
   if (name !== undefined) return { label: name === 'body' ? 'Physics' : name === 'ui' ? 'UI' : PARTS[name].label, color: PARTS[name].color };
   return def.script === undefined ? { label: 'Node2D', color: '#9AA1B2' } : { label: 'Script', color: '#4CC9F0' };

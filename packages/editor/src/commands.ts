@@ -7,6 +7,7 @@ import { game, restart, start, state, step, stop, togglePause } from './play/pla
 import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
 import { pickPart, shapeFor } from './scene/inspector.tsx';
+import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
 import { nudge, type Tool, tool } from './scene/tools.ts';
 import { renaming, setVisible, toggled } from './scene/tree.tsx';
@@ -21,7 +22,7 @@ const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Ph
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
 
-const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C']];
+const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P']];
 
 /** Kinds of nodes that are often needed, beside those of each part. */
 export function pickNode(): void {
@@ -31,6 +32,7 @@ export function pickNode(): void {
     const isUi = def.ui !== undefined;
     const at = parent === null ? look : { x: 0, y: 0 };
     const id = addNode({ ...def, ...(!isUi && { position: [round(at.x, 2), round(at.y, 2)] as const }) }, parent);
+    if (def.path !== undefined) batch(() => { tool.value = 'path'; pointIndex.value = 1; });
     if (def.body !== undefined && def.sprite !== undefined) requestAnimationFrame(() => setTimeout(() => editDef(id, 'Fit shape', (each) => ({ ...each, body: { ...each.body!, shapes: [shapeFor('box', id)] } })), 100));
   };
   const withFile = (label: string, kinds: readonly string[], make: (file: string) => NodeDef) => (): void => chooseFile(label, kinds, (file) => add(make(file)));
@@ -45,7 +47,7 @@ export function pickNode(): void {
     part('text'), part('camera'), part('tilemap'), part('particles'), part('light'), part('parallax'),
     { label: 'Wall', about: 'A body that never moves', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Wall', body: { type: 'static', ...box } }) },
     { label: 'Trigger area', about: 'Notices what comes in', group: 'Physics', color: '#5BD68A', run: () => add({ name: 'Trigger', body: { type: 'static', shapes: [{ ...box.shapes[0], trigger: true }] } }) },
-    part('mover'),
+    part('mover'), part('path'),
     { label: 'Audio emitter', about: PARTS.audio.about, color: PARTS.audio.color, group: 'Sound', run: withFile('Sound', ['sound'], (clip) => ({ name: 'Sound', audio: { clip } })) },
     ui('label', 'Words on the screen', { text: 'Label' }), ui('button', 'Can be pressed', { text: 'Button' }), ui('panel', 'A box for others', { size: [240, 160], background: '#1C1F26' }), ui('image', 'An image on the screen'), ui('row', 'Puts what is in it side by side', { gap: 8 }), ui('column', 'Puts what is in it below each other', { gap: 8 }), ui('grid', 'Rows and columns', { gap: 8 }), ui('progress', 'A bar', { value: 0.6, size: [200, 16] }), ui('slider', 'A bar that can be dragged', { value: 0.5, size: [200, 20] }), ui('toggle', 'On or off', { text: 'Toggle' }), ui('input', 'A line to type in', { size: [220, 36] }), ui('scroll', 'A longer list in a small space', { size: [240, 200] }),
   ].toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
@@ -69,8 +71,8 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'edit.copy', title: 'Edit: Copy', key: 'Ctrl+C', enabled: hasNode, run: copySelected },
     { id: 'edit.paste', title: 'Edit: Paste', key: 'Ctrl+V', enabled: inScene, run: fromClipboard },
     { id: 'edit.duplicate', title: 'Edit: Duplicate', key: 'Ctrl+D', enabled: hasNode, run: duplicateSelected },
-    { id: 'edit.delete', title: 'Edit: Delete', key: 'Delete', enabled: hasNode, run: deleteSelected },
-    { id: 'edit.delete2', title: 'Edit: Delete with Backspace', key: 'Backspace', enabled: hasNode, run: deleteSelected },
+    { id: 'edit.delete', title: 'Edit: Delete', key: 'Delete', enabled: hasNode, run: () => { if (!removePoint()) deleteSelected(); } },
+    { id: 'edit.delete2', title: 'Edit: Delete with Backspace', key: 'Backspace', enabled: hasNode, run: () => { if (!removePoint()) deleteSelected(); } },
     { id: 'edit.selectAll', title: 'Edit: Select all', key: 'Ctrl+A', enabled: inScene, run: () => select([...walk(scene.peek()!.nodes)].filter(({ depth }) => depth === 0).map(({ node }) => node.id)) },
     { id: 'edit.settings', title: 'Edit: Project settings', key: 'Ctrl+,', enabled: isOpen, run: go('Settings') },
     ...TABS.map((name, index) => ({ id: `view.${name}`, title: `View: ${name}`, key: `Ctrl+${index + 1}`, always: true, enabled: isOpen, run: go(name) })),

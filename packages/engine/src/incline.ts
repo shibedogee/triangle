@@ -38,6 +38,7 @@ export { type LivePoint, Node2D, type NodeFilter } from './runtime/node.ts';
 export { NodePool, type NodePoolOptions } from './runtime/node-pool.ts';
 export type { Owned } from './runtime/node-state.ts';
 export type { Parallax, ParallaxDef } from './runtime/parallax.ts';
+export type { Follower, FollowerDef, Path, PathDef, PathPoint } from './runtime/path.ts';
 export type { EmitterShape, Particles, ParticlesDef, Spread } from './runtime/particles.ts';
 export type { PartDefs as ComponentDefs, PartName as ComponentName, Parts as Components } from './runtime/parts.ts';
 export { Physics, type ScenePhysics as PhysicsWorld } from './runtime/physics.ts';

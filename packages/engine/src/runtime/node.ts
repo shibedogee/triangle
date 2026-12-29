@@ -15,8 +15,8 @@ import { copySharedFields, takeFields } from './script-fields.ts';
 import {
   afterMove,
   beforeMove,
-  parentMatrix,
   place,
+  placeInWorld,
   refresh,
   reshape,
   worldMatrix,
@@ -154,21 +154,13 @@ export class Node2D {
 
   /** Puts the node at a place in the world, whatever its parent is. */
   setWorldPosition(x: number, y: number): void {
-    this.#placeInWorld(x, y, worldRotation(this.#state));
+    placeInWorld(this.#state, x, y, worldRotation(this.#state));
   }
 
   /** Turns the node so that its right side points to a place in the world. */
   lookAt(x: number, y: number): void {
     const { tx, ty } = worldMatrix(this.#state);
-    if (x !== tx || y !== ty) this.#placeInWorld(tx, ty, Math.atan2(y - ty, x - tx));
-  }
-
-  #placeInWorld(x: number, y: number, rotation: number): void {
-    const state = this.#state;
-    const local = { x: state.x, y: state.y, rotation: state.rotation };
-    if (poseToLocal(local, parentMatrix(state), { x, y, rotation })) {
-      place(state, local.x, local.y, local.rotation);
-    }
+    if (x !== tx || y !== ty) placeInWorld(this.#state, tx, ty, Math.atan2(y - ty, x - tx));
   }
 
   /** Changes a point in the world into one relative to this node. */
@@ -404,7 +396,11 @@ export class Node2D {
     } else {
       const { context } = current('node.addComponent').scenes;
       makePart(component as Exclude<PartName, 'body'>, def ?? {}, state, at, context);
-      if (state.ready) state.hooks.find((part) => part === state[component])?.enter?.();
+      if (state.ready) {
+        const added = state.hooks.find((part) => part === state[component]);
+        added?.link?.((name) => findNear(state, name));
+        added?.enter?.();
+      }
     }
     state.tree?.orderChanged();
     return state[component] as Parts[K];
@@ -499,6 +495,16 @@ export class Node2D {
     return this.#part('agent');
   }
 
+  /** The line that others can follow. */
+  get path(): Parts['path'] {
+    return this.#part('path');
+  }
+
+  /** Takes the node along a path. */
+  get follower(): Parts['follower'] {
+    return this.#part('follower');
+  }
+
   /** The node as an element of the user interface. */
   get ui(): Parts['ui'] {
     return this.#part('ui');
@@ -542,6 +548,15 @@ function findName(state: NodeState, name: string): NodeState | null {
   for (const child of state.children) {
     if (child.destroyed) continue;
     const found = child.name === name ? child : findName(child, name);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** Looks below the node, then below its parent, and so on, so that what is near is found first. */
+export function findNear(state: NodeState, nameOrPath: string): Node2D | null {
+  for (let from: NodeState | null = state; from !== null; from = from.parent) {
+    const found = from.node.find(nameOrPath);
     if (found !== null) return found;
   }
   return null;

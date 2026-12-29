@@ -4,9 +4,9 @@ import { kindOf } from 'triangle/files';
 import type { ExposeOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
 import { type Field, fromShown, toShown } from '../parts.ts';
-import { isEqual, pathOf, walk } from '../project/nodes.ts';
+import { isEqual, nearName, pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { project, scene } from '../state.ts';
+import { active, project, scene } from '../state.ts';
 import { Button, Check, ColorField, NumberField, type Option, Row, Select, TextField } from '../ui/controls.tsx';
 import { pick } from '../ui/overlays.tsx';
 import { Thumb } from '../panels/files.tsx';
@@ -142,6 +142,7 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet 
     }
     case 'boolean': return row(<Check value={(shown as boolean | undefined) ?? false} onChange={(next) => onChange(next === field.default && first === field.default ? undefined : next, null)} title={field.tip} />);
     case 'choice': return row(<Select label={label} changed={changed} value={(shown as string | undefined) ?? ''} options={field.default === undefined ? optional(choices!, 'auto') : choices!} onChange={(next) => onChange(next === '' || (next === field.default && first === field.default) ? undefined : next, null)} />);
+    case 'loop': return row(<Select label={label} changed={changed} value={String(shown)} options={[{ value: 'true', label: 'Starts over' }, { value: 'pingPong', label: 'Goes back' }, { value: 'false', label: 'Stops' }]} onChange={(next) => onChange(next === 'pingPong' ? next : next === 'true', null)} />);
     case 'color': return row(<ColorField label={label} changed={changed} value={(shown as string | undefined) ?? '#FFFFFF'} onChange={(next, dragging) => onChange(next, dragging ? key : null)} />);
     case 'colors': return row(<Colors value={shown} field={field} onChange={onChange} />);
     case 'ramp': return row(<Ramp value={shown} field={field} onChange={onChange} />);
@@ -163,7 +164,12 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet 
     }
     case 'node': {
       const nodes = scene.value?.nodes ?? [];
-      return row(<TextField label={label} list={[...walk(nodes)].map(({ node }) => pathOf(nodes, node.id))} placeholder="none" value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
+      const own = active.value?.id;
+      const { part } = field;
+      const names = part === undefined || own === undefined
+        ? [...walk(nodes)].map(({ node }) => pathOf(nodes, node.id))
+        : [...walk(nodes)].filter(({ node }) => node.def[part] !== undefined && node.id !== own).map(({ node }) => nearName(nodes, own, node.id));
+      return row(<TextField label={label} list={names} placeholder={part === undefined ? 'none' : 'the one above'} value={(shown as string | undefined) ?? ''} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     }
     case 'layer': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional((project.value!.settings.value.value.layers ?? []).map(({ name }) => name), 'as the parent')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);
     case 'bus': return row(<Select label={label} value={(shown as string | undefined) ?? ''} options={optional([...new Set(['Music', 'SFX', ...Object.keys(project.value!.settings.value.value.audio?.buses ?? {})])], 'as the clip')} onChange={(next) => onChange(next === '' ? undefined : next, null)} />);

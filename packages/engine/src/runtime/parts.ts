@@ -19,6 +19,7 @@ import type { Node2D } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { checkParallax, makeParallax, Parallax, type ParallaxDef } from './parallax.ts';
 import { checkParticles, makeParticles, Particles, type ParticlesDef } from './particles.ts';
+import { checkFollower, checkPath, Follower, type FollowerDef, makeFollower, makePath, Path, type PathDef } from './path.ts';
 import { checkPointerArea, makePointerArea, PointerArea, type PointerAreaDef } from './pointer-area.ts';
 import { checkSprite, makeSprite, Sprite, type SpriteDef } from './sprite.ts';
 import { checkText, makeText, Text, type TextDef } from './text.ts';
@@ -50,6 +51,8 @@ export interface Parts {
   parallax: Parallax;
   light: Light;
   occluder: Occluder;
+  path: Path;
+  follower: Follower;
   pointer: PointerArea;
   ui: UiElement;
   agent: Agent;
@@ -71,6 +74,8 @@ export interface PartDefs {
   parallax: ParallaxDef;
   light: LightDef;
   occluder: OccluderDef;
+  path: PathDef;
+  follower: FollowerDef;
   pointer: PointerAreaDef;
   ui: UiDef;
   agent: AgentDef;
@@ -80,6 +85,8 @@ export type PartName = keyof Parts;
 
 /** What the engine calls on a part that has it. */
 export interface PartHooks {
+  /** All nodes that came with this one are in the scene. `find` looks for the nearest one with a name. */
+  link?(find: (name: string) => Node2D | null): void;
   /** The node is in a scene and has its body. `onReady` comes next. */
   enter?(): void;
   /** Before each physics step, after `onFixedUpdate`. */
@@ -146,6 +153,8 @@ const createKinds = (): Kinds => ({
     ],
     make: makeAnimator,
   },
+  path: { check: checkPath, make: makePath },
+  follower: { check: checkFollower, make: makeFollower },
   agent: { check: checkAgent, make: makeAgent },
   mover: { check: checkMover, make: makeMover },
   camera: { check: checkCamera, make: makeCamera },
@@ -175,6 +184,8 @@ const NAMES = [
   'particles',
   'text',
   'animator',
+  'path',
+  'follower',
   // Before the mover, which it moves.
   'agent',
   'mover',

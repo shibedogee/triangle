@@ -4,7 +4,7 @@
  */
 import { Rect, Vec2 } from '../math.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
-import type { Affine } from './affine.ts';
+import { type Affine, apply } from './affine.ts';
 import { Assets, type AssetSources } from './assets.ts';
 import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
@@ -17,7 +17,7 @@ import type { NodeDef } from './files/scene-file.ts';
 import { LayerState } from './graphics.ts';
 import { InputState } from './input/input.ts';
 import { collectLight, LightingState } from './lighting.ts';
-import { detach, Node2D, stateOf } from './node.ts';
+import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import { makePart, type NodeContext, PART_NAMES, type PartName, setPart } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
@@ -201,6 +201,26 @@ export class SceneView {
       if (seen.has(id)) continue;
       detach(state);
       this.#shown.delete(id);
+    }
+    this.#follow();
+  }
+
+  /** Puts the nodes that follow a path where they start on it. */
+  #follow(): void {
+    const own = new Map([...this.#shown.values()].map((shown) => [shown.state, shown]));
+    for (const state of this.#all()) {
+      const { follower } = state;
+      if (follower === null) continue;
+      const shown = own.get(state);
+      shown?.problems.delete('follower');
+      try {
+        follower.path = null;
+        follower.link((name) => findNear(state, name));
+      } catch (error) {
+        shown?.problems.set('follower', messageOf(error));
+      }
+      if (follower.path !== null && follower.active) follower.settle();
+      else if (shown !== undefined) this.#putInPlace(shown, shown.source.def);
     }
   }
 
@@ -460,6 +480,13 @@ export class SceneView {
     return { column: Math.floor(point.x / tilemap.tileSize.x), row: Math.floor(point.y / tilemap.tileSize.y) };
   }
 
+  /** How far along its path a node that follows one is nearest to a place in the world, from 0 to 1. */
+  progressAt(id: string, x: number, y: number): number | null {
+    const follower = this.#shown.get(id)?.state.follower;
+    const path = follower?.path?.path;
+    return path === undefined || !follower!.active || path.length === 0 ? null : path.nearest(x, y) / path.length;
+  }
+
   tileSizeOf(id: string): Readonly<Vec2> | null {
     return this.#shown.get(id)?.state.tilemap?.tileSize ?? null;
   }
@@ -493,10 +520,6 @@ export function invert({ a, b, c, d, tx, ty }: Readonly<Affine>): Affine | null 
     a: d / size, b: -b / size, c: -c / size, d: a / size,
     tx: (c * ty - d * tx) / size, ty: (b * tx - a * ty) / size,
   };
-}
-
-export function apply({ a, b, c, d, tx, ty }: Readonly<Affine>, x: number, y: number): Vec2 {
-  return Vec2.of(a * x + c * y + tx, b * x + d * y + ty);
 }
 
 export function multiply(one: Readonly<Affine>, other: Readonly<Affine>): Affine {

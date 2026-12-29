@@ -16,6 +16,7 @@ export * from './camera.js';
 export * from './animation.js';
 export * from './tween.js';
 export * from './particles.js';
+export * from './path.js';
 export * from './tilemap.js';
 export * from './navigation.js';
 export * from './audio.js';

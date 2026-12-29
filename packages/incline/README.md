@@ -29,6 +29,7 @@ of them has, or that takes something else, is an error. It also checks the sampl
 | Animation | `animation` | `Animator` |
 | Tweens | `tween` | `Tweens`, `Tween` |
 | Particles | `particles` | `Particles` |
+| Paths | `path` | `Path`, `Follower` |
 | Tile maps | `tilemap` | `Tilemap` |
 | Finding a way | `navigation` | `Navigation`, `NavGrid`, `Agent` |
 | Sound | `audio` | `Audio`, `Voice`, `Bus`, `AudioEmitter` |
@@ -54,6 +55,16 @@ The tiles of a tilemap have the normal map that their tileset names, turned and 
 In a `.tileset` file it is `normalMap`, a path relative to the file, which the Tile palette of the editor
 sets too. A tileset from Tiled gets one with a property called `normalMap`, best of the type `file`.
 Scripts choose it with the tileset. Text and shapes have no normal maps, so light falls on them evenly.
+
+A `path` is a line through points, straight or curved, and a `follower` takes its node along one. Nodes
+with a kinematic body push and carry others on the way, as a lift does. A script asks a path for places
+in the world, or drives a follower itself. The calls are the same in all three languages:
+
+    this.follower.speed = 0
+    this.follower.progress = 0.5
+    const next = track.path.pointAt(track.path.nearest(x, y) + 1)
+
+CoffeeScript only leaves out `const` and writes `this.` as `@`, as everywhere. A point is `[x, y]` for a corner, or `{ at, in, out }` with handles for a curve.
 
 ## Rules that hold everywhere
 
@@ -158,6 +169,7 @@ New:
   with values from there.
 - Nodes in files: `enabled`, `runsWhenPaused`, `skew`.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.
+- `Path` and `Follower`, for lines that nodes go along.
 - Physics: `Shape.outline`, and `ignore: null` in a query.
 - Tile maps: `Tile.oneWay`, the layer of a Tiled map, category, friction, bounce, tint, alpha and blend.
 - Particles: `burst` in files, and `spin`, `acceleration`, `shape` and `blend` for scripts.

@@ -6,6 +6,7 @@ import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
+import { curveOf } from './path-tool.ts';
 
 export interface Point { readonly x: number; readonly y: number }
 export interface Box extends Point { readonly width: number; readonly height: number }
@@ -262,6 +263,10 @@ class Stage {
     if (node === null) return null;
     let result: Box | null = null;
     for (const { node: each } of walk([node])) {
+      if (each.def.path !== undefined) {
+        const at = this.matrixOf(each.id);
+        for (const { x, y } of curveOf(each.def.path).outline()) result = unite(result, { ...apply(at, x, y), width: 0, height: 0 });
+      }
       const box = this.boxOf(each.id);
       if (box === null) continue;
       for (const { x, y } of cornersOf(box.rect, box.at)) result = unite(result, { x, y, width: 0, height: 0 });
@@ -271,18 +276,28 @@ class Stage {
   }
 
   /** The nodes at a point of the screen, the one in front first. Locked ones are left out. */
-  pick(at: Point): string[] {
+  pick(screen: Point): string[] {
     const model = scene.peek();
     const view = this.view.peek();
     if (model === null || view === null) return [];
-    const { x, y } = this.toWorld(at);
+    const { x, y } = this.toWorld(screen);
     // Nodes without a picture have a mark, which is small and so comes first.
     const marks = [...marked(model.nodes)].filter(({ id }) => {
       const { tx, ty } = this.matrixOf(id);
       const mark = this.toScreen({ x: tx, y: ty });
-      return Math.hypot(mark.x - at.x, mark.y - at.y) < 9;
+      return Math.hypot(mark.x - screen.x, mark.y - screen.y) < 9;
     }).map(({ id }) => id);
-    return [...marks, ...view.pick(x, y, this.frame)].filter((id) => !this.isLocked(id));
+    const lines = [...walk(model.nodes)].filter(({ node: { id, def } }) => {
+      const at = this.matrixOf(id);
+      const inverse = def.path && invert(at);
+      if (!inverse || marks.includes(id)) return false;
+      const curve = curveOf(def.path!);
+      const point = apply(inverse, x, y);
+      const near = curve.placeAt(curve.nearest(point.x, point.y));
+      const spot = this.toScreen(apply(at, near.x, near.y));
+      return Math.hypot(spot.x - screen.x, spot.y - screen.y) < 6;
+    }).map(({ node }) => node.id);
+    return [...marks, ...lines, ...view.pick(x, y, this.frame)].filter((id) => !this.isLocked(id));
   }
 
   isLocked(id: string): boolean {
@@ -307,7 +322,7 @@ class Stage {
 export function marked(nodes: readonly EditNode[]): EditNode[] {
   return [...walk(nodes)].map(({ node }) => node).filter(({ def }) =>
     def.prefab === undefined && def.sprite === undefined && def.text === undefined && def.ui === undefined && def.tilemap === undefined
-    && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || (def.script !== undefined && def.body === undefined)));
+    && (def.camera !== undefined || def.audio !== undefined || def.particles !== undefined || def.light !== undefined || def.drawing !== undefined || def.path !== undefined || (def.script !== undefined && def.body === undefined)));
 }
 
 export function displayOf(file: ProjectFile | undefined): { width: number; height: number; perMeter: number } {

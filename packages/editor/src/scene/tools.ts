@@ -6,9 +6,10 @@ import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts
 import { active, dockTab, duplicateSelected, editNodes, project, scene, select, selection, view as settings, workspace } from '../state.ts';
 import { bodyMatrix } from './overlay.ts';
 import { type Box, displayOf, type Point, round, stage, turnBetween, unite } from './stage.ts';
+import { addPoint, pathHandles } from './path-tool.ts';
 import { startPainting } from './tiles.ts';
 
-export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider';
+export type Tool = 'select' | 'move' | 'rotate' | 'scale' | 'paint' | 'collider' | 'path';
 export type Shape = NonNullable<NodeDef['body']>['shapes'][number];
 
 export const tool: Signal<Tool> = signal('select');
@@ -24,17 +25,19 @@ export const shapeIndex = signal(0);
 type Drag = (world: Point, event: PointerEvent, screen: Point) => void;
 
 export interface Handle {
-  readonly kind: 'x' | 'y' | 'move' | 'turn' | 'corner' | 'edge' | 'point';
+  readonly kind: 'x' | 'y' | 'move' | 'turn' | 'corner' | 'edge' | 'point' | 'bend';
   /** In meters. */
   readonly at: Point;
   /** The other end on the screen, for the arrows and the ring. */
   readonly to?: Point;
   readonly cursor: string;
-  readonly start: (world: Point) => Drag;
+  /** The one that was chosen. */
+  readonly on?: boolean;
+  readonly start: (world: Point, event: PointerEvent) => Drag;
 }
 
 /** Ctrl does the opposite of the Snap button. */
-const isSnapping = (event: { ctrlKey: boolean; metaKey: boolean }): boolean => settings.snap.peek() !== (event.ctrlKey || event.metaKey);
+export const isSnapping = (event: { ctrlKey: boolean; metaKey: boolean }): boolean => settings.snap.peek() !== (event.ctrlKey || event.metaKey);
 export const snapped = (value: number, step = settings.snapSize.peek()): number => round(Math.round(value / step) * step);
 
 const direction = (angle: number, from: Point, length: number): Point => ({ x: from.x + length * Math.cos(angle), y: from.y + length * Math.sin(angle) });
@@ -61,11 +64,15 @@ export function startMoving(from: Point, axis: 'x' | 'y' | null = null): Drag {
       if (dx !== 0) dx = snapped(tx + dx) - tx;
       if (dy !== 0) dy = snapped(ty + dy) - ty;
     }
+    const view = stage.view.peek();
     editNodes(moved.length === 1 ? `Move ${lead.def.name}` : `Move ${moved.length} nodes`, (all) => places.reduce((result, { node, x, y, inverse }) => {
       if (node.def.ui !== undefined) {
         const [ox, oy] = node.def.ui.offset ?? [0, 0];
         return setDef(result, node.id, (def) => ({ ...def, ui: { ...def.ui!, offset: [Math.round(ox + dx * pixels), Math.round(oy + dy * pixels)] } }));
       }
+      // What follows a path is moved along it.
+      const progress = view?.progressAt(node.id, x + dx, y + dy) ?? null;
+      if (progress !== null) return setDef(result, node.id, (def) => ({ ...def, follower: { ...def.follower, progress: round(progress) } }));
       const place = inverse && apply(inverse, x + dx, y + dy);
       return place === null ? result : setDef(result, node.id, (def) => ({ ...def, position: [round(place.x), round(place.y)] }));
     }, all), 'move');
@@ -97,9 +104,10 @@ function startTurning(from: Point): Drag {
 function startLeaning({ id, def }: EditNode, axis: 'x' | 'y', from: Point): Drag {
   const inverse = invert(stage.parentMatrixOf(id));
   const { rotation = 0, skew = 0 } = def;
-  const [x, y] = def.position ?? [0, 0];
-  const angleOf = (world: Point): number => { const place = apply(inverse!, world.x, world.y); return Math.atan2(place.y - y, place.x - x); };
+  const { tx, ty } = stage.matrixOf(id);
   if (inverse === null) return () => {};
+  const { x, y } = apply(inverse, tx, ty);
+  const angleOf = (world: Point): number => { const place = apply(inverse, world.x, world.y); return Math.atan2(place.y - y, place.x - x); };
   const start = angleOf(from);
   return (to, event) => {
     const by = turnBetween(start, angleOf(to));
@@ -275,9 +283,9 @@ const distance = (one: Point, other: Point): number => Math.hypot(one.x - other.
 export function handleAt(screen: Point): Handle | null {
   let ring: Handle | null = null;
   // Small ones lie over large ones.
-  for (const handle of [...shapeHandles(), ...handlesOf()].reverse()) {
+  for (const handle of [...pathHandles(), ...shapeHandles(), ...handlesOf()].reverse()) {
     const from = stage.toScreen(handle.at);
-    if (handle.to === undefined ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
+    if (handle.to === undefined || handle.kind === 'bend' ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
     if (handle.kind === 'turn' && Math.abs(distance(from, screen) - 46) < 6) ring = handle;
     if ((handle.kind === 'x' || handle.kind === 'y') && distance(from, screen) > 8 && distance(from, screen) + distance(screen, handle.to!) < 65) ring = handle;
   }
@@ -291,7 +299,9 @@ export function press(screen: Point, event: PointerEvent): Gesture {
   const world = stage.toWorld(screen);
   if (tool.peek() === 'paint') return startPainting(world, event) ?? { move: () => {} };
   const handle = handleAt(screen);
-  if (handle !== null) return { move: handle.start(world), end: () => project.peek()?.history.seal() };
+  if (handle !== null) return { move: handle.start(world, event), end: () => project.peek()?.history.seal() };
+  const drawn = addPoint(world, screen, event);
+  if (drawn !== null) return drawn;
   const add = event.shiftKey || event.ctrlKey || event.metaKey;
   const under = stage.pick(screen);
   // A selected node keeps the mouse, though another one lies over it. A click without a move then goes deeper.

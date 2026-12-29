@@ -85,6 +85,8 @@ export class NodeState implements Placement, PartFields {
   light: Parts['light'] | null = null;
   occluder: Parts['occluder'] | null = null;
   agent: Parts['agent'] | null = null;
+  path: Parts['path'] | null = null;
+  follower: Parts['follower'] | null = null;
   pointer: Parts['pointer'] | null = null;
   ui: Parts['ui'] | null = null;
   /** The parts above that can be seen, from back to front, and those that do something. */

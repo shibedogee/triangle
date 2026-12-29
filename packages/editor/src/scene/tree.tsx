@@ -1,9 +1,9 @@
 /** The list of the nodes of the scene, and its layers. */
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { contains, type EditNode, findNode, findParent, walk, withKey } from '../project/nodes.ts';
+import { changeNode, contains, type EditNode, findNode, findParent, keepNames, walk, withKey } from '../project/nodes.ts';
 import { typeOf } from '../parts.ts';
-import { editDef, editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection } from '../state.ts';
+import { editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { DRAG_FILE, openNodeMenu, placeFile } from './viewport.tsx';
 import { stage } from './stage.ts';
@@ -32,7 +32,7 @@ export function rename(id: string, name: string): void {
   const model = scene.peek();
   const trimmed = name.trim().replaceAll('/', ' ');
   if (model === null || trimmed === '' || findNode(model.nodes, id)?.def.name === trimmed) return;
-  editDef(id, 'Rename', (def) => ({ ...def, name: trimmed }));
+  editNodes('Rename', (nodes) => keepNames(nodes, changeNode(nodes, id, (node) => ({ ...node, def: { ...node.def, name: trimmed } }))));
 }
 
 export function SceneTree() {

@@ -13,12 +13,14 @@ export type { AudioSystem, BusDef, ClipDef, EffectDef, MixerDef, Voice } from '.
 export type { Affine } from './runtime/affine.ts';
 export { exposedOptions } from './runtime/expose.ts';
 export type { ExposeOptions } from './runtime/expose.ts';
+export { Curve, type Knot, knotOf, type PathPoint } from './curve.ts';
 export { DIRECTIONS } from './runtime/files/tile-files.ts';
 export { pictureInGrid } from './runtime/files/sheet-file.ts';
 export { readShader } from './runtime/files/shader-file.ts';
 export { effectModule } from './render/effects/module.ts';
 export { type BindingDef, nameOf as nameOfBinding } from './runtime/input/bindings.ts';
-export { apply, cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
+export { apply } from './runtime/affine.ts';
+export { cornersOf, invert, multiply, type NodeBox, type SceneView, type ViewNode } from './runtime/scene-view.ts';
 export * as incline from './incline.ts';
 
 export interface EditorViewOptions {

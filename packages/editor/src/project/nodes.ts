@@ -66,6 +66,67 @@ export function pathOf(nodes: readonly EditNode[], id: string): string {
   return '';
 }
 
+/** The node that a name means for the engine: below the node first, then below its parent, and so on. */
+export function findNear(nodes: readonly EditNode[], from: string, name: string): EditNode | null {
+  const names = name.split('/');
+  const search = (list: readonly EditNode[]): EditNode | null => {
+    if (names.length === 1) { for (const { node } of walk(list)) if (node.def.name === name) return node; return null; }
+    const along = (level: readonly EditNode[], at: number): EditNode | null => {
+      for (const node of level) {
+        if (node.def.name !== names[at]) continue;
+        const found = at === names.length - 1 ? node : along(node.children, at + 1);
+        if (found !== null) return found;
+      }
+      return null;
+    };
+    return along(list, 0);
+  };
+  for (let at = findNode(nodes, from); at !== null; at = findParent(nodes, at.id)) {
+    const found = search(at.children);
+    if (found !== null) return found;
+  }
+  return search(nodes);
+}
+
+/** The shortest name by which the engine finds a node from another one. */
+export function nearName(nodes: readonly EditNode[], from: string, to: string): string {
+  const names = pathOf(nodes, to).split('/');
+  for (let index = names.length - 1; index >= 0; index--) {
+    const name = names.slice(index).join('/');
+    if (findNear(nodes, from, name)?.id === to) return name;
+  }
+  return names.join('/');
+}
+
+/** Every name of another node in a description, given to `change`. `near` names go by `findNear`, others from the top. */
+function mapNames(def: NodeDef, change: (name: string, near: boolean) => string): NodeDef {
+  let result = def;
+  const { camera, follower } = def;
+  if (camera?.follow !== undefined) {
+    const follow = change(camera.follow, false);
+    if (follow !== camera.follow) result = { ...result, camera: { ...camera, follow } };
+  }
+  if (follower?.path !== undefined) {
+    const path = change(follower.path, true);
+    if (path !== follower.path) result = { ...result, follower: { ...follower, path } };
+  }
+  return result;
+}
+
+/** After nodes were renamed or moved, those that name them get the new names. */
+export function keepNames(before: readonly EditNode[], after: readonly EditNode[]): readonly EditNode[] {
+  let result = after;
+  for (const { node: { id, def } } of walk(after)) {
+    const next = mapNames(def, (name, near) => {
+      const target = near ? findNear(before, id, name) : findNear(before, '', name);
+      if (target === null || findNode(after, target.id) === null) return name;
+      return findNear(after, near ? id : '', name)?.id === target.id ? name : nearName(after, near ? id : '', target.id);
+    });
+    if (next !== def) result = changeNode(result, id, (node) => ({ ...node, def: next }));
+  }
+  return result;
+}
+
 /** Keeps every node as it is that isn't on the way to a changed one, so that only those are drawn anew. */
 export function changeNode(nodes: readonly EditNode[], id: string, change: (node: EditNode) => EditNode): readonly EditNode[] {
   let changed = false;
