@@ -5,7 +5,8 @@ import type { ProjectFile } from 'triangle/files';
 import { withKey } from '../project/nodes.ts';
 import { autosave } from '../autosave.ts';
 import { hotReload } from '../play/play.ts';
-import { askName, editNodes, project, scene } from '../state.ts';
+import { nameOf } from '../project/project.ts';
+import { askName, editEverywhere, project, toast } from '../state.ts';
 import { Button, Check, ColorField, Line, NumberField, Select, TextField } from '../ui/controls.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { AspectSettings } from './aspect.tsx';
@@ -128,6 +129,11 @@ function LayerList() {
   const { settings, history } = project.value!;
   const layers = settings.value.value.layers ?? [];
   const set = (label: string, next: NonNullable<ProjectFile['layers']>, key: string | null = null): void => history.change(settings, label, { ...settings.value.peek(), layers: next }, key);
+  /** A game doesn't start with nodes on a layer that isn't there. */
+  const remove = (name: string, index: number): void => {
+    const changed = editEverywhere('Remove layer', (def) => (def.layer === name ? withKey(def, 'layer', undefined) : def), () => set('Remove layer', layers.toSpliced(index, 1)));
+    if (changed.length > 0) toast('info', `The nodes on ${name} are on the layer of their parents now`, `Changed in ${changed.map(nameOf).join(', ')}. Undo brings the layer back.`);
+  };
   return (
     <>
       <div style="display: flex; align-items: center; gap: 12px"><h2 id="settings-Layers">Layers</h2><Button small onClick={() => void askName('New layer', 'Name', 'Effects', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : layers.some(({ name }) => name === text.trim()) ? 'There is one with this name' : null)).then((name) => { if (name !== null) set('Add layer', [...layers, { name, z: Math.max(0, ...layers.map(({ z }) => z)) + 10 }]); })}>+ Layer</Button></div>
@@ -137,13 +143,11 @@ function LayerList() {
           <TextField label="Name of the layer" value={layer.name} onChange={(value) => {
             const name = value.trim();
             if (name === '' || layers.some((each) => each.name === name)) return;
-            set('Rename layer', layers.with(index, { ...layer, name }));
-            // The open scene follows. Others say that the layer is missing when they are opened.
-            if (scene.peek() !== null) editNodes('Rename layer', (nodes) => nodes.map(function change(node): typeof node { return { ...node, def: node.def.layer === layer.name ? { ...node.def, layer: name } : node.def, children: node.children.map(change) }; }));
+            editEverywhere('Rename layer', (def) => (def.layer === layer.name ? { ...def, layer: name } : def), () => set('Rename layer', layers.with(index, { ...layer, name })));
           }} />
           <span style="width: 90px"><NumberField label="Z of the layer" step={1} value={layer.z} onChange={(value, dragging) => set('Change layer', layers.with(index, { ...layer, z: value ?? 0 }), dragging ? `layer ${index}` : null)} /></span>
           <span style="width: 190px"><Select label="Order in the layer" value={layer.sortBy ?? 'z'} options={[{ value: 'z', label: 'Ordered by z' }, { value: 'y', label: 'Lower ones in front' }]} onChange={(value) => set('Change layer', layers.with(index, withKey(layer, 'sortBy', value === 'y' ? 'y' : undefined)))} /></span>
-          <Button small flat title="Take it out" onClick={() => set('Remove layer', layers.toSpliced(index, 1))}>✕</Button>
+          <Button small flat title="Take it out" onClick={() => remove(layer.name, index)}>✕</Button>
         </div>
       ))}
     </>

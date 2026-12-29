@@ -5,7 +5,8 @@ import { DIRECTIONS } from 'triangle/editor';
 import { project } from '../state.ts';
 import { FileField } from '../scene/fields.tsx';
 import { Button, Check, Empty, NumberField, TextField } from '../ui/controls.tsx';
-import { brush, fromFile, mode, openMap, type PaintMode, type TileDef, type Tileset, toFile } from '../scene/tiles.ts';
+import { fromFile, toFile } from '../project/references.ts';
+import { brush, mode, openMap, type PaintMode, type TileDef, type Tileset } from '../scene/tiles.ts';
 import { tool } from '../scene/tools.ts';
 
 const MODES: readonly (readonly [PaintMode, string])[] = [['pen', 'Pen'], ['rectangle', 'Rectangle'], ['fill', 'Fill'], ['erase', 'Rub out'], ['pick', 'Pick']];

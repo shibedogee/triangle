@@ -63,6 +63,10 @@ Triangle is under MIT-0 (`LICENSE`).
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
+For version 1.0, all 11 templates were made, changed, undone, saved, opened again, played, exported and run on WebGL2, and
+six of them exported and run on WebGPU too. Seven were changed 60 times at random: undoing all of it gave back the first files, and
+doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU.
+
 ## The editor
 
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
@@ -192,8 +196,7 @@ Known gaps of the animation editor:
   `walk2.png`, have to be put into one image first.
 - "Move each cut alone" makes named parts of the frames and takes the grid away. If a scene or prefab shows a frame
   by its number, the grid stays. Numbers in scripts and in keys of timelines aren't looked for.
-- Renaming or deleting an animation changes the nodes in the open scene that start with it. For other scenes and prefabs,
-  the editor says which ones they are, and scripts aren't looked through.
+- Renaming or deleting an animation changes the nodes that start with it, in all scenes and prefabs. Scripts aren't looked through.
 - Copied frames can only be pasted into animations of the same image.
 
 Known gaps of songs:

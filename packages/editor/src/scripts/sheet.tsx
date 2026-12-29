@@ -8,9 +8,9 @@ import { beforeSave, newScript } from '../files.ts';
 import { colorOf, fileMenu } from '../panels/files.tsx';
 import { Console } from '../panels/dock.tsx';
 import { hotReload } from '../play/play.ts';
-import { type EditNode, pathOf, walk } from '../project/nodes.ts';
+import { pathOf, walk } from '../project/nodes.ts';
 import { folderOf, nameOf } from '../project/project.ts';
-import { beforeClose, addCommands, askName, attempt, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
+import { beforeClose, addCommands, askName, attempt, editEverywhere, kept, openScene, openScript, project, select, toast, view, workspace } from '../state.ts';
 import { Button, Check, Empty, Row, Split } from '../ui/controls.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
@@ -209,20 +209,11 @@ async function renameSymbol(path: string): Promise<void> {
 
 /** Scenes hold values for fields by their names, which change with the script. */
 function renameProp(file: string, old: string, name: string): void {
-  const open = project.peek()!;
-  const change = (node: EditNode): EditNode => {
-    const { script } = node.def;
-    const has = script?.file === file && script.props !== undefined && Object.hasOwn(script.props, old);
-    const children = node.children.map(change);
-    if (!has && children.every((child, index) => child === node.children[index])) return node;
-    return { ...node, children, def: has ? { ...node.def, script: { file, props: Object.fromEntries(Object.entries(script.props!).map(([key, value]) => [key === old ? name : key, value])) } } : node.def };
-  };
-  for (const path of open.filesOfKind('scene', 'prefab')) {
-    const doc = open.scene(path);
-    const model = doc.value.peek();
-    const nodes = model.nodes.map(change);
-    if (nodes.some((node, index) => node !== model.nodes[index])) open.history.change(doc, `Rename ${old}`, { ...model, nodes });
-  }
+  editEverywhere(`Rename ${old}`, (def) => {
+    const { script } = def;
+    if (script?.file !== file || script.props === undefined || !Object.hasOwn(script.props, old)) return def;
+    return { ...def, script: { file, props: Object.fromEntries(Object.entries(script.props).map(([key, value]) => [key === old ? name : key, value])) } };
+  });
 }
 
 async function colorNames(editor: EditorView, path: string): Promise<void> {

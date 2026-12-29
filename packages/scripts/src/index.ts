@@ -6,7 +6,7 @@ import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 export { INCLINE_NAMES } from './incline.ts';
-export { isScript } from './paths.ts';
+export { isScript, joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
 /** What is used of esbuild. In a browser it is `esbuild-wasm`, after its `initialize`. */
 export type Esbuild = Pick<typeof import('esbuild'), 'build'>;
@@ -56,6 +56,8 @@ export interface BuildOptions {
   readonly minify?: boolean;
   /** Lets the browser show errors and breakpoints in the original scripts. Default `none`. */
   readonly sourceMap?: 'none' | 'inline' | 'separate';
+  /** The global name of what scripts get as `console`, for a page that shows what they write. Default is the browser's own. */
+  readonly console?: string;
 }
 
 export interface BuiltScripts {
@@ -90,7 +92,7 @@ const LOADERS = { ts: 'ts', js: 'js', mjs: 'js', json: 'json' } as const;
  * Types are not checked, only taken out. That is the script editor's work.
  */
 export async function buildScripts(options: BuildOptions): Promise<BuiltScripts> {
-  const { esbuild, scripts, sourceMap = 'none', minify = false } = options;
+  const { esbuild, scripts, sourceMap = 'none', minify = false, console } = options;
   const coffees = new Map<string, Coffee>();
   const ignored = new Map<string, ScriptProblem>();
   try {
@@ -113,6 +115,7 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       sourcemap: ({ none: false, inline: 'inline', separate: 'linked' } as const)[sourceMap],
       tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
       inject: [NAMES],
+      ...(console !== undefined && { define: { console } }),
       plugins: [projectFiles(scripts, options, coffees, ignored)],
     });
     const find = (ending: string) => outputFiles.find(({ path }) => path.endsWith(ending))?.text;

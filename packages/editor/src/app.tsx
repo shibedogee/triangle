@@ -1,7 +1,7 @@
 /** The frame of the editor: the bar at the top, the sheet that is open, and the bar below. */
 import { effect, signal } from '@preact/signals';
 import type { FunctionComponent } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { followSaving, saveProblem, savesItself } from './autosave.ts';
 import { registerCommands } from './commands.ts';
 import { Launcher, Logo } from './launcher.tsx';
@@ -99,7 +99,7 @@ function TopBar() {
   };
   return (
     <div class="top">
-      <button type="button" class="brand" title="All projects" onClick={() => void attempt('Could not close the project', closeProject)}><Logo /><span class="cut" style="max-width: 160px">{open.settings.value.value.name}</span></button>
+      <button type="button" class="brand" title="All projects" onClick={() => void attempt('Could not close the project', closeProject)}><Logo /><span class="cut">{open.settings.value.value.name}</span></button>
       <div class="menus" role="menubar">
         {Object.entries(MENUS).map(([name, entries]) => (
           <button key={name} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={menuOwner()?.textContent === name} onClick={(event) => openMenu(event.currentTarget, entries())}
@@ -109,8 +109,7 @@ function TopBar() {
       <div class="tabs" role="tablist" aria-label="Sheets">{TABS.map((name) => <button key={name} type="button" role="tab" aria-selected={workspace.value === name} onClick={() => { workspace.value = name; }}>{name}</button>)}</div>
       <span class="grow" />
       {isRunning ? command('play.start', '↻ Start again') : command('play.start', state.value === 'starting' ? 'Starting…' : '▶ Play', 'primary')}
-      {isRunning && command('play.pause', state.value === 'paused' ? 'Go on' : 'Pause')}
-      {isRunning && command('play.step', 'Step')}
+      {isRunning && <span class="spare">{command('play.pause', state.value === 'paused' ? 'Go on' : 'Pause')}{command('play.step', 'Step')}</span>}
       {(isRunning || state.value !== 'stopped' || failure.value !== null) && <Button small onClick={() => runCommand('play.stop')} title="Stop (Shift+F5)">■ Stop</Button>}
       {backend !== undefined && <span class="pill" title="What draws the picture">{backend === 'webgpu' ? 'WebGPU' : 'WebGL2'}</span>}
       <Button small flat onClick={() => { workspace.value = 'Settings'; }} on={workspace.value === 'Settings'}>Settings</Button>
@@ -142,8 +141,10 @@ function StatusBar() {
 
 function Overlay() {
   const { Credits } = sheets;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => box.current!.focus(), []);
   return (
-    <div class="app" style="position: fixed; inset: 0; z-index: 40; background: var(--app)" onKeyDown={(event) => { if (event.key === 'Escape') page.value = null; }}>
+    <div ref={box} tabIndex={-1} class="app" style="position: fixed; inset: 0; z-index: 40; background: var(--app); outline: none" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') page.value = null; }}>
       <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button onClick={() => { page.value = null; }}>Close</Button></div>
       {page.value === 'credits' ? <Credits /> : (
         <div class="page"><h1>Shortcuts</h1><span class="mut">On a Mac, Cmd works like Ctrl.</span>

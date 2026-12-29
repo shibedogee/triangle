@@ -40,7 +40,7 @@ export function PlayScreen() {
           <span class="grow" />
           <span style="width: 104px"><Select label="Size of the picture" value={size.value} options={[{ value: 'fit', label: 'Fit' }, { value: '1', label: '100 %' }, { value: '0.5', label: '50 %' }, { value: 'phone', label: 'Phone 390' }]} onChange={(value) => { size.value = value; }} /></span>
           <ScreenPicker title="Plays the game as on this screen" />
-          <span style="width: 110px"><Select label="Graphics API" value={renderer.value} options={[{ value: 'auto', label: 'As the project' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl2', label: 'WebGL2' }]} onChange={(value) => { renderer.value = value as 'auto'; void start(); }} /></span>
+          <span style="width: 124px"><Select label="Graphics API" value={renderer.value} options={[{ value: 'auto', label: 'As the project' }, { value: 'webgpu', label: 'WebGPU' }, { value: 'webgl2', label: 'WebGL2' }]} onChange={(value) => { renderer.value = value as 'auto'; void start(); }} /></span>
           <Check value={showColliders.value} onChange={setColliders}>Colliders</Check>
           <Check value={showNavigation.value} onChange={setNavigation} title="Shows navigation meshes, and the ways that path finders are going">Ways</Check>
           <Check value={showStats.value} onChange={(value) => { showStats.value = value; }}>Stats</Check>
@@ -148,7 +148,7 @@ const scripts = new WeakMap<object, readonly ExposedField[] | 'loading'>();
 function LiveInspector() {
   void tick.value;
   const node = chosen.value;
-  if (game.value === null || node === null || !node.alive) return <><div class="head">Inspector</div><div class="row mut">{game.value === null ? '' : 'Choose a running node to see and change it.'}</div></>;
+  if (game.value === null || node === null || !node.alive) return <><div class="head"><span class="grow">Inspector</span></div><div class="row mut">{game.value === null ? '' : 'Choose a running node to see and change it.'}</div></>;
   const source = scenePath.value === game.value.scene.path ? sourceOf(node) : null;
   const file = source === null ? undefined : source.def.script?.file;
   const kind = node.constructor as object;

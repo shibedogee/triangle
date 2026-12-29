@@ -8,7 +8,7 @@ import { type Game, type RendererPreference, ScriptError, startGame } from 'tria
 import type { OpenProject } from '../project/project.ts';
 import { beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
-import { build, type Built, type Place, Places, scriptsChanged } from '../scripts/build.ts';
+import { build, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {
   readonly id: number;
@@ -82,6 +82,10 @@ export function inspect(value: unknown, depth = 2): string {
   const entries = Object.entries(value).slice(0, 12).map(([key, each]) => `${key}: ${inspect(each, depth - 1)}`);
   return `${kind === 'Object' || kind === '' ? '' : `${kind} `}{ ${entries.join(', ')} }`;
 }
+
+/** What a script writes, with its place. */
+const logValues = (level: LogLine['level'], values: readonly unknown[]): void => log(level, values.map((each) => inspect(each)).join(' '), places.ofError(new Error()));
+followConsole(logValues);
 
 function reportError(error: unknown): void {
   const cause = error instanceof ScriptError && error.cause instanceof Error ? error.cause : null;
@@ -160,7 +164,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
       renderer: renderer.peek() === 'auto' ? (file.rendering?.renderer ?? 'auto') : renderer.peek(),
       onProgress: (value) => { if (own === run) progress.value = value; },
       onError: reportError,
-      onLog: (level, values) => log(level, values.map((each) => inspect(each)).join(' ')),
+      onLog: logValues,
     });
     if (own !== run) return started.destroy();
     started.audio.master.muted = isMuted.peek();
@@ -294,15 +298,16 @@ export function evaluate(code: string, selected: unknown): void {
   if (running === null) return log('warn', 'Start the game first. Then "scene" and "game" are its scene and the game itself.');
   try {
     const incline = (globalThis as Record<symbol, unknown>)[Symbol.for('triangle.incline')] as object;
+    const given = ['game', 'scene', 'selected', 'console'];
     const names = Object.keys(incline);
     const values = Object.values(incline);
     let compiled: (...values: unknown[]) => unknown;
     try {
-      compiled = new Function('game', 'scene', 'selected', ...names, `return (${code}\n)`) as typeof compiled;
+      compiled = new Function(...given, ...names, `return (${code}\n)`) as typeof compiled;
     } catch {
-      compiled = new Function('game', 'scene', 'selected', ...names, code) as typeof compiled;
+      compiled = new Function(...given, ...names, code) as typeof compiled;
     }
-    const result = compiled(running, running.scene, selected, ...values);
+    const result = compiled(running, running.scene, selected, scriptConsole, ...values);
     if (result !== undefined) log('log', `← ${inspect(result, 1)}`);
   } catch (error) {
     log('error', String(error));
@@ -312,6 +317,15 @@ export function evaluate(code: string, selected: unknown): void {
 /** Follows the project: scripts that change are built anew, and the running game gets them when someone asks to save, not each time that they are saved by themselves. */
 export function followProject(open: OpenProject): () => void {
   let needsReload = false;
+  // What scripts put off, such as with setTimeout, runs outside of their hooks, and its errors reach only the page.
+  const showStray = (error: unknown): void => {
+    const place = game.peek() === null ? null : places.ofError(error);
+    if (place !== null) log('error', String(error), place);
+  };
+  const onError = ({ error }: ErrorEvent): void => showStray(error);
+  const onRejection = ({ reason }: PromiseRejectionEvent): void => showStray(reason);
+  addEventListener('error', onError);
+  addEventListener('unhandledrejection', onRejection);
   const ends = [
     open.onChange((path) => {
       if (kindOf(path) !== 'script' && !path.endsWith('.json')) return;
@@ -325,9 +339,10 @@ export function followProject(open: OpenProject): () => void {
       else void build().catch(() => {});
     }),
     effect(() => { void open.paths.value; scriptsChanged(); }),
+    () => { removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); },
   ];
   return () => ends.forEach((end) => end());
 }
 
-beforeClose.push(stop);
+beforeClose.push(() => { stop(); logs.value = []; });
 

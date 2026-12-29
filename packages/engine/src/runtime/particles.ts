@@ -213,9 +213,11 @@ export class Particles implements Visual, PartHooks, ParticleLook {
     }
     // Sizes stay the same when the node is scaled, but a mirrored node also mirrors directions.
     const angle = pick(this.angle);
-    const directionX = at.a * Math.cos(angle) + at.c * Math.sin(angle);
-    const directionY = at.b * Math.cos(angle) + at.d * Math.sin(angle);
-    const speed = pick(this.speed) / (Math.hypot(directionX, directionY) || 1);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const directionX = at.a * cos + at.c * sin;
+    const directionY = at.b * cos + at.d * sin;
+    const speed = pick(this.speed) / (Math.sqrt(directionX * directionX + directionY * directionY) || 1);
     const spin = pick(this.spin);
     this.#store.add(
       x + at.a * offsetX + at.c * offsetY,
@@ -226,7 +228,7 @@ export class Particles implements Visual, PartHooks, ParticleLook {
       spin === 0 ? 0 : Math.random() * 2 * Math.PI,
       spin,
       pick(this.lifetime),
-      Math.floor(Math.random() * this.#pictures),
+      this.#pictures === 1 ? 0 : Math.floor(Math.random() * this.#pictures),
       age,
     );
     this.#hasSent = true;

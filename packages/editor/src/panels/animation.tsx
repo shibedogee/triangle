@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { pictureInGrid } from 'triangle/editor';
 import { type AnimationDef, kindOf, type SheetFile } from 'triangle/files';
 import { sheetFor } from '../files.ts';
-import { changeNode, freeName, walk } from '../project/nodes.ts';
+import { freeName, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { cellsOf, fpsOf, type Grid, isEmpty, type Picture, type Pixels, pixelsOf, type Rect, rowsOf, type Step, stepsOf, suggestGrids, withFps, withSteps } from '../project/sheet.ts';
-import { active, askName, attempt, chosenFile, confirm, editDef, editNodes, project, scene, scenePath, toast, workspace } from '../state.ts';
+import { active, askName, attempt, chosenFile, confirm, editDef, editEverywhere, project, workspace } from '../state.ts';
 import { Button, Empty, NumberField, Select } from '../ui/controls.tsx';
 import { type MenuEntry, openMenu } from '../ui/overlays.tsx';
 import { chosenFrames, Events, Frames, frameKeys, isPlaying, now, Preview, showFrame } from './frames.tsx';
@@ -110,23 +110,12 @@ function Start({ image, picture, pixels, tall }: EditorProps) {
   );
 }
 
-/** Of nodes in the open scene that start with an animation, the ones with this image start with another or none. */
-function followName(image: string, name: string, next: string | undefined): void {
-  const starts = (def: { readonly sprite?: { readonly texture?: string }; readonly animator?: { readonly autoplay?: string; readonly source?: string } }): boolean =>
-    def.sprite?.texture === image && def.animator?.autoplay === name && def.animator.source === undefined;
-  const label = next === undefined ? 'Change what starts by itself' : 'Rename animation';
-  const own = [...walk(scene.peek()?.nodes ?? [])].filter(({ node }) => starts(node.def)).map(({ node }) => node.id);
-  if (own.length > 0) {
-    editNodes(label, (nodes) => own.reduce((all, id) => changeNode(all, id, (node) => {
-      const { autoplay: _old, ...animator } = node.def.animator!;
-      return { ...node, def: { ...node.def, animator: next === undefined ? animator : { ...animator, autoplay: next } } };
-    }), nodes));
-  }
-  const open = project.peek()!;
-  const others = open.usersOf(image).filter((path) => path !== scenePath.peek() && ['scene', 'prefab'].includes(kindOf(path))).filter((path) => {
-    try { return [...walk(open.scene(path).value.peek().nodes)].some(({ node }) => starts(node.def)); } catch { return false; }
-  });
-  if (others.length > 0) toast('warn', `“${name}” is still in use`, `Nodes in ${others.map(nameOf).join(', ')} start with it. Choose another one there under “Starts with”.`);
+/** Nodes that start with an animation of this image start with another or none, in all scenes and prefabs. It is one step with what `also` changes. */
+function followName(image: string, name: string, next: string | undefined, also: () => void): void {
+  editEverywhere(next === undefined ? 'Delete animation' : 'Rename animation', (def) => {
+    if (def.sprite?.texture !== image || def.animator?.autoplay !== name || def.animator.source !== undefined) return def;
+    return { ...def, animator: withKey(def.animator, 'autoplay', next) };
+  }, also);
 }
 
 function Editor({ image, picture, pixels, tall }: EditorProps) {
@@ -159,11 +148,10 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
     if (chosen.length > 0) showFrame(chosen.at(-1)!);
   });
   const deleteAnimation = (): void => {
+    const { [name!]: _old, ...others } = animations;
+    const { animations: _all, ...rest } = sheet;
     batch(() => {
-      followName(image, name!, undefined);
-      const { [name!]: _old, ...others } = animations;
-      const { animations: _all, ...rest } = sheet;
-      change('Delete animation', Object.keys(others).length === 0 ? rest : { ...rest, animations: others });
+      followName(image, name!, undefined, () => change('Delete animation', Object.keys(others).length === 0 ? rest : { ...rest, animations: others }));
       chosenFrames.value = [];
     });
     // So that the next key isn't one for the scene.
@@ -208,8 +196,7 @@ function Editor({ image, picture, pixels, tall }: EditorProps) {
     { label: 'Rename…', run: () => void askName('Rename animation', 'Name', name!, 'Rename', nameCheck(name)).then((next) => {
       if (next === null || next === name) return;
       batch(() => {
-        followName(image, name!, next);
-        change('Rename animation', { ...sheet, animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each === name ? next : each, value])) });
+        followName(image, name!, next, () => change('Rename animation', { ...sheet, animations: Object.fromEntries(Object.entries(animations).map(([each, value]) => [each === name ? next : each, value])) }));
         chosenAnimation.value = next;
       });
     }) },

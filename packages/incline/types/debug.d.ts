@@ -31,7 +31,7 @@ export interface GameStats {
 
 /**
  * Helps to find out what a game does. In a release export these calls do nothing, except `error`.
- * `console.log` works too.
+ * `console.log` works too, and stays in a release export.
  */
 export declare const Debug: {
   /** False in a release export. */

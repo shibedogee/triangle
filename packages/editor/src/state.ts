@@ -3,7 +3,7 @@ import { batch, computed, effect, type ReadonlySignal, signal, type Signal } fro
 import type { NodeDef } from 'triangle/files';
 import type { PartName } from './parts.ts';
 import {
-  changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, keepNames, removeNodes,
+  changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, keepNames, mapDefs, removeNodes,
   type SceneModel, toDef, topmost, walk, withKey,
 } from './project/nodes.ts';
 import { type Doc, nameOf, type OpenProject } from './project/project.ts';
@@ -110,6 +110,26 @@ export function editNodes(label: string, change: (nodes: Nodes) => Nodes, key: s
   const model = doc.value.peek();
   const nodes = poser.now.peek()?.edit(model.nodes, change) ?? change(model.nodes);
   if (nodes !== model.nodes) project.peek()!.history.change(doc, label, { ...model, nodes }, key);
+}
+
+/** Changes the nodes of all scenes and prefabs, and what `also` does, as one step of undo. Returns the files that changed. */
+export function editEverywhere(label: string, change: (def: NodeDef) => NodeDef, also: () => void = () => {}): string[] {
+  const open = project.peek()!;
+  const changed: string[] = [];
+  open.history.together(() => {
+    also();
+    for (const path of open.filesOfKind('scene', 'prefab')) {
+      let doc: Doc<SceneModel>;
+      // One that can't be read says so where it is opened.
+      try { doc = open.scene(path); } catch { continue; }
+      const model = doc.value.peek();
+      const nodes = mapDefs(model.nodes, change);
+      if (nodes === model.nodes) continue;
+      open.history.change(doc, label, { ...model, nodes });
+      changed.push(path);
+    }
+  });
+  return changed;
 }
 
 export function editDef(id: string, label: string, change: (def: NodeDef) => NodeDef, key: string | null = null): void {
@@ -341,7 +361,9 @@ const isTyping = (target: EventTarget | null): boolean =>
 export function handleKey(event: KeyboardEvent): void {
   if (event.defaultPrevented) return;
   const name = event.key.length === 1 ? event.key.toUpperCase() : event.key;
-  const key = [(event.ctrlKey || event.metaKey) && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', name].filter(Boolean).join('+');
+  // Keyboards differ in which signs, such as "?", need Shift.
+  const isSign = name.length === 1 && name === name.toLowerCase();
+  const key = [(event.ctrlKey || event.metaKey) && 'Ctrl', event.altKey && 'Alt', event.shiftKey && !isSign && 'Shift', name].filter(Boolean).join('+');
   const typing = isTyping(event.target);
   for (const command of commands.values()) {
     if (command.key !== key || (typing && !command.always) || !(command.enabled?.() ?? true)) continue;

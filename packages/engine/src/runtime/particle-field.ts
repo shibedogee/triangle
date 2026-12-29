@@ -31,7 +31,7 @@ class Chunk implements ParticleChunk {
   minY = Infinity;
   maxX = -Infinity;
   maxY = -Infinity;
-  /** The fastest and the longest life. */
+  /** The square of the highest speed, and the longest life. */
   #speed = 0;
   #life = 0;
 
@@ -65,22 +65,24 @@ class Chunk implements ParticleChunk {
     this.#ends[this.count] = birth + life;
     this.count += 1;
     this.living += 1;
-    this.#nextEnd = Math.min(this.#nextEnd, birth + life);
-    this.#life = Math.max(this.#life, life);
+    if (birth + life < this.#nextEnd) this.#nextEnd = birth + life;
+    if (life > this.#life) this.#life = life;
     this.#cover(x, y, velocityX, velocityY);
   }
 
+  /** A burst does this for each of its particles, and comparing is several times faster than `Math.min` and `Math.hypot`. */
   #cover(x: number, y: number, velocityX: number, velocityY: number): void {
-    this.minX = Math.min(this.minX, x);
-    this.minY = Math.min(this.minY, y);
-    this.maxX = Math.max(this.maxX, x);
-    this.maxY = Math.max(this.maxY, y);
-    this.#speed = Math.max(this.#speed, Math.hypot(velocityX, velocityY));
+    if (x < this.minX) this.minX = x;
+    if (y < this.minY) this.minY = y;
+    if (x > this.maxX) this.maxX = x;
+    if (y > this.maxY) this.maxY = y;
+    const speed = velocityX * velocityX + velocityY * velocityY;
+    if (speed > this.#speed) this.#speed = speed;
   }
 
   /** How far any of them gets from where it came to life. */
   reach(acceleration: number): number {
-    return (this.#speed + (acceleration * this.#life) / 2) * this.#life;
+    return (Math.sqrt(this.#speed) + (acceleration * this.#life) / 2) * this.#life;
   }
 
   /** Counts the living ones. */
