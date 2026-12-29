@@ -2,7 +2,7 @@
 import { effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, cornersOf, createSceneView, invert, multiply, type NodeBox, type SceneView } from 'triangle/editor';
 import { isUiType, kindOf, type NodeDef, type ProjectFile } from 'triangle/files';
-import { displayOf } from '../project/aspect.ts';
+import { displayOf, screenBox } from '../project/aspect.ts';
 import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '../project/nodes.ts';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
@@ -208,7 +208,7 @@ class Stage {
     let box: Box | null = null;
     for (const id of chosen) box = unite(box, this.boundsOf(id));
     if (box === null && model.kind === 'prefab') for (const { node } of walk(model.nodes)) box = unite(box, this.boundsOf(node.id));
-    box ??= this.frame;
+    box ??= this.screenAround(this.frame);
     const [width, height] = [Math.max(box.width, 1), Math.max(box.height, 1)];
     const scale = Math.min((this.#width - 60) / width, (this.#height - 60) / height, 200);
     this.lookAt(box.x + box.width / 2, box.y + box.height / 2, Math.max(scale, 1));
@@ -237,6 +237,14 @@ class Stage {
     const { width, height, perMeter } = this.display;
     for (const { node } of walk(model?.nodes ?? [])) if (node.def.camera !== undefined) return this.frameOf(node);
     return { x: -width / perMeter / 2, y: -height / perMeter / 2, width: width / perMeter, height: height / perMeter };
+  }
+
+  /** The whole screen that is being tried around what a camera shows, with the black edges. */
+  screenAround({ x, y, width, height }: Box): Box {
+    const screen = screenBox(project.peek()?.settings.value.peek(), settings.screen.peek());
+    const meter = width / this.display.width;
+    const size = { width: screen.width * meter, height: screen.height * meter };
+    return { x: x + (width - size.width) / 2, y: y + (height - size.height) / 2, ...size };
   }
 
   frameOf({ id, def }: EditNode): Box {
