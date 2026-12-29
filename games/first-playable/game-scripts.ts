@@ -13,7 +13,7 @@ export function gameScripts(): Plugin {
     async load(id) {
       if (id !== '\0game:scripts') return null;
       const read = async (path: string) => (existsSync(join(cwd, path)) ? readFileSync(join(cwd, path), 'utf8') : null);
-      const { code, map, files } = await buildScripts({ esbuild, scripts: globSync('scripts/*.ts', { cwd }), read, incline: 'incline', sourceMap: 'separate' });
+      const { code, map, files } = await buildScripts({ esbuild, scripts: globSync('scripts/*.{ts,js,coffee}', { cwd }), read, incline: 'incline', sourceMap: 'separate' });
       for (const file of files) this.addWatchFile(join(cwd, file));
       return { code: code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map };
     },

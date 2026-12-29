@@ -29,7 +29,7 @@ export const nodes: readonly NodeDef[] = [
     ],
   },
   {
-    name: 'Gate', position: [4, 4.75], layer: 'World', script: { file: 'scripts/gate.ts' },
+    name: 'Gate', position: [4, 4.75], layer: 'World', script: { file: 'scripts/gate.dart' },
     children: [{ name: 'Bars', sprite: { texture: 'sprites/gate.png', size: [0.5, 3.5], fit: 'tile' }, body: { type: 'static', shapes: [{ kind: 'box', width: 0.5, height: 3.5 }] } }],
   },
   { name: 'Crowd', script: { file: 'scripts/crowd.ts' } },

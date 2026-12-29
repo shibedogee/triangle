@@ -1,9 +1,6 @@
-/**
- * Plays the song and brings in its notes. Each press is judged by the moment in which it really happened, and not by
- * the frame that hears of it. The voice falls silent after a miss, until the next hit.
- *
- * It sends the events `song`, `hit` and `miss`, to which Pip, his radio and the rings listen.
- */
+// The song of the game, its notes, and what judges the player.
+
+/** The actions of the lanes, from the left. */
 const LANES = ['left', 'down', 'up', 'right'] as const;
 /** The lanes are this far apart, in meters. */
 const WIDTH = 3.2;
@@ -19,6 +16,12 @@ interface Note {
   node: Node2D | null;
 }
 
+/**
+ * Plays the song and brings in its notes. Each press is judged by the moment in which it really happened, and not by
+ * the frame that hears of it. The voice falls silent after a miss, until the next hit.
+ *
+ * It sends the events `song`, `hit` and `miss`, to which Pip, his radio and the rings listen.
+ */
 export default class Stage extends Node2D {
   /** How fast the notes rise. */
   @expose({ min: 4, max: 30, unit: 'm/s' }) speed = 11;

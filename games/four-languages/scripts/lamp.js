@@ -1,5 +1,6 @@
 import { Turning } from './turning';
 
+/** Glows by a shader, and flashes with a sound every second. */
 export default class Lamp extends Turning {
   static exposed = { shader: { type: 'shader' } };
   shader = 'shaders/glow.wgsl';

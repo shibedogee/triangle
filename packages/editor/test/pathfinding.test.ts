@@ -25,7 +25,7 @@ test('its mesh was baked from the walls as they are', async () => {
   else expect(baked).toEqual(now);
 });
 
-const scripts = await classesOf(Object.fromEntries(['hero.js', 'crowd.ts', 'gate.ts', 'guard.coffee'].map((name) => [`scripts/${name}`, readFileSync(new URL(`../src/project/pathfinding/${name}`, import.meta.url), 'utf8')])));
+const scripts = await classesOf(Object.fromEntries(['hero.js', 'crowd.ts', 'gate.dart', 'guard.coffee'].map((name) => [`scripts/${name}`, readFileSync(new URL(`../src/project/pathfinding/${name}`, import.meta.url), 'utf8')])));
 
 async function start() {
   const { game, canvas, errors } = await startTestGame({

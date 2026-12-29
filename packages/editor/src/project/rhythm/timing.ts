@@ -1,10 +1,13 @@
+// The test of the timing: the player taps along with a metronome.
+
+/** How many taps it takes. */
+const TAPS = 12;
+
 /**
  * Finds out how much later than the browser says the sound reaches the player's ears, as with wireless headphones.
  * The player taps along with a metronome, and `Audio.offset` becomes what they are off by. All songs count
  * with it from then on, also on the next visit.
  */
-const TAPS = 12;
-
 export default class Timing extends Node2D {
   /** Where it goes afterwards. */
   @expose({ type: 'scene' }) next = 'scenes/main.scene';

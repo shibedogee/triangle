@@ -1,14 +1,17 @@
+// Makes things knock when they are hit.
+
 /** m/s. Softer hits than this make no sound, so that things can come to rest quietly. */
 const SOFTEST = 1.5;
 const HARDEST = 9;
 
 /** Makes a thing knock when it is hit, louder the harder the hit is. */
 export default class Knock extends Node2D {
+  /** How high it sounds. 1 is as the file is, and less is lower. */
   @expose pitch = 1;
 
-  private before = { x: 0, y: 0 };
+  before = { x: 0, y: 0 };
 
-  override onReady() {
+  onReady() {
     this.body.onContact((_, { isTrigger }) => {
       if (isTrigger) return;
       const { x, y } = this.body.velocity;
@@ -20,7 +23,7 @@ export default class Knock extends Node2D {
   }
 
   /** The velocity before the physics step, in which a hit changes it. */
-  override onFixedUpdate() {
+  onFixedUpdate() {
     const { x, y } = this.body.velocity;
     this.before = { x, y };
   }

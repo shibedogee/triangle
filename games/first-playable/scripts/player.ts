@@ -1,3 +1,6 @@
+// The player of the platformer: runs, jumps and collects coins.
+
+/** The parts of its picture. */
 const IDLE = { x: 0, y: 0, width: 32, height: 56 };
 const RUN = [
   { x: 32, y: 0, width: 32, height: 56 },
@@ -12,6 +15,7 @@ const FEET = 0.875;
 /** m/s. Coming down slower than this is no landing. */
 const SOFTEST_LANDING = 3;
 
+/** Runs and jumps by the actions of the project, and is carried along by what it stands on. */
 export default class Player extends Node2D {
   /** m/s. */
   @expose speed = 6.9;

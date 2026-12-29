@@ -24,7 +24,7 @@
   // packages/editor/test/shipped.test.ts
   "exclude": [
     "**/dist", "**/node_modules", "packages/incline/test/agreement.ts", "games/*/scripts",
-    "packages/editor/src/project/little-buddy/buddy.ts", "packages/editor/src/project/pixel-art/monitor.ts", "packages/editor/src/project/pathfinding/crowd.ts", "packages/editor/src/project/pathfinding/gate.ts",
+    "packages/editor/src/project/little-buddy/buddy.ts", "packages/editor/src/project/pixel-art/monitor.ts", "packages/editor/src/project/pathfinding/crowd.ts",
     "packages/editor/src/project/rhythm/stage.ts", "packages/editor/src/project/rhythm/timing.ts"
   ]
 }

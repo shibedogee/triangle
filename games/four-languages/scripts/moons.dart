@@ -31,7 +31,12 @@ class Moons extends Turning {
         .rings => moon.isEven ? 1.8 : 2.7,
         .petals => 2.2 + 0.6 * sin(_time * 2 + angle * 2),
       };
-      drawing.circle(cos(angle) * distance, sin(angle) * distance, 0.3, fill: 0xffb224);
+      drawing.circle(
+        cos(angle) * distance,
+        sin(angle) * distance,
+        0.3,
+        fill: 0xffb224,
+      );
     }
   }
 }
