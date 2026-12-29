@@ -105,6 +105,18 @@ test('the game plays in the page, and takes over a changed script', async ({ pag
   await expect(page.getByLabel('Scene view')).toBeVisible();
 });
 
+test('each new script can be in another language', async ({ page }) => {
+  await create(page, 'Empty');
+  await tab(page, 'Script');
+  for (const [language, ending, code] of [['TypeScript', 'ts', 'override onReady() {}'], ['JavaScript', 'js', 'onUpdate(dt) {'], ['CoffeeScript', 'coffee', 'onReady: ->']] as const) {
+    await page.getByRole('button', { name: language, exact: true }).click();
+    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/one.${ending}`);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.cm-content')).toContainText(code);
+  }
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+});
+
 test('mistakes in scripts are found while typing', async ({ page }) => {
   await create(page, 'Top-down');
   await tab(page, 'Script');

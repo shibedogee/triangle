@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import { chooseFiles, createProject, deleteProject, filesOfDrop, importFiles, openFolder, openProject } from './files.ts';
 import { canOpenFolders, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
-import { type Language, LANGUAGES, TEMPLATES } from './project/templates.ts';
+import { TEMPLATES } from './project/templates.ts';
 import { attempt, runCommand } from './state.ts';
 import { Button, Check } from './ui/controls.tsx';
 import { openMenu } from './ui/overlays.tsx';
@@ -35,15 +35,13 @@ const ago = (time: number): string => {
 export function Launcher() {
   const [template, setTemplate] = useState('platformer');
   const [name, setName] = useState('My game');
-  const [language, setLanguage] = useState<Language>('ts');
   const [renderer, setRenderer] = useState<'auto' | 'webgpu' | 'webgl2'>('auto');
   const [inFolder, setInFolder] = useState(false);
   useEffect(() => void refreshProjects(), []);
   const create = (): Promise<void> => doing('Making the project…', 'Could not make the project', async () => {
     const folder = inFolder ? await pickFolder() : undefined;
-    await createProject(TEMPLATES.find(({ id }) => id === template)!, { name: name.trim() || 'My game', language, renderer, width: 1280, height: 720 }, folder);
+    await createProject(TEMPLATES.find(({ id }) => id === template)!, { name: name.trim() || 'My game', renderer, width: 1280, height: 720 }, folder);
   });
-  const isFixed = template === 'languages';
   return (
     <div class="app" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); const { dataTransfer } = event; if (dataTransfer) void doing('Reading the files…', 'Could not open it', async () => importFiles(await filesOfDrop(dataTransfer))); }}>
       <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button small flat onClick={() => runCommand('help.credits')}>Credits</Button></div>
@@ -72,7 +70,6 @@ export function Launcher() {
           </div>
           <form style="display: flex; gap: 14px; align-items: end; flex-wrap: wrap" onSubmit={(event) => { event.preventDefault(); void create(); }}>
             <label style="display: grid; gap: 5px; width: 220px"><span class="mut">Name</span><input class="field" style="height: 28px" value={name} onInput={(event) => setName(event.currentTarget.value)} /></label>
-            <label style="display: grid; gap: 5px; width: 130px"><span class="mut">Scripts in</span><select class="field" style="height: 28px" disabled={isFixed || template === 'platformer'} value={template === 'platformer' ? 'ts' : language} onChange={(event) => setLanguage(event.currentTarget.value as Language)}>{Object.entries(LANGUAGES).map(([id, title]) => <option key={id} value={id}>{title}</option>)}</select></label>
             <label style="display: grid; gap: 5px; width: 190px"><span class="mut">Graphics</span><select class="field" style="height: 28px" value={renderer} onChange={(event) => setRenderer(event.currentTarget.value as 'auto')}><option value="auto">WebGPU, or else WebGL2</option><option value="webgpu">WebGPU only</option><option value="webgl2">WebGL2 only</option></select></label>
             {canOpenFolders() && <Check value={inFolder} onChange={setInFolder}>In a folder on this computer</Check>}
             <Button kind="primary" type="submit" style="height: 28px" disabled={busy.value !== null}>Create project</Button>

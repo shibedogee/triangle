@@ -5,11 +5,9 @@ import { encode, PROJECT_FILE } from './project.ts';
 import type { Bytes } from './store.ts';
 
 export type Language = 'ts' | 'js' | 'coffee';
-export const LANGUAGES: Readonly<Record<Language, string>> = { ts: 'TypeScript', js: 'JavaScript', coffee: 'CoffeeScript' };
 
 export interface NewProject {
   readonly name: string;
-  readonly language: Language;
   readonly renderer: 'auto' | 'webgpu' | 'webgl2';
   readonly width: number;
   readonly height: number;
@@ -33,8 +31,7 @@ export function starterScript(language: Language, name: string): string {
   return `import { expose, Node2D } from 'incline';\n\nexport default class ${Name} extends Node2D {\n  @expose speed = 1;\n\n  ${over}onReady() {}\n\n  ${over}onUpdate(dt${type}) {\n    this.rotation += this.speed * dt;\n  }\n}\n`;
 }
 
-const TOPDOWN: Readonly<Record<Language, string>> = {
-  ts: `import { expose, Input, Node2D } from 'incline';
+const TOPDOWN = `import { expose, Input, Node2D } from 'incline';
 
 export default class Player extends Node2D {
   /** m/s. */
@@ -49,42 +46,9 @@ export default class Player extends Node2D {
     this.body.velocity.y = (y / length) * this.speed;
   }
 }
-`,
-  js: `import { expose, Input, Node2D } from 'incline';
+`;
 
-export default class Player extends Node2D {
-  /** m/s. */
-  @expose({ min: 0, max: 20, unit: 'm/s' }) speed = 6;
-
-  onFixedUpdate() {
-    const x = Input.axis('move_x');
-    const y = Input.axis('move_y');
-    // Walking diagonally is not faster.
-    const length = Math.max(Math.hypot(x, y), 1);
-    this.body.velocity.x = (x / length) * this.speed;
-    this.body.velocity.y = (y / length) * this.speed;
-  }
-}
-`,
-  coffee: `import { Input, Node2D } from 'incline'
-
-export default class Player extends Node2D
-  @exposed: { speed: { min: 0, max: 20, unit: 'm/s' } }
-  # m/s
-  speed: 6
-
-  onFixedUpdate: ->
-    x = Input.axis 'move_x'
-    y = Input.axis 'move_y'
-    # Walking diagonally is not faster.
-    length = Math.max Math.hypot(x, y), 1
-    @body.velocity.x = x / length * @speed
-    @body.velocity.y = y / length * @speed
-`,
-};
-
-const TOY: Readonly<Record<Language, string>> = {
-  ts: `import { expose, Input, Node2D, Random } from 'incline';
+const TOY = `import { expose, Input, Node2D, Random } from 'incline';
 
 /** Drops a crate or a ball wherever you click. */
 export default class Dropper extends Node2D {
@@ -97,37 +61,7 @@ export default class Dropper extends Node2D {
     this.scene.spawn(Random.chance(0.5) ? this.crate : this.ball, { position: [x, y] });
   }
 }
-`,
-  js: `import { expose, Input, Node2D, Random } from 'incline';
-
-/** Drops a crate or a ball wherever you click. */
-export default class Dropper extends Node2D {
-  @expose({ type: 'prefab' }) crate = 'prefabs/crate.prefab';
-  @expose({ type: 'prefab' }) ball = 'prefabs/ball.prefab';
-
-  onUpdate() {
-    if (!Input.pressed('drop')) return;
-    const { x, y } = Input.pointer.world;
-    this.scene.spawn(Random.chance(0.5) ? this.crate : this.ball, { position: [x, y] });
-  }
-}
-`,
-  coffee: `import { Input, Node2D, Random } from 'incline'
-
-# Drops a crate or a ball wherever you click.
-export default class Dropper extends Node2D
-  @exposed:
-    crate: { type: 'prefab' }
-    ball: { type: 'prefab' }
-  crate: 'prefabs/crate.prefab'
-  ball: 'prefabs/ball.prefab'
-
-  onUpdate: ->
-    return unless Input.pressed 'drop'
-    { x, y } = Input.pointer.world
-    @scene.spawn (if Random.chance(0.5) then @crate else @ball), position: [x, y]
-`,
-};
+`;
 
 async function picture(width: number, height: number, draw: (context: OffscreenCanvasRenderingContext2D) => void): Promise<Bytes> {
   const canvas = new OffscreenCanvas(width, height);
@@ -212,11 +146,11 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'MainCamera', camera: { follow: 'Player', smoothing: 0.15 } },
             { name: 'Floor', layer: 'Background', sprite: { texture: 'sprites/floor.png', size: [40, 24], fit: 'tile' } },
             { name: 'Walls', children: [wall('Top', 0, -12, 42, 2), wall('Bottom', 0, 12, 42, 2), wall('Left', -20, 0, 2, 24), wall('Right', 20, 0, 2, 24), wall('Pillar', 6, 2, 2, 4), wall('Pillar 2', -7, -3, 4, 2)] },
-            { name: 'Player', layer: 'Entities', sprite: { texture: 'sprites/player.png' }, body: { fixedRotation: true, shapes: [{ kind: 'circle', radius: 0.45 }] }, script: { file: `scripts/player.${options.language}` } },
+            { name: 'Player', layer: 'Entities', sprite: { texture: 'sprites/player.png' }, body: { fixedRotation: true, shapes: [{ kind: 'circle', radius: 0.45 }] }, script: { file: 'scripts/player.ts' } },
           ],
         },
         {
-          [`scripts/player.${options.language}`]: TOPDOWN[options.language],
+          'scripts/player.ts': TOPDOWN,
           'sprites/player.png': await disc(32, '#E97B5A', '#7a3a26'),
           'sprites/wall.png': await box(64, 64, '#5A4A3A', '#3d3228'),
           'sprites/floor.png': await box(64, 64, '#2F4A45', '#2a423e', 1),
@@ -237,12 +171,12 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'Ramp', position: [-8, 2], rotation: 0.35, layer: 'World', sprite: { texture: 'sprites/ground.png', size: [10, 0.5], fit: 'tile' }, body: { type: 'static', shapes: [{ kind: 'box', width: 10, height: 0.5 }] } },
             { name: 'Seesaw', position: [7, 6.5], layer: 'World', sprite: { texture: 'sprites/ground.png', size: [8, 0.4], fit: 'tile' }, body: { shapes: [{ kind: 'box', width: 8, height: 0.4 }] } },
             { name: 'Pivot', position: [7, 7.45], layer: 'World', sprite: { texture: 'sprites/ball.png', size: [1.5, 1.5] }, body: { type: 'static', shapes: [{ kind: 'circle', radius: 0.75 }] } },
-            { name: 'Dropper', script: { file: `scripts/dropper.${options.language}` } },
+            { name: 'Dropper', script: { file: 'scripts/dropper.ts' } },
             { name: 'Crate', position: [-10, -4], prefab: 'prefabs/crate.prefab' }, { name: 'Ball', position: [-9, -7], prefab: 'prefabs/ball.prefab' },
           ],
         },
         {
-          [`scripts/dropper.${options.language}`]: TOY[options.language],
+          'scripts/dropper.ts': TOY,
           'prefabs/crate.prefab': { format: 1, name: 'Crate', node: { name: 'Crate', layer: 'Entities', sprite: { texture: 'sprites/crate.png' }, body: { shapes: [{ kind: 'box', width: 1, height: 1, friction: 0.6 }] } } },
           'prefabs/ball.prefab': { format: 1, name: 'Ball', node: { name: 'Ball', layer: 'Entities', sprite: { texture: 'sprites/ball.png' }, body: { shapes: [{ kind: 'circle', radius: 0.5, bounce: 0.6 }] } } },
           'sprites/crate.png': await box(32, 32, '#B98A54', '#7d5a33', 3), 'sprites/ball.png': await disc(32, '#4CC9F0', '#23708a'), 'sprites/ground.png': await box(32, 32, '#5E8F55', '#4d7745', 2),

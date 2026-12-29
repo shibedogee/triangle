@@ -33,7 +33,7 @@ its design: `npm run editor` starts it, and a copy to try is at a private addres
 ## What was tested
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
-  drives the built editor: change, undo, save and open again; play and take over a changed script; mistakes
+  drives the built editor: change, undo, save and open again; a new script in each language; play and take over a changed script; mistakes
   in scripts; painted tiles that are solid; a shader graph on both renderers; the exported page.
 - The developer played it without sound in Firefox on a real graphics card: steady on both renderers, which
   looked the same.
@@ -65,7 +65,12 @@ renaming in scripts, hot reload, and WebGPU as the renderer of the scene and of 
 Tried in Firefox 162 on Linux, with WebGL2: make a project, move, save, play, the console, script mistakes, a
 shader graph, export, and the Physics, Audio and Assets sheets. That machine has no WebGPU for Firefox.
 
-Never tried: Safari, a screen to touch, a real graphics card, and a large project.
+The developer used it in Firefox on WebGPU, with a real graphics card, and exported a game with it.
+
+Never tried: Safari, a screen to touch, and a large project.
+
+A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
+needed, since every new script can be in any of the three. The templates start with TypeScript.
 
 The copy to try is private. To make it anew, run
 `npm run editor:build` and then `/mnt/project-files/editor-online/make.mjs`, which adds what claude.ai's
