@@ -1,7 +1,9 @@
-import CoffeeScript, { type Location } from 'coffeescript';
+import CoffeeScript, { type Location, type SourceMap } from 'coffeescript';
 import type { BuildFailure, Message, OnLoadResult, PartialMessage, Plugin } from 'esbuild';
+import { faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
+export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 export { isScript } from './paths.ts';
 
 /** What is used of esbuild. In a browser it is `esbuild-wasm`, after its `initialize`. */
@@ -80,6 +82,7 @@ const LOADERS = { ts: 'ts', js: 'js', mjs: 'js', json: 'json' } as const;
  */
 export async function buildScripts(options: BuildOptions): Promise<BuiltScripts> {
   const { esbuild, scripts, sourceMap = 'none', minify = false } = options;
+  const coffees = new Map<string, Coffee>();
   try {
     const { outputFiles, warnings, metafile } = await esbuild.build({
       entryPoints: [ENTRY],
@@ -99,7 +102,7 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       keepNames: true,
       sourcemap: ({ none: false, inline: 'inline', separate: 'linked' } as const)[sourceMap],
       tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
-      plugins: [projectFiles(scripts, options)],
+      plugins: [projectFiles(scripts, options, coffees)],
     });
     const find = (ending: string) => outputFiles.find(({ path }) => path.endsWith(ending))?.text;
     return {
@@ -113,18 +116,42 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
     };
   } catch (error) {
     const { errors } = error as Partial<BuildFailure>;
-    throw errors === undefined ? error : new ScriptBuildError(errors.map(toProblem));
+    throw errors === undefined ? error : new ScriptBuildError(inScripts(errors.map(toProblem), coffees));
   }
 }
 
 function toProblem({ text: message, location }: Message): ScriptProblem {
   if (location === null) return { path: '', line: 0, column: 0, message, text: '' };
   const { file, line, column, lineText: text } = location;
-  return { path: file.replace(`${NAMESPACE}:`, ''), line, column: column + 1, message, text };
+  return { path: file.replace(`${NAMESPACE}:`, ''), line, column: column + 1, message: message.includes('JSX syntax extension') ? NO_TAGS : message, text };
+}
+
+/** A script in CoffeeScript that was compiled. esbuild only sees the JavaScript. */
+interface Coffee { readonly source: string; readonly map: SourceMap }
+
+/** Puts what esbuild says about compiled CoffeeScript at its place in the script. */
+function inScripts(problems: readonly ScriptProblem[], coffees: ReadonlyMap<string, Coffee>): ScriptProblem[] {
+  const found = new Map([...coffees].map(([path, { source }]) => [path, faultsIn(CoffeeScript.compile(source, { ast: true, bare: true }))]));
+  return problems.flatMap((problem, index): ScriptProblem[] => {
+    const { path, line, column } = problem;
+    const coffee = coffees.get(path);
+    if (coffee === undefined || line === 0) return [problem];
+    const { source, map } = coffee;
+    const faults = found.get(path)!;
+    // They say it better, and all at once.
+    if (faults.length > 0) return problems.findIndex((each) => each.path === path) === index ? faults.map(({ from, message }) => ({ path, message, ...placeIn(source, from) })) : [];
+    const [row, at] = map.sourceLocation([line - 1, column - 1]) ?? [0, 0];
+    return [{ ...problem, line: row + 1, column: at + 1, text: source.split('\n')[row] ?? '' }];
+  });
+}
+
+function placeIn(source: string, at: number): { line: number; column: number; text: string } {
+  const start = source.lastIndexOf('\n', at - 1) + 1;
+  return { line: source.slice(0, start).split('\n').length, column: at - start + 1, text: source.slice(start).split('\n', 1)[0]! };
 }
 
 /** Lets esbuild find and read the files of the project, wherever they are kept. */
-function projectFiles(scripts: readonly string[], { read, incline }: BuildOptions): Plugin {
+function projectFiles(scripts: readonly string[], { read, incline }: BuildOptions, coffees: Map<string, Coffee>): Plugin {
   const known = new Map<string, Promise<string | null>>();
   const readOnce = (path: string): Promise<string | null> => {
     const text = known.get(path) ?? read(path);
@@ -165,7 +192,7 @@ function projectFiles(scripts: readonly string[], { read, incline }: BuildOption
         const source = await readOnce(path);
         if (source === null) return { errors: [{ text: `There is no file ${path} in the project` }] };
         const ending = path.slice(path.lastIndexOf('.') + 1);
-        if (ending === 'coffee') return compileCoffee(path, source);
+        if (ending === 'coffee') return compileCoffee(path, source, coffees);
         const loader = LOADERS[ending as keyof typeof LOADERS];
         if (loader !== undefined) return { contents: source, loader };
         return { errors: [{ text: `Scripts can only import scripts and .json files. Load ${path} with Assets` }] };
@@ -185,28 +212,35 @@ export async function loadScript(path) {
 `;
 }
 
-function compileCoffee(path: string, source: string): OnLoadResult {
+function compileCoffee(path: string, source: string, coffees: Map<string, Coffee>): OnLoadResult {
   try {
-    const { js, v3SourceMap } = CoffeeScript.compile(source, {
+    const { js, v3SourceMap, sourceMap } = CoffeeScript.compile(source, {
       bare: true,
       filename: path,
       sourceMap: true,
       sourceFiles: [path.slice(path.lastIndexOf('/') + 1)],
     });
+    coffees.set(path, { source, map: sourceMap });
     const map = toBase64(v3SourceMap);
     return { contents: `${js}\n//# sourceMappingURL=data:application/json;base64,${map}`, loader: 'js' };
   } catch (error) {
     const { message, location } = error as Error & { location?: Location };
     if (location === undefined) throw error;
-    const { first_line: line, first_column: column, last_line, last_column } = location;
+    const { first_line, first_column, last_line, last_column } = location;
+    const lines = source.split('\n');
+    const tag = openTag(message, source, lines.slice(0, first_line).join('\n').length + (first_line > 0 ? 1 : 0) + first_column);
+    if (tag !== null) {
+      const { line, column, text: lineText } = placeIn(source, tag.from);
+      return { errors: [{ text: tag.message, location: { file: path, line, column: column - 1, length: tag.to - tag.from, lineText } }] };
+    }
     const problem: PartialMessage = {
       text: message,
       location: {
         file: path,
-        line: line + 1,
-        column,
-        length: last_line === line ? last_column - column + 1 : 1,
-        lineText: source.split('\n')[line] ?? '',
+        line: first_line + 1,
+        column: first_column,
+        length: last_line === first_line ? last_column - first_column + 1 : 1,
+        lineText: lines[first_line] ?? '',
       },
     };
     return { errors: [problem] };

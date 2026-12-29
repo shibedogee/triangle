@@ -43,7 +43,7 @@ const RETURN: Sink = { kind: 'return' };
 
 const isTree = (value: unknown): value is Tree => typeof value === 'object' && value !== null && 'type' in value && 'range' in value;
 /** The nodes right below, in the order of the code. */
-const below = (node: Tree): Tree[] => Object.entries(node).flatMap(([key, value]) => (key === 'comments' || key === 'tokens' ? [] : Array.isArray(value) ? value.filter(isTree) : isTree(value) ? [value] : [])).sort((a, b) => a.range[0] - b.range[0]);
+export const below = (node: Tree): Tree[] => Object.entries(node).flatMap(([key, value]) => (key === 'comments' || key === 'tokens' ? [] : Array.isArray(value) ? value.filter(isTree) : isTree(value) ? [value] : [])).sort((a, b) => a.range[0] - b.range[0]);
 const isFunction = ({ type }: Tree): boolean => type === 'FunctionExpression' || type === 'ArrowFunctionExpression' || type === 'ClassMethod';
 const isClass = ({ type }: Tree): boolean => type === 'ClassDeclaration' || type === 'ClassExpression';
 /** What stands in a function as a statement in JavaScript, but can be a value in CoffeeScript. */

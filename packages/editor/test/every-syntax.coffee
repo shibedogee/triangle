@@ -159,4 +159,3 @@ export default class Everything extends Node2D
   later: => await @wait 1
 
 debugger
-return

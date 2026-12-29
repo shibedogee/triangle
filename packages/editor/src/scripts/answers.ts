@@ -1,4 +1,5 @@
 /** Knows what scripts mean: TypeScript's language service for all three languages. It runs in the worker, and in tests. */
+import { NO_TAGS } from '@triangle/scripts';
 import ts from 'typescript-js';
 import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs } from './coffee.ts';
 import { formatCoffee } from './coffee-format.ts';
@@ -26,7 +27,11 @@ function put(name: string, text: string): void {
 
 // CoffeeScript is asked about as JavaScript that is written for that. See coffee-shadow.ts
 
-const isScript = (js: string): boolean => (ts.createSourceFile('a.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS) as unknown as { readonly parseDiagnostics: readonly unknown[] }).parseDiagnostics.length === 0;
+function isScript(js: string): boolean {
+  const file = ts.createSourceFile('a.js', js, ts.ScriptTarget.ES2022, false, ts.ScriptKind.JS);
+  const hasTags = (node: ts.Node): boolean => ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node) || ts.isJsxFragment(node) || ts.forEachChild(node, hasTags) === true;
+  return (file as unknown as { readonly parseDiagnostics: readonly unknown[] }).parseDiagnostics.length === 0 && !(js.includes('<') && hasTags(file));
+}
 
 function setCoffee(path: string, source: string): void {
   if (coffees.get(path)?.source === source) return;
@@ -96,6 +101,9 @@ const textOf = (parts: readonly ts.SymbolDisplayPart[] | undefined): string => t
 const docsOf = (parts: readonly ts.SymbolDisplayPart[] | undefined, tags: readonly ts.JSDocTagInfo[] | undefined): string =>
   [textOf(parts), ...(tags ?? []).map(({ name, text }) => (name === 'param' ? textOf(text) : `@${name} ${textOf(text)}`))].filter(Boolean).join('\n');
 
+/** "Cannot use JSX unless the '--jsx' flag is provided", which nobody can give here. */
+const JSX = 17004;
+
 /** What is the matter with places that are only noise in a script. */
 const QUIET = new Set([80001, 80005, 80006, 80007, 7016, 7043, 7044, 7045, 7046, 7047, 7050]);
 
@@ -109,7 +117,7 @@ function check(path: string): Problem[] {
   const found = all.flatMap(({ start = 0, length = 1, messageText, code, category }): Problem[] => {
     if (QUIET.has(code)) return [];
     // Scripts can't install anything.
-    const message = ts.flattenDiagnosticMessageText(messageText, '\n').replace(/ Do you need to (?:install type definitions|change your target library)[\s\S]*$/, '');
+    const message = code === JSX ? NO_TAGS : ts.flattenDiagnosticMessageText(messageText, '\n').replace(/ Do you need to (?:install type definitions|change your target library)[\s\S]*$/, '');
     const severity = category === ts.DiagnosticCategory.Error ? 'error' : category === ts.DiagnosticCategory.Warning ? 'warning' : 'info';
     if (coffee === undefined) return [{ from: start, to: start + Math.max(length, 1), message, code, severity, fixable: true }];
     const range = toCoffee(coffee.shadow, start, length);
@@ -122,7 +130,7 @@ function check(path: string): Problem[] {
 }
 
 /** What TypeScript says about JavaScript that is only wrong there, or because of how CoffeeScript is written for it. */
-const QUIET_IN_COFFEE = new Set([2350, 2403, 2417, 2695, 2779, 7022, 7023, 7027, 7028, 17009]);
+const QUIET_IN_COFFEE = new Set([2350, 2403, 2417, 2528, 2695, 2779, 7022, 7023, 7027, 7028, 17009]);
 
 function isAboutCoffee({ source, leftOut }: Reading, code: number, message: string, range: Range): boolean {
   // The compiler has already looked at the grammar.

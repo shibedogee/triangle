@@ -1,6 +1,7 @@
 /** Reads CoffeeScript, also with mistakes in it, and finds places in the JavaScript that stands for it. */
-import CoffeeScript, { type Location } from 'coffeescript';
-import { MARK, type Shadow, shadowOf, type Tree } from './coffee-shadow.ts';
+import CoffeeScript, { type Location, type TreeNode } from 'coffeescript';
+import { faultsIn, openTag } from '@triangle/scripts';
+import { below, MARK, type Shadow, shadowOf, type Tree } from './coffee-shadow.ts';
 import type { Range } from './protocol.ts';
 
 export interface Mistake extends Range { readonly message: string }
@@ -43,6 +44,8 @@ function mistakeOf(error: unknown, source: string): Mistake {
   const { message, location } = error as Error & { readonly location?: Location };
   if (location === undefined) return { from: 0, to: source.length, message };
   const start = location.range?.[0] ?? offsetAt(source, location.first_line, location.first_column);
+  const tag = openTag(message, source, start);
+  if (tag !== null) return tag;
   if (message === 'unmatched OUTDENT') {
     // The compiler only finds this at the end of the block.
     const open = openBracket(source, start);
@@ -54,6 +57,19 @@ function mistakeOf(error: unknown, source: string): Mistake {
   const from = Math.min(start, source.length);
   const end = location.range?.[1] ?? offsetAt(source, location.last_line, location.last_column + 1);
   return { from, to: Math.max(Math.min(end, source.length), from + 1), message };
+}
+
+/** JavaScript between backticks, if what the script becomes with it has a mistake. */
+function embeddedIn(tree: TreeNode, js: string, isScript: (js: string) => boolean): Mistake[] {
+  const embedded: TreeNode[] = [];
+  const visit = (node: TreeNode): void => {
+    if (node.type === 'PassthroughLiteral') embedded.push(node);
+    below(node).forEach(visit);
+  };
+  visit(tree.program);
+  if (embedded.length === 0 || isScript(js)) return [];
+  // What is no code alone may still fit where it is, such as a method in a class.
+  return embedded.filter(({ value }) => !isScript(value) && !isScript(`(${value})`)).map(({ range: [from, to] }) => ({ from, to, message: "This isn't valid JavaScript" }));
 }
 
 /** Something short that can stand for a line, so that what is further in still belongs to something. */
@@ -76,8 +92,9 @@ export function read(source: string, isScript: (js: string) => boolean, keep: nu
       const shadow = shadowOf(tree as Tree, text, isScript);
       if (round === 0) {
         // Some mistakes only show when the code is written.
-        try { CoffeeScript.compile(text, { bare: true }); } catch (error) { mistakes.push(mistakeOf(error, text)); }
+        try { mistakes.push(...embeddedIn(tree, CoffeeScript.compile(text, { bare: true }), isScript)); } catch (error) { mistakes.push(mistakeOf(error, text)); }
       }
+      mistakes.push(...faultsIn(tree, leftOut.size === 0));
       return { source, shadow, mistakes, leftOut: [...leftOut.values()] };
     } catch (error) {
       const mistake = mistakeOf(error, text);

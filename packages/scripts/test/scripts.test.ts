@@ -99,6 +99,11 @@ test('the files that are in it are listed, and the map leads to the original scr
 test.each([
   ['a.ts', 'let x = ;', 'scripts/a.ts:1:9: Unexpected ";"\n    let x = ;'],
   ['a.coffee', 'x = 1\nif x then (', 'scripts/a.coffee:2:11: missing )\n    if x then ('],
+  ['a.coffee', '# text\n\nx = 1\ny = <-/>', 'scripts/a.coffee:4:5: This is read as an HTML tag (JSX), which scripts can\'t have. For "less than", put a space after the <\n    y = <-/>'],
+  ['a.coffee', '# text\n\nx = y <b> 1', 'scripts/a.coffee:3:7: This is read as an HTML tag'],
+  ['a.coffee', '# text\n\nx = 1\nbreak if x', 'scripts/a.coffee:4:1: "break" can only be in a loop'],
+  ['a.coffee', '# text\n\nx = 1\ny = `a b`', 'scripts/a.coffee:4:5: Expected ";" but found "b"\n    y = `a b`'],
+  ['a.js', 'let x = <b/>;', 'scripts/a.js:1:9: Scripts can\'t have HTML tags (JSX)'],
   ['a.js', 'import "./b"', 'scripts/a.js:1:8: There is no file scripts/b in the project'],
   ['a.js', 'import "../../b"', 'There is no file ../../b in the project'],
   ['a.js', 'import "lodash"', 'Scripts can import "incline", files of the project such as'],

@@ -1,5 +1,7 @@
 /** What the script editor knows about CoffeeScript: places, types, completions, fixes. */
 import { readFileSync } from 'node:fs';
+import { buildScripts } from '@triangle/scripts';
+import * as esbuild from 'esbuild';
 import { beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { answers } from '../src/scripts/answers.ts';
 import type { TextEdit } from '../src/scripts/protocol.ts';
@@ -115,6 +117,58 @@ describe('errors', () => {
   test('about in and of name the other word', () => {
     expect(problems(ready("x = 'a' in @position"))).toEqual([['@position', expect.stringMatching(/“of”/)]]);
     expect(problems(ready('for x in new Set [1] then x'))).toEqual([['new Set [1]', expect.stringMatching(/“from”/)]]);
+  });
+});
+
+describe('errors in what CoffeeScript passes on, and the game could not start with', () => {
+  test.each<[line: string, place: string, message: RegExp]>([
+    ['x = <-/>', '<-/>', /HTML tag/],
+    ['x = <div a="b">hi {@worth}</div>', '<div a="b">hi {@worth}</div>', /HTML tag/],
+    ['x = <></>', '<></>', /HTML tag/],
+    ['break if @worth', 'break', /only be in a loop/],
+    ['each = -> continue', 'continue', /only be in a loop/],
+    ['for x in [1, 2] then @every 1, -> break', 'break', /only be in a loop/],
+    ['x = /(/', '/(/', /pattern/],
+    ['x = ///(///', '///(///', /pattern/],
+    ['x = `a b`', '`a b`', /JavaScript/],
+    ['x = `<b/>`', '`<b/>`', /JavaScript/],
+  ])('%s', (line, place, message) => expect(problems(ready(line))).toEqual([[place, expect.stringMatching(message)]]));
+
+  test('a tag that is never closed', () => {
+    expect(problems(ready('x = @worth <b> 2'))).toEqual([[expect.stringMatching(/<?b/), expect.stringMatching(/HTML tag.*space after the </)]]);
+  });
+
+  test('a return outside of functions, and a second default export', () => {
+    expect(problems(`return if 1\n${ready('1')}`)).toEqual([['return', expect.stringMatching(/only be in a function/)]]);
+    expect(problems(`${ready('1')}\nexport default 5`)).toEqual([['export default 5', expect.stringMatching(/one default export/)]]);
+  });
+
+  test.each([
+    'for x in [1, 2] then break if x',
+    'loop\n      switch @worth\n        when 1 then continue\n        else break',
+    'switch @worth\n      when 1 then break',
+    'break while @worth',
+    'x = @worth < 2 or 1 <2',
+    'x = `1 + 2`',
+    'x = /(?<a>.)\\k<a>/.test "x"',
+    'x = ///\n      a (b)  # text (\n    ///g',
+    'x = ///#{@worth}(///',
+    'return if @worth',
+  ])('are none for %s', (line) => expect(problems(ready(line))).toEqual([]));
+
+  test('are none for JavaScript in the body of a class, or for a loop that has a mistake itself', () => {
+    expect(problems(ready('1').replace('worth: 5', 'worth: 5\n  `get twice() { return 2; }`'))).toEqual([]);
+    expect(problems(ready('while (1', '  break'))).toHaveLength(1);
+  });
+
+  test('are none for all of the syntax, which can be built, too', async () => {
+    const files: Record<string, string> = { [A]: read('./every-syntax.coffee'), 'scripts/helpers.js': 'export const help = 1;', 'scripts/other.js': 'export default 1;' };
+    await expect(buildScripts({ esbuild, scripts: [A], read: async (path) => files[path] ?? null, incline: 'incline' })).resolves.toBeDefined();
+  });
+
+  test('are said as clearly in JavaScript', () => {
+    answers.update({ 'scripts/b.js': 'export const x = <div>hi</div>;' });
+    expect(answers.check('scripts/b.js').map(({ message }) => message)).toEqual([expect.stringMatching(/HTML tags/)]);
   });
 });
 
