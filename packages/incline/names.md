@@ -410,7 +410,7 @@ Only types, for TypeScript and for comments:
 Only types, for TypeScript and for comments:
 
 - `ProjectNames`: The names that one project defines.
-- `ProjectElements`: The elements of the user interface in the scenes and prefabs of one project, by name, each with its class.
+- `ProjectNodes`: The nodes in the scenes and prefabs of one project that have a class of their own, by name: elements of the user interface, and nodes with a script.
 - `ButtonName`: An input action of the kind "button" from the project settings.
 - `AxisName`: An input action of the kind "axis" from the project settings.
 - `LayerName`: A drawing layer from the project settings.

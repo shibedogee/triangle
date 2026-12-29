@@ -195,9 +195,13 @@ export function codeState({ path, text, onChange, onCursor, extensions = [], rea
   });
 }
 
-export function showProblems(view: EditorView, problems: readonly Problem[]): void {
+/** What can be put right with a click has a button for that where the problem is described. */
+export function showProblems(view: EditorView, problems: readonly Problem[], onFix?: (problem: Problem) => void): void {
   const { length } = view.state.doc;
-  view.dispatch(setDiagnostics(view.state, problems.map(({ from, to, message, severity, code }): Diagnostic => ({ from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message, severity, ...(code !== 0 && { source: `ts(${code})` }) }))));
+  view.dispatch(setDiagnostics(view.state, problems.map((problem): Diagnostic => {
+    const { from, to, message, severity, code, fix } = problem;
+    return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message, severity, ...(code !== 0 && { source: `ts(${code})` }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: fix, apply: () => onFix(problem) }] }) };
+  })));
 }
 
 export { Compartment, EditorView };

@@ -199,7 +199,7 @@ test('mistakes in scripts are found while typing', async ({ page }) => {
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type("Input.axis('jump_x');");
-  await expect(page.locator('.console .line.error')).toContainText('"jump_x"');
+  await expect(page.locator('.console .line.error')).toContainText("There is no 'jump_x' here. It can be 'move_x' or 'move_y'.");
 });
 
 test('CoffeeScript is colored, completed, explained, checked and formatted like the other languages', async ({ page }) => {
@@ -617,6 +617,38 @@ test('a button comes straight into the scene, with its own settings and a script
   await expect(page.getByText('● live')).toBeVisible();
   await page.mouse.click(...(await onScreen(page, 'Button')));
   await expect(page.locator('.console .line').filter({ hasText: 'Clicked' })).toBeVisible();
+});
+
+test('a script in JavaScript is marked only where something is wrong, and a wrong name is put right with a click', async ({ page }) => {
+  await create(page, 'Rhythm');
+  await tab(page, 'Script');
+  await page.locator('.panel .item').filter({ hasText: 'ring.js' }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  const code = page.locator('.cm-content');
+  const write = async (...lines: readonly string[]): Promise<void> => {
+    await code.focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText(`export default class Ring extends Node2D {\n  lane = 0;\n\n  onUpdate() {\n${lines.map((line) => `    ${line}\n`).join('')}  }\n}\n`);
+  };
+  const line = page.locator('.console .line');
+  await write("this.sprite.flipX = Input.down(['left', 'down', 'up', 'right'][this.lane]);", "if (Input.pressed('lefd')) this.lane += 1;", 'this.lnae.toFixed();');
+  // First the error, then the warning.
+  await expect(line).toHaveText([/^error.*'lnae' does not exist.* Did you mean 'lane'\?/, /^warning.*There is no 'lefd' here\. Did you mean 'left'\?/]);
+  await expect(page.locator('.panel .item').filter({ hasText: 'ring.js' })).toHaveText(/ring\.js11$/);
+  await expect(page.getByTitle('1 error')).toHaveCount(2);
+  await expect(page.getByTitle('1 warning')).toHaveCount(2);
+  await page.screenshot({ path: 'test-results/pictures/editor-marks.png' });
+  // That works while another script is open, too.
+  await page.locator('.panel .item').filter({ hasText: 'radio.js' }).click();
+  await expect(code).toContainText('class Radio');
+  await line.getByRole('button', { name: "Change to 'left'" }).click();
+  await page.locator('.panel .item').filter({ hasText: 'ring.js' }).click();
+  await expect(code).toContainText("Input.pressed('left')");
+  await expect(line).toHaveText([/^error/]);
+  // The same is offered where the mark is.
+  await code.getByText('lnae').hover();
+  await page.locator('.cm-tooltip').getByRole('button', { name: "Change to 'lane'" }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible();
 });
 
 test('a project from before is updated when it is opened, and kept as it was beside it', async ({ page }) => {

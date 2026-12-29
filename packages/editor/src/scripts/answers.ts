@@ -5,6 +5,7 @@ import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs }
 import { formatCoffee } from './coffee-format.ts';
 import { HELPERS } from './coffee-shadow.ts';
 import { headFor, type InclineName, namesIn } from './head.ts';
+import { type Finding, Judge, type Mark } from './marks.ts';
 import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
 
 const ROOT = '/project/';
@@ -120,26 +121,43 @@ const JSX = 17004;
 /** What is the matter with places that are only noise in a script. */
 const QUIET = new Set([80001, 80005, 80006, 80007, 7016, 7043, 7044, 7045, 7046, 7047, 7050]);
 
+const titleOf = ({ text }: { readonly text: string }): string => `Change to '${text}'`;
+
+/** The names that were probably meant in each script, from when it was checked last. */
+const corrections = new Map<string, readonly (Range & { readonly code: number; readonly edit: TextEdit; readonly wrong: string })[]>();
+
 function check(path: string): Problem[] {
   showScripts();
   const name = nameOf(path);
+  corrections.delete(path);
   if (!files.has(name)) return [];
   const service = serviceFor(path);
   const coffee = coffees.get(path);
   const head = headOf(name);
-  const all = [...(coffee === undefined ? service.getSyntacticDiagnostics(name) : []), ...service.getSemanticDiagnostics(name), ...service.getSuggestionDiagnostics(name).filter(({ reportsUnnecessary }) => reportsUnnecessary)];
-  const found = all.flatMap(({ start: place = head, length = 1, messageText, code, category }): Problem[] => {
-    const start = place - head;
-    if (QUIET.has(code) || start < 0) return [];
+  const program = service.getProgram()!;
+  const judge = new Judge(program, program.getSourceFile(name)!, path.endsWith('.ts'));
+  const findings = (list: readonly ts.Diagnostic[], isGrammar = false): Finding[] => list.map(({ start = head, length = 1, code, messageText }) => {
     // Scripts can't install anything.
     const message = code === JSX ? NO_TAGS : ts.flattenDiagnosticMessageText(messageText, '\n').replace(/ Do you need to (?:install type definitions|change your target library)[\s\S]*$/, '');
-    const severity = category === ts.DiagnosticCategory.Error ? 'error' : category === ts.DiagnosticCategory.Warning ? 'warning' : 'info';
-    if (coffee === undefined) return [{ from: start, to: start + Math.max(length, 1), message, code, severity, fixable: true }];
-    const range = toCoffee(coffee.shadow, start, length);
-    return range === null || !isAboutCoffee(coffee, code, message, range) ? [] : [{ ...range, message: inCoffee(coffee.shadow.js, start, message), code, severity, fixable: true }];
+    return { start, length, code, message, isGrammar };
+  }).filter((each) => !QUIET.has(each.code) && each.start >= head);
+  const hints = findings(service.getSuggestionDiagnostics(name).filter(({ reportsUnnecessary }) => reportsUnnecessary));
+  const marks: readonly (Mark | (Omit<Mark, 'severity'> & { readonly severity: 'info' }))[] = [
+    ...(coffee === undefined ? findings(service.getSyntacticDiagnostics(name), true) : []).flatMap((each) => judge.judge(each)), ...findings(service.getSemanticDiagnostics(name)).flatMap((each) => judge.judge(each)),
+    ...judge.missingNames(), ...hints.map(({ start, length, code, message }) => ({ from: start, to: start + Math.max(length, 1), code, message, severity: 'info' as const })),
+  ];
+  const toScript = ({ from, to }: Range): Range | null => (coffee === undefined ? { from: from - head, to: to - head } : toCoffee(coffee.shadow, from - head, to - from));
+  const text = coffee?.source ?? files.get(name)!.text.slice(head);
+  const meant: { from: number; to: number; code: number; edit: TextEdit; wrong: string }[] = [];
+  const found = marks.flatMap(({ from, to, message, code, severity, correction }): Problem[] => {
+    const range = toScript({ from, to });
+    if (range === null || (coffee !== undefined && !isAboutCoffee(coffee, code, message, range))) return [];
+    const place = correction && toScript(correction);
+    if (place) meant.push({ ...range, code, edit: { ...place, text: correction!.text }, wrong: text.slice(place.from, place.to) });
+    return [{ ...range, message: coffee === undefined ? message : inCoffee(coffee.shadow.js, from - head, message), code, severity, fixable: code !== 0 || Boolean(place), ...(place && { fix: titleOf(correction!) }) }];
   });
-  if (coffee === undefined) return found;
-  const own = coffee.mistakes.map((each): Problem => ({ ...each, code: 0, severity: 'error', fixable: false }));
+  corrections.set(path, meant);
+  const own = coffee?.mistakes.map((each): Problem => ({ ...each, code: 0, severity: 'error', fixable: false })) ?? [];
   // Some code is there twice, such as the `x` of `x ?= 1`.
   return [...own, ...found].filter((each, index, list) => list.findIndex(({ from, to, message }) => from === each.from && to === each.to && message === each.message) === index);
 }
@@ -149,7 +167,7 @@ const QUIET_IN_COFFEE = new Set([2350, 2403, 2417, 2528, 2695, 2779, 7022, 7023,
 
 function isAboutCoffee({ source, leftOut }: Reading, code: number, message: string, range: Range): boolean {
   // The compiler has already looked at the grammar.
-  if (QUIET_IN_COFFEE.has(code) || (code < 2000 && code !== 1117)) return false;
+  if (QUIET_IN_COFFEE.has(code) || (code > 0 && code < 2000 && code !== 1117)) return false;
   // `window?` may ask for something that isn't there.
   if (code === 2304 && source[range.to] === '?') return false;
   // A line that isn't understood may be the one that makes the name.
@@ -446,16 +464,20 @@ function fixes(path: string, from: number, to: number, code: number): Fix[] {
   showScripts();
   const name = nameOf(path);
   const coffee = coffees.get(path);
+  const text = coffee?.source ?? files.get(name)?.text.slice(headOf(name)) ?? '';
+  const own = (corrections.get(path) ?? []).filter((each) => each.from === from && each.to === to && each.code === code && text.slice(each.edit.from, each.edit.to) === each.wrong).map(({ edit }): Fix => ({ title: titleOf(edit), edits: [edit] }));
   const range = coffee === undefined ? { from, to } : rangeInJs(coffee.shadow, { from, to });
-  if (range === null) return [];
-  return serviceFor(path).getCodeFixesAtPosition(name, range.from + headOf(name), range.to + headOf(name), [code], style, preferences)
+  if (range === null || code === 0) return own;
+  const others = serviceFor(path).getCodeFixesAtPosition(name, range.from + headOf(name), range.to + headOf(name), [code], style, preferences)
     .filter(({ changes }) => changes.every(({ fileName }) => fileName === name))
     .flatMap(({ description, changes }): Fix[] => {
       const all = changes.flatMap(({ textChanges }) => textChanges);
       if (coffee === undefined) return [{ title: description, edits: plainEdits(path, all) }];
       const edits = coffeeEdits(path, coffee.source, coffee.shadow.js, all, (start, length) => toCoffee(coffee.shadow, start, length));
       return edits === null ? [] : [{ title: description.replaceAll('this.', '@'), edits }];
-    }).slice(0, 6);
+    });
+  // TypeScript also corrects some of the names.
+  return [...own, ...others.filter(({ edits }) => !own.some((each) => JSON.stringify(each.edits) === JSON.stringify(edits)))].slice(0, 6);
 }
 
 function update(changed: Readonly<Record<string, string | null>>): void {
@@ -481,7 +503,7 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
   },
   update: (changed) => { update(changed); return null; },
   /** Another project. */
-  clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); version += 1; return null; },
+  clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); corrections.clear(); version += 1; return null; },
   check, complete, details, api, fieldDocs, hover, definition, references, signature, outline, format, fixes,
   typeFile: (name) => files.get(`/${name}`)?.text ?? null,
 };

@@ -119,12 +119,17 @@ export function read(source: string, isScript: (js: string) => boolean, keep: nu
 }
 
 /** From the JavaScript back to the CoffeeScript. A copy leads to the place that it is of. */
-export function toCoffee({ pieces, stretches }: Shadow, start: number, length: number): Range | null {
+export function toCoffee({ js, pieces, stretches }: Shadow, start: number, length: number): Range | null {
   const end = start + length;
   const inOne = pieces.find((each) => each.js <= start && end <= each.js + each.length && (length === 0 || each.length > 0));
   if (inOne !== undefined) return { from: inOne.source + start - inOne.js, to: inOne.source + end - inOne.js };
   const around = stretches.filter((each) => each.js <= start && end <= each.end).sort((a, b) => a.end - a.js - (b.end - b.js))[0];
   if (around?.js === start && around.end === end) return { from: around.from, to: around.to };
+  // The parentheses are only in the JavaScript.
+  if (js[start] === '(' && js[end - 1] === ')') {
+    const inside = stretches.find((each) => each.js === start + 1 && each.end === end - 1);
+    if (inside !== undefined) return { from: inside.from, to: inside.to };
+  }
   // From the start of one word to the end of another.
   const first = pieces.find((each) => each.js <= start && start < each.js + each.length);
   const last = pieces.find((each) => each.js < end && end <= each.js + each.length);

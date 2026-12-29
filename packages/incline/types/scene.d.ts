@@ -1,4 +1,4 @@
-import type { AssetPath, LayerName, ProjectElements, TagName } from './names.js';
+import type { AssetPath, LayerName, ProjectNodes, TagName } from './names.js';
 import type { Color, Ease, Point } from './math.js';
 import type { ComponentDefs, Node2D, NodeFilter, SceneNode } from './node.js';
 import type { PhysicsWorld } from './physics.js';
@@ -94,7 +94,7 @@ export interface Scene {
   /** What `Scenes.load` was given for this scene, or undefined. */
   readonly data: unknown;
   /** Finds a node by its name, or by its path from the top of the scene. See `SceneNode.find`. */
-  find<Name extends keyof ProjectElements>(name: Name | `${string}/${Name}`): ProjectElements[Name] | null;
+  find<Name extends keyof ProjectNodes>(name: Name | `${string}/${Name}`): ProjectNodes[Name] | null;
   /** The same, for all other nodes. */
   find<T extends SceneNode = Node2D>(nameOrPath: string): T | null;
   /** All nodes of the scene that fit, in the order of the scene tree. */

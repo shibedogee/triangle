@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { NodeDef } from 'triangle/files';
-import { elementsByName, namedIn, namesFile } from '../src/scripts/names.ts';
+import { nodesByName, namedIn, namesFile } from '../src/scripts/names.ts';
 
 const scene = (...nodes: NodeDef[]) => namedIn(JSON.stringify({ format: 1, name: 'A', nodes }));
 
@@ -17,7 +17,7 @@ test('scripts know the elements of all scenes and prefabs by their names', () =>
     ['dialog.prefab', namedIn(JSON.stringify({ format: 1, node: { name: 'Dialog', type: 'Panel', children: [{ name: 'Words', type: 'Label' }] } }))],
     ['broken.scene', namedIn('{')],
   ]);
-  expect(Object.fromEntries(elementsByName(files))).toEqual({
+  expect(Object.fromEntries(nodesByName(files))).toEqual({
     Coins: ['Label'], Start: ['Button'], Both: ['Label', 'Button'], Welcome: ['Panel'], More: ['Button'], Dialog: ['Panel'], Words: ['Label'],
   });
 });
@@ -26,4 +26,23 @@ test('the textures of cameras are offered along with the files', () => {
   const scenes = new Map([['a.scene', scene({ name: 'Above', camera: { texture: { name: 'Map', width: 80, height: 48 } } }, { name: 'MainCamera', camera: {} })]]);
   const file = namesFile({ format: 1, name: 'Test', startScene: 'a.scene', display: {} }, ['a.scene', 'b.png'], scenes);
   expect(file).toContain(`assets: "a.scene" | "b.png" | "camera:Map";`);
+});
+
+test('nodes with a script are known as its class, if it is there, and all others by their names only', () => {
+  const scenes = new Map([
+    ['a.scene', scene(
+      { name: 'Player', script: { file: 'player.js' } }, { name: 'Gone', script: { file: 'gone.js' } }, { name: 'Rock' },
+      { name: 'Volume', type: 'Slider', script: { file: 'volume.coffee' } }, { name: 'First', prefab: 'coin.prefab' }, { name: 'Coins', type: 'Label' },
+    )],
+    ['coin.prefab', namedIn(JSON.stringify({ format: 1, node: { name: 'Coin', script: { file: 'coin.ts' } } }))],
+  ]);
+  const file = namesFile({ format: 1, name: 'Test', startScene: 'a.scene', display: {} }, ['player.js', 'volume.coffee', 'coin.ts'], scenes);
+  expect(file).toContain(`  interface ProjectNodes {
+    "Player": import("./player.js").default;
+    "Volume": import("./volume.coffee").default;
+    "First": import("./coin.ts").default;
+    "Coins": import('incline').Label;
+    "Coin": import("./coin.ts").default;
+  }`);
+  expect(file).toContain('nodes: "Player" | "Gone" | "Rock" | "Volume" | "First" | "Coins" | "Coin";');
 });

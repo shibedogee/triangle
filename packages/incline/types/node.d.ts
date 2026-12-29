@@ -4,7 +4,7 @@ import type { AudioEmitter, AudioEmitterDef } from './audio.js';
 import type { Body, BodyDef, Mover, MoverDef } from './physics.js';
 import type { Camera, CameraDef } from './camera.js';
 import type { EffectList } from './effects.js';
-import type { LayerName, ProjectElements, TagName } from './names.js';
+import type { LayerName, ProjectNodes, TagName } from './names.js';
 import type { LivePoint, Vec2 } from './math.js';
 import type { Owned } from './events.js';
 import type { Particles, ParticlesDef } from './particles.js';
@@ -241,10 +241,10 @@ export declare abstract class SceneNode {
    * Finds a node below this one. A name is looked for on all levels, and the nodes below a node
    * come before its next sibling. A path such as `Door/Handle` starts at this node's children.
    *
-   * The script editor knows the elements of the user interface in the project's scenes by their names.
-   * For others, TypeScript can be told what it finds: `this.find<Label>('Coins')`.
+   * The script editor knows by their names what the project's scenes have: elements of the user interface, and
+   * nodes with a script. For others, TypeScript can be told what it finds: `this.find<Label>('Coins')`.
    */
-  find<Name extends keyof ProjectElements>(name: Name | `${string}/${Name}`): ProjectElements[Name] | null;
+  find<Name extends keyof ProjectNodes>(name: Name | `${string}/${Name}`): ProjectNodes[Name] | null;
   /** The same, for all other nodes. */
   find<T extends SceneNode = Node2D>(nameOrPath: string): T | null;
   /** All nodes below this one that fit, in the order of the scene tree. */

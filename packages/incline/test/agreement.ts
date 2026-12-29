@@ -38,7 +38,7 @@ type Check<Result extends 'agrees'> = Result;
 /**
  * These only have a name in the definitions, and are compared where they are used:
  *
- * - AssetPath, AxisName, BusName, ButtonName, CategoryName, LayerName, ProjectElements, ProjectNames,
+ * - AssetPath, AxisName, BusName, ButtonName, CategoryName, LayerName, ProjectNodes, ProjectNames,
  *   TagName
  * - AmountEffect, BloomEffect, BlurEffect, ColorEffect, DissolveEffect, DropShadowEffect,
  *   FlashEffect, GlowEffect, OutlineEffect in `Effects`, and NoiseOptions in `Noise`

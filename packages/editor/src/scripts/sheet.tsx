@@ -61,11 +61,10 @@ export function ScriptSheet() {
               <div key={folder}>
                 {folder !== '' && <div class="item mut">{folder}</div>}
                 {scripts.filter((each) => folderOf(each) === folder).map((each) => {
-                  const count = (problemsOf.value.get(each) ?? []).filter(({ severity }) => severity === 'error').length;
                   return (
                     <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} style="padding-left: 20px" onClick={() => { openScript.value = each; }} onKeyDown={(event) => { if (event.key === 'Enter') openScript.value = each; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}>
                       <span class="mono small" style={`color: ${languageColor(each)}`}>{tagOf(each)}</span><span class="grow cut">{nameOf(each)}</span>
-                      {count > 0 && <span style="color: var(--bad-text)">{count}</span>}
+                      <Counts problems={problemsOf.value.get(each) ?? []} />
                     </div>
                   );
                 })}
@@ -134,7 +133,7 @@ function Code({ path }: { path: string }) {
       cursor.value = state.selection.main.head;
       if (doc !== null) {
         ends.push(effect(() => {
-          showProblems(editor!, problemsOf.value.get(path) ?? []);
+          showProblems(editor!, problemsOf.value.get(path) ?? [], (problem) => void fixNow(path, problem));
           if (isReady.value) void untracked(() => colorNames(editor!, path));
         }));
         // Something else has changed the file, such as a new name of a symbol.
@@ -201,9 +200,7 @@ async function renameSymbol(path: string): Promise<void> {
   for (const file of files) if ((await exposedOf(file).catch(() => [])).some((field) => field.name === old)) renameProp(file, old, name);
   for (const file of files) {
     const edits = list.filter((each) => each.path === file && wordAt(each) === old).map(({ from, to }) => ({ from: open.text(file)![from] === '@' ? from + 1 : from, to, text: name })).sort((x, y) => x.from - y.from);
-    // What is open keeps its cursor and can undo this.
-    if (current?.path === file) applyEdits(edits);
-    else open.textDoc(file).value.value = edits.reduceRight((text, { from, to }) => text.slice(0, from) + name + text.slice(to), open.text(file)!);
+    editFile(file, edits);
   }
 }
 
@@ -224,6 +221,19 @@ async function colorNames(editor: EditorView, path: string): Promise<void> {
 
 function applyEdits(edits: readonly TextEdit[]): void {
   current?.view.dispatch({ changes: edits.map(({ from, to, text }) => ({ from, to, insert: text })), userEvent: 'input.fix' });
+}
+
+function editFile(path: string, edits: readonly TextEdit[]): void {
+  const open = project.peek()!;
+  // What is open keeps its cursor and can undo this.
+  if (current?.path === path) applyEdits(edits);
+  else open.textDoc(path).value.value = edits.reduceRight((text, { from, to, text: next }) => text.slice(0, from) + next + text.slice(to), open.text(path)!);
+}
+
+/** The fix that is named beside a problem. */
+async function fixNow(path: string, { from, to, code, fix }: Problem): Promise<void> {
+  const found = (await askNow('fixes', path, from, to, code)).find(({ title }) => title === fix);
+  if (found !== undefined) editFile(path, found.edits);
 }
 
 async function quickFix(path: string, problem?: Problem, at?: Element): Promise<void> {
@@ -303,25 +313,39 @@ const matches = computed((): readonly Found[] => {
   return list;
 });
 
+const STRENGTHS: readonly Problem['severity'][] = ['error', 'warning', 'info'];
+
+/** How many errors there are, and how many warnings. */
+function Counts({ problems }: { problems: readonly Problem[] }) {
+  const [errors, warnings] = STRENGTHS.map((each) => problems.filter(({ severity }) => severity === each).length) as [number, number];
+  return (
+    <>
+      {errors > 0 && <span style="color: var(--bad-text)" title={errors === 1 ? '1 error' : `${errors} errors`}>{errors}</span>}
+      {warnings > 0 && <span style="color: var(--accent)" title={warnings === 1 ? '1 warning' : `${warnings} warnings`}>{warnings}</span>}
+    </>
+  );
+}
+
 function Below({ path }: { path: string | null }) {
   const all = [...problemsOf.value].flatMap(([file, list]) => list.map((each) => ({ ...each, path: file })));
-  const errors = all.filter(({ severity }) => severity === 'error').length;
   const list = tab.value === 'Find' ? (query.value.length >= 2 ? matches.value : (found.value?.list ?? [])) : [];
   const open = project.value!;
   const lineOf = (file: string, at: number): { line: number; column: number } => { const before = (open.text(file) ?? '').slice(0, at); return { line: before.split('\n').length, column: at - before.lastIndexOf('\n') }; };
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
       <div class="head" style="gap: 4px; padding: 0 8px">
-        {([['Problems', `Problems ${errors > 0 ? errors : ''}`], ['Console', 'Console'], ['Find', 'Find in files']] as const).map(([name, label]) => <Button key={name} small flat on={tab.value === name} onClick={() => { tab.value = name; }}>{label}</Button>)}
+        {([['Problems', <>Problems <Counts problems={all} /></>], ['Console', 'Console'], ['Find', 'Find in files']] as const).map(([name, label]) => <Button key={name} small flat on={tab.value === name} onClick={() => { tab.value = name; }}>{label}</Button>)}
         <span class="grow" />{!isReady.value && <span>Reading the types…</span>}
       </div>
       {tab.value === 'Console' && <Console />}
       {tab.value === 'Problems' && (
         <div class="scroll console">
           {buildProblems.value.map((each, index) => <div key={`build ${index}`} class="line error"><span>build</span><span class="grow">{each.message}</span>{each.path !== '' && <a onClick={() => { batch(() => { openScript.value = each.path; wanted.value = each; }); }}>{each.path}:{each.line}:{each.column}</a>}</div>)}
-          {all.toSorted((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error')).map((each, index) => {
+          {all.toSorted((a, b) => STRENGTHS.indexOf(a.severity) - STRENGTHS.indexOf(b.severity)).map((each, index) => {
             const place = lineOf(each.path, each.from);
-            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow">{each.message}</span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fixable && each.path === path && <Button small flat onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
+            return <div key={index} class={`line ${each.severity === 'error' ? 'error' : each.severity === 'warning' ? 'warn' : ''}`}><span class="mut">{each.severity === 'info' ? 'hint' : each.severity}</span><span class="grow">{each.message}</span>{each.code !== 0 && <span class="mut">ts({each.code})</span>}<a onClick={() => batch(() => { openScript.value = each.path; wanted.value = { path: each.path, ...place }; })}>{nameOf(each.path)}:{place.line}:{place.column}</a>{each.fix !== undefined
+              ? <Button small flat onClick={() => void fixNow(each.path, each)}>{each.fix}</Button>
+              : each.fixable && each.path === path && <Button small flat onClick={(event) => void quickFix(each.path, each, event.currentTarget)}>Fix…</Button>}</div>;
           })}
           {all.length + buildProblems.value.length === 0 && isReady.value && <div class="line mut">No problems found.</div>}
         </div>

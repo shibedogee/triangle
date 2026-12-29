@@ -48,7 +48,7 @@ writes `names.md` again. The samples are checked by `packages/editor/test/shippe
 | Screen and device | `display` | `Display`, `Device` |
 | Debugging | `debug` | `Debug` |
 | Numbers and colors | `math` | `Vec2`, `Rect`, `Calc`, `Color`, `Random`, `Noise`, `Easing` |
-| Names of a project | `names` | `ProjectNames` and `ProjectElements`, which the script editor fills in |
+| Names of a project | `names` | `ProjectNames` and `ProjectNodes`, which the script editor fills in |
 
 Lights use the normal map of a sprite (`Sprite.normalMap`), and `Light.height` says how far the light is
 in front of it. In a normal map red is right, green is up and blue is ahead, as in Godot and Unity. A
@@ -395,8 +395,9 @@ A script extends the class of its node, and has its properties as its own. `onCl
 
 What is different: only TypeScript can be told with `<Label>` what `find` returns, and it wants a `!` for
 "it is there". In the editor `<Label>` can be left out, because the editor knows the elements of the
-project's scenes by name, and completes `text` and `clicked` in all three languages. For an element that a
-script has made, JavaScript and CoffeeScript can say it in a comment:
+project's scenes by name, and completes `text` and `clicked` in all three languages. It knows nodes with a script in
+the same way, so `find('Player')` has the fields and methods of `scripts/player.js`. For an element that a
+script has made, JavaScript and CoffeeScript can say it in a comment, but don't have to:
 
     // JavaScript
     /** @type {Label} */
@@ -464,6 +465,41 @@ The differences are only in how a comment is written. CoffeeScript has `#**` for
 other, and `###**` to `###` for longer texts. Its usual `###*` means the same. Tags such as `@param` work in all
 three languages. In JavaScript and CoffeeScript, `@param` and `@type` also say what something is, which TypeScript writes in
 the code. The comments never change how a script runs.
+
+## What the script editor marks
+
+A red mark is an error: the script can't run, or stops there. A yellow one is a warning: it runs, but probably doesn't do
+what it should. Where a name was only misspelled, both name the one that was probably meant, and one click on
+"Change to …" puts it in, in the list of problems or at the mark.
+
+| | TypeScript | JavaScript and CoffeeScript |
+|---|---|---|
+| Broken grammar, calling something that isn't there, `Rando.pick(…)` | error | error |
+| A name that isn't there, such as `Input.down('jmp')` or `this.sprite.blend = 'ad'` | error | warning |
+| A type that doesn't fit, such as `this.position.x = 'a'` or `Random.range(1, 'two')` | error | warning |
+| Reading something that isn't there, such as `this.wort` | error | warning, and an error if the script stops because of it, as in `this.wort.toFixed()` |
+| A name that could be anything, such as `Input.down(this.name)` | error | warning |
+| A file or node that isn't in the project but is nearly called like another, a missing sound or picture | warning | warning |
+| A method or field that nothing uses and that is nearly called like one of Incline, such as `onReday() {}` | warning | warning |
+| What JavaScript does without harm: `Input.down('right') - Input.down('left')`, `label.text = 5`, a list with different things in it, a node that gets a field of its own | error | no mark |
+
+Names of actions, layers, blend modes and the like can also come from somewhere else in the script. The editor follows
+variables, fields, lists, objects, loops and functions to the names in them, in all three languages. So these have no
+mark, and with `'rigth'` in place of `'right'` they do:
+
+    // TypeScript and JavaScript
+    const KEYS = ['left', 'right'];
+    if (Input.down(KEYS[this.lane])) this.jump();
+
+    # CoffeeScript
+    KEYS = ['left', 'right']
+    @jump() if Input.down KEYS[@lane]
+
+What is different: in TypeScript, a type that is written, as in `key: string`, counts more than the names in it, so
+`Input.down(this.key)` is an error there. Write no type, or `key: ButtonName`. In the other two languages a type in a
+comment is only for the editor, so a mistake in it is a warning.
+
+The marks never stop the game from starting. Only a script with broken grammar can't be built.
 
 ## The shape of the picture
 
@@ -622,7 +658,8 @@ The same in all three, though it may look otherwise:
 - The inspector goes by the first value of a field and by `type` in its settings, not by a type that
   is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
   `@expose({ type: 'node' })`.
-- Building a game doesn't stop at type errors. The script editor finds them, in all three languages.
+- Building a game doesn't stop at type errors. The script editor finds them, in all three languages. In JavaScript and
+  CoffeeScript it is less strict. See "What the script editor marks".
 - The parameters of hooks need no types: the script editor knows that the `dt` of `onUpdate` is a number.
 
 Good to know for CoffeeScript:
@@ -688,6 +725,10 @@ Renamed or different:
 
 Changed before v1.0:
 
+- JavaScript and CoffeeScript have no marks for what can be understood as right, warnings for what looks wrong, and errors
+  only for what certainly fails. TypeScript is as strict as before, but follows names such as `Input.down(KEYS[i])`, too.
+- `ProjectElements` is called `ProjectNodes`, since the editor now also writes nodes with scripts into it. This only matters to
+  files of types that were written by hand.
 - Scripts have all names without importing them, in all three languages. Scripts that import them go on working.
 - `Agent.grid` is now `Agent.map`, since it can also be a navigation mesh or your own points. If it is null, the agent takes the
   navigation mesh of the scene. Before, it went straight ahead. Scripts that set `agent.grid` have to say `agent.map`.

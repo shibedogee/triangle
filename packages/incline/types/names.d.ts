@@ -1,7 +1,7 @@
 /**
  * The names that one project defines. It is empty here. The editor writes a small file into each
- * project that fills it in, so that names are completed while typing and a misspelled one is an
- * error before the game runs:
+ * project that fills it in, so that names are completed while typing and a misspelled one is found
+ * before the game runs:
  *
  *     declare module 'incline' {
  *       interface ProjectNames {
@@ -10,21 +10,24 @@
  *       }
  *     }
  *
- * A kind that isn't filled in accepts every string.
+ * A kind that isn't filled in accepts every string. The editor also lists the names of all `nodes`. `find` takes
+ * others too, since scripts make nodes as well, so that list only serves to notice a misspelled one.
  */
 export interface ProjectNames {}
 
 /**
- * The elements of the user interface in the scenes and prefabs of one project, by name, each with its
- * class. The script editor fills it in too, so that `find('Coins')` is known to be a `Label`:
+ * The nodes in the scenes and prefabs of one project that have a class of their own, by name: elements of the
+ * user interface, and nodes with a script. The script editor fills it in too, so that `find('Coins')` is known
+ * to be a `Label`, and `find('Player')` to have what its script has:
  *
  *     declare module 'incline' {
- *       interface ProjectElements {
+ *       interface ProjectNodes {
  *         Coins: Label;
+ *         Player: import('./scripts/player.js').default;
  *       }
  *     }
  */
-export interface ProjectElements {}
+export interface ProjectNodes {}
 
 /** The names of one kind, or any string if the project doesn't list them. */
 type Known<Kind extends string> = ProjectNames extends Record<Kind, infer Names extends string>

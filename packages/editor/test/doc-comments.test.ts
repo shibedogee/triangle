@@ -76,7 +76,7 @@ describe.each(Object.keys(SCRIPTS) as (keyof typeof SCRIPTS)[])('the comments of
   test.each(Object.keys(USERS) as (keyof typeof USERS)[])('show in %s where the names are used and offered', (user) => {
     const code = USERS[user];
     answers.update({ [path]: SCRIPTS[path], [user]: code });
-    expect(answers.check(user).filter(({ severity }) => severity === 'error')).toEqual([]);
+    expect(answers.check(user).filter(({ severity }) => severity !== 'info')).toEqual([]);
     const docs = (word: string): string | undefined => answers.hover(user, (word === 'Door' ? code.indexOf(word) : code.lastIndexOf(word)) + 1)?.docs;
     expect(docs('speed')).toBe(SPEED);
     expect(docs('leap')).toBe(`${LEAP}\npower How high.`);
@@ -142,6 +142,6 @@ describe('in CoffeeScript', () => {
   test('one line can also give types', () => {
     const code = "class Door\n  #** @type {Label | null}\n  label: null\n  #** @param {number} much\n  move: (much) -> much.toFixd()\n  read: -> @label.texd\n";
     answers.update({ [A]: code });
-    expect(answers.check(A).filter(({ severity }) => severity === 'error').map(({ from, to }) => code.slice(from, to))).toEqual(['toFixd', 'texd']);
+    expect(answers.check(A).filter(({ severity }) => severity !== 'info').map(({ from, to }) => code.slice(from, to))).toEqual(['toFixd', 'texd']);
   });
 });

@@ -1,6 +1,6 @@
 export {};
 declare module 'incline' {
-  interface ProjectElements {
+  interface ProjectNodes {
     Coins: import('incline').Label;
     Mute: import('incline').Button;
   }

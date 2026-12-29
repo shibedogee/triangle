@@ -21,7 +21,7 @@ function at(code: string, path = A): number {
 const ready = (...lines: string[]): string => `import { Node2D, Random } from 'incline'\n\nexport default class Coin extends Node2D\n  worth: 5\n  names: ['a']\n\n  onReady: ->\n${lines.map((line) => `    ${line}\n`).join('')}`;
 const textOf = (path: string, { from, to }: { from: number; to: number }, code: string): string => (path === A ? code : '').slice(from, to);
 const apply = (code: string, edits: readonly TextEdit[]): string => [...edits].sort((a, b) => b.from - a.from).reduce((text, { from, to, text: next }) => text.slice(0, from) + next + text.slice(to), code);
-const problems = (code: string): [string, string][] => { answers.update({ [A]: code }); return answers.check(A).filter(({ severity }) => severity === 'error').map((each) => [textOf(A, each, code), each.message.split('\n')[0]!]); };
+const problems = (code: string): [string, string][] => { answers.update({ [A]: code }); return answers.check(A).filter(({ severity }) => severity !== 'info').map((each) => [textOf(A, each, code), each.message.split('\n')[0]!]); };
 const names = (code: string): string[] => answers.complete(A, at(code)).list.map(({ name }) => name);
 const hovered = (code: string): string | undefined => answers.hover(A, at(code))?.signature;
 
@@ -105,7 +105,7 @@ describe('errors', () => {
     expect(problems(code("###* @type {Label} ###\n    score = @scene.find 'x'\n    score.text = 'x'\n    score.texd = 1"))).toEqual([['texd', expect.stringMatching(/'texd' does not exist on type 'Label'/)]]);
     const js = "import { Label, Node2D } from 'incline';\nexport default class Coin extends Node2D {\n  onReady() {\n    /** @type {Label} */\n    const score = this.scene.find('Score');\n    score.text = '0';\n    score.texd = 1;\n  }\n}\n";
     answers.update({ 'scripts/b.js': js });
-    expect(answers.check('scripts/b.js').filter(({ severity }) => severity === 'error').map(({ from, to }) => js.slice(from, to))).toEqual(['texd']);
+    expect(answers.check('scripts/b.js').filter(({ severity }) => severity !== 'info').map(({ from, to }) => js.slice(from, to))).toEqual(['texd']);
   });
 
   test('about names in @exposed are at the name', () => {

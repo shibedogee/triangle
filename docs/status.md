@@ -81,6 +81,9 @@ All 13 sheets of the design are there. Tried in Chrome:
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
 - Script: completion, help, errors, outline, formatting and exposed fields, in all three languages. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
+  JavaScript and CoffeeScript get warnings for what looks wrong, and errors only for what certainly fails (`src/scripts/marks.ts`).
+  The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
+  a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it. Assets: files, slicing, details.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, WebGPU and WebGL2 side by side, text.

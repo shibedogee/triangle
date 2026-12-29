@@ -8,6 +8,8 @@ export interface Problem extends Range {
   readonly code: number;
   readonly severity: 'error' | 'warning' | 'info';
   readonly fixable: boolean;
+  /** What puts it right with one click, such as "Change to 'jump'". */
+  readonly fix?: string;
 }
 export interface Completion { readonly name: string; readonly kind: string; readonly sort: string; readonly insert?: string; readonly source?: string; readonly data?: unknown }
 export interface Hover extends Range { readonly signature: string; readonly docs: string }
