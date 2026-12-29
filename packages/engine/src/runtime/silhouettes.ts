@@ -26,7 +26,7 @@ export class Silhouettes {
 
   /** Looks at an image that is there. */
   read(texture: Texture, image: TextureSource): void {
-    this.#masks.set(texture, readMask(image, this.#createCanvas()));
+    this.#masks.set(texture, readMask(image, this.#createCanvas));
   }
 
   /** Done once `maskOf` knows the texture. */

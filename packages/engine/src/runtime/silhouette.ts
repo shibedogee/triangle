@@ -33,10 +33,11 @@ const LARGEST_MASK = 1024;
 const SOLID = 25;
 
 /** Looks at the pixels of an image. Null if all of them can be seen, or if they are only numbers. */
-export function readMask(image: TextureSource, canvas: TextCanvas): Mask | null {
+export function readMask(image: TextureSource, createCanvas: () => TextCanvas): Mask | null {
   if ('data' in image) return null;
   const share = Math.min(1, LARGEST_MASK / Math.max(image.width, image.height));
   const [width, height] = [image.width, image.height].map((size) => Math.max(Math.round(size * share), 1)) as [number, number];
+  const canvas = createCanvas();
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d', { willReadFrequently: true });

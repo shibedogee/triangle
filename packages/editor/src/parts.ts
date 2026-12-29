@@ -123,10 +123,10 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     fields: [
       choice('kind', 'Kind', ['point', 'cone', 'directional'], 'point', { tip: 'A point shines all around, and a cone to the right side of the node. Directional light is like the sun: it is everywhere, and goes to the right side of the node' }), color('color', 'Color'), number('intensity', 'Intensity', 1, { min: 0, step: 0.1 }),
       number('radius', 'Radius', 5, { unit: 'm', min: 0.1, when: ({ kind }) => kind !== 'directional' }), number('height', 'Height', 1, { unit: 'm', min: 0, step: 0.1, tip: 'How far it is in front of the picture. The lower, the more the bumps of a normal map show. Directional light comes in at 45° with 1, and flatter with less' }),
-      number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false),
+      number('angle', 'Cone', 0.8, { unit: '°', min: 0.01, when: ({ kind }) => kind === 'cone' }), boolean('shadows', 'Shadows', false, { tip: 'Whatever has an Occluder casts one' }),
     ],
   },
-  occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts shadows, in the shape of the body', color: '#FFB224', create: () => ({}), fields: [] },
+  occluder: { label: 'Occluder', group: 'Drawing', about: 'Casts a shadow of the body, the solid tiles or the picture', color: '#FFB224', create: () => ({}), fields: [] },
   camera: {
     label: 'Camera', group: 'Drawing', about: 'Decides what the player sees', color: '#B79CFF', create: () => ({}),
     fields: [
