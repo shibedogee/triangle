@@ -140,6 +140,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   taking it away, which scene files keep as `off`. The arrows and corners of the Select tool move and resize.
 - Play, after sheet 6 (`src/play`): the running nodes with what each is doing, values that are watched the next time too, one node with what is different from the scene and can be kept in it,
   the size of the screen, both graphics APIs, the console, how long the last frames took and why one took longer, what the game holds in memory, and what it has loaded.
+  "Outline" hides the green and amber line around the game, and is remembered.
   "Open in tab" plays a debug build beside the editor. `tests/play.spec.ts` goes through it. Known gaps: only Chrome and Edge tell how much memory scripts take, and that is counted for the whole page
   from the start of the game on; "Network" shows files of the game and requests to other places, but no WebSockets, and what the browser spends on mixing sound isn't in the times.
 - Script, after sheet 2: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Mistakes stand beside their line, "Quick fix" solves them, and

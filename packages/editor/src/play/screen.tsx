@@ -13,7 +13,7 @@ import { PlayDock } from '../panels/dock.tsx';
 import { Problem, solving, useWays, Ways } from '../ui/ways.tsx';
 import { LiveInspector, LiveTree, megabytes, Watches } from './live.tsx';
 import { openInTab } from './open-tab.ts';
-import { failure, game, holder, isMuted, progress, renderer, restart, scriptMemory, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
+import { failure, game, holder, isMuted, progress, renderer, restart, scriptMemory, setColliders, setMuted, setNavigation, showColliders, showNavigation, showOutline, showStats, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
 
 /** Folds the panels around the game, and brings them back. */
 function fillWindow(): void {
@@ -60,16 +60,18 @@ export function PlayScreen() {
       {left.value > 0 && <div class="panel" style={`width: ${left.value}px`}><LiveTree /><Watches /></div>}
       <Split size={left} side="left" />
       <div class="main">
-        <div class="tool" role="toolbar" aria-label="Play tools">
+        <div class="tool play" role="toolbar" aria-label="Play tools">
           <Button icon="pause" disabled={!isRunning} on={state.value === 'paused'} onClick={togglePause} title="Pause or go on (F6)">Pause</Button>
           <Button icon="step" disabled={!isRunning} onClick={step} title="One frame (F10)">Step</Button>
           <ViewportSize />
           {(['webgpu', 'webgl2'] as const).map((api) => <Button key={api} on={now === api} aria-pressed={now === api} title={now === api ? 'Draws the game now' : `Starts the game again with ${API_NAMES[api]}`} onClick={() => drawWith(api)}>{API_NAMES[api]}</Button>)}
-          <span class="grow" />
-          <Toggle icon="colliders" label="Colliders" title="Colliders" value={showColliders} onChange={setColliders} />
-          <Toggle icon="navmesh" label="Ways" title="Shows navigation meshes, and the ways that path finders are going" value={showNavigation} onChange={setNavigation} />
-          <Toggle icon="profiler" label="Stats" title="Shows how long frames take" value={showStats} />
-          <Toggle icon="muted" label="Mute" title="Mute" value={isMuted} onChange={setMuted} />
+          <span class="switches">
+            <Toggle icon="colliders" label="Colliders" title="Colliders" value={showColliders} onChange={setColliders} />
+            <Toggle icon="navmesh" label="Ways" title="Shows navigation meshes, and the ways that path finders are going" value={showNavigation} onChange={setNavigation} />
+            <Toggle icon="profiler" label="Stats" title="Shows how long frames take" value={showStats} />
+            <Toggle icon="outline" label="Outline" title="Outline around the game: green while it runs, amber while it is paused" value={showOutline} />
+            <Toggle icon="muted" label="Mute" title="Mute" value={isMuted} onChange={setMuted} />
+          </span>
           <Button icon="to-start" disabled={state.value === 'starting'} onClick={() => void restart()} title="Starts over with the changed project">Restart</Button>
           <Button icon="go-to" onClick={() => void attempt('Could not open the game in a tab', openInTab)} title="Plays the game in a tab of its own, as its players see it">Open in tab</Button>
           <Button class="bare" icon="fullscreen" title="Full screen" disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'The browser doesn’t let this page fill the screen', undefined, { label: 'Fill the window', run: fillWindow }))} />
@@ -99,7 +101,7 @@ function Picture() {
   const failed = failure.value;
   return (
     <div ref={outer} class="view playing">
-      <div class="place"><div ref={host} class={`game ${state.value}`} hidden={failed !== null} style={`width: ${Math.max(w * scale, 1) + 4}px; height: ${Math.max(h * scale, 1) + 4}px`} /></div>
+      <div class="place"><div ref={host} class={`game ${state.value}${showOutline.value ? '' : ' no-outline'}`} hidden={failed !== null} style={`width: ${Math.max(w * scale, 1) + 4}px; height: ${Math.max(h * scale, 1) + 4}px`} /></div>
       {state.value === 'starting' && failed === null && <div class="empty" style="position: absolute; inset: 0"><b>Starting…</b><progress value={progress.value} style="max-width: 240px" /></div>}
       {failed !== null && (
         <div class="empty" style="position: absolute; inset: 0"><b>The game didn’t start</b>

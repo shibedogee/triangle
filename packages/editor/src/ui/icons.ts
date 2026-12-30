@@ -97,6 +97,7 @@ const ICONS = {
   'key-empty': ['amber', 'l:M8 3.5L12.5 8 8 12.5 3.5 8z'],
   event: ['blue', 'l:M4.5 1.5v13', 'f:M5.2 3l7.3 3-7.3 3z'],
   curve: ['amber', 'l:M2.5 2v11.5H14', 'a:M4.5 11.5c4.5 0 3.5-8 8-8', 'f:' + circle(12.6, 3.5, 0.7)],
+  outline: ['green', 'a:' + box(1.5, 2.5, 13, 11, 1.5), 'L:M6.3 5.2l4.6 2.8-4.6 2.8z'],
   frame: ['orange', 'l:' + box(1.5, 3.5, 13, 9, 1.5), 'l:M4.5 3.5v9M11.5 3.5v9', 'f:M8 6.4l1.2 2.6H6.8z'],
   // Edit: menus and the small buttons in lists and fields
   save: ['amber', 'l:M10.5 1.5H3A1.5 1.5 0 0 0 1.5 3v10A1.5 1.5 0 0 0 3 14.5h10a1.5 1.5 0 0 0 1.5-1.5V5.5z', 'l:M5.5 1.5V5h4.5V1.5', 'f:M8 8.3l2.2 3.7H5.8z'],

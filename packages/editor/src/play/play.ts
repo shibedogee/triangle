@@ -48,6 +48,7 @@ export const hotReload = kept('hotReload', true);
 export const showColliders = signal(false);
 export const showNavigation = signal(false);
 export const showStats = kept('play.stats', true);
+export const showOutline = kept('play.outline', true);
 /** Changes about ten times a second while the game runs, for what shows its state. */
 export const tick = signal(0);
 /** Seconds that the game has run, without pauses. */
