@@ -11,6 +11,8 @@ import { nextTurn } from './turns.ts';
  * in a browser, where a node that nobody hears simply goes away.
  */
 const partKind = { gain: 1, source: 2, pan: 3, meter: 4, effects: 5 } as const;
+/** `MixerSides`. */
+const sides = { any: 0, both: 1, left: 2, right: 3 } as const;
 /** `MixerAction` in `mixer.h`. */
 const soundAction = {
   make: 1,
@@ -244,9 +246,9 @@ abstract class Node {
   }
 }
 
-function makePart(kind: number, param?: Param): number {
+function makePart(kind: number, param?: Param, side: number = sides.any): number {
   const part = takeNumber();
-  nativeSound(soundAction.make, part, kind, 0, param?.start ?? 0);
+  nativeSound(soundAction.make, part, kind, side, param?.start ?? 0);
   param?.replay(part);
   return part;
 }
@@ -274,19 +276,23 @@ class NativeGainNode extends Node {
 
 class NativeStereoPannerNode extends Node {
   readonly pan: Param;
+  readonly #side: number;
 
-  constructor(context: unknown, { pan = 0 }: { readonly pan?: number } = {}) {
+  constructor(context: unknown, { pan = 0, channelCount, channelCountMode }: Pick<StereoPannerOptions, 'pan' | 'channelCount' | 'channelCountMode'> = {}) {
     super(context);
     this.pan = new Param(() => this.part, pan);
+    this.#side = channelCount === 2 && channelCountMode === 'explicit' ? sides.both : sides.any;
   }
 
   protected make(): number {
-    return makePart(partKind.pan, this.pan);
+    return makePart(partKind.pan, this.pan, this.#side);
   }
 }
 
 class NativeAnalyserNode extends Node {
   fftSize: number;
+  /** Behind a splitter, it hears one side. */
+  side: number = sides.any;
 
   constructor(context: unknown, { fftSize = 2048 }: { readonly fftSize?: number } = {}) {
     super(context);
@@ -294,12 +300,21 @@ class NativeAnalyserNode extends Node {
   }
 
   protected make(): number {
-    return makePart(partKind.meter);
+    return makePart(partKind.meter, undefined, this.side);
   }
 
   getFloatTimeDomainData(samples: Float32Array): void {
     if (this.part === 0) samples.fill(0);
     else nativeMeter(this.part, samples);
+  }
+}
+
+/** Leads to meters, which take one of its sides by themselves. */
+class NativeChannelSplitterNode extends NativeGainNode {
+  override connect<To extends Node>(to: To, output = 0, input = 0): To {
+    if (!(to instanceof NativeAnalyserNode)) throw new Error('Only a meter can hear one side of a sound here');
+    to.side = output === 0 ? sides.left : sides.right;
+    return super.connect(to, 0, input);
   }
 }
 
@@ -332,7 +347,7 @@ class NativeAudioBuffer {
   }
 
   #keep(sound: number): number {
-    buffers?.register(this, sound);
+    buffers?.register(this, sound, this);
     return (this.#sound = sound);
   }
 
@@ -340,7 +355,7 @@ class NativeAudioBuffer {
     return this.length / this.sampleRate;
   }
 
-  /** The samples of a sound from a file are a copy. */
+  /** Of a sound from a file it is a copy, which counts when the sound is played the next time. */
   getChannelData(channel: number): Float32Array<ArrayBuffer> {
     let samples = this.#channels[channel];
     if (samples === undefined) {
@@ -359,9 +374,13 @@ class NativeAudioBuffer {
   }
 
   get sound(): number {
-    if (this.#sound !== 0) return this.#sound;
+    if (this.#sound !== 0 && this.#channels.length === 0) return this.#sound;
     const samples = new Float32Array(this.length * this.numberOfChannels);
     for (let channel = 0; channel < this.numberOfChannels; channel++) samples.set(this.getChannelData(channel), channel * this.length);
+    if (this.#sound !== 0) {
+      buffers?.unregister(this);
+      nativeFreeSound(this.#sound);
+    }
     // The mixer has its own copy from here on.
     this.#channels.length = 0;
     return this.#keep(nativeMakeSound(this.numberOfChannels, this.length, samples) ?? 0);
@@ -596,6 +615,7 @@ export function installSound(decode: DecodeSound): void {
     GainNode: NativeGainNode,
     StereoPannerNode: NativeStereoPannerNode,
     AnalyserNode: NativeAnalyserNode,
+    ChannelSplitterNode: NativeChannelSplitterNode,
     AudioBufferSourceNode: NativeSourceNode,
     AudioWorkletNode: NativeEffectsNode,
     DynamicsCompressorNode: PassingNode,

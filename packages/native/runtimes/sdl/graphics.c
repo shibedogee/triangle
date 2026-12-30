@@ -25,7 +25,7 @@ typedef struct Texture {
   WGPUTexture texture;
   WGPUTextureView view;
   uint32_t width, height;
-  bool smooth, drawable;
+  bool smooth, repeats, drawable;
   /* Tells apart textures that had the same number one after the other. */
   uint32_t serial;
 } Texture;
@@ -69,7 +69,7 @@ static struct {
   WGPUQueue queue;
   WGPULimits limits;
   WGPUSurfaceConfiguration configuration;
-  WGPUSampler samplers[2];
+  WGPUSampler samplers[2][2];
   char name[128];
   bool is_configured, is_lost;
 
@@ -275,7 +275,7 @@ static uint32_t create_texture(void *user, const TriangleTextureDef *def) {
       .dimension = WGPUTextureDimension_2D, .size = {def->width, def->height, 1}, .format = TEXTURE_FORMAT, .mipLevelCount = 1, .sampleCount = 1};
   WGPUTexture texture = wgpuDeviceCreateTexture(g.device, &descriptor);
   if (texture == NULL) return 0;
-  g.textures[place] = (Texture){texture, wgpuTextureCreateView(texture, NULL), def->width, def->height, def->smooth, def->drawable, ++g.serials};
+  g.textures[place] = (Texture){texture, wgpuTextureCreateView(texture, NULL), def->width, def->height, def->smooth, def->repeats, def->drawable, ++g.serials};
   if (def->pixels != NULL) {
     WGPUTexelCopyTextureInfo to = {.texture = texture, .aspect = WGPUTextureAspect_All};
     WGPUTexelCopyBufferLayout layout = {.bytesPerRow = def->width * 4, .rowsPerImage = def->height};
@@ -541,7 +541,7 @@ static WGPUBindGroup bind_group_of(const Program *program, uint32_t which, const
   for (uint32_t i = 0; i < group->texture_count; i++) {
     const TriangleBinding *texture = &program->textures[group->textures[i]];
     entries[count++] = (WGPUBindGroupEntry){.binding = texture->binding, .textureView = textures[i]->view};
-    if (texture->more != TRIANGLE_NO_SAMPLER) entries[count++] = (WGPUBindGroupEntry){.binding = texture->more, .sampler = g.samplers[textures[i]->smooth]};
+    if (texture->more != TRIANGLE_NO_SAMPLER) entries[count++] = (WGPUBindGroupEntry){.binding = texture->more, .sampler = g.samplers[textures[i]->repeats][textures[i]->smooth]};
   }
   WGPUBindGroupDescriptor descriptor = {.layout = group->layout, .entryCount = count, .entries = entries};
   Bound *bound = calloc(1, sizeof *bound);
@@ -666,12 +666,14 @@ const TriangleGraphics *graphics_open(SDL_Window *window, const char *wanted) {
   int width = 0, height = 0;
   SDL_GetWindowSizeInPixels(window, &width, &height);
   configure((uint32_t)width, (uint32_t)height);
-  for (int smooth = 0; smooth < 2; smooth++) {
+  for (int i = 0; i < 4; i++) {
+    bool smooth = i % 2 == 1, repeats = i / 2 == 1;
+    WGPUAddressMode beyond = repeats ? WGPUAddressMode_Repeat : WGPUAddressMode_ClampToEdge;
     WGPUFilterMode filter = smooth ? WGPUFilterMode_Linear : WGPUFilterMode_Nearest;
     WGPUSamplerDescriptor sampler = {
-        .addressModeU = WGPUAddressMode_ClampToEdge, .addressModeV = WGPUAddressMode_ClampToEdge, .addressModeW = WGPUAddressMode_ClampToEdge,
+        .addressModeU = beyond, .addressModeV = beyond, .addressModeW = beyond,
         .magFilter = filter, .minFilter = filter, .mipmapFilter = WGPUMipmapFilterMode_Nearest, .lodMaxClamp = 32, .maxAnisotropy = 1};
-    g.samplers[smooth] = wgpuDeviceCreateSampler(g.device, &sampler);
+    g.samplers[repeats][smooth] = wgpuDeviceCreateSampler(g.device, &sampler);
   }
   write_line(TRIANGLE_INFO, g.name);
   return &graphics;
@@ -684,8 +686,8 @@ void graphics_close(void) {
   for (uint32_t i = 0; i < g.program_count; i++) destroy_program(NULL, i + 1);
   free(g.textures);
   free(g.programs);
-  for (int i = 0; i < 2; i++) {
-    if (g.samplers[i] != NULL) wgpuSamplerRelease(g.samplers[i]);
+  for (int i = 0; i < 4; i++) {
+    if (g.samplers[i / 2][i % 2] != NULL) wgpuSamplerRelease(g.samplers[i / 2][i % 2]);
   }
   if (g.buffer != NULL) wgpuBufferRelease(g.buffer);
   if (g.is_configured) wgpuSurfaceUnconfigure(g.surface);

@@ -30,19 +30,19 @@ export class NativeRenderer implements Renderer {
     };
   }
 
-  createTexture(source: TextureSource, { filter = 'nearest' }: TextureOptions = {}): Texture {
+  createTexture(source: TextureSource, options: TextureOptions = {}): Texture {
     this.#checkSize(source);
     if (!isPixelSource(source) || source.data.length !== source.width * source.height * 4) throw new TypeError('An image needs its pixels here');
-    return this.#keep(new NativeTexture(source, filter, source.data, (texture) => this.#forget(texture)));
+    return this.#keep(new NativeTexture(source, options, source.data, (texture) => this.#forget(texture)));
   }
 
-  createTarget(width: number, height: number, { filter = 'nearest' }: TextureOptions = {}): Texture {
+  createTarget(width: number, height: number, { filter }: TextureOptions = {}): Texture {
     this.#checkSize({ width, height });
     if (!Number.isInteger(width) || !Number.isInteger(height)) {
       throw new RangeError(`A texture for a camera needs whole pixels, and this one is ${width} × ${height}.`);
     }
     return this.#keep(
-      new NativeTexture({ width, height }, filter, null, (texture) => {
+      new NativeTexture({ width, height }, filter === undefined ? {} : { filter }, null, (texture) => {
         if (this.#state !== 'destroyed') this.#painter.forgetTarget(texture);
         this.#forget(texture);
       }),
@@ -88,7 +88,7 @@ export class NativeRenderer implements Renderer {
     const shown = picture.area ?? this.canvas;
     const width = clampSize(options.width ?? shown.width, max);
     const height = clampSize(options.height ?? shown.height, max);
-    const target = new NativeTexture({ width, height }, 'nearest', null);
+    const target = new NativeTexture({ width, height }, {}, null);
     try {
       this.#painter.paint({ ...picture, area: null, textures: [] }, { width, height }, target, transparent);
       const data = new Uint8Array(width * height * 4);

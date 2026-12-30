@@ -147,4 +147,6 @@ export const textureFlag = {
   drawable: 2,
   /** The pixels aren't premultiplied yet. */
   straight: 4,
+  /** It begins again beyond its edges. */
+  repeats: 8,
 } as const;

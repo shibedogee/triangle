@@ -20,8 +20,19 @@ typedef enum MixerPart {
   PART_EFFECTS = 5
 } MixerPart;
 
+/* What a part takes from the two sides of its sound. */
+typedef enum MixerSides {
+  /* As it comes. A meter hears the middle of the two. */
+  SIDES_ANY = 0,
+  /* Sound with one channel counts as one with two that are the same. */
+  SIDES_BOTH = 1,
+  /* For a meter. */
+  SIDES_LEFT = 2,
+  SIDES_RIGHT = 3
+} MixerSides;
+
 typedef enum MixerAction {
-  /* Makes a part. `number` is what later commands call it, `a` a MixerPart, `x` its gain, pan or speed. */
+  /* Makes a part. `number` is what later commands call it, `a` a MixerPart, `b` its MixerSides, `x` its gain, pan or speed. */
   ACTION_MAKE = 1,
   ACTION_FREE = 2,
   /* From `number` to `a`, whose input is `b`. The part 0 is the loudspeaker. */

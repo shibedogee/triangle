@@ -127,8 +127,10 @@ typedef struct TriangleGraphicsInfo {
 typedef struct TriangleTextureDef {
   uint32_t width;
   uint32_t height;
-  /* Between pixels, it is smooth or takes the nearest one. Beyond its edges, it goes on with the last pixel. */
+  /* Between pixels, it is smooth or takes the nearest one. */
   bool smooth;
+  /* Beyond its edges, it begins again or goes on with the last pixel. */
+  bool repeats;
   /* Whether passes draw on it. */
   bool drawable;
   /* RGBA, one byte each, premultiplied, top row first, without gaps. NULL leaves it empty. */

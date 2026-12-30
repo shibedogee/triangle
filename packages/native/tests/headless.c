@@ -5,9 +5,9 @@
  *   gcc -std=c17 -D_GNU_SOURCE -DTRIANGLE_STATIC -O2 -ffp-contract=off -isystem <stb and dr_libs> -Wl,--wrap=triangle_now
  *     -o headless packages/native/tests/headless.c <all files of packages/native/src> -lm -ldl -lpthread
  *
- *   headless --game game.pack --v8 ClearScriptV8.linux-x64.so [--sound out.f32] [--events events.txt] [--seconds 60]
+ *   headless --game game.pack --v8 ClearScriptV8.linux-x64.so [--sound out.f32] [--events events.txt] [--rate 48000] [--seconds 60]
  *
- * Sounds go into a file, 48,000 times a second a number for the left and the right side. Each line of the events is
+ * Sounds go into a file, with a number for the left and one for the right side again and again. Each line of the events is
  * `<seconds> <kind> <on> <code> <x> <y> <buttons> <pointer> <shift> <command> <text>`, with the numbers of
  * `TriangleEventKind`. For a gamepad, `code` is a button that is down, and `x` and `y` are the left stick.
  */
@@ -18,7 +18,7 @@
 #include <string.h>
 #include <time.h>
 
-#define RATE 48000
+#define MOST_FRAMES 3200
 #define FRAMES_PER_SECOND 60
 
 static double now = 1000;
@@ -90,6 +90,8 @@ int main(int count, char **values) {
   const char *home = getenv("XDG_DATA_HOME");
   char saves[2048];
   snprintf(saves, sizeof saves, "%s/triangle-test/saves", home != NULL ? home : ".");
+  uint32_t rate = (uint32_t)atoi(option(count, values, "--rate", "48000"));
+  if (rate < 8000 || rate > MOST_FRAMES * FRAMES_PER_SECOND) return 2;
   const TriangleFiles *files = triangle_disk_files(option(count, values, "--game", "game.pack"), 0, saves);
   const TriangleScripts *scripts = files == NULL ? NULL : triangle_v8(option(count, values, "--v8", "ClearScriptV8.linux-x64.so"));
   if (scripts == NULL) return fprintf(stderr, "%s\n", triangle_error()), 1;
@@ -97,7 +99,7 @@ int main(int count, char **values) {
                                             .create_program = create_program, .destroy_program = destroy, .draw = draw, .read_texture = read_texture};
   static const TriangleWindow window = {.size = sizeof window, .close = close_window, .set_typing = set_typing, .copy_text = copy_text, .set_cursor = set_cursor, .rumble = rumble};
   TriangleRuntime runtime = {.size = sizeof runtime, .version = TRIANGLE_NATIVE_VERSION, .scripts = scripts, .graphics = &graphics, .window = &window, .files = files,
-                             .log = on_log, .width = 640, .height = 360, .pixel_ratio = 1, .sound_rate = RATE, .languages = "en"};
+                             .log = on_log, .width = 640, .height = 360, .pixel_ratio = 1, .sound_rate = rate, .languages = "en"};
   TriangleGame *game = triangle_open(&runtime);
   if (game == NULL) return fprintf(stderr, "%s\n", triangle_error()), 1;
   const char *sound = option(count, values, "--sound", NULL), *wanted = option(count, values, "--events", NULL);
@@ -108,9 +110,9 @@ int main(int count, char **values) {
   for (int frame = 0; frame < most && !is_over; frame++) {
     send_events(game, frame / (double)FRAMES_PER_SECOND);
     if (!triangle_frame(game, now)) break;
-    static float mixed[RATE / FRAMES_PER_SECOND * 2];
-    triangle_mix(game, mixed, RATE / FRAMES_PER_SECOND, now + 20);
-    if (samples != NULL) fwrite(mixed, sizeof mixed, 1, samples);
+    static float mixed[MOST_FRAMES * 2];
+    triangle_mix(game, mixed, rate / FRAMES_PER_SECOND, now + 20);
+    if (samples != NULL) fwrite(mixed, 2 * sizeof(float), rate / FRAMES_PER_SECOND, samples);
     now += 1000.0 / FRAMES_PER_SECOND;
     /* Pictures and sounds are read on other threads, which need some time that is real. */
     nanosleep(&(struct timespec){.tv_nsec = 200000}, NULL);

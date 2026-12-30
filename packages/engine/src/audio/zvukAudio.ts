@@ -87,8 +87,11 @@ function shape(buffer: AudioBuffer, def: ClipDef): void {
   }
 }
 
-/** Whether a clip is read while it plays. One with regions isn't, since they need the exact sample. */
-const isStreamed = (def: ClipDef = {}): boolean => def.stream === true && !hasRegions(def);
+/**
+ * Whether a clip is read while it plays. One with regions isn't, since they need the exact sample. A native game reads
+ * all of them at the start, since the player for that is a part of browsers.
+ */
+const isStreamed = (def: ClipDef = {}): boolean => def.stream === true && !hasRegions(def) && typeof HTMLAudioElement === 'function';
 
 /** Loads what the game plays, once per file. What fails is reported as a warning. */
 class Sounds {

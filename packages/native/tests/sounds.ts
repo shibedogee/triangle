@@ -12,7 +12,8 @@ import type { FileSource } from '../../export/src/project.ts';
 import { playInChrome, playInRuntime } from './both.ts';
 import { root } from './native.ts';
 
-const RATE = 48_000;
+/** What Chrome plays with, so that nothing changes the sound on its way here. */
+const RATE = Number(/Sample Specification:.* (\d+)Hz/.exec(execFileSync('pactl', ['info'], { encoding: 'utf8' }))?.[1] ?? 48_000);
 /** Seconds from one sound to the next, and how many of them are compared. */
 const [STEP, LENGTH] = [1.4, 1.2];
 
@@ -44,10 +45,11 @@ const rich = (hertz: number) => (second: number): number =>
 
 const files: Record<string, Uint8Array<ArrayBuffer>> = {
   'mark.wav': wav(RATE, [() => 0.5 * noise()], 0.05),
-  'mono.wav': wav(RATE, [rich(330)], 1),
+  'mono.wav': wav(48_000, [rich(330)], 1),
   'stereo.wav': wav(44_100, [rich(330), rich(495)], 1),
   'low.wav': wav(22_050, [rich(220)], 1),
-  'loud.wav': wav(RATE, [(second) => 0.9 * tone(180)(second)], 1),
+  'loud.wav': wav(48_000, [(second) => 0.9 * tone(180)(second)], 1),
+  'fades.wav': wav(44_100, [rich(330), rich(495)], 1),
   'music.mp3': new Uint8Array(readFileSync(join(root, 'games/first-playable/sounds/night.mp3'))),
 };
 const buses = {
@@ -58,6 +60,8 @@ const buses = {
   Even: { effects: [{ kind: 'compressor', threshold: -24, ratio: 6 }] },
   Capped: { effects: [{ kind: 'limiter', ceiling: -18 }] },
   Under: { duck: { by: 'SFX', db: 14 } },
+  Side: { pan: -0.7 },
+  Through: { output: 'Low', pan: 0.4, volume: 0.8 },
 };
 /** Each gets `at`, the moment when it has to begin. */
 const CASES: readonly (readonly [name: string, code: string])[] = [
@@ -80,11 +84,14 @@ const CASES: readonly (readonly [name: string, code: string])[] = [
   ['compressor', `Audio.play('mono.wav', { ...at, bus: 'Even' })`],
   ['limiter', `Audio.play('mono.wav', { ...at, bus: 'Capped' })`],
   ['ducking', `Audio.play('loud.wav', { ...at, bus: 'Under', volume: 0.3 }), Audio.play('mono.wav', { when: at.when + 0.3, bus: 'SFX', region: { from: 0, to: 0.4 } })`],
+  ['mono on a side', `Audio.play('mono.wav', { ...at, bus: 'Side' })`],
+  ['through another bus', `Audio.play('stereo.wav', { ...at, bus: 'Through' })`],
+  ['fades of the clip', `Audio.play('fades.wav', at)`],
   ['too loud', `[330, 1, 2].map(() => Audio.play('loud.wav', at))`],
 ];
 const project = {
   ...{ format: 1, name: 'Sounds', startScene: 'a.scene' },
-  audio: { clips: Object.fromEntries(Object.keys(files).map((path) => [path, {}])), buses },
+  audio: { clips: Object.fromEntries(Object.keys(files).map((path) => [path, path === 'fades.wav' ? { fadeIn: 0.3, fadeOut: 0.5 } : {}])), buses },
 };
 const all: Readonly<Record<string, Uint8Array<ArrayBuffer>>> = {
   ...files,
@@ -120,7 +127,7 @@ const read = (file: string): Float32Array => {
 
 async function recordRuntime(): Promise<Float32Array> {
   const file = join(out, 'runtime.f32');
-  await playInRuntime(`${process.argv[2]} --sound ${file}`, play);
+  await playInRuntime(`${process.argv[2]} --sound ${file} --rate ${RATE}`, play);
   return read(file);
 }
 

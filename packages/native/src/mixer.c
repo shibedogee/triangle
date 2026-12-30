@@ -75,6 +75,7 @@ typedef struct EffectSet {
 struct Part {
   Waste waste;
   MixerPart kind;
+  MixerSides sides;
   uint32_t number;
   Param param;
   Link *inputs[2];
@@ -265,13 +266,14 @@ void mixer_drop_sound(Mixer *mixer, uint32_t number) {
 
 static Part *part_of(Mixer *mixer, uint32_t number) { return number == 0 || number > mixer->part_count ? NULL : mixer->parts[number - 1]; }
 
-static Part *make_part(Mixer *mixer, uint32_t number, MixerPart kind, double value) {
+static Part *make_part(Mixer *mixer, uint32_t number, MixerPart kind, MixerSides sides, double value) {
   if (number == 0 || number > 1u << 24 || part_of(mixer, number) != NULL) return NULL;
   if (!grow((void **)&mixer->parts, &mixer->part_count, number, sizeof(Part *))) return NULL;
   Part *part = calloc(1, sizeof *part);
   if (part == NULL) return NULL;
   part->waste.kind = WASTE_PART;
   part->kind = kind;
+  part->sides = sides;
   part->number = number;
   part->param.from = value;
   part->stop = INFINITY;
@@ -298,7 +300,7 @@ static bool say(Mixer *mixer, Command command) {
 bool mixer_do(Mixer *mixer, MixerAction action, uint32_t number, uint32_t a, uint32_t b, double x, double y, double z) {
   Command command = {.action = action, .b = b, .x = x, .y = y, .z = z};
   if (action == ACTION_SUSPEND || action == ACTION_RESUME) return say(mixer, command);
-  Part *part = command.part = action == ACTION_MAKE ? make_part(mixer, number, (MixerPart)a, x) : part_of(mixer, number);
+  Part *part = command.part = action == ACTION_MAKE ? make_part(mixer, number, (MixerPart)a, (MixerSides)b, x) : part_of(mixer, number);
   if (part == NULL) return false;
   switch (action) {
     case ACTION_FREE:
@@ -646,6 +648,7 @@ static void render(Mixer *mixer, Part *part, double time) {
     }
     case PART_PAN: {
       uint32_t channels = part->channels = take_input(mixer, part, 0, time, left, right);
+      if (channels == 1 && part->sides == SIDES_BOTH) channels = 2;
       Param *param = &part->param;
       double pan = value_at(param, time), near_gain = 0, far_gain = 0;
       bool steady = is_steady(param);
@@ -668,7 +671,10 @@ static void render(Mixer *mixer, Part *part, double time) {
     case PART_METER: {
       uint32_t channels = take_input(mixer, part, 0, time, left, right);
       uint32_t at = atomic_load_explicit(&part->heard_at, memory_order_relaxed);
-      for (int i = 0; i < MIXER_BLOCK; i++) part->heard[(at + (uint32_t)i) % METER_SIZE] = channels == 0 ? 0 : channels == 1 ? left[i] : (left[i] + right[i]) * 0.5f;
+      for (int i = 0; i < MIXER_BLOCK; i++) {
+        float sample = part->sides == SIDES_LEFT ? left[i] : part->sides == SIDES_RIGHT ? right[i] : (left[i] + right[i]) * 0.5f;
+        part->heard[(at + (uint32_t)i) % METER_SIZE] = channels == 0 ? 0 : sample;
+      }
       atomic_store_explicit(&part->heard_at, at + MIXER_BLOCK, memory_order_release);
       part->channels = 0;
       break;

@@ -18,7 +18,7 @@ import type {
 } from '../render/paintDevice.ts';
 import { writeField, writeFieldPlace } from '../render/particles/fieldNumbers.ts';
 import * as particles from '../render/particles/module.ts';
-import { type CameraView, type LightItem, type Mesh, PARTICLE_SIZE, type ParticlesDraw, type Texture, type TextureFilter } from '../render/types.ts';
+import { type CameraView, type LightItem, type Mesh, PARTICLE_SIZE, type ParticlesDraw, type Texture, type TextureFilter, type TextureOptions, type TextureWrap } from '../render/types.ts';
 import { slotsWord, stepsOf, turnOf, turnQuads, VERTEX_WORDS, withMore, writeMesh, writeSprite } from '../render/vertices.ts';
 import { MATRIX_SIZE, packColor, type Placement, VisibleItems } from '../render/visibleItems.ts';
 import { textureFlag } from './calls.ts';
@@ -65,6 +65,7 @@ export class NativeTexture implements DrawnTexture {
   readonly width: number;
   readonly height: number;
   readonly filter: TextureFilter;
+  readonly wrap: TextureWrap;
   readonly isDrawable: boolean;
   lastUsed = 0;
   readonly #release: ((texture: NativeTexture) => void) | undefined;
@@ -72,17 +73,18 @@ export class NativeTexture implements DrawnTexture {
   /** `pixels` aren't premultiplied. Without them, the game draws on it. */
   constructor(
     { width, height }: PixelSize,
-    filter: TextureFilter,
+    { filter = 'nearest', wrap = 'clamp' }: TextureOptions,
     pixels: Uint8Array | Uint8ClampedArray | null,
     release?: (texture: NativeTexture) => void,
   ) {
     this.width = width;
     this.height = height;
     this.filter = filter;
+    this.wrap = wrap;
     this.isDrawable = pixels === null;
     this.#release = release;
-    const { smooth, drawable, straight } = textureFlag;
-    const flags = (filter === 'linear' ? smooth : 0) | (pixels === null ? drawable : straight);
+    const { smooth, drawable, straight, repeats } = textureFlag;
+    const flags = (filter === 'linear' ? smooth : 0) | (wrap === 'repeat' ? repeats : 0) | (pixels === null ? drawable : straight);
     this.id = pixels === null ? nativeMakeTexture(width, height, flags) : nativeMakeTexture(width, height, flags, pixels);
     if (this.id === 0) throw new Error(`The graphics card has no room for an image of ${width} × ${height} pixels`);
   }
@@ -351,7 +353,7 @@ class NativeEffect implements PaintProgram {
 /** Draws with the runtime's graphics what the painter plans. */
 export class NativeDevice implements PaintDevice {
   readonly maxTextureSize: number;
-  readonly white = new NativeTexture({ width: 1, height: 1 }, 'linear', new Uint8Array([255, 255, 255, 255]));
+  readonly white = new NativeTexture({ width: 1, height: 1 }, { filter: 'linear' }, new Uint8Array([255, 255, 255, 255]));
   readonly libraryGlsl = null;
   /** Where the picture is in the window, which can be larger. The rest of the window is black. */
   window: { readonly width: number; readonly height: number; readonly area: PixelArea };
@@ -372,7 +374,7 @@ export class NativeDevice implements PaintDevice {
   }
 
   createDrawnTexture(width: number, height: number): NativeTexture {
-    return new NativeTexture({ width, height }, 'linear', null);
+    return new NativeTexture({ width, height }, { filter: 'linear' }, null);
   }
 
   createScene(kind: SceneKind): NativeScene {
