@@ -131,6 +131,8 @@ and has one maintainer, so its version is pinned and none of its objects leave `
   `TempoMap` (`tempo.ts`) counts beats and bars over changes of the tempo. The editor draws its lines with it.
 - `Input.events` keeps each press with the time of the browser's event. Browsers have no events for gamepads, so those
   are read every 4 ms between frames once a script asks for events.
+- A frame can be long enough for a press and the beginning of a drag. Then `Pointer` is where the press was for that frame, and goes
+  on in the next one (`input/pointer.ts`). Or else what is under the pointer by now would be taken hold of.
 
 ### Regions are played like songs
 

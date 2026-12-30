@@ -978,7 +978,8 @@ extension type Pointer._(JSObject _) implements JSObject {
   /// What it is.
   PointerKind get kind => PointerKind.values.byName(_kind);
 
-  /// Pixels of the game's resolution, from the left.
+  /// Pixels of the game's resolution, from the left. In the frame in which a button went down or was let go, `x` and `y`
+  /// are where that happened, even if the pointer has moved on since. The next frame has the rest of the way.
   external double get x;
 
   /// Pixels of the game's resolution, from the top.

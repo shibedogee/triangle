@@ -126,6 +126,21 @@ describe('clicks on nodes', () => {
 });
 
 describe('dragging', () => {
+  test('what is gripped is what was under the pointer when it went down, also if it moves on within the frame', async () => {
+    const { watch, pointer, canvas } = await start([box('A', 0, { pointer: { draggable: true } }), box('B', 2)]);
+    const a = watch('A');
+    watch('B');
+    canvas.pointer('down', 540, 250, 1);
+    expect(pointer('move', 2, 1, 1)).toEqual(['A enter', 'A down']);
+    pointer('move', 2, 1, 1);
+    expect(a.pointer.dragging).toBe(true);
+    expect([a.position.x, a.position.y]).toEqual([expect.closeTo(1.6), expect.closeTo(1)]);
+    canvas.pointer('up', 540, 250);
+    // It is dropped where the button was let go.
+    expect(pointer('move', 4, 2)).toEqual(['A up', 'A drop']);
+    expect([a.position.x, a.position.y]).toEqual([expect.closeTo(0), expect.closeTo(0)]);
+  });
+
   test('a node follows the pointer from where it was gripped', async () => {
     const { watch, pointer } = await start([box('A', 0, { pointer: { draggable: true } })]);
     const a = watch('A');

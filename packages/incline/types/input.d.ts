@@ -37,7 +37,10 @@ export interface Pointer {
   readonly id: number;
   /** What it is. */
   readonly kind: 'mouse' | 'touch' | 'pen';
-  /** Pixels of the game's resolution, from the left. */
+  /**
+   * Pixels of the game's resolution, from the left. In the frame in which a button went down or was let go, `x` and `y`
+   * are where that happened, even if the pointer has moved on since. The next frame has the rest of the way.
+   */
   readonly x: number;
   /** Pixels of the game's resolution, from the top. */
   readonly y: number;

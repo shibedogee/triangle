@@ -19,6 +19,8 @@ export class Pointer {
   readonly #surface: PointerSurface;
   readonly #button = new Button();
   readonly #next: Vec2;
+  /** Where a button went down or was let go first since the last frame. */
+  #changedAt: Readonly<Vec2> | null = null;
   #x: number;
   #y: number;
   #moved: Readonly<Vec2> = { x: 0, y: 0 };
@@ -37,7 +39,10 @@ export class Pointer {
     this.#y = y;
   }
 
-  /** Pixels of the game's resolution, from the left. */
+  /**
+   * Pixels of the game's resolution, from the left. In the frame in which a button went down or was let go, `x` and `y`
+   * are where that happened, even if the pointer has moved on since. The next frame has the rest of the way.
+   */
   get x(): number {
     return this.#x;
   }
@@ -104,7 +109,10 @@ export class Pointer {
       return [{ button, down }];
     });
     this.#buttons = buttons;
-    if (changes.length > 0) this.#time = seconds;
+    if (changes.length > 0) {
+      this.#time = seconds;
+      this.#changedAt ??= { x, y };
+    }
     return isStill && changes.length === 0 ? null : changes;
   }
 
@@ -119,7 +127,8 @@ export class Pointer {
   }
 
   beginFrame(seconds: number): void {
-    const { x, y } = this.#next;
+    const { x, y } = this.#changedAt ?? this.#next;
+    this.#changedAt = null;
     this.#moved = { x: x - this.#x, y: y - this.#y };
     this.#x = x;
     this.#y = y;
@@ -131,6 +140,7 @@ export class Pointer {
   }
 
   forgetChanges(): void {
+    this.#changedAt = null;
     this.beginFrame(0);
     this.#moved = { x: 0, y: 0 };
     this.#button.forgetChanges();
