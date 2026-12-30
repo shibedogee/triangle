@@ -1698,15 +1698,21 @@ test('the mixer sets the ceiling of the whole game, and lights up while the limi
   await page.screenshot({ path: 'test-results/pictures/editor-mixer-limiter.png' });
 });
 
-/** Presses the keys of the rhythm template by itself, at the moment in which the player hears each note. */
+/**
+ * Presses the keys of the rhythm template by itself, when the player hears each note. The timer of a page can be late,
+ * so `lateBy` gets how late each press really was.
+ */
 const PLAYER = `(() => {
   const stage = Scenes.current.find('Stage');
   const canvas = document.querySelector('.game canvas');
+  globalThis.lateBy = [];
   setInterval(() => {
     for (const note of stage.song ? stage.notes : []) {
-      if (note.done || note.time > stage.song.timeOf({ time: Time.clock })) continue;
+      const late = stage.song.timeOf({ time: Time.clock }) - note.time;
+      if (note.done || late < 0) continue;
       note.done = true;
       if (globalThis.isAsleep) continue;
+      globalThis.lateBy.push(late);
       for (const type of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(type, { code: ['KeyD', 'KeyF', 'KeyJ', 'KeyK'][note.lane], bubbles: true }));
     }
   }, 1);
@@ -1737,9 +1743,9 @@ test('the rhythm template judges each press to the millisecond, and the voice fa
   // The first note comes after two bars and a lead-in of two and a half seconds.
   await expect(async () => expect(Number(await run(page, `${stage}.combo`))).toBeGreaterThan(3)).toPass({ timeout: 15_000 });
   await page.screenshot({ path: 'test-results/pictures/editor-rhythm.png' });
-  // The timer of a page can be some milliseconds late, and the engine isn't.
-  const late = JSON.parse(JSON.parse(await run(page, `JSON.stringify(${stage}.late)`)) as string) as number[];
-  for (const each of late) expect(Math.abs(each)).toBeLessThan(0.03);
+  const [judged, pressed] = JSON.parse(JSON.parse(await run(page, `JSON.stringify([${stage}.late, globalThis.lateBy])`)) as string) as [number[], number[]];
+  expect(judged.length).toBeGreaterThan(3);
+  for (const [index, late] of judged.entries()) expect(Math.abs(late - pressed[index]!)).toBeLessThan(0.002);
   expect(await run(page, `[${stage}.misses, ${stage}.song.track('voice').muted]`)).toBe('[0, false]');
   await run(page, 'globalThis.isAsleep = true');
   await expect(async () => expect(await run(page, `[${stage}.combo, ${stage}.misses > 0, ${stage}.song.track('voice').muted]`)).toBe('[0, true, true]')).toPass({ timeout: 5000 });

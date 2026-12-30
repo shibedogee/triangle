@@ -331,6 +331,8 @@ Known gaps of pixel art and camera textures:
 - The user interface isn't on textures. If two cameras draw on textures with the same name, only the last one is seen.
 - A camera that is zoomed out leaves out rows of pixels with the `nearest` filter, and so does the scene view of the editor below 100 %.
   Only the picture of a game as a whole is made smaller without that.
+- A small view costs a bit more than the full size now, instead of less: in Chrome's software renderer, 23 to 48 ms for a frame on WebGPU
+  from half the size on, where the full size takes 15. On a real graphics card it was never measured.
 - Whole-number scaling was never seen on a real screen with a display scale such as 150 %, where the browser may round.
 
 Known gaps in the engine:
