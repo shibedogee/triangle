@@ -225,7 +225,8 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
     const keep = new Set([options.icon, options.loadingImage].flatMap((path) => path ?? []));
     if ([...files.keys()].some(isPackable)) await steps.run('textures', (tell) => packPictures(files, keep, pack, packed, tell));
   }
-  if (pack?.vorbis === true && [...files.keys()].some(isRawSound)) await steps.run('audio', (tell) => packSounds(files, pack, packed, tell));
+  const sounds = new Map([...files].filter(([path]) => isRawSound(path) && project.audio.clips[path]?.encode !== false));
+  if (pack?.vorbis === true && sounds.size > 0) await steps.run('audio', (tell) => packSounds(sounds, new Set(files.keys()), pack, packed, tell));
   for (const path of packed.packed.keys()) files.delete(path);
   for (const [path, data] of packed.files) files.set(path, data);
 

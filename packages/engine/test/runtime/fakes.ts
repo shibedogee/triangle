@@ -376,7 +376,7 @@ export class FakeTracks implements SyncedTracks {
   }
 }
 
-const silent = () => ({ volume: 1, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => 0, setEffects: () => {} });
+const silent = () => ({ volume: 1, pan: 0, muted: false, maxVoices: 16, fadeTo: () => {}, meter: () => [0, 0] as const, setEffects: () => {} });
 
 /** Writes down what it is told, in words. */
 export class FakeAudio implements AudioSystem {
@@ -392,6 +392,8 @@ export class FakeAudio implements AudioSystem {
   /** What the next frame hears of regions with events. */
   passing: RegionPassed[] = [];
   readonly latency = 1;
+  readonly sampleRate = 48_000;
+  readonly sounding = [];
   offset = 0;
   /** The moment that is heard now, on the clock of the sound. */
   heard = 0;
@@ -408,6 +410,10 @@ export class FakeAudio implements AudioSystem {
       this.#buses.set(name, bus);
     }
     return bus;
+  }
+
+  levels(): readonly [number, number] {
+    return [0, 0];
   }
 
   play(clip: string, options: PlayOptions = {}): Voice {

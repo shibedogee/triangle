@@ -2,6 +2,7 @@ import type { Engine } from '@schmooky/zvuk';
 import type { MasterChannel } from './bus.ts';
 import { CEILING, gainOf } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
+import { StereoMeter } from './route.ts';
 import type { EffectState } from './effects.worklet.ts';
 import type { MasterDef } from './types.ts';
 
@@ -49,14 +50,8 @@ export async function openMaster(
   } catch (error) {
     onError(error);
   }
-  const meter = new AnalyserNode(context, { fftSize: 1024 });
-  const samples = new Float32Array(meter.fftSize);
-  volume.connect(meter);
-  /** The highest sample of the last 20 ms, before the limiter. */
-  const peak = (): number => {
-    meter.getFloatTimeDomainData(samples);
-    return samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
-  };
+  /** Before the limiter. */
+  const meter = new StereoMeter(volume);
   return {
     get volume() {
       return master.volume;
@@ -69,6 +64,12 @@ export async function openMaster(
     },
     set muted(muted) {
       master.muted = muted;
+    },
+    get pan() {
+      return 0;
+    },
+    set pan(_pan) {
+      throw new Error('The master is always in the middle. Set the pan on the buses');
     },
     get maxVoices() {
       return Infinity;
@@ -84,8 +85,11 @@ export async function openMaster(
       limiter?.setEffects(limiterAt(decibels));
     },
     fadeTo: (volume, seconds) => void master.fadeTo(volume, seconds),
-    meter: () => Math.min(peak(), gainOf(ceiling)),
-    reduction: () => Math.max(20 * Math.log10(peak()) - ceiling, 0),
+    meter: () => {
+      const [left, right] = meter.read();
+      return [Math.min(left, gainOf(ceiling)), Math.min(right, gainOf(ceiling))];
+    },
+    reduction: () => Math.max(20 * Math.log10(Math.max(...meter.read())) - ceiling, 0),
     setEffects,
   };
 }

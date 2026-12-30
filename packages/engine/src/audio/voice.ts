@@ -34,6 +34,7 @@ export interface VoiceParts {
   readonly clip: string;
   readonly bus: Bus;
   readonly duration: number;
+  readonly loops: boolean;
   /** Null for a sound that doesn't play. */
   readonly source: Source | null;
   readonly volume: number;
@@ -52,6 +53,8 @@ export class PlayingVoice implements Voice {
   readonly clip: string;
   readonly bus: Bus;
   readonly duration: number;
+  /** Whether it was started to repeat. */
+  readonly loops: boolean;
   readonly priority: number;
   readonly #source: Source | null;
   readonly #reach: Reach | null;
@@ -66,6 +69,7 @@ export class PlayingVoice implements Voice {
     this.clip = parts.clip;
     this.bus = parts.bus;
     this.duration = parts.duration;
+    this.loops = parts.loops;
     this.priority = parts.priority;
     this.#source = parts.source;
     this.#volume = parts.volume;

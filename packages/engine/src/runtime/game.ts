@@ -1,4 +1,4 @@
-import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
+import type { AudioSystem } from '../audio/types.ts';
 import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
@@ -264,7 +264,7 @@ export class Game {
   }
 
   /** The mixer, for example for a page that has a button to mute the game. */
-  get audio(): AudioPlayer {
+  get audio(): AudioSystem {
     return this.#parts.audio;
   }
 

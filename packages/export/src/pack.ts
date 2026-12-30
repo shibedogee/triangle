@@ -168,12 +168,12 @@ export async function packPictures(all: ReadonlyMap<string, Bytes>, keep: Readon
   return without === '' ? 'Textures stay as they are, since they would not get smaller' : `Textures stay as they are${without}`;
 }
 
-export async function packSounds(all: ReadonlyMap<string, Bytes>, { tools }: PackOptions, to: Packed, tell: Tell): Promise<string> {
-  const wanted = [...all].filter(([path]) => isRawSound(path));
-  const taken = new Set([...all.keys(), ...to.files.keys()]);
+/** `names` are those of all files, so that none is used twice. */
+export async function packSounds(wanted: ReadonlyMap<string, Bytes>, names: ReadonlySet<string>, { tools }: PackOptions, to: Packed, tell: Tell): Promise<string> {
+  const taken = new Set([...names, ...to.files.keys()]);
   let [before, after, made, unread] = [0, 0, 0, 0];
-  for (const [index, [path, data]] of wanted.entries()) {
-    await tell(index / wanted.length);
+  for (const [index, [path, data]] of [...wanted].entries()) {
+    await tell(index / wanted.size);
     const small = await tools.encodeVorbis(data);
     if (small === null) unread += 1;
     if (small === null || small.file.length >= data.length) continue;

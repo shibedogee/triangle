@@ -1,6 +1,6 @@
 /** Plays single clips of the project in the editor, through its mixer. So they are heard as in the game. */
-import { batch, signal } from '@preact/signals';
-import { type AudioSystem, type BusDef, type ClipDef, createAudio, type MasterDef, type MixerDef, type RegionSpan, type SyncedTrackDef, type SyncedTracks, type Tempo, TempoMap, tempoOf } from 'triangle/editor';
+import { batch, effect, signal, type Signal } from '@preact/signals';
+import { type AudioSystem, type BusDef, type ClipDef, createAudio, type MasterDef, type MixerDef, type RegionSpan, type Sounding, type SyncedTrackDef, type SyncedTracks, type Tempo, TempoMap, tempoOf } from 'triangle/editor';
 import type { OpenProject } from '../project/project.ts';
 import { toWav } from '../project/wav.ts';
 import { project } from '../state.ts';
@@ -27,8 +27,16 @@ const rest = signal({ path: '', time: 0 });
 
 // The engine's own sound, with the mixer of the project
 
+interface Heard {
+  readonly bytes: Uint8Array | null;
+  /** In its file and at its ends. */
+  readonly fades: string;
+}
+
 /** `files` are the sounds as they were read. */
-let system: { readonly made: Promise<AudioSystem>; readonly key: string; readonly files: Map<string, Uint8Array | null> } | null = null;
+let system: { readonly made: Promise<AudioSystem>; readonly key: string; readonly files: Map<string, Heard>; readonly clips: Record<string, ClipDef> } | null = null;
+/** Samples per second of what goes to the speakers, once a sound was heard. */
+export const speakerRate = signal(0);
 
 /** As the project file has them, with the master among them if it was changed. */
 export function busesOf(open: OpenProject): Record<string, BusDef & MasterDef> {
@@ -40,24 +48,70 @@ export function mixerOf(open: OpenProject): MixerDef {
   return { clips: {}, buses, master };
 }
 
-/** A new one is made after the mixer has changed, so that effects are heard as they are set, and for a file that has changed. */
+const fadesOf = (path: string): Pick<ClipDef, 'fadeIn' | 'fadeOut'> => {
+  const { fadeIn = 0, fadeOut = 0 } = project.peek()!.settings.value.peek().audio?.clips?.[path] ?? {};
+  return { fadeIn, fadeOut };
+};
+const isCurrent = (path: string): boolean => {
+  const file = system?.files.get(path);
+  return file === undefined || (file.bytes === project.peek()!.bytes(path) && file.fades === JSON.stringify(fadesOf(path)));
+};
+
+/** A new one is made after the mixer has changed, so that effects are heard as they are set, and for a file or its fades that have changed. */
 function sound(path: string): Promise<AudioSystem> {
   const open = project.peek()!;
   const mixer = mixerOf(open);
   const key = JSON.stringify(mixer);
-  if (system?.key === key && (!system.files.has(path) || system.files.get(path) === open.bytes(path))) return system.made;
-  void system?.made.then((old) => old.destroy());
-  const files = new Map<string, Uint8Array | null>();
-  const loadFile = async (name: string): Promise<ArrayBuffer> => {
-    if (name.startsWith(BEATS)) return beatsAsSound(name);
-    const bytes = open.bytes(name);
-    files.set(name, bytes);
-    return (bytes ?? new Uint8Array()).slice().buffer;
-  };
-  const made = createAudio({ mixer, loadFile });
-  system = { made, key, files };
-  return made;
+  if (system?.key !== key || !isCurrent(path)) {
+    void system?.made.then((old) => old.destroy());
+    const files = new Map<string, Heard>();
+    /** Filled in before each clip is loaded. Its regions and how it is loaded don't matter here. */
+    const clips: Record<string, ClipDef> = {};
+    const loadFile = async (name: string): Promise<ArrayBuffer> => {
+      if (name.startsWith(BEATS)) return beatsAsSound(name);
+      const bytes = open.bytes(name);
+      files.set(name, { bytes, fades: JSON.stringify(clips[name]) });
+      return (bytes ?? new Uint8Array()).slice().buffer;
+    };
+    const made = createAudio({ mixer: { ...mixer, clips }, loadFile });
+    system = { made, key, files, clips };
+    void made.then((audio) => { speakerRate.value = audio.sampleRate; silence(audio); }, () => {});
+  }
+  if (!system!.files.has(path)) system!.clips[path] = fadesOf(path);
+  return system!.made;
 }
+
+// What isn't heard in the editor
+
+/** Buses that are turned off or heard alone here. The project and its exports don't know of it. */
+export const muted: Signal<ReadonlySet<string>> = signal(new Set());
+export const soloed: Signal<ReadonlySet<string>> = signal(new Set());
+
+function silence(audio: Pick<AudioSystem, 'bus'>): void {
+  const buses = mixerOf(project.peek()!).buses;
+  /** Itself, and what it leads to. */
+  const ways = (name: string): readonly string[] => { const { output = 'Master' } = buses[name] ?? {}; return output === 'Master' ? [name] : [name, ...ways(output)]; };
+  const alone = [...soloed.peek()].filter((name) => Object.hasOwn(buses, name));
+  const isHeard = (name: string): boolean => alone.length === 0 || alone.some((each) => ways(each).includes(name) || ways(name).includes(each));
+  for (const name of ['Master', ...Object.keys(buses)]) {
+    // One that was added since isn't there yet.
+    try { audio.bus(name).muted = muted.peek().has(name) || (name !== 'Master' && !isHeard(name)); } catch { /* It comes with the next one. */ }
+  }
+}
+
+function silenceAll(): void {
+  whileOpen(silence);
+  const running = game.peek();
+  if (running !== null) silence(running.audio);
+}
+
+const flipped = (names: ReadonlySet<string>, name: string): ReadonlySet<string> => { const next = new Set(names); if (!next.delete(name)) next.add(name); return next; };
+export function toggleMute(name: string): void { muted.value = flipped(muted.peek(), name); silenceAll(); }
+export function toggleSolo(name: string): void { soloed.value = flipped(soloed.peek(), name); silenceAll(); }
+export function hearAll(): void { batch(() => { muted.value = new Set(); soloed.value = new Set(); }); silenceAll(); }
+// A game that starts later doesn't know of it yet.
+effect(() => { const running = game.value; if (running !== null && muted.peek().size + soloed.peek().size > 0) silence(running.audio); });
+effect(() => { void project.value; batch(() => { muted.value = new Set(); soloed.value = new Set(); }); });
 
 /** For what is set in the sound itself, if there is one. */
 export const whileOpen = (run: (audio: AudioSystem) => void): void => void system?.made.then(run);
@@ -70,7 +124,7 @@ export function closeSound(): void {
 }
 
 /** Whether a clip would sound different if it were played anew. */
-export const isOutdated = ({ path, beats }: Playing): boolean => system?.key !== JSON.stringify(mixerOf(project.peek()!)) || tempoToHear(path) !== beats;
+export const isOutdated = ({ path, beats }: Playing): boolean => system?.key !== JSON.stringify(mixerOf(project.peek()!)) || !isCurrent(path) || tempoToHear(path) !== beats;
 
 const spanOf = (path: string, region: string | null): RegionSpan | undefined => (region === null ? undefined : project.peek()!.settings.value.peek().audio?.clips?.[path]?.regions?.[region]);
 
@@ -84,10 +138,13 @@ export function followRegion({ path, voice, region }: Playing): void {
 }
 
 /** What the meters show: the clip that is played here, or else the game that runs. */
-export async function heard(): Promise<Pick<AudioSystem, 'bus' | 'master'> | null> {
+export async function heard(): Promise<Pick<AudioSystem, 'levels' | 'master' | 'sounding'> | null> {
   if (playing.peek() !== null && system !== null) return system.made;
   return state.peek() === 'running' ? game.peek()!.audio : null;
 }
+
+/** What plays now, in the editor or in the game, without the beats that go along. */
+export const soundingIn = (audio: Pick<AudioSystem, 'sounding'>): readonly Sounding[] => audio.sounding.filter(({ clip }) => !clip.startsWith(BEATS));
 
 // The beats of a clip
 

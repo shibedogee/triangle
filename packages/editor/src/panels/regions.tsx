@@ -125,7 +125,7 @@ export function RegionLane({ path, def, onChange, duration, width }: Props & { r
   };
 
   return (
-    <div ref={lane} class="regions" role="group" aria-label={`Regions of ${nameOf(path)}`} style={`height: ${Math.max(count, 1) * ROW + 4}px`}
+    <div ref={lane} class="regions" role="group" aria-label={`Regions of ${nameOf(path)}`} style={`height: ${Math.max(count, 2) * ROW + 4}px`}
       title={count === 0 ? 'Drag here to mark a region, a part of the sound with a name' : undefined}
       onPointerDown={(event) => {
         if (event.button !== 0 || duration === 0) return;
@@ -195,12 +195,12 @@ export function RegionSettings(props: Props) {
   const add = (): void => { const from = Math.min(placeOf(path), duration / 2); mark(props, { from, to: Math.min(from + 2, duration) }); };
   return (
     <>
-      <div class="section"><span class="grow">Regions</span><Button small flat icon="add" disabled={sound === null} title="Marks a part of the sound, from the line on" onClick={add}>Region</Button></div>
+      <div class="section"><span class="grow">Regions</span><Button small icon="add" disabled={sound === null} title="Marks a part of the sound, from the line on" onClick={add}>Region</Button></div>
       {names.map((name) => (
-        <div key={name} class={`item ${name === chosen ? 'selected' : ''}`} role="button" tabIndex={0} aria-pressed={name === chosen} onClick={() => { chosenRegion.value = { clip: path, name }; }}
+        <div key={name} class={`item clip ${name === chosen ? 'selected' : ''}`} role="button" tabIndex={0} aria-pressed={name === chosen} onClick={() => { chosenRegion.value = { clip: path, name }; }}
           onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); chosenRegion.value = { clip: path, name }; } }}
           onContextMenu={(event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, menuOf(props, name)); }}>
-          <button type="button" class="caret" style="width: 16px" aria-label={`${isRegionOn(path, name) ? 'Pause' : 'Play'} the region ${name}`} onClick={(event) => { event.stopPropagation(); chosenRegion.value = { clip: path, name }; play(path, name); }}><Icon name={isRegionOn(path, name) ? 'pause' : 'play'} /></button>
+          <button type="button" class="caret" aria-label={`${isRegionOn(path, name) ? 'Pause' : 'Play'} the region ${name}`} onClick={(event) => { event.stopPropagation(); chosenRegion.value = { clip: path, name }; play(path, name); }}><Icon name={isRegionOn(path, name) ? 'pause' : 'play'} /></button>
           <span class="dot" style={`background: ${colorOf(regions, name)}`} /><span class="grow cut">{name}</span>{regions[name]!.event !== undefined && <Icon name="event" />}
           <span class="mono mut">{regions[name]!.from.toFixed(2)}–{regions[name]!.to.toFixed(2)}</span>
         </div>
@@ -234,7 +234,7 @@ function Settings({ path, def, onChange, name, duration, sound }: Props & { read
   );
   return (
     <div class="region-settings">
-      <div class="section"><span class="dot" style={`background: ${colorOf(regions, name)}`} /><span class="grow cut">{name}</span><Button small flat icon="delete" onClick={() => remove({ path, def, onChange }, name)}>Delete</Button></div>
+      <div class="section"><span class="dot" style={`background: ${colorOf(regions, name)}`} /><span class="grow cut">{name}</span><Button small icon="delete" onClick={() => remove({ path, def, onChange }, name)}>Delete</Button></div>
       <Row label="Name" title="What scripts call it"><TextField label="Name of the region" value={name} onChange={rename} /></Row>
       <Row label="Color"><ColorField label="Color of the region" value={colorOf(regions, name)} onChange={(color, dragging) => set('color', color, dragging ? 'region color' : null)} /></Row>
       <Row label="Start, end">{time('from', 'Start', 0, region.to - SHORTEST)}{time('to', 'End', region.from + SHORTEST, Math.max(duration, region.from + SHORTEST))}</Row>

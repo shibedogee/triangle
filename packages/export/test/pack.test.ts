@@ -90,6 +90,13 @@ test('the size of a picture is in the first bytes of its file', async () => {
   expect(at(encode('something else') as unknown as number[])).toBeNull();
 });
 
+test('a clip that is to stay as it is does so, also in a preset that encodes', async () => {
+  const wav = new Uint8Array(200).fill(1);
+  const { files } = await run({ 'project.triangle': project({ audio: { clips: { 'hit.wav': {}, 'theme.wav': { encode: false } } } }), 'hit.wav': wav, 'theme.wav': wav }, { pack });
+  expect(JSON.parse(decode(files.get('game/project.triangle'))).packed).toEqual({ 'hit.wav': { file: 'hit.ogg', seconds: 1.5 } });
+  expect(files.get('game/theme.wav')).toEqual(wav);
+});
+
 test('small pictures go into an atlas, larger ones become WebP, and the game knows where they are', async () => {
   const wav = new Uint8Array(200).fill(1);
   const { files, sizes } = await run({

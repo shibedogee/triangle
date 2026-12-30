@@ -74,16 +74,21 @@ async function openMixer(page: Page): Promise<string[]> {
     };
     window.audio = await createAudio({
       mixer: {
-        clips: { long: { bpm: 120 }, short: { bus: 'Echo' }, broken: {}, none: {} },
+        clips: {
+          ...{ long: { bpm: 120 }, short: { bus: 'Echo' }, broken: {}, none: {} },
+          soft: { bus: 'Side', fadeIn: 0.5, fadeOut: 0.5 },
+          streamed: { bus: 'Side', stream: true, fadeOut: 0.5 },
+        },
         buses: {
           Music: { duck: { by: 'Echo', db: 12 } },
           SFX: {},
           Echo: { effects: [{ kind: 'delay', time: 0.3, feedback: 0, mix: 1 }] },
+          Side: { pan: -1, output: 'SFX' },
         },
       },
       loadFile: async (path) => {
         if (path === 'none') throw new Error('none could not be loaded');
-        return path === 'broken' ? new ArrayBuffer(8) : tone(path === 'long' ? 1 : 0.1);
+        return path === 'broken' ? new ArrayBuffer(8) : tone(path === 'short' ? 0.1 : 1);
       },
     });
     const { audio } = window;
@@ -160,6 +165,73 @@ test('buses echo, duck, mute, pause and stop', async ({ page }) => {
   await page.waitForTimeout(100);
   expect((await listen(page, 'Music', 0.1)).most).toBeLessThan(0.001);
   expect(await page.evaluate(() => window.audio.playing.length)).toBe(0);
+});
+
+test('a bus leads to another one, to one side, and a clip fades by itself, also while it is read', async ({ page }) => {
+  const warnings = await openMixer(page);
+  await page.keyboard.press('KeyA');
+  await page.waitForFunction(() => window.audio.unlocked);
+  await page.evaluate(() => window.audio.stopAll());
+  const follow = (clip: string, options: object) =>
+    page.evaluate(
+      async ([clip, options]) => {
+        const { audio } = window;
+        const levels: { time: number; side: readonly number[]; next: readonly number[] }[] = [];
+        // The first look only starts the meters.
+        for (const bus of ['Side', 'SFX']) audio.levels(bus);
+        const voice = audio.play(clip, options);
+        const { duration } = voice;
+        while (voice.playing && voice.time < 5) {
+          levels.push({ time: voice.time, side: audio.levels('Side'), next: audio.levels('SFX') });
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        return { duration, levels };
+      },
+      [clip, options] as const,
+    );
+  for (const clip of ['soft', 'streamed']) {
+    const { duration, levels } = await follow(clip, {});
+    expect(duration).toBeCloseTo(1, 1);
+    const most = (from: number, to: number, bus: 'side' | 'next' = 'side') => Math.max(...levels.filter(({ time }) => time >= from && time < to).map((each) => each[bus][0]!));
+    expect(most(0.4, 0.6), clip).toBeGreaterThan(0.6);
+    expect(most(0.4, 0.6, 'next'), clip).toBeGreaterThan(0.6);
+    expect(most(0.9, 1), clip).toBeLessThan(0.3);
+    if (clip === 'soft') expect(most(0, 0.1)).toBeLessThan(0.3);
+    // Both sides of what was in the middle are on the left now.
+    expect(Math.max(...levels.map(({ side: [, right] }) => right!))).toBeLessThan(0.001);
+  }
+
+  // The browser's own player stands still, moves and stops like any other.
+  const streamed = await page.evaluate(async () => {
+    const { audio } = window;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const voice = audio.play('streamed', { loop: true, from: 0.5, pitch: 0.5 });
+    const { sounding, playing } = audio;
+    await wait(400);
+    voice.paused = true;
+    const { time } = voice;
+    await wait(200);
+    const stood = voice.time === time;
+    voice.paused = false;
+    await wait(1200);
+    const goesOn = voice.playing && voice.time < time;
+    audio.pause();
+    await wait(200);
+    const held = voice.time;
+    await wait(200);
+    const waits = voice.time === held;
+    audio.resume();
+    voice.stop();
+    await voice.finished;
+    // As part of a song it is read as a whole.
+    const song = audio.playSynced(['streamed']);
+    await song.loaded;
+    const { duration } = song;
+    song.stop();
+    return { listed: playing.includes(voice), sounding: sounding.map(({ clip, bus, loops }) => [clip, bus, loops]), stood, goesOn, waits, isOver: !voice.playing, duration, rate: audio.sampleRate };
+  });
+  expect(streamed).toEqual({ listed: true, sounding: [['streamed', 'Side', true]], stood: true, goesOn: true, waits: true, isOver: true, duration: expect.closeTo(1, 3), rate: expect.any(Number) });
+  expect(warnings.filter((each) => !/none|wrong|broken|music\/long/.test(each))).toEqual([]);
 });
 
 test('sounds in the world get quieter with distance and follow their node', async ({ page }) => {

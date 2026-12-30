@@ -4782,6 +4782,10 @@ extension type Bus._(JSObject _) implements JSObject {
   external bool get muted;
   external set muted(bool value);
 
+  /// -1 is left, 1 is right.
+  external double get pan;
+  external set pan(num value);
+
   /// Goes to another volume within this many seconds.
   external void fadeTo(num volume, num seconds);
 

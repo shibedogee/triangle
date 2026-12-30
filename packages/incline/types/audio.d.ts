@@ -145,6 +145,8 @@ export interface Bus {
   volume: number;
   /** Silences it and keeps the volume. */
   muted: boolean;
+  /** -1 is left, 1 is right. */
+  pan: number;
   /** Goes to another volume within this many seconds. */
   fadeTo(volume: number, seconds: number): void;
   /** How loud it is now, 0 to 1. For meters and mouths that move. */

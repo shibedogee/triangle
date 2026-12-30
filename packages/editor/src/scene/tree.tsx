@@ -193,7 +193,7 @@ function Layers() {
   for (const { node } of walk(written.value?.nodes ?? [])) if (node.def.layer !== undefined) counts.set(node.def.layer, (counts.get(node.def.layer) ?? 0) + 1);
   return (
     <div style="flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding-bottom: 8px">
-      <div class="head" title="Hiding and locking them is only for the editor"><Icon name="layers" /><span class="grow" style="text-transform: uppercase; letter-spacing: .06em; font-weight: 600">Layers</span></div>
+      <div class="head" title="Hiding and locking them is only for the editor"><Icon name="layers" /><span class="grow title">Layers</span></div>
       {layers.toSorted((a, b) => b.z - a.z).map(({ name, z }) => {
         const [isHidden, isLocked] = [stage.hiddenLayers.value.has(name), stage.locked.value.has(`layer ${name}`)];
         return (

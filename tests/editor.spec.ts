@@ -1816,7 +1816,7 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
 test('the mixer sets the ceiling of the whole game, and lights up while the limiter works', async ({ page }) => {
   await create(page, 'Platformer');
   await tab(page, 'Audio');
-  await page.locator('.card').filter({ hasText: 'Master' }).click();
+  await page.getByRole('group', { name: 'Bus Master' }).click();
   const limiter = page.getByRole('status', { name: 'Limiter' });
   await expect(limiter).toHaveText('Limiter');
   await page.getByRole('slider', { name: 'Limiter ceiling' }).fill('-30');
@@ -1931,11 +1931,8 @@ test('the tempo of a song and its changes are set in the Audio sheet, and can be
   await page.getByText('Hear beats').click();
   await page.getByRole('button', { name: 'Preview' }).click();
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
-  // The beats play on SFX, and the band on Music. Each is so short that every picture has to be looked at.
-  await page.waitForFunction(() => {
-    const strip = [...document.querySelectorAll('.card')].find((each) => each.textContent!.startsWith('SFX'))!;
-    return [...strip.querySelectorAll<HTMLElement>('span span')].some(({ style }) => parseFloat(style.height) > 1);
-  });
+  // The beats play on SFX, and the band on Music.
+  await expect(async () => expect(Number(await page.getByRole('meter', { name: 'SFX, left' }).getAttribute('aria-valuenow'))).toBeGreaterThan(0.05)).toPass();
   await page.screenshot({ path: 'test-results/pictures/editor-tempo.png' });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   // Without a tempo there is nothing to change.
@@ -1943,6 +1940,72 @@ test('the tempo of a song and its changes are set in the Audio sheet, and can be
   await page.keyboard.press('Enter');
   await expect(page.getByText('Tempo changes')).toBeHidden();
   await expect(page.getByText('Hear beats')).toBeHidden();
+});
+
+test('a bus leads to one side and through another one, is muted or heard alone, and a clip says how it is loaded and exported', async ({ page }) => {
+  await create(page, 'Rhythm');
+  await tab(page, 'Audio');
+  const level = async (name: string): Promise<number> => Number(await page.getByRole('meter', { name }).getAttribute('aria-valuenow'));
+  const saved = async (): Promise<any> => (await savedProject(page)).audio;
+  const status = page.locator('.status');
+
+  // The list has the bus and the length of each clip, and can be filtered.
+  const clip = (name: string) => page.locator('.item.clip').filter({ hasText: name });
+  await expect(clip('band.wav')).toContainText(/Music0:4\d/);
+  await page.getByLabel('Filter clips').fill('TICK');
+  await expect(page.locator('.item.clip')).toHaveCount(1);
+  await page.getByLabel('Filter clips').fill('');
+  await clip('band.wav').click();
+  await expect(page.locator('.sound > .head')).toContainText(/Clip · band\.wav *0\.00 \/ 43\.75 s · [\d.]+ kHz · (mono|stereo) · \d\.\d MB/);
+
+  // A new bus, which Music goes through.
+  await page.getByRole('button', { name: 'Bus', exact: true }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Radio');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('group', { name: 'Bus Radio' })).toContainText('→ Master');
+  await page.getByRole('group', { name: 'Bus Music' }).locator('b').click();
+  await page.getByLabel('Output').selectOption('Radio');
+  await page.getByRole('slider', { name: 'Pan' }).fill('-1');
+  await expect(page.getByText('L100')).toBeVisible();
+  await page.getByRole('group', { name: 'Bus Radio' }).locator('b').click();
+  // That way round nothing would be heard any more.
+  await expect(page.getByLabel('Output').locator('option', { hasText: 'Music' })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await expect(async () => { expect(await level('Radio, left')).toBeGreaterThan(0.05); expect(await level('Radio, right')).toBeLessThan(0.001); }).toPass();
+  await expect(page.getByRole('group', { name: 'Now playing' })).toContainText(/band\.wavMusic0:0\d1 of 48 voices in use/);
+  await expect(status).toContainText(/Audio: [\d.]+ kHz, 1 voice/);
+  const button = (bus: string, name: string) => page.getByRole('group', { name: `Bus ${bus}` }).getByRole('button', { name });
+  await button('SFX', 'Solo').click();
+  await expect(async () => expect(await level('Music, left')).toBeLessThan(0.001)).toPass();
+  await button('SFX', 'Solo').click();
+  // One alone is heard with what it leads to.
+  await button('Music', 'Solo').click();
+  await expect(async () => expect(await level('Radio, left')).toBeGreaterThan(0.05)).toPass();
+  await button('Radio', 'Mute').click();
+  await expect(async () => expect(await level('Radio, left')).toBeLessThan(0.001)).toPass();
+  await page.getByRole('slider', { name: 'Volume of SFX' }).fill('-20');
+  await page.getByRole('button', { name: 'Reset levels' }).click();
+  await expect(button('Radio', 'Mute')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('slider', { name: 'Volume of SFX' })).toHaveValue('0');
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+
+  await page.getByLabel('Fade in').fill('1500');
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Load mode').selectOption('Stream from file');
+  await page.getByLabel('Export format').selectOption('WAV, unchanged');
+  await expect(async () => {
+    const { buses, clips } = await saved();
+    expect(buses.Music).toEqual({ output: 'Radio', pan: -1 });
+    expect(clips['sounds/band.wav']).toMatchObject({ fadeIn: 1.5, stream: true, encode: false });
+  }).toPass();
+  await page.screenshot({ path: 'test-results/pictures/editor-mixer.png' });
+
+  // What leads to a bus that is deleted goes to the master.
+  await page.getByRole('group', { name: 'Bus Radio' }).locator('b').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(async () => expect((await saved()).buses).toEqual({ SFX: {}, Music: { pan: -1 } })).toPass();
 });
 
 test('the line of a clip is dragged and clicked along the sound, also while it is paused', async ({ page }) => {
@@ -1956,8 +2019,8 @@ test('the line of a clip is dragged and clicked along the sound, also while it i
   const length = Number(await line.getAttribute('aria-valuemax'));
   const { x, y, width, height } = (await wave.boundingBox())!;
   /** The mouse at a part of the length: over the ruler above the regions, or in the sound wave. */
-  const to = (part: number, isOnRuler = false, steps = 1) => page.mouse.move(x + part * width, isOnRuler ? y - 36 : y + height / 2, { steps });
-  const loudness = () => page.locator('.card').filter({ hasText: 'Music' }).first().locator('span span').last().evaluate((each) => parseFloat((each as HTMLElement).style.height));
+  const to = (part: number, isOnRuler = false, steps = 1) => page.mouse.move(x + part * width, isOnRuler ? y - 56 : y + height / 2, { steps });
+  const loudness = async () => Number(await page.getByRole('meter', { name: 'Music, left' }).getAttribute('aria-valuenow'));
   expect(await now()).toBe(0);
 
   // A click anywhere moves the line there, and it stays.
@@ -1986,7 +2049,7 @@ test('the line of a clip is dragged and clicked along the sound, also while it i
   await page.getByRole('button', { name: 'Preview' }).click();
   await expect(async () => expect(await now()).toBeGreaterThan(length * 0.6 + 0.2)).toPass();
   expect(await now()).toBeLessThan(length * 0.6 + 5);
-  await expect(async () => expect(await loudness()).toBeGreaterThan(1)).toPass();
+  await expect(async () => expect(await loudness()).toBeGreaterThan(0.05)).toPass();
   await to(0.1, true);
   await page.mouse.down();
   await expect(pause).toBeVisible();
@@ -2175,7 +2238,7 @@ test('a region that would click or pause when it repeats says so, and is put rig
   await expect(page.getByLabel('End of the region')).toHaveValue('3 s');
   // It is heard from a second before its end on.
   await page.getByRole('button', { name: 'Hear it' }).click();
-  await expect(page.getByLabel('Loop')).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Loop', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Pause the region Region 1', exact: true })).toBeVisible();
 });
 

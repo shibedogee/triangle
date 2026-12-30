@@ -1,6 +1,6 @@
 import type { AssetPath, LayerName, ProjectNodes, TagName } from './names.js';
 import type { Color, Ease, Point } from './math.js';
-import type { ComponentDefs, Node2D, NodeFilter, SceneNode } from './node.js';
+import type { ComponentDefs, ComponentName, Node2D, NodeFilter, SceneNode } from './node.js';
 import type { PhysicsWorld } from './physics.js';
 import type { UiSettings, UiType } from './ui.js';
 import type { Unsubscribe } from './events.js';

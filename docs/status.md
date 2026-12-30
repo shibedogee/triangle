@@ -8,7 +8,7 @@ its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, a
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
 | `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
-| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses with six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard, regions of clips that are played by name and follow each other on the exact sample, with events. Without Web Audio the game is silent. |
+| `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses that lead to each other or to the master, with a pan, their own levels left and right, and six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard, regions of clips that are played by name and follow each other on the exact sample, with events, clips that fade in and out by themselves, and long ones that are read while they play. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, pixel art that is drawn on whole pixels and scaled by whole numbers, cameras that draw on textures, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript, CoffeeScript and Dart of a game, with esbuild and the compilers of CoffeeScript and Dart. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
 | `packages/editor` | The visual editor. See below. |
@@ -138,7 +138,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
-- Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
+- Audio, after sheet 4: clips with their lengths and buses, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, what plays now, fades, how a clip is loaded and exported, a mixer with faders and with meters for left and right, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
 - Assets, below the scene and as a sheet: one folder at a time, from the project's top folder on, with folders first and the path to go back. Files and
   folders are dragged onto a folder or a part of the path, new files land in the folder that is open, and a search covers all
   folders (`src/panels/files.tsx`, sheet 19). `tests/assets.spec.ts` goes through it. A move writes the new path into scenes, prefabs, sheets, the
@@ -344,6 +344,13 @@ Known gaps of songs:
   again after a change.
 - `speed` changes the pitch too.
 - The clips are loaded as a whole and unpacked, about 20 MB of memory for a minute in stereo.
+
+Known gaps of the mixer and of streamed clips:
+
+- "Mute" and "Solo" are only for listening in the editor, also to the running game, and are forgotten when the project is closed.
+- A fader ends at 0 dB: a bus can't be louder than what plays on it.
+- A clip that is read while it plays (`stream`) begins some hundredths of a second less exactly, and browsers leave a short gap where it
+  repeats. It was tested in Chrome, not in Firefox or Safari. Clips with regions, and songs of `Audio.playSynced`, are unpacked as a whole in any case.
 
 Known gaps of regions:
 

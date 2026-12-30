@@ -1118,13 +1118,15 @@ Added with pixel art and camera textures, the same in all three languages:
 - `Graphics.createCameraTexture(width, height)`, and the names `camera:…` for `Assets.texture` and wherever a file is named.
 - The project settings `rendering.pixelArt`, `rendering.snapToPixels` and `display.wholeScale`.
 
+Added with the pan of buses, the same in all four languages: `Bus.pan`. In the project file, a bus has `pan` and `output`, and a clip has `fadeIn`,
+`fadeOut`, `stream` and `encode`.
+
 Added with GLSL by hand, the same in all four languages: `ShaderEffect` and exposed fields of the type `'shader'` take
 files that end in `.glsl`.
 
 ## Notes for the engine
 
 - Upstream Box2D (1b7aa84) has no mouse joint any more. Its motor joint with a spring does the same.
-- The audio design has one level of buses because zvuk has no bus inside a bus.
 - Left out on purpose: networking (scripts can use the browser's `fetch` and `WebSocket`),
   translation of texts, and pictures that bend with bones.
 - `test/agreement.ts` compares each type and value. A new one that isn't listed there is an error too.

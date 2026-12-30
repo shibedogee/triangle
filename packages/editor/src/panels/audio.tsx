@@ -1,33 +1,31 @@
 /** The Audio sheet: the sounds of the project, and the mixer that they play through. It is heard as the game will sound. */
 import { effect, signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { type BusDef, type ClipDef, EFFECT_SETTINGS, type EffectDef, type MasterDef, type TempoChange } from 'triangle/editor';
+import { type ClipDef, fadeAt, type TempoChange } from 'triangle/editor';
 import { addFiles, chooseFiles, listClip } from '../files.ts';
-import { beat, busesOf, closeSound, followRegion, forgetLine, heard, holdLine, isOn, isOutdated, mixerOf, moveLine, placeOf, playClip, playing, tempoMapOf, toggleClip, whileOpen, withBeats } from '../play/clips.ts';
+import { beat, busesOf, closeSound, followRegion, forgetLine, holdLine, isOn, isOutdated, moveLine, placeOf, playClip, playing, speakerRate, tempoMapOf, toggleClip, withBeats } from '../play/clips.ts';
 import { game } from '../play/play.ts';
 import { withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { COLORS, colorOf, regionsIn, withRegions } from '../project/regions.ts';
+import { colorOf, regionsIn, withRegions } from '../project/regions.ts';
+import { asLength, readSoundFacts, type SoundFacts } from '../project/sound-file.ts';
 import { toWav } from '../project/wav.ts';
-import { askName, attempt, chosenFile, confirm, project, toast, view } from '../state.ts';
+import { attempt, chosenFile, confirm, project, sheetStatus, toast, view } from '../state.ts';
 import { Button, Check, NumberField, Row, Select, Split, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
-import { openMenu } from '../ui/overlays.tsx';
 import { rulerTimes } from '../ui/ruler.ts';
 import { press } from '../ui/ways.tsx';
 import { replaceFile } from '../remedies.ts';
 import { fileMenu } from './files.tsx';
+import { type AnyBus, type Buses, busColor, BusSettings, chosenBus, meters, Mixer, useMeters } from './mixer.tsx';
 import { chosenOf, looping, mark, RegionLane, RegionSettings, useSound } from './regions.tsx';
 
-type EffectKind = EffectDef['kind'];
-const KINDS: Readonly<Record<EffectKind, string>> = { lowPass: 'Low-pass', highPass: 'High-pass', reverb: 'Reverb', delay: 'Delay', compressor: 'Compressor', limiter: 'Limiter' };
-const UNITS: Readonly<Record<string, string>> = { cutoff: 'Hz', time: 's', threshold: 'dB', ceiling: 'dB', ratio: ': 1' };
+sheetStatus.Audio = () => {
+  const { length } = meters.value.sounding;
+  return `Audio: ${speakerRate.value === 0 ? '' : `${speakerRate.value / 1000} kHz, `}${length} ${length === 1 ? 'voice' : 'voices'}`;
+};
 
-const chosenBus = signal('SFX');
-const soloed = signal<string | null>(null);
-
-const toDb = (volume: number): number => (volume <= 0 ? -60 : Math.max(20 * Math.log10(volume), -60));
-const fromDb = (db: number): number => (db <= -60 ? 0 : Math.min(Number((10 ** (db / 20)).toFixed(4)), 1));
+const filter = signal('');
 
 export function AudioSheet() {
   const open = project.value!;
@@ -56,150 +54,155 @@ export function AudioSheet() {
   const clips = open.filesOfKind('sound');
   const file = chosenFile.value !== null && clips.includes(chosenFile.value) ? chosenFile.value : (clips[0] ?? null);
   const change = (label: string, next: object, key: string | null = null): void => open.history.change(open.settings, label, { ...open.settings.value.peek(), audio: { ...open.settings.value.peek().audio, ...next } }, key);
-  const { clips: listed = {} } = open.settings.value.value.audio ?? {};
+  const { clips: listed = {}, buses: changed } = open.settings.value.value.audio ?? {};
   const buses = busesOf(open);
-  const setBus = (name: string, next: BusDef & MasterDef, label = `Change ${name}`, key: string | null = null): void => change(label, { buses: { ...open.settings.value.peek().audio?.buses, [name]: next } }, key);
+  const setBus = (name: string, next: AnyBus, key: string | null = null, label = `Change ${name}`): void => change(label, { buses: { ...open.settings.value.peek().audio?.buses, [name]: next } }, key);
   const setClip = (next: ClipDef, key: string | null = null): void => {
     if (next.bpm !== undefined && tempoMapOf(next) === null) {
       return toast('info', 'The tempo stays as it was', 'With that, a tempo change would come before the one in front of it.', { label: 'Change it, and take those out', run: () => setClip(inOrder(next)) });
     }
     change(`Change ${nameOf(file!)}`, { clips: { ...listed, [file!]: next } }, key);
   };
+  /** Also where clips and other buses name it. */
+  const removeBus = async (name: string): Promise<void> => {
+    if (!(await confirm(`Delete the bus ${name}?`, 'Clips on it play on SFX afterwards.', 'Delete', true))) return;
+    const { [name]: _old, ...rest } = open.settings.value.peek().audio?.buses ?? {};
+    const freed = Object.fromEntries(Object.entries(rest).map(([each, def]) => [each, withKey(def.output === name ? withKey(def, 'output', undefined) : def, 'duck', def.duck?.by === name ? undefined : def.duck)]));
+    change(`Delete ${name}`, { buses: freed, clips: Object.fromEntries(Object.entries(listed).map(([path, clip]) => [path, clip.bus === name ? withKey(clip, 'bus', undefined) : clip])) });
+  };
   const bus = Object.hasOwn(buses, chosenBus.value) || chosenBus.value === 'Master' ? chosenBus.value : 'SFX';
+  const def = file === null ? undefined : listed[file];
   return (
     <div class="body">
-      <div class="panel" style={`width: ${view.left.value || 264}px`}>
-        <div class="head"><span class="grow">Clips</span><Button small flat icon="import" onClick={() => void chooseFiles({ accept: 'audio/*' }).then((files) => addFiles(files))}>Import…</Button></div>
-        <div class="scroll" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer) void addFiles([...event.dataTransfer.files]); }}>
-          {clips.map((path) => (
-            <div key={path} class={`item ${path === file ? 'selected' : ''} ${listed[path] === undefined ? 'off' : ''}`} role="button" tabIndex={0} title={listed[path] === undefined ? 'The project file doesn’t list this sound, so games can’t play it' : path} onClick={() => { chosenFile.value = path; }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, path); }}>
-              <button type="button" class="caret" style="width: 16px" aria-label={`${isOn(path) ? 'Pause' : 'Play'} ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); chosenFile.value = path; void attempt('Could not play it', () => toggleClip(path, path === file && looping.peek())); }}><Icon name={isOn(path) ? 'pause' : 'play'} /></button>
-              <span class="grow cut">{nameOf(path)}</span>{listed[path] === undefined ? <Button small flat onClick={(event) => { event.stopPropagation(); listClip(path); }}>Add</Button> : <span class="mut">{listed[path]!.bus ?? 'SFX'}</span>}
-            </div>
-          ))}
-          {clips.length === 0 && <div class="row mut">No sounds yet. Drop WAV, OGG or MP3 files here.</div>}
-        </div>
-      </div>
+      <Clips clips={clips} chosen={file} listed={listed} buses={buses} />
       <Split size={view.left} side="left" />
       <div class="main">
-        {file !== null && <Clip key={file} path={file} def={listed[file] ?? {}} onChange={setClip} />}
-        <div class="tool"><Icon name="bus" /><b>Mixer</b><span class="grow" />
-          <Button small icon="add" onClick={() => void askName('New bus', 'Name', 'Ambience', 'Add', (text) => (text.trim() === '' ? 'It needs a name' : Object.hasOwn(buses, text.trim()) || text.trim() === 'Master' ? 'There is one with this name' : null)).then((name) => { if (name === null) return; setBus(name, {}, `Add ${name}`); chosenBus.value = name; })}>Bus</Button></div>
-        <div style="flex: 1; overflow: auto; background: var(--app); padding: 14px; display: flex; gap: 10px; align-items: stretch; min-height: 300px">
-          {['Master', ...Object.keys(buses).filter((name) => name !== 'Master')].map((name, index) => <Strip key={name} name={name} def={buses[name] ?? {}} color={name === 'Master' ? '#E6E8EE' : COLORS[(index - 1) % COLORS.length]!} chosen={bus === name} onChange={(next, key) => setBus(name, next, `Change ${name}`, key)} />)}
-        </div>
+        {file !== null && <Clip key={file} path={file} def={def ?? {}} onChange={setClip} />}
+        <Mixer buses={buses} onChange={setBus} onRemove={(name) => void removeBus(name)}
+          onReset={() => change('Reset levels', { buses: Object.fromEntries(Object.entries(changed ?? {}).map(([name, each]) => [name, withKey(each, 'volume', undefined)])) })} />
+        <Listening buses={buses} />
       </div>
       <Split size={view.right} side="right" />
       <div class="panel" style={`width: ${view.right.value || 304}px`}>
-        <div class="scroll">
-          <Bus name={bus} def={buses[bus] ?? {}} buses={Object.keys(buses)} onChange={(next, key) => setBus(bus, next, `Change ${bus}`, key)}
-            onRemove={bus === 'Master' || bus === 'Music' || bus === 'SFX' ? null : () => { void confirm(`Delete the bus ${bus}?`, 'Clips on it play on SFX afterwards.', 'Delete', true).then((yes) => { if (!yes) return; const { [bus]: _old, ...rest } = open.settings.value.peek().audio?.buses ?? {}; change(`Delete ${bus}`, { buses: rest, clips: Object.fromEntries(Object.entries(listed).map(([path, clip]) => [path, clip.bus === bus ? withKey(clip, 'bus', undefined) : clip])) }); }); }} />
-          {file !== null && listed[file] !== undefined && (
-            <>
-              <div class="section">Clip · <span class="cut">{nameOf(file)}</span></div>
-              <Row label="Bus"><Select label="Bus of the clip" value={listed[file]!.bus ?? 'SFX'} options={Object.keys(buses).filter((name) => name !== 'Master')} onChange={(name) => setClip(withKey(listed[file]!, 'bus', name === 'SFX' ? undefined : name))} /></Row>
-              <Row label="Beats a minute" title="For music, so that it can change on a beat"><NumberField label="Beats per minute" step={1} min={1} placeholder="none" value={listed[file]!.bpm} onChange={(value, dragging) => setClip(withKey(value === null ? withKey(listed[file]!, 'tempoChanges', undefined) : listed[file]!, 'bpm', value ?? undefined), dragging ? 'bpm' : null)} /></Row>
-              {listed[file]!.bpm !== undefined && <><Row label="Beats a bar"><NumberField label="Beats per bar" step={1} min={1} value={listed[file]!.beatsPerBar ?? 4} onChange={(value) => setClip(withKey(listed[file]!, 'beatsPerBar', value === null || value === 4 ? undefined : Math.round(value)))} /></Row><Row label="First beat"><NumberField label="First beat" unit="s" step={0.01} min={0} value={listed[file]!.firstBeat ?? 0} onChange={(value, dragging) => setClip(withKey(listed[file]!, 'firstBeat', value || undefined), dragging ? 'firstBeat' : null)} /></Row><TempoChanges def={listed[file]!} onChange={setClip} /></>}
-              <RegionSettings path={file} def={listed[file]!} onChange={setClip} />
-            </>
-          )}
-          <div class="row mut" style="padding-top: 12px">Browsers allow no sound before the first click or key press. The game waits for it by itself.</div>
+        <div class="scroll" style="padding-bottom: 10px">
+          <BusSettings key={bus} name={bus} buses={buses} onChange={(next, key) => setBus(bus, next, key)} onRemove={() => void removeBus(bus)} />
+          {file !== null && def !== undefined && <ClipSettings path={file} def={def} buses={buses} onChange={setClip} />}
         </div>
       </div>
     </div>
   );
 }
 
-function Strip({ name, def, color, chosen, onChange }: { name: string; def: BusDef & MasterDef; color: string; chosen: boolean; onChange: (next: BusDef & MasterDef, key: string | null) => void }) {
-  void beat.value;
-  const [level, setLevel] = useState(0);
-  useEffect(() => { let isOver = false; void heard().then((audio) => audio?.bus(name).level ?? 0).catch(() => 0 /* The bus is newer than the game that runs. */).then((next) => { if (!isOver) setLevel(next); }); return () => { isOver = true; }; }, [beat.value, playing.value, game.value]);
-  const db = toDb(def.volume ?? 1);
+/** Looks at the sound for each picture. It is by itself, so that the sheet isn't drawn as often. */
+function Listening({ buses }: { buses: Buses }) {
+  useMeters(buses);
+  return null;
+}
+
+// The list of clips
+
+const known = new WeakMap<Uint8Array, SoundFacts | null>();
+/** Goes up when a length was found that only reading a whole file tells. */
+const found = signal(0);
+/** They are read one after the other. */
+let reading: Promise<void> = Promise.resolve();
+
+function factsOf(bytes: Uint8Array): SoundFacts | null {
+  void found.value;
+  const before = known.get(bytes);
+  if (before !== undefined) return before;
+  const facts = readSoundFacts(bytes);
+  known.set(bytes, facts);
+  if (facts === null || facts.seconds === null) {
+    reading = reading.then(async () => {
+      const { duration } = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(bytes.slice().buffer);
+      known.set(bytes, { rate: 0, channels: 0, ...facts, seconds: duration });
+      found.value += 1;
+    }).catch(() => {});
+  }
+  return facts;
+}
+
+function Clips({ clips, chosen, listed, buses }: { clips: readonly string[]; chosen: string | null; listed: Readonly<Record<string, ClipDef>>; buses: Buses }) {
+  const open = project.value!;
+  const wanted = filter.value.trim().toLowerCase();
+  const shown = clips.filter((path) => path.toLowerCase().includes(wanted));
+  const choose = (path: string): void => {
+    chosenFile.value = path;
+    if (listed[path] !== undefined) chosenBus.value = listed[path].bus ?? 'SFX';
+  };
   return (
-    <div class="card" style={`width: 118px; flex: none; padding: 10px; display: flex; flex-direction: column; gap: 8px; ${chosen ? 'border-color: var(--accent)' : ''}`} onClick={() => { chosenBus.value = name; }}>
-      <b class="cut" style={`color: ${color}`}>{name}</b>
-      <div style="min-height: 44px; display: flex; flex-direction: column; gap: 3px">{(def.effects ?? []).map((each, index) => <span key={index} class="chip" style="cursor: default">{KINDS[each.kind]}</span>)}{(def.effects ?? []).length === 0 && <span class="mut">No effects</span>}{name === 'Master' && <LimiterLight />}</div>
-      <div style="flex: 1; min-height: 120px; display: flex; justify-content: center; gap: 12px">
-        <input type="range" aria-label={`Volume of ${name}`} min={-60} max={0} step={0.5} value={db} style="writing-mode: vertical-lr; direction: rtl; width: 20px; height: 100%" onInput={(event) => onChange(withKey(def, 'volume', event.currentTarget.valueAsNumber === 0 ? undefined : fromDb(event.currentTarget.valueAsNumber)), `volume ${name}`)} onDblClick={() => onChange(withKey(def, 'volume', undefined), null)} />
-        <span style="width: 8px; background: var(--well); border-radius: 3px; position: relative; overflow: hidden"><span style={`position: absolute; left: 0; right: 0; bottom: 0; height: ${Math.min(level * 100, 100)}%; background: ${level > 0.95 ? 'var(--bad)' : 'var(--good)'}`} /></span>
+    <div class="panel" style={`width: ${view.left.value || 264}px`}>
+      <div class="head"><span class="grow">Clips</span><Button small icon="import" onClick={() => void chooseFiles({ accept: 'audio/*' }).then((files) => addFiles(files))}>Import…</Button></div>
+      <div style="padding: 8px 12px"><input class="field" type="search" aria-label="Filter clips" placeholder="Filter clips" value={filter.value} onInput={(event) => { filter.value = event.currentTarget.value; }} /></div>
+      <div class="scroll" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer) void addFiles([...event.dataTransfer.files]); }}>
+        {shown.map((path) => {
+          const bus = listed[path]?.bus ?? 'SFX';
+          const bytes = open.bytes(path);
+          const seconds = (bytes && factsOf(bytes)?.seconds) ?? null;
+          return (
+            <div key={path} class={`item clip ${path === chosen ? 'selected' : ''} ${listed[path] === undefined ? 'off' : ''}`} role="button" tabIndex={0} title={listed[path] === undefined ? 'The project file doesn’t list this sound, so games can’t play it' : path} onClick={() => choose(path)}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && event.key === 'Enter') choose(path); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, path); }}>
+              <button type="button" class="caret" aria-label={`${isOn(path) ? 'Pause' : 'Play'} ${nameOf(path)}`} onClick={(event) => { event.stopPropagation(); choose(path); void attempt('Could not play it', () => toggleClip(path, path === chosen && looping.peek())); }}><Icon name={isOn(path) ? 'pause' : 'play'} /></button>
+              <span class="grow cut">{nameOf(path)}</span>
+              {listed[path] === undefined ? <Button small flat onClick={(event) => { event.stopPropagation(); listClip(path); }}>Add</Button> : <span class="mono" style={`color: ${busColor(buses, bus)}`}>{bus}</span>}
+              <span class="mono mut length">{seconds === null ? '' : asLength(seconds)}</span>
+            </div>
+          );
+        })}
+        {shown.length === 0 && <div class="row mut">{clips.length === 0 ? 'No sounds yet. Drop WAV, OGG or MP3 files here.' : 'No clip has this in its name.'}</div>}
       </div>
-      <span class="mono" style="text-align: center">{db <= -60 ? '−∞' : db.toFixed(1)} dB</span>
-      {name !== 'Master' && <div style="display: flex; gap: 4px; justify-content: center"><Button small icon="solo" on={soloed.value === name} title="Hear only this one, here in the editor" onClick={(event) => { event.stopPropagation(); soloed.value = soloed.value === name ? null : name; whileOpen((audio) => { for (const other of Object.keys(mixerOf(project.peek()!).buses)) audio.bus(other).muted = soloed.value !== null && soloed.value !== other; }); }}>Solo</Button></div>}
+      <NowPlaying buses={buses} />
     </div>
   );
 }
 
-/** How long the light stays on, in milliseconds. A loud moment is too short to see. */
-const AFTERGLOW = 700;
+/** From this length on, in seconds, one wants to know where a sound is that repeats. */
+const LONG = 30;
 
-/** Lights up while the master's limiter turns the sound down. */
-function LimiterLight() {
-  void beat.value;
-  const [shown, setShown] = useState({ takes: 0, until: 0 });
-  useEffect(() => {
-    let isOver = false;
-    void heard().then((audio) => {
-      const takes = audio?.master.reduction ?? 0;
-      const now = performance.now();
-      if (!isOver) setShown((last) => (takes > last.takes ? { takes, until: now + AFTERGLOW } : audio !== null && now < last.until ? last : { takes, until: now + AFTERGLOW }));
-    });
-    return () => { isOver = true; };
-  }, [beat.value, playing.value, game.value]);
-  // Less can't be heard.
-  const isOn = shown.takes > 0.1;
-  return <span class={`chip ${isOn ? 'on' : ''}`} role="status" aria-label="Limiter" style="cursor: default" title="Turns the sound down where it would be louder than the ceiling, so that it doesn’t crackle. It lights up while it does.">{isOn ? `Limiter −${shown.takes.toFixed(1)}` : 'Limiter'}</span>;
-}
-
-/** One setting of an effect. Undefined is the usual value. */
-function Setting({ kind, name, value, onChange }: { kind: EffectKind; name: string; value: number | undefined; onChange: (next: number | undefined, dragging: boolean) => void }) {
-  const [usual, min, max] = EFFECT_SETTINGS[kind][name]!;
-  const now = value ?? usual;
-  const isWide = name === 'cutoff';
-  const set = (next: number, dragging: boolean): void => onChange(next === usual ? undefined : next, dragging);
-  return (
-    <Row label={`${name[0]!.toUpperCase()}${name.slice(1)}`}>
-      <input type="range" class="grow" aria-label={`${KINDS[kind]} ${name}`} min={isWide ? Math.log10(min) : min} max={isWide ? Math.log10(max) : max} step="any" value={isWide ? Math.log10(now) : now} onInput={(event) => set(isWide ? Math.round(10 ** event.currentTarget.valueAsNumber) : Number(event.currentTarget.valueAsNumber.toFixed(3)), true)} />
-      <span style="width: 82px"><NumberField label={name} unit={UNITS[name]} min={min} max={max} step={max > 100 ? 10 : max > 2 ? 0.5 : 0.01} value={now} onChange={(next, dragging) => set(next ?? usual, dragging)} /></span>
-    </Row>
-  );
-}
-
-function Bus({ name, def, buses, onChange, onRemove }: { name: string; def: BusDef & MasterDef; buses: readonly string[]; onChange: (next: BusDef & MasterDef, key: string | null) => void; onRemove: (() => void) | null }) {
-  const { effects = [], duck } = def;
-  const setEffect = (index: number, next: EffectDef, key: string | null): void => onChange({ ...def, effects: effects.with(index, next) }, key);
-  const setEffects = (next: readonly EffectDef[]): void => onChange(next.length === 0 ? withKey(def, 'effects', undefined) : { ...def, effects: next }, null);
+function NowPlaying({ buses }: { buses: Buses }) {
+  const { sounding } = meters.value;
+  const room = Object.entries(buses).reduce((sum, [name, { maxVoices = 16 }]) => (name === 'Master' ? sum : sum + maxVoices), 0);
   return (
     <>
-      <div class="head"><span class="grow">Bus · {name}</span>{onRemove && <Button small flat icon="delete" onClick={onRemove}>Delete</Button>}</div>
-      <Row label="Volume"><NumberField label="Volume" unit="dB" step={0.5} min={-60} max={0} value={toDb(def.volume ?? 1)} onChange={(value, dragging) => onChange(withKey(def, 'volume', value === null || value === 0 ? undefined : fromDb(value)), dragging ? 'volume' : null)} /></Row>
-      {name !== 'Master' && <Row label="Max voices" title="One more ends the least important sound, or else the oldest"><NumberField label="Max voices" step={1} min={1} value={def.maxVoices ?? 16} onChange={(value) => onChange(withKey(def, 'maxVoices', value === null || value === 16 ? undefined : Math.round(value)), 'voices')} /></Row>}
-      <div class="section"><span class="grow">Effects, the top one first</span><Button small flat icon="add" onClick={(event) => openMenu(event.currentTarget, (Object.keys(KINDS) as EffectKind[]).map((kind) => ({ label: KINDS[kind], icon: 'effect' as const, run: () => setEffects([...effects, { kind } as EffectDef]) })))}>Effect</Button></div>
-      {effects.map((each, index) => (
-        <div key={index}>
-          <div class="row"><b class="grow">{KINDS[each.kind]}</b><Button small flat icon="up" title="Up" disabled={index === 0} onClick={() => setEffects(effects.toSpliced(index, 1).toSpliced(index - 1, 0, each))} /><Button small flat icon="close" title="Take it out" onClick={() => setEffects(effects.toSpliced(index, 1))} /></div>
-          {Object.keys(EFFECT_SETTINGS[each.kind]).map((key) => <Setting key={key} kind={each.kind} name={key} value={(each as unknown as Record<string, number>)[key]} onChange={(next, dragging) => setEffect(index, withKey(each, key, next), dragging ? `${index}.${key}` : null)} />)}
-        </div>
-      ))}
-      {effects.length === 0 && <div class="row mut">None.</div>}
-      {name === 'Master' && (
-        <>
-          <div class="section">Limiter, always the last</div>
-          <Setting kind="limiter" name="ceiling" value={def.ceiling} onChange={(next, dragging) => onChange(withKey(def, 'ceiling', next), dragging ? 'ceiling' : null)} />
-          <div class="row mut">The game never gets louder than this. Loud sounds at the same time would crackle otherwise.</div>
-        </>
-      )}
-      {name !== 'Master' && (
-        <>
-          <div class="section">Ducking</div>
-          <Row label="Quieter while"><Select label="The bus that it makes room for" value={duck?.by ?? ''} options={[{ value: '', label: 'never' }, ...buses.filter((each) => each !== name && each !== 'Master').map((each) => ({ value: each, label: `${each} plays` }))]} onChange={(by) => onChange(withKey(def, 'duck', by === '' ? undefined : { ...duck, by }), null)} /></Row>
-          {duck && ([['db', 'By', 9, 'dB', 0.5], ['attack', 'Goes down in', 0.05, 's', 0.01], ['release', 'Comes back in', 0.4, 's', 0.05]] as const).map(([key, label, usual, unit, step]) => <Row key={key} label={label}><NumberField label={label} unit={unit} step={step} min={0} value={duck[key] ?? usual} onChange={(value, dragging) => onChange({ ...def, duck: withKey(duck, key, value ?? undefined) }, dragging ? key : null)} /></Row>)}
-        </>
-      )}
+      <div class="head" style="border-top: 1px solid var(--line)">Now playing</div>
+      <div class="sounding" role="group" aria-label="Now playing">
+        {sounding.map(({ clip, bus, time, duration, loops }, index) => <div key={index} class="row mono"><span class="grow cut" title={clip}>{nameOf(clip)}</span><span style={`color: ${busColor(buses, bus)}`}>{bus}</span><span class="mut">{loops && duration < LONG ? 'loop' : `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`}</span></div>)}
+        <div class="row mut">{sounding.length} of {room} voices in use</div>
+      </div>
     </>
   );
 }
 
 // One clip
+
+const isRaw = (path: string): boolean => /\.(wav|flac)$/i.test(path);
+
+function ClipSettings({ path, def, buses, onChange }: { path: string; def: ClipDef; buses: Buses; onChange: (next: ClipDef, key?: string | null) => void }) {
+  const hasRegions = Object.keys(def.regions ?? {}).length > 0;
+  const kind = path.slice(path.lastIndexOf('.') + 1).toUpperCase();
+  return (
+    <>
+      <div class="section"><span class="cut">Clip · {nameOf(path)}</span></div>
+      <Row label="Bus"><Select label="Bus of the clip" value={def.bus ?? 'SFX'} options={Object.keys(buses).filter((name) => name !== 'Master')} onChange={(name) => { onChange(withKey(def, 'bus', name === 'SFX' ? undefined : name)); chosenBus.value = name; }} /></Row>
+      <Row label="Beats a minute" title="For music, so that it can change on a beat"><NumberField label="Beats per minute" step={1} min={1} placeholder="none" value={def.bpm} onChange={(value, dragging) => onChange(withKey(value === null ? withKey(def, 'tempoChanges', undefined) : def, 'bpm', value ?? undefined), dragging ? 'bpm' : null)} /></Row>
+      <Row label="Load"><Select label="Load mode" value={def.stream === true && !hasRegions ? 'stream' : ''} disabled={hasRegions}
+        title={hasRegions ? 'A clip with regions is always decoded, since they begin on the exact sample' : 'Decoded, a minute of stereo takes some 23 MB of memory, and starts and repeats on the exact sample. A stream takes only what its file has, for long music.'}
+        options={[{ value: '', label: 'Decode into memory' }, { value: 'stream', label: 'Stream from file' }]} onChange={(next) => onChange(withKey(def, 'stream', next === 'stream' ? true : undefined))} /></Row>
+      <Row label="Export as"><Select label="Export format" value={isRaw(path) && def.encode !== false ? 'vorbis' : ''} disabled={!isRaw(path)} title={isRaw(path) ? 'Presets that leave all sounds as they are, such as Debug, do so in any case' : 'It is compressed already. A second time would only cost quality.'}
+        options={[...(isRaw(path) ? [{ value: 'vorbis', label: 'Ogg Vorbis, quality 5' }] : []), { value: '', label: `${kind}, unchanged` }]} onChange={(next) => onChange(withKey(def, 'encode', next === '' ? false : undefined))} /></Row>
+      {def.bpm !== undefined && (
+        <>
+          <div class="section"><span class="grow">Tempo</span><Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check></div>
+          <Row label="Beats a bar"><NumberField label="Beats per bar" whole step={1} min={1} value={def.beatsPerBar ?? 4} onChange={(value) => onChange(withKey(def, 'beatsPerBar', value === null || value === 4 ? undefined : value))} /></Row>
+          <Row label="First beat"><NumberField label="First beat" unit="s" step={0.01} min={0} value={def.firstBeat ?? 0} onChange={(value, dragging) => onChange(withKey(def, 'firstBeat', value || undefined), dragging ? 'firstBeat' : null)} /></Row>
+          <TempoChanges def={def} onChange={onChange} />
+        </>
+      )}
+      <RegionSettings path={path} def={def} onChange={onChange} />
+    </>
+  );
+}
 
 /** The clip with its tempo changes one after the other. Those that come before the one in front of them even then go. */
 function inOrder(def: ClipDef): ClipDef {
@@ -223,7 +226,7 @@ function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDe
   const limits = (index: number, place: (change: TempoChange) => number, first: number) => ({ min: index === 0 ? first : place(changes[index - 1]!), max: index + 1 < changes.length ? place(changes[index + 1]!) : Infinity });
   return (
     <>
-      <div class="section"><span class="grow">Tempo changes</span><Button small flat icon="add" title="Where the music gets faster or slower" onClick={() => set([...changes, { beat: last === undefined ? 4 * (def.beatsPerBar ?? 4) : Math.round(beatOf(last)) + 4 * map.beatsPerBarAt(beatOf(last)), bpm: last?.bpm ?? def.bpm! }])}>Change</Button></div>
+      <div class="section"><span class="grow">Tempo changes</span><Button small icon="add" title="Where the music gets faster or slower" onClick={() => set([...changes, { beat: last === undefined ? 4 * (def.beatsPerBar ?? 4) : Math.round(beatOf(last)) + 4 * map.beatsPerBarAt(beatOf(last)), bpm: last?.bpm ?? def.bpm! }])}>Change</Button></div>
       {changes.map((change, index) => (
         <div key={index} class="row" role="group" aria-label={`Tempo change ${index + 1}`}>
           {change.beat === undefined
@@ -239,6 +242,8 @@ function TempoChanges({ def, onChange }: { def: ClipDef; onChange: (next: ClipDe
   );
 }
 
+const sizeOf = (bytes: number): string => (bytes < 1024 ** 2 ? `${Math.max(Math.round(bytes / 1024), 1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
+
 interface LineProps {
   readonly path: string;
   /** Seconds of the whole clip. */
@@ -250,7 +255,7 @@ const ClipLine = ({ path, duration }: LineProps) => <span class="playhead" style
 
 function ClipTime({ path, duration }: LineProps) {
   const length = duration.toFixed(2);
-  return <span class="mono" style="flex: none; white-space: pre">{Math.min(placeOf(path), duration).toFixed(2).padStart(length.length)} / {length} s</span>;
+  return <span style="color: var(--text); white-space: pre">{Math.min(placeOf(path), duration).toFixed(2).padStart(length.length)} / {length} s</span>;
 }
 
 /** The times above the sound wave. `width` is in pixels. */
@@ -265,6 +270,8 @@ function ClipRuler({ path, duration, width }: LineProps & { readonly width: numb
   );
 }
 
+/** Pixels of a bar of the sound wave, and between two. */
+const [BAR, GAP] = [4, 2];
 /** Pixels that the mouse can move in a click. */
 const CLICK = 3;
 /** Where keys move the line to, in parts of the clip. */
@@ -281,12 +288,16 @@ function Clip({ path, def, onChange }: { path: string; def: ClipDef; onChange: (
   const drag = useRef<{ readonly at: number; readonly x: number; readonly by: number; readonly letGo: ReturnType<typeof holdLine> | null; isPart: boolean } | null>(null);
   const open = project.value!;
   const bytes = open.bytes(path);
+  const facts = bytes === null ? null : factsOf(bytes);
+  const isListed = open.settings.value.value.audio?.clips?.[path] !== undefined;
   const duration = buffer?.duration ?? 0;
   useEffect(() => {
     if (bytes === null) return;
     let isOver = false;
     // Only reads the file, so it needs no click first.
-    new OfflineAudioContext(1, 1, 48_000).decodeAudioData(bytes.slice().buffer).then((next) => { if (!isOver) setBuffer(next); }, () => { if (!isOver) setFailed(true); });
+    const read = (rate: number): Promise<AudioBuffer> => new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice().buffer);
+    // With its own rate, so that a trimmed sound has the same samples. Not every browser takes each one.
+    (async () => read(readSoundFacts(bytes)?.rate ?? 48_000))().catch(() => read(48_000)).then((next) => { if (!isOver) setBuffer(next); }, () => { if (!isOver) setFailed(true); });
     return () => { isOver = true; };
   }, [bytes]);
   useEffect(() => () => { drag.current?.letGo?.(false); looping.value = false; }, []);
@@ -302,11 +313,15 @@ function Clip({ path, def, onChange }: { path: string; def: ClipDef; onChange: (
     const step = Math.max(data.length / width, 1);
     if (range) { context.fillStyle = 'rgb(76 201 240 / .16)'; context.fillRect((range.from / buffer.duration) * width, 0, ((range.to - range.from) / buffer.duration) * width, height); }
     context.fillStyle = '#6B7385';
-    for (let x = 0; x < width; x++) {
-      let [low, high] = [0, 0];
-      for (let index = Math.floor(x * step); index < (x + 1) * step; index += Math.max(Math.floor(step / 40), 1)) { const value = data[index] ?? 0; if (value < low) low = value; if (value > high) high = value; }
-      context.fillRect(x, height / 2 - high * height * 0.47, 1, Math.max((high - low) * height * 0.47, 1));
+    context.beginPath();
+    for (let x = 0; x + BAR <= width; x += BAR + GAP) {
+      let most = 0;
+      const last = (x + BAR + GAP) * step;
+      for (let index = Math.floor(x * step); index < last; index += Math.max(Math.floor(step / 8), 1)) most = Math.max(most, Math.abs(data[index] ?? 0));
+      const tall = Math.max(most * fadeAt((x / width) * buffer.duration, buffer.duration, def) * height * 0.94, 2);
+      context.roundRect(x, (height - tall) / 2, BAR, tall, 1);
     }
+    context.fill();
     const map = tempoMapOf(def);
     if (map !== null) {
       const lines = (times: readonly number[], color: string, wide = 1): void => { context.fillStyle = color; for (const time of times) context.fillRect((time / buffer.duration) * width, 0, wide, height); };
@@ -341,15 +356,15 @@ function Clip({ path, def, onChange }: { path: string; def: ClipDef; onChange: (
     forgetLine();
   };
   return (
-    <div class="panel" style="flex: none">
-      <div class="tool">
-        <b class="cut">{nameOf(path)}</b>{buffer && <><ClipTime path={path} duration={duration} /><span class="mono mut cut" style="flex: 0 1 auto">· {buffer.numberOfChannels === 1 ? 'mono' : 'stereo'} · {((bytes?.length ?? 0) / 1024).toFixed(0)} KB</span></>}
+    <div class="panel sound">
+      <div class="head"><span class="grow cut title">Clip · {nameOf(path)}</span>{buffer && <span class="mono"><ClipTime path={path} duration={duration} />{facts !== null && facts.rate > 0 ? ` · ${facts.rate / 1000} kHz` : ''} · {buffer.numberOfChannels === 1 ? 'mono' : buffer.numberOfChannels === 2 ? 'stereo' : `${buffer.numberOfChannels} channels`} · {sizeOf(bytes?.length ?? 0)}</span>}</div>
+      <div class="tools">
+        <Button on icon={isOn(path) ? 'pause' : 'play'} aria-pressed={isOn(path)} title={isOn(path) ? 'The line stays where it is (Space)' : 'Plays from the line on (Space)'} onClick={toggle}>{isOn(path) ? 'Pause' : 'Preview'}</Button>
+        <Button icon="loop" on={looping.value} title="Begins again at its end, or at that of its region" onClick={() => { looping.value = !looping.peek(); if (playing.peek()?.path === path) playing.peek()!.voice.loop = looping.peek(); }}>Loop</Button>
+        <Button icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))), range!)}>Trim to selection</Button>
+        <Button icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
         <span class="grow" />
-        {isOn(path) ? <Button small icon="pause" title="The line stays where it is (Space)" onClick={toggle}>Pause</Button> : <Button small kind="primary" icon="play" title="Plays from the line on (Space)" onClick={toggle}>Preview</Button>}
-        <Check value={looping.value} onChange={(next) => { looping.value = next; if (playing.peek()?.path === path) playing.peek()!.voice.loop = next; }}>Loop</Check>
-        {def.bpm !== undefined && <Check value={withBeats.value} onChange={(next) => { withBeats.value = next; }}>Hear beats</Check>}
-        <Button small icon="trim" disabled={buffer === null || range === null} title="Drag over the picture to choose a part" onClick={() => void change('Trim', (channels) => channels.map((data) => data.slice(Math.floor(range!.from * buffer!.sampleRate), Math.ceil(range!.to * buffer!.sampleRate))), range!)}>Trim to selection</Button>
-        <Button small icon="normalize" disabled={buffer === null} title="As loud as it can be" onClick={() => void change('Normalize', (channels) => { const top = Math.max(...channels.map((data) => data.reduce((most, value) => Math.max(most, Math.abs(value)), 0))); return top === 0 ? channels : channels.map((data) => data.map((value) => (value / top) * 0.98)); })}>Normalize</Button>
+        {([['fadeIn', 'Fade in'], ['fadeOut', 'Fade out']] as const).map(([key, label]) => <label key={key} class="fade"><span class="mut">{label}</span><NumberField label={label} unit="ms" step={10} min={0} max={Math.max(Math.floor(duration * 1000), 0)} disabled={buffer === null || !isListed} value={Math.round((def[key] ?? 0) * 1000)} onChange={(value, dragging) => onChange(withKey(def, key, value ? Number((value / 1000).toFixed(4)) : undefined), dragging ? key : null)} /></label>)}
       </div>
       {failed ? <div class="note bad" style="margin: 12px">The browser can’t read this sound. <a onClick={() => void press(replaceFile(path))}>Choose another file…</a></div> : (
         <div class="wave" tabIndex={-1}

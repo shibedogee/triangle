@@ -9,7 +9,9 @@ import { HeardClock } from './heard-clock.ts';
 import { insertOnMaster, openMaster } from './master.ts';
 import { SilentAudio } from './silent-audio.ts';
 import { findRegion, hasRegions, marksOf, RegionWatch } from './regions.ts';
+import { Route } from './route.ts';
 import { ClipSource, RegionSource, type Source } from './source.ts';
+import { fadeAt, openStream, type Stream, StreamSource } from './stream.ts';
 import type { Section } from './playhead.ts';
 import { PlayingTracks, type TrackParts, type TracksOptions } from './synced.ts';
 import { TempoMap, tempoOf } from './tempo.ts';
@@ -17,6 +19,8 @@ import type {
   AudioOptions,
   AudioSystem,
   Bus,
+  BusDef,
+  ClipDef,
   DuckDef,
   MasterBus,
   MixerDef,
@@ -24,6 +28,7 @@ import type {
   PlayOptions,
   RegionPassed,
   RegionSpan,
+  Sounding,
   SoundPlace,
   SyncedOptions,
   SyncedTrackDef,
@@ -68,20 +73,42 @@ function cutTo(buffer: AudioBuffer, seconds: number | undefined, context: BaseAu
   return cut;
 }
 
+/** Takes the fades of a clip into its samples, so that they are heard in the same way however it is played. */
+function shape(buffer: AudioBuffer, def: ClipDef): void {
+  const { fadeIn = 0, fadeOut = 0 } = def;
+  const { length, sampleRate, duration } = buffer;
+  const [start, end] = [Math.min(Math.ceil(fadeIn * sampleRate), length), Math.max(length - Math.ceil(fadeOut * sampleRate), 0)];
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let index = 0; index < length; index++) {
+      if (index === start && end > start) index = end;
+      if (index < length) data[index]! *= fadeAt(index / sampleRate, duration, def);
+    }
+  }
+}
+
+/** Whether a clip is read while it plays. One with regions isn't, since they need the exact sample. */
+const isStreamed = (def: ClipDef = {}): boolean => def.stream === true && !hasRegions(def);
+
 /** Loads what the game plays, once per file. What fails is reported as a warning. */
 class Sounds {
   readonly #engine: Engine;
   readonly #loadFile: AudioOptions['loadFile'];
   readonly #secondsOf: AudioOptions['secondsOf'];
+  readonly #clips: MixerDef['clips'];
   readonly #warn: (warning: Error) => void;
   readonly #loading = new Map<string, Promise<void>>();
   readonly #ready = new Map<string, Sound>();
+  readonly #streams = new Map<string, Stream>();
   readonly #buffers = new Map<string, AudioBuffer>();
+  /** Streamed clips that something needs as a whole. */
+  readonly #reading = new Map<string, Promise<void>>();
 
-  constructor(engine: Engine, { loadFile, secondsOf }: AudioOptions, warn: (warning: Error) => void) {
+  constructor(engine: Engine, { loadFile, secondsOf, mixer }: AudioOptions, warn: (warning: Error) => void) {
     this.#engine = engine;
     this.#loadFile = loadFile;
     this.#secondsOf = secondsOf;
+    this.#clips = mixer.clips;
     this.#warn = warn;
   }
 
@@ -89,10 +116,24 @@ class Sounds {
     return this.#ready.get(path);
   }
 
+  stream(path: string): Stream | undefined {
+    return this.#streams.get(path);
+  }
+
   /** What a clip sounds like, as soon as it is there. Null if it can't be loaded. */
   buffer(path: string): AudioBuffer | null | Promise<AudioBuffer | null> {
-    return this.#buffers.get(path) ?? this.load(path).then(() => this.#buffers.get(path) ?? null);
+    return this.#buffers.get(path) ?? this.#whole(path).then(() => this.#buffers.get(path) ?? null);
   }
+
+  async #whole(path: string): Promise<void> {
+    await this.load(path);
+    if (!this.#streams.has(path)) return;
+    let reading = this.#reading.get(path);
+    if (reading === undefined) this.#reading.set(path, (reading = this.#tell(this.#decode(path))));
+    await reading;
+  }
+
+  readonly #tell = (loading: Promise<void>): Promise<void> => loading.catch((error: unknown) => this.#warn(error instanceof Error ? error : new Error(String(error))));
 
   /** Whether loading it was tried. */
   has(path: string): boolean {
@@ -102,25 +143,43 @@ class Sounds {
   load(path: string): Promise<void> {
     let loading = this.#loading.get(path);
     if (loading === undefined) {
-      loading = this.#load(path).catch((error: unknown) => this.#warn(error instanceof Error ? error : new Error(String(error))));
+      loading = this.#tell(isStreamed(this.#clips[path]) ? this.#open(path) : this.#decode(path));
       this.#loading.set(path, loading);
     }
     return loading;
   }
 
-  async #load(path: string): Promise<void> {
+  async #open(path: string): Promise<void> {
+    const file = await this.#loadFile(path);
+    try {
+      const { url, duration } = await openStream(path, file);
+      this.#streams.set(path, { url, duration: this.#secondsOf?.(path) ?? duration });
+    } catch (error) {
+      throw cantRead(path, error);
+    }
+  }
+
+  async #decode(path: string): Promise<void> {
     const file = await this.#loadFile(path);
     let buffer: AudioBuffer;
     try {
       const { context } = this.#engine;
       buffer = cutTo(await context.decodeAudioData(file), this.#secondsOf?.(path), context);
     } catch (error) {
-      throw new LoadError(path, `${path} is not a sound that the browser can read`, { cause: error });
+      throw cantRead(path, error);
     }
+    const { [path]: def = {} } = this.#clips;
+    if (def.fadeIn || def.fadeOut) shape(buffer, def);
     this.#buffers.set(path, buffer);
-    this.#ready.set(path, this.#engine.createSound(path, buffer));
+    if (!this.#streams.has(path)) this.#ready.set(path, this.#engine.createSound(path, buffer));
+  }
+
+  destroy(): void {
+    for (const { url } of this.#streams.values()) URL.revokeObjectURL(url);
   }
 }
+
+const cantRead = (path: string, cause: unknown): LoadError => new LoadError(path, `${path} is not a sound that the browser can read`, { cause });
 
 /** The effects and the ducking of one bus. They are put into zvuk when the first is needed. */
 class BusEffects {
@@ -193,7 +252,7 @@ class ZvukAudio implements AudioSystem {
   readonly #engine: Engine;
   readonly #context: AudioContext;
   readonly #mixer: MixerDef;
-  readonly #buses: ReadonlyMap<string, Bus>;
+  readonly #buses: ReadonlyMap<string, MixerBus>;
   readonly #sounds: Sounds;
   readonly #warn: (warning: Error) => void;
   readonly #voices = new Set<PlayingVoice>();
@@ -202,6 +261,8 @@ class ZvukAudio implements AudioSystem {
   readonly #songs = new Set<PlayingTracks>();
   /** What plays the voices whose clips have regions. zvuk knows nothing of them. */
   readonly #sectioned = new Map<PlayingVoice, PlayingTracks>();
+  /** Those that the browser's own player plays. zvuk knows nothing of them either. */
+  readonly #streamed = new Set<PlayingVoice>();
   readonly #watched = new Set<Watched>();
   readonly #clock = new HeardClock();
   /** The time of the frame that runs now, so that everything in it is at the same place of a song. */
@@ -216,7 +277,7 @@ class ZvukAudio implements AudioSystem {
   #paused = false;
 
   /** The master is among the buses too. */
-  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, Bus>, master: MasterBus, warn: (warning: Error) => void) {
+  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, MixerBus>, master: MasterBus, warn: (warning: Error) => void) {
     this.#engine = engine;
     this.#context = engine.context;
     this.#mixer = mixer;
@@ -262,8 +323,23 @@ class ZvukAudio implements AudioSystem {
     return [...this.#voices].filter((voice) => voice.playing);
   }
 
+  get sounding(): readonly Sounding[] {
+    return [
+      ...[...this.#voices].filter((voice) => voice.playing).map(({ clip, bus, time, duration, loops }) => ({ clip, bus: bus.name, time, duration, loops })),
+      ...[...this.#songs].filter((song) => song.playing).flatMap(({ tracks, time, duration, loop }) => tracks.map(({ clip, bus }) => ({ clip, bus: bus.name, time: Math.max(time, 0), duration, loops: loop }))),
+    ];
+  }
+
+  get sampleRate(): number {
+    return this.#context.sampleRate;
+  }
+
   bus(name: string): Bus {
     return findBus(this.#buses, name);
+  }
+
+  levels(bus: string): readonly [number, number] {
+    return findBus(this.#buses, bus).levels;
   }
 
   play(clip: string, options: PlayOptions = {}): Voice {
@@ -415,9 +491,10 @@ class ZvukAudio implements AudioSystem {
     const bus = this.#busOf(options.bus ?? def?.bus ?? 'SFX');
     if (region !== undefined) findRegion(region, [clip], this.#mixer);
     const sound = this.#sounds.get(clip);
+    const stream = this.#sounds.stream(clip);
     this.#checkClip(clip);
 
-    const duration = sound?.duration ?? 0;
+    const duration = sound?.duration ?? stream?.duration ?? 0;
     const volume = Math.min(Math.max(varied(options.volume ?? 1, vary?.volume), 0), 1);
     const pitch = Math.max(varied(options.pitch ?? 1, vary?.pitch), 0.01);
     const reach = at === undefined ? null : { at, minDistance, maxDistance };
@@ -427,9 +504,9 @@ class ZvukAudio implements AudioSystem {
 
     let source: Source | null = null;
     let tracks: PlayingTracks | null = null;
-    if (sound !== undefined && (waits || this.#context.state === 'running')) {
+    if ((sound ?? stream) !== undefined && (waits || this.#context.state === 'running')) {
       const isSectioned = region !== undefined || hasRegions(def);
-      const isShared = isSectioned || [...this.#sectioned.keys()].some((voice) => voice.bus === bus);
+      const isShared = isSectioned || sound === undefined || [...this.#sectioned.keys(), ...this.#streamed].some((voice) => voice.bus === bus);
       if (!isShared || this.#makeRoom(bus, priority)) {
         if (isSectioned) {
           const { input } = this.#engine.bus(bus.name);
@@ -437,6 +514,10 @@ class ZvukAudio implements AudioSystem {
           const from = options.from === undefined ? {} : { from: Math.max(options.from, 0) };
           tracks = this.#open([track], region, { ...{ volume, loop, fadeIn }, speed: pitch, when: startsAt, ...voiceLead(this.#context), ...from });
           source = new RegionSource(tracks, { tempo: (when) => this.#beatsOf(clip, when), now });
+        } else if (sound === undefined) {
+          const { input } = this.#engine.bus(bus.name);
+          const from = Math.min(Math.max(options.from ?? 0, 0), duration);
+          source = new StreamSource(this.#context, stream!, { ...{ def: def ?? {}, input, volume: volume * heard.gain, pan: heard.pan, pitch, loop, fadeIn, from }, at: startsAt });
         } else {
           const from = Math.min(Math.max(options.from ?? 0, 0), duration);
           const voice = sound.play({
@@ -448,9 +529,10 @@ class ZvukAudio implements AudioSystem {
         }
       }
     }
-    const voice = new PlayingVoice({ ...{ clip, bus, duration, source, volume, pitch, priority, reach, heard, now }, fadedAt: startsAt + fadeIn });
+    const voice = new PlayingVoice({ ...{ clip, bus, duration, source, volume, pitch, priority, reach, heard, now }, loops: loop, fadedAt: startsAt + fadeIn });
     if (source === null) return voice;
     this.#voices.add(voice);
+    if (source instanceof StreamSource) this.#streamed.add(voice);
     if (tracks !== null) {
       this.#sectioned.set(voice, tracks);
       this.#watch(tracks, voice);
@@ -458,6 +540,7 @@ class ZvukAudio implements AudioSystem {
     void source.ended.then(() => {
       this.#voices.delete(voice);
       this.#sectioned.delete(voice);
+      this.#streamed.delete(voice);
       this.#held.delete(voice);
     });
     return voice;
@@ -524,6 +607,7 @@ class ZvukAudio implements AudioSystem {
     for (const gesture of GESTURES) window.removeEventListener(gesture, this.#run, true);
     this.#context.removeEventListener('statechange', this.#checkUnlocked);
     this.#unlockListeners.clear();
+    this.#sounds.destroy();
     this.#engine.close().catch(ignore);
   }
 }
@@ -544,8 +628,10 @@ function openEngine({ buses, master: { volume = 1, ceiling = CEILING } = {} }: M
 }
 
 /** What a bus of the mixer does with zvuk's bus of the same name. */
-function channelOf(engine: Engine, name: string, setEffects: Channel['setEffects']): Channel {
+function channelOf(engine: Engine, name: string, { pan = 0, output }: BusDef, setEffects: Channel['setEffects']): Channel {
   const bus = engine.bus(name);
+  const { input: usual } = engine.master;
+  const route = new Route(bus.output, { pan, usual, to: output === undefined || output === 'Master' ? usual : engine.bus(output).input });
   return {
     get volume() {
       return bus.level;
@@ -559,6 +645,12 @@ function channelOf(engine: Engine, name: string, setEffects: Channel['setEffects
     set muted(muted) {
       bus.muted = muted;
     },
+    get pan() {
+      return route.pan;
+    },
+    set pan(pan) {
+      route.pan = pan;
+    },
     get maxVoices() {
       return bus.concurrency?.max ?? Infinity;
     },
@@ -566,7 +658,7 @@ function channelOf(engine: Engine, name: string, setEffects: Channel['setEffects
       bus.setConcurrency(limitOf(count));
     },
     fadeTo: (volume, seconds) => void bus.fadeTo(volume, seconds),
-    meter: () => bus.meter().peak,
+    meter: () => route.levels(),
     setEffects,
   };
 }
@@ -591,10 +683,11 @@ export async function createAudio(options: AudioOptions): Promise<AudioSystem> {
   };
   const sounds = new Sounds(engine, options, onWarning);
   const opening = Object.keys(mixer.clips).map((path) => sounds.load(path));
-  const buses = new Map<string, Bus>();
-  for (const [name, { effects, duck }] of Object.entries(mixer.buses)) {
+  const buses = new Map<string, MixerBus>();
+  for (const [name, def] of Object.entries(mixer.buses)) {
+    const { effects, duck } = def;
     const inserted = new BusEffects(engine, (insert) => engine.bus(name).addFx(insert), reportEffects, duck);
-    const bus = new MixerBus(name, channelOf(engine, name, inserted.set), effects);
+    const bus = new MixerBus(name, channelOf(engine, name, def, inserted.set), effects);
     buses.set(name, bus);
     opening.push(inserted.set(bus.effectStates));
   }

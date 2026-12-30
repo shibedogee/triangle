@@ -235,6 +235,8 @@ const checkEffect = byKind(
 
 const checkBus = object<BusDef & MasterDef>({
   volume: optional(fraction),
+  pan: optional(between(-1, 1)),
+  output: optional(text),
   ceiling: optional(between(EFFECT_SETTINGS.limiter.ceiling![1], EFFECT_SETTINGS.limiter.ceiling![2])),
   maxVoices: optional(integer(1, Infinity)),
   effects: optional(arrayOf(checkEffect)),
@@ -262,6 +264,8 @@ const checkClip = object<ClipDef>({
     ),
   ),
   regions: optional(record(object<RegionDef>({ from: notNegative, to: positive, event: optional(text), color: optional(color) }))),
+  ...{ fadeIn: optional(notNegative), fadeOut: optional(notNegative) },
+  ...{ stream: optional(boolean), encode: optional(boolean) },
 });
 
 const checkPreset = object<ExportPreset>({
@@ -345,6 +349,21 @@ const checkProject = object<ProjectFile>({
   ),
 });
 
+/** Whether the sound of one bus comes to another, through those that it leads to or that are turned down by it. */
+export function leadsTo(buses: Readonly<Record<string, BusDef>>, from: string, to: string): boolean {
+  const seen = new Set<string>();
+  const next = [from];
+  for (let name = next.pop(); name !== undefined; name = next.pop()) {
+    if (name === to) return true;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    const { output } = buses[name] ?? {};
+    if (output !== undefined) next.push(output);
+    next.push(...Object.keys(buses).filter((each) => buses[each]!.duck?.by === name));
+  }
+  return false;
+}
+
 /** Fills in the two buses that are always there, and checks the names of buses. */
 function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
   const clips = audio?.clips ?? {};
@@ -369,10 +388,10 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
       place.key('tempoChanges').fail(`has a mistake: ${(error as Error).message}`);
     }
   }
-  for (const key of ['maxVoices', 'duck'] as const) {
+  for (const key of ['maxVoices', 'duck', 'pan', 'output'] as const) {
     if (master[key] !== undefined) at.key('buses').key('Master').key(key).fail('is only for the buses that lead to it');
   }
-  for (const [name, { duck, ceiling }] of Object.entries(buses)) {
+  for (const [name, { duck, output, ceiling }] of Object.entries(buses)) {
     if (ceiling !== undefined) at.key('buses').key(name).key('ceiling').fail('is only for "Master". Add a limiter to its effects');
     const place = at.key('buses').key(name).key('duck').key('by');
     checkName(duck?.by, place);
@@ -382,6 +401,9 @@ function readMixer(audio: ProjectFile['audio'], at: Place): MixerDef {
       if (passed.has(by)) place.fail(`leads back to "${by}"`);
       passed.add(by);
     }
+    if (output === undefined || output === 'Master') continue;
+    checkName(output, at.key('buses').key(name).key('output'));
+    if (leadsTo(buses, output, name)) at.key('buses').key(name).key('output').fail(`leads back to "${name}"`);
   }
   return { clips, buses, master };
 }

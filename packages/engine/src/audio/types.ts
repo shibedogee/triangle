@@ -225,13 +225,15 @@ export type AudioEffectKind = AudioEffect['kind'];
 /** The effect of one kind. */
 export type AudioEffectOf<K extends AudioEffectKind> = Extract<AudioEffect, { kind: K }>;
 
-/** A channel of the mixer. All buses lead to the master. */
+/** A channel of the mixer. All buses lead to the master, some of them through another one. */
 export interface Bus {
   readonly name: string;
   /** 0 to 1. */
   volume: number;
   /** Silences it and keeps the volume. */
   muted: boolean;
+  /** -1 is left, 1 is right. */
+  pan: number;
   /** Goes to another volume within this many seconds. */
   fadeTo(volume: number, seconds: number): void;
   /** How loud it is now, 0 to 1. For meters and mouths that move. */
@@ -316,6 +318,16 @@ export interface AudioPlayer {
   onUnlock(listener: () => void): () => void;
 }
 
+/** A clip that plays, as the editor shows it. */
+export interface Sounding {
+  readonly clip: string;
+  readonly bus: string;
+  /** Seconds since the start of the clip. */
+  readonly time: number;
+  readonly duration: number;
+  readonly loops: boolean;
+}
+
 /** The sound of one game. */
 export interface AudioSystem extends AudioPlayer {
   /** Loads a sound that wasn't there from the start. One that can't be loaded is reported as a warning. */
@@ -330,6 +342,12 @@ export interface AudioSystem extends AudioPlayer {
   passed(): readonly RegionPassed[];
   /** Call once per frame. `camera` is where the world is heard from, unless there is a listener. */
   update(camera: Readonly<Vec2>): void;
+  /** All clips that play now, those of songs too. */
+  readonly sounding: readonly Sounding[];
+  /** How loud a bus is now, left and right, each 0 to 1. */
+  levels(bus: string): readonly [left: number, right: number];
+  /** Samples per second of what goes to the speakers. 0 without sound. */
+  readonly sampleRate: number;
   /** Holds everything where it is until `resume`. */
   pause(): void;
   resume(): void;
@@ -356,6 +374,10 @@ export interface DuckDef {
 export interface BusDef {
   /** 0 to 1. Default 1. */
   readonly volume?: number;
+  /** -1 is left, 1 is right. Default 0. */
+  readonly pan?: number;
+  /** The bus that it leads to. Default "Master". */
+  readonly output?: string;
   /** The most sounds at a time. One more ends the least important, or else the oldest. Default 16. */
   readonly maxVoices?: number;
   /** The first runs first. */
@@ -400,6 +422,17 @@ export interface ClipDef {
   readonly tempoChanges?: readonly TempoChange[];
   /** Parts of the clip by name. They can overlap. */
   readonly regions?: Readonly<Record<string, RegionDef>>;
+  /** Seconds at its start in which it goes from silence to its full volume. Default 0. */
+  readonly fadeIn?: number;
+  /** Seconds at its end in which it goes to silence. Default 0. */
+  readonly fadeOut?: number;
+  /**
+   * Reads the file while it plays, for long music. A minute takes some 23 MB otherwise. It starts a few hundredths of a
+   * second less exactly then. Clips with regions, and songs of `playSynced`, are always read as a whole. Default false.
+   */
+  readonly stream?: boolean;
+  /** For exports: false leaves the file as it is. Default true. */
+  readonly encode?: boolean;
 }
 
 export interface MixerDef {

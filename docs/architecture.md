@@ -111,6 +111,11 @@ and has one maintainer, so its version is pinned and none of its objects leave `
   on plain http.
 - "Master" in the project file is what all buses lead to, and no bus itself. Its effects come before its volume, as on
   the buses, and the limiter after it. For that, `master.ts` uses the one private field of zvuk that we touch.
+- Each bus goes through a `Route` (`route.ts`): its pan, and then the master or another bus (`output`). A project file in which sound would
+  go round in a circle, through outputs and ducking together, is an error (`leadsTo`), since browsers are silent then.
+- The fades of a clip are multiplied into its samples as it is read, so they are the same in songs, regions and loops.
+- A clip with `stream` is played by the browser's own player (`stream.ts`), from the bytes of its file in memory. That player goes on while the
+  sound of the page stands still, so it is held together with it.
 - Sound starts with the first click or key press, because browsers demand it. Music and loops wait
   for that, other sounds are left out.
 - A sound that fails to load gives a warning, and so does one that a script names and that isn't on the list. The game goes on

@@ -1,20 +1,13 @@
 /** Makes files smaller for an export, with a worker that ends with it. */
 import type { CompressBrotli, PackTools, Pixels } from '@triangle/export';
+import { readSoundFacts } from '../project/sound-file.ts';
 import type { Bytes } from '../project/store.ts';
 import type { Answer, Asked } from './protocol.ts';
 
 /** How many samples a second a file has, for the formats that are encoded. Null for others. */
 export function sampleRateOf(data: Bytes): number | null {
-  const view = new DataView(data.buffer, data.byteOffset, data.length);
-  const text = (at: number): string => String.fromCharCode(...data.subarray(at, at + 4));
-  if (data.length < 44) return null;
-  // The first part of a FLAC file has the rate in 20 bits.
-  if (text(0) === 'fLaC') return view.getUint32(18) >>> 12;
-  if (text(0) !== 'RIFF' || text(8) !== 'WAVE') return null;
-  for (let at = 12; at + 16 <= data.length; at += 8 + view.getUint32(at + 4, true) + (view.getUint32(at + 4, true) & 1)) {
-    if (text(at) === 'fmt ') return view.getUint32(at + 12, true);
-  }
-  return null;
+  const isRaw = ['RIFF', 'fLaC'].includes(String.fromCharCode(...data.subarray(0, 4)));
+  return isRaw ? (readSoundFacts(data)?.rate ?? null) : null;
 }
 
 /** The samples of a sound as they are in the file, with nothing in between made up for another rate. */

@@ -7,10 +7,11 @@ import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef, Maste
 export interface Channel {
   volume: number;
   muted: boolean;
+  pan: number;
   maxVoices: number;
   fadeTo(volume: number, seconds: number): void;
-  /** The highest sample of the last 20 ms. The first call only starts it, and gives 0. */
-  meter(): number;
+  /** The highest samples of the last 20 ms, left and right. The first call only starts it, and gives 0. */
+  meter(): readonly [left: number, right: number];
   /** Called after an effect was added, changed or taken away. */
   setEffects(effects: readonly EffectState[]): void;
 }
@@ -91,8 +92,23 @@ export class MixerBus implements Bus {
     this.#channel.muted = muted;
   }
 
+  get pan(): number {
+    return this.#channel.pan;
+  }
+
+  set pan(pan: number) {
+    if (!Number.isFinite(pan)) throw new TypeError(`The pan of a bus must be a number, not ${pan}`);
+    this.#channel.pan = Math.min(Math.max(pan, -1), 1);
+  }
+
   get level(): number {
-    return Math.min(this.#channel.meter(), 1);
+    return Math.max(...this.levels);
+  }
+
+  /** Left and right. */
+  get levels(): readonly [number, number] {
+    const [left, right] = this.#channel.meter();
+    return [Math.min(left, 1), Math.min(right, 1)];
   }
 
   get maxVoices(): number {
@@ -168,7 +184,7 @@ export class MixerMaster extends MixerBus implements MasterBus {
   }
 }
 
-export function findBus(buses: ReadonlyMap<string, Bus>, name: string): Bus {
+export function findBus<B extends Bus>(buses: ReadonlyMap<string, B>, name: string): B {
   const bus = buses.get(name);
   if (bus === undefined) {
     throw new NameError(`There is no bus "${name}". The mixer has: ${[...buses.keys()].join(', ')}`, 'bus', name, buses.keys());

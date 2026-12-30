@@ -18,7 +18,7 @@ function createVoice(parts: { loop?: boolean; pitch?: number; startsAt?: number;
   };
   const { loop = false, pitch = 1, startsAt = 0, from = 0 } = parts;
   return new PlayingVoice({
-    ...{ clip: 'a.wav', bus: {} as Bus, duration: 10, volume: 1, pitch, priority: 0 },
+    ...{ clip: 'a.wav', bus: {} as Bus, duration: 10, volume: 1, pitch, priority: 0, loops: loop },
     source: new ClipSource(zvuk as unknown as ZvukVoice, { ...{ loop, duration: 10, pitch, from }, at: startsAt, now: () => now }),
     reach: null,
     heard: { gain: 1, pan: 0 },
