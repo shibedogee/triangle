@@ -1,4 +1,4 @@
-import type { Frame } from './types.ts';
+import type { Frame, TextureWrap } from './types.ts';
 
 /** Where a frame is in its texture, from 0 to 1. */
 export interface FrameUvs {
@@ -18,11 +18,13 @@ interface Size {
   readonly height: number;
 }
 
-export function frameUvs(texture: Size, frame: Frame | null): FrameUvs {
+/** Textures that repeat go on with their other side, so a smooth one that fills a wall has no seams. */
+export function frameUvs(texture: Size & { readonly wrap?: TextureWrap }, frame: Frame | null): FrameUvs {
   const { x, y, width, height } = frame ?? { x: 0, y: 0, ...sizeOf(texture) };
   // A frame narrower than a pixel has its only sample point in its middle.
-  const insetX = Math.min(0.5, width / 2);
-  const insetY = Math.min(0.5, height / 2);
+  const repeats = texture.wrap === 'repeat';
+  const insetX = repeats && width === texture.width ? 0 : Math.min(0.5, width / 2);
+  const insetY = repeats && height === texture.height ? 0 : Math.min(0.5, height / 2);
   return {
     left: x / texture.width,
     top: y / texture.height,

@@ -1009,82 +1009,114 @@ function people(): Uint8Array {
   return PNG(wide, high, [...pixels]);
 }
 
-/** Opens the animation editor with that image on a node called Hero. */
+/** Opens the Assets sheet at that image, which a node called Hero shows. */
 async function openPeople(page: Page): Promise<void> {
   await create(page, 'Empty');
   await drop(page.getByLabel('Scene view'), { 'hero.png': people() });
   await expect(item(page, 'Hero')).toBeVisible();
-  await page.getByRole('tab', { name: 'Animation' }).click();
+  await openAsset(page, 'sprites/hero.png');
+  await expect(page.locator('.slicing')).toContainText('hero.png128 × 64');
 }
 
-/** Drags on the image of the animation editor, from one of its pixels to another. */
-async function dragPixels(page: Page, label: string, from: readonly [number, number], to: readonly [number, number], button: 'left' | 'right' = 'left'): Promise<void> {
-  const { x, y, width } = (await page.getByRole('img', { name: label, exact: true }).boundingBox())!;
+/** Goes to the folder of a file in the Assets sheet, and chooses the file. */
+async function openAsset(page: Page, path: string): Promise<void> {
+  await tab(page, 'Assets');
+  await page.getByRole('navigation', { name: 'Folder' }).getByText('Project', { exact: true }).click();
+  for (const folder of path.split('/').slice(0, -1)) await page.getByRole('option', { name: `Folder ${folder}` }).click();
+  await page.getByRole('option', { name: path.split('/').at(-1)!, exact: true }).click();
+}
+
+/** Drags on the image, from one of its pixels to another or to somewhere else on the page. */
+async function dragPixels(page: Page, from: readonly [number, number], to: readonly [number, number] | Locator, button: 'left' | 'right' = 'left'): Promise<void> {
+  const { x, y, width } = (await page.getByRole('img', { name: /^(Cuts|Parts) of the image$/ }).boundingBox())!;
   const at = ([left, top]: readonly [number, number]) => [x + (left * width) / 128, y + (top * width) / 128] as const;
   await page.mouse.move(...at(from));
   await page.mouse.down({ button });
-  if (from !== to) await page.mouse.move(...at(to), { steps: 5 });
+  if (!(to instanceof Array)) {
+    const box = (await to.boundingBox())!;
+    await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 5 });
+  } else if (from !== to) await page.mouse.move(...at(to), { steps: 5 });
   await page.mouse.up({ button });
 }
+const clickPixel = (page: Page, at: readonly [number, number], button: 'left' | 'right' = 'left') => dragPixels(page, at, at, button);
 
 test('an image is sliced into frames by a guess, and then each cut can be dragged', async ({ page }) => {
   await openPeople(page);
   await expect(page.getByText('8 frames of 32 × 32 pixels')).toBeVisible();
   await page.getByRole('button', { name: 'Slice into 8 frames' }).click();
-  const width = page.getByLabel('Slice: Width');
-  await expect(width).toHaveValue('32 px');
+  const width = page.getByLabel('Cell width');
+  await expect(width).toHaveValue('32');
   // The third cut from the left at 120 makes each frame 40 wide, and the rest is left over.
-  await dragPixels(page, 'Cuts of the image', [96, 20], [120, 20]);
-  await expect(width).toHaveValue('40 px');
-  await expect(page.getByText('6 frames. 8 px on the right are left over.')).toBeVisible();
+  await dragPixels(page, [96, 20], [120, 20]);
+  await expect(width).toHaveValue('40');
+  await expect(page.locator('.status')).toContainText('6 frames, 8 px on the right left over');
   await page.keyboard.press('Control+z');
-  await expect(width).toHaveValue('32 px');
+  await expect(width).toHaveValue('32');
 
-  await page.getByRole('button', { name: 'Move each cut alone' }).click();
-  const size = (name: string) => page.locator('.row.part').filter({ has: page.getByLabel(`Name of ${name}`, { exact: true }) }).locator('.small.mono');
-  await expect(page.locator('.row.part')).toHaveCount(8);
-  await dragPixels(page, 'Parts of the image', [32, 16], [37, 16]);
-  await expect(size('part 1')).toHaveText('37×32');
-  await expect(size('part 2')).toHaveText('27×32');
-  await expect(size('part 5')).toHaveText('32×32');
+  await page.getByRole('button', { name: 'Manual' }).click();
+  const parts = page.locator('.cut-part');
+  const size = (name: string) => parts.and(page.locator(`[data-part="${name}"]`)).evaluate((part) => `${part.getAttribute('width')}×${part.getAttribute('height')}`);
+  await expect(parts).toHaveCount(8);
+  await dragPixels(page, [32, 16], [37, 16]);
+  expect(await size('part 1')).toBe('37×32');
+  expect(await size('part 2')).toBe('27×32');
+  expect(await size('part 5')).toBe('32×32');
   // A part is cut in two, and goes with the Delete key. The node in the scene stays.
-  await dragPixels(page, 'Parts of the image', [80, 16], [80, 16], 'right');
+  await clickPixel(page, [80, 16], 'right');
   await page.getByRole('menuitem', { name: 'Cut here into left and right' }).click();
-  await expect(size('part 3')).toHaveText('16×32');
-  await expect(size('part 9')).toHaveText('16×32');
-  await dragPixels(page, 'Parts of the image', [88, 16], [88, 16]);
+  expect(await size('part 3')).toBe('16×32');
+  expect(await size('part 9')).toBe('16×32');
+  await clickPixel(page, [88, 16]);
   await page.keyboard.press('Delete');
-  await expect(page.locator('.row.part')).toHaveCount(8);
+  await expect(parts).toHaveCount(8);
   await page.keyboard.press('Delete');
-  await expect(item(page, 'Hero')).toBeVisible();
+  await expect(parts).toHaveCount(8);
   // A new one by dragging where none is.
-  await dragPixels(page, 'Parts of the image', [84, 2], [94, 30]);
-  await expect(size('part 9')).toHaveText('10×28');
+  await dragPixels(page, [84, 2], [94, 30]);
+  expect(await size('part 9')).toBe('10×28');
+  // It is chosen, so its place and its name can be typed.
+  const rect = page.getByLabel('Frame rect');
+  await expect(rect).toHaveValue('84, 2, 10, 28');
+  await rect.fill('84, 4, 8, 20');
+  await rect.press('Enter');
+  expect(await size('part 9')).toBe('8×20');
+  await page.getByLabel('Frame name').fill('hand');
+  await page.getByLabel('Frame name').press('Enter');
+  expect(await size('hand')).toBe('8×20');
 
-  await page.getByRole('button', { name: 'Find the frames' }).click();
+  await page.getByRole('button', { name: 'Auto' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Find them' }).click();
-  await expect(size('part 8')).toHaveText('14×26');
-  await expect(page.locator('.row.part')).toHaveCount(8);
+  await expect(parts).toHaveCount(8);
+  expect(await size('part 8')).toBe('14×26');
+  await tab(page, 'Scene');
+  await expect(item(page, 'Hero')).toBeVisible();
 });
 
 test('frames are chosen, moved, copied, given a length and deleted, also the only one', async ({ page }) => {
   await openPeople(page);
   await page.getByRole('button', { name: 'Slice into 8 frames' }).click();
-  await page.getByRole('button', { name: 'Go on to animations' }).click();
-  await page.getByRole('button', { name: 'Animation' }).first().click();
+  await page.getByRole('button', { name: 'Animation', exact: true }).click();
   await page.getByRole('menuitem', { name: 'With row 1 (4 frames)' }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('walk');
   await page.keyboard.press('Enter');
   const frames = page.getByRole('listbox', { name: 'Frames' }).getByRole('option');
   await expect(frames).toHaveCount(4);
-  await expect(page.getByLabel('Starts with')).toHaveValue('walk');
-  // Clicking on the image adds one, and dragging over several adds them all.
-  await dragPixels(page, 'Frames of the image', [16, 48], [16, 48]);
+  const walk = page.getByRole('option', { name: 'walk' });
+  await expect(walk).toContainText('4 f');
+  // A double click on the image adds one. Several that are chosen are dragged to their place.
+  const first = (await page.getByRole('img', { name: 'Cuts of the image' }).boundingBox())!;
+  await page.mouse.dblclick(first.x + (16 * first.width) / 128, first.y + (48 * first.width) / 128);
   await expect(frames).toHaveCount(5);
-  await dragPixels(page, 'Frames of the image', [40, 40], [110, 50]);
-  await expect(frames).toHaveCount(8);
-
   const frame = (index: number) => page.getByRole('option', { name: `Frame ${index}`, exact: true });
+  await clickPixel(page, [48, 48]);
+  await page.keyboard.down('Shift');
+  await clickPixel(page, [112, 48]);
+  await page.keyboard.up('Shift');
+  await expect(page.locator('.cut-chosen')).toHaveCount(3);
+  await dragPixels(page, [80, 48], frame(4));
+  await expect(frames).toHaveCount(8);
+  await expect(frame(7)).toContainText('7');
+
   await frame(5).click();
   await frame(7).click({ modifiers: ['Shift'] });
   await expect(page.locator('.frame[aria-selected=true]')).toHaveCount(3);
@@ -1095,79 +1127,107 @@ test('frames are chosen, moved, copied, given a length and deleted, also the onl
   await page.keyboard.press('Control+Shift+z');
   await expect(frames).toHaveCount(5);
 
-  const length = page.getByLabel('Length of the chosen frames');
+  // Its edge makes it longer, and a number says it exactly.
   await frame(4).click();
-  await length.click();
-  await expect(length).toBeFocused();
-  await page.waitForTimeout(50);
-  await length.fill('0.5');
-  await length.press('Enter');
-  await expect(frame(4)).toContainText('0.5 s');
-  await expect(frame(0)).toContainText('0.1 s');
-  await expect(page.getByText('5 frames, 0.9 s')).toBeVisible();
+  const box = (await frame(4).boundingBox())!;
+  await page.mouse.move(box.x + box.width, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width + 92, box.y + 60, { steps: 6 });
+  await page.mouse.up();
+  await expect(frame(4)).toContainText('200ms');
+  await expect(frame(0)).toContainText('100ms');
+  await frame(4).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'How long it shows…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('500');
+  await page.keyboard.press('Enter');
+  await expect(frame(4)).toContainText('500ms');
   // Its length goes along when it is dragged to the start.
-  await frame(4).dragTo(frame(0), { targetPosition: { x: 4, y: 30 } });
-  await expect(frame(0)).toContainText('0.5 s');
-  await expect(frame(4)).toContainText('0.1 s');
+  await frame(4).dragTo(frame(0), { sourcePosition: { x: 40, y: 40 }, targetPosition: { x: 4, y: 30 } });
+  await expect(frame(0)).toContainText('500ms');
+  await expect(frame(4)).toContainText('100ms');
   await expect(frame(0)).toHaveAttribute('aria-selected', 'true');
   // Twice as fast is twice as fast for all of them.
-  const speed = page.getByLabel('Speed in frames per second');
+  const speed = page.getByLabel('Frames per second');
   await speed.click();
   await page.waitForTimeout(50);
   await speed.fill('20');
   await speed.press('Enter');
-  await expect(frame(0)).toContainText('0.25 s');
+  await expect(frame(0)).toContainText('250ms');
 
-  await frame(0).click();
+  await frame(0).click({ position: { x: 20, y: 40 } });
   await page.keyboard.press('Control+c');
   await frame(4).click({ button: 'right' });
   await page.getByRole('menuitem', { name: /Paste behind/ }).click();
   await expect(frames).toHaveCount(6);
-  await expect(frame(5)).toContainText('0.25 s');
-  await frame(5).click();
+  await expect(frame(5)).toContainText('250ms');
+  await frame(5).click({ position: { x: 20, y: 40 } });
   await page.keyboard.press('Control+d');
   await expect(frames).toHaveCount(7);
 
+  // What happens at a frame is below it.
+  await frame(2).click({ position: { x: 20, y: 40 } });
+  const at = (await frame(2).boundingBox())!;
+  const events = page.getByRole('group', { name: 'Events' });
+  await events.click({ button: 'right', position: { x: at.x + 30 - (await events.boundingBox())!.x, y: 8 } });
+  await page.getByRole('menuitem', { name: 'Call a method of the script…' }).click();
+  await page.keyboard.press('Enter');
+  const call = events.getByRole('button', { name: 'call onStep()' });
+  expect(Math.abs((await call.boundingBox())!.x - at.x)).toBeLessThan(12);
+  await call.focus();
+  await page.keyboard.press('Delete');
+  await expect(call).toHaveCount(0);
+
+  // The selected sprite starts with its first animation.
+  await tab(page, 'Scene');
+  await item(page, 'Hero').click();
+  const starts = page.getByLabel('Starts with');
+  await expect(starts).toHaveValue('walk');
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Hero").animator.names.join()')).toBe('"walk"');
-  expect(await run(page, '(scene.find("Hero").animator.pause(), scene.find("Hero").animator.frame = 6, scene.find("Hero").sprite.frame.y)')).toBe('32');
+  expect(await run(page, '(scene.find("Hero").animator.pause(), scene.find("Hero").animator.frame = 5, scene.find("Hero").sprite.frame.y)')).toBe('32');
   await page.keyboard.press('Shift+F5');
 
   // Without any frame there is no animation, so it asks.
   await page.getByRole('tab', { name: 'Animation' }).click();
   await frame(1).click();
   await page.keyboard.press('Control+a');
-  await frame(0).click({ modifiers: ['Control'] });
-  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await frame(0).click({ modifiers: ['Control'], position: { x: 20, y: 40 } });
+  await page.keyboard.press('Delete');
   await expect(frames).toHaveCount(1);
-  await frame(0).hover();
-  await page.getByRole('button', { name: 'Delete frame 0' }).click();
+  await frame(0).click({ position: { x: 20, y: 40 } });
+  await page.keyboard.press('Delete');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('This will delete the animation.');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(frames).toHaveCount(1);
-  await frame(0).click();
+  await frame(0).click({ position: { x: 20, y: 40 } });
   await page.keyboard.press('Delete');
   await dialog.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('No animations')).toBeVisible();
+  await expect(page.getByText('No animations.')).toBeVisible();
   // The game could not start with it any more.
-  await expect(page.getByLabel('Starts with')).toHaveValue('');
-  await page.keyboard.press('Delete');
-  await expect(item(page, 'Hero')).toBeVisible();
+  await expect(starts).toHaveValue('');
   // Both come back in one step.
   await page.keyboard.press('Control+z');
   await expect(frames).toHaveCount(1);
-  await expect(page.getByLabel('Starts with')).toHaveValue('walk');
+  await expect(starts).toHaveValue('walk');
 });
 
 test('the preview plays, steps, and shows the frame before faintly', async ({ page }) => {
   await openPeople(page);
   await page.getByRole('button', { name: 'Slice into 8 frames' }).click();
-  await page.getByRole('button', { name: 'Go on to animations' }).click();
-  await dragPixels(page, 'Frames of the image', [10, 10], [120, 20]);
-  await page.keyboard.press('Enter');
+  // Sharp pixels have no opacities in between.
+  await page.getByLabel('Filter').selectOption('Nearest (pixel art)');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  // The first frames that are dragged below make an animation.
+  await clickPixel(page, [16, 10]);
+  await page.keyboard.down('Shift');
+  await clickPixel(page, [112, 10]);
+  await page.keyboard.up('Shift');
+  await dragPixels(page, [48, 10], page.locator('.film'));
+  await page.getByRole('dialog').getByRole('textbox').press('Enter');
   const preview = page.getByRole('img', { name: 'Preview of idle' });
+  const now = page.locator('.preview');
   /** The different opacities in the picture, and where it starts from the left. */
   const look = () => preview.evaluate((canvas: HTMLCanvasElement) => {
     const { data, width } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
@@ -1176,28 +1236,71 @@ test('the preview plays, steps, and shows the frame before faintly', async ({ pa
     for (let index = 3; index < data.length; index += 4) { alphas.add(data[index]!); if (data[index] === 255) left = Math.min(left, ((index - 3) / 4) % width); }
     return { alphas: [...alphas].sort((a, b) => a - b), left };
   });
-  const now = page.locator('.preview .controls').getByText(/^Frame \d$/);
-  const first = await now.innerText();
-  await expect(now).not.toHaveText(first);
+  const first = (await now.getAttribute('title'))!;
+  await expect(now).not.toHaveAttribute('title', first);
   await page.getByRole('option', { name: 'Frame 0' }).click();
-  await expect(now).toHaveText('Frame 0');
+  await expect(now).toHaveAttribute('title', 'Frame 0');
   const { alphas, left } = await look();
   expect(alphas).toEqual([0, 255]);
   await page.keyboard.press('ArrowRight');
-  await expect(now).toHaveText('Frame 1');
+  await expect(now).toHaveAttribute('title', 'Frame 1');
   // Each frame is a pixel further to the right, as large as the preview shows it.
-  expect((await look()).left).toBeGreaterThan(left + 3);
-  await page.getByRole('button', { name: 'Onion' }).click();
+  expect((await look()).left).toBeGreaterThan(left + 1);
+  await page.getByRole('button', { name: /^Onion skin/ }).click();
   await expect(async () => expect((await look()).alphas).toHaveLength(3)).toPass();
-  await page.getByRole('button', { name: 'The frame before' }).click();
-  await expect(now).toHaveText('Frame 0');
   await page.getByRole('option', { name: 'Frame 0' }).click();
+  await expect(now).toHaveAttribute('title', 'Frame 0');
   await page.keyboard.press(' ');
-  await expect(now).not.toHaveText('Frame 0');
-  // With more room, it is the same animation.
-  await page.getByRole('button', { name: 'Larger' }).click();
+  await expect(now).not.toHaveAttribute('title', 'Frame 0');
+  // The tab below the scene has the same animation, and leads back to more room.
+  await tab(page, 'Scene');
+  await item(page, 'Hero').click();
+  await page.getByRole('tab', { name: 'Animation' }).click();
   await expect(preview).toBeVisible();
-  await expect(page.getByText('4 frames, 0.4 s')).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Animations' }).getByRole('option', { name: 'idle' })).toContainText('4 f');
+  await page.getByRole('button', { name: 'Larger' }).click();
+  await expect(page.getByText('Import settings')).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Animations' }).getByRole('option', { name: 'idle' })).toContainText('4 f');
+});
+
+test('the import settings of an image say how the game draws and holds it, and wait for Apply', async ({ page }) => {
+  await openPeople(page);
+  const apply = page.getByRole('button', { name: 'Apply', exact: true });
+  await expect(apply).toBeDisabled();
+  // Until then, it is as in the settings of the project.
+  await expect(page.getByLabel('Filter')).toHaveValue('linear');
+  await page.getByLabel('Filter').selectOption('Nearest (pixel art)');
+  await page.getByRole('button', { name: 'Revert' }).click();
+  await expect(page.getByLabel('Filter')).toHaveValue('linear');
+  await expect(apply).toBeDisabled();
+  await page.getByLabel('Filter').selectOption('Nearest (pixel art)');
+  await page.getByLabel('Pivot').selectOption('Bottom center');
+  await apply.click();
+  await expect(page.locator('.status')).toContainText('hero.png reimported');
+  await expect(apply).toBeDisabled();
+
+  // The link leads to the sprite, whose inspector shows the new anchor without having one of its own.
+  await page.getByRole('link', { name: 'Hero › Sprite' }).or(page.locator('a', { hasText: 'Hero › Sprite' })).first().click();
+  await expect(page.getByLabel('Anchor Y')).toHaveValue('1');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  expect(await run(page, '[scene.find("Hero").sprite.anchor.x, scene.find("Hero").sprite.anchor.y].join()')).toBe('"0.5,1"');
+  await page.keyboard.press('Shift+F5');
+
+  // A sheet of letters becomes a font that a text can use, and a sheet of tiles a tileset.
+  await openAsset(page, 'sprites/hero.png');
+  await page.getByRole('button', { name: 'Slice into 8 frames' }).click();
+  await page.getByLabel('Asset type').selectOption('Bitmap font');
+  await page.getByLabel('Letters in the image').fill('ABCDEFGH');
+  await page.getByLabel('Letters in the image').press('Enter');
+  await apply.click();
+  await expect(page.getByRole('option', { name: 'hero.fnt' })).toBeVisible();
+  await expect(page.getByLabel('Asset type')).toHaveValue('font');
+  await page.getByLabel('Asset type').selectOption('Tileset');
+  await apply.click();
+  await expect(page.locator('.row', { hasText: 'hero.tileset' })).toBeVisible();
+  await expect(page.getByLabel('Cell width')).toHaveValue('32');
+  await expect(page.getByRole('button', { name: 'Manual' })).toBeDisabled();
 });
 
 test('levels of LDtk become a scene that can be played, and keep what is added when they come again', async ({ page }) => {

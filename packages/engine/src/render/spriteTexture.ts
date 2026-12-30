@@ -1,7 +1,7 @@
 import { BufferImageSource, ImageSource, Texture as PixiTexture } from 'pixi.js';
 import type { PixiBackend } from './pixiBackend.ts';
 import { isPixelSource, premultiply } from './pixels.ts';
-import type { Texture, TextureFilter, TextureSource } from './types.ts';
+import type { Texture, TextureOptions, TextureFilter, TextureSource, TextureWrap } from './types.ts';
 
 /** An image on the GPU, as a PixiJS texture. */
 export class SpriteTexture implements Texture {
@@ -9,18 +9,20 @@ export class SpriteTexture implements Texture {
   readonly width: number;
   readonly height: number;
   readonly filter: TextureFilter;
+  readonly wrap: TextureWrap;
   readonly pixi: PixiTexture;
   readonly #release: (texture: SpriteTexture) => void;
 
   constructor(
     source: TextureSource,
-    filter: TextureFilter,
+    { filter = 'nearest', wrap = 'clamp' }: TextureOptions,
     backend: PixiBackend,
     release: (texture: SpriteTexture) => void,
   ) {
     this.width = source.width;
     this.height = source.height;
     this.filter = filter;
+    this.wrap = wrap;
     this.#release = release;
 
     const options = {
@@ -28,6 +30,7 @@ export class SpriteTexture implements Texture {
       height: source.height,
       format: 'rgba8unorm',
       scaleMode: filter,
+      addressMode: wrap === 'repeat' ? 'repeat' : 'clamp-to-edge',
     } as const;
     const pixiSource = isPixelSource(source)
       ? new BufferImageSource({

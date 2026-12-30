@@ -28,7 +28,7 @@ const listed = (paths: readonly string[]): string => {
 const LANGUAGES: Readonly<Record<string, string>> = { ts: 'TypeScript', tsx: 'TypeScript', js: 'JavaScript', jsx: 'JavaScript', coffee: 'CoffeeScript', dart: 'Dart' };
 
 /** `set` changes the preset. */
-export function rowsOf({ warnings, unused, counts, pictures }: CheckedGame, preset: ExportPreset, file: ProjectFile, set: (change: Partial<ExportPreset>) => void, encodes: number): readonly CheckRow[] {
+export function rowsOf({ warnings, unused, counts, pictures, wishes }: CheckedGame, preset: ExportPreset, file: ProjectFile, set: (change: Partial<ExportPreset>) => void, encodes: number): readonly CheckRow[] {
   const about = (kind: Problem['about']): readonly Problem[] => warnings.filter((each) => each.about === kind);
   /** One row for all problems of a kind, or that there are none. */
   const row = (problems: readonly Problem[], good: string, text: string, bad: (count: number) => string): CheckRow => {
@@ -70,7 +70,7 @@ export function rowsOf({ warnings, unused, counts, pictures }: CheckedGame, pres
   rows.push(row(about('input'), 'Input actions have bindings', counts.actions === 0 ? 'The project has none' : counted(counts.actions, 'action'), (count) => counted(count, 'input action without a binding', 'input actions without a binding')));
 
   const largest = (sizes: Iterable<{ readonly width: number; readonly height: number }>) => [...sizes].reduce<{ width: number; height: number } | null>((most, each) => (most === null || each.width * each.height > most.width * most.height ? each : most), null);
-  const atlas = (preset.atlases ?? true) ? largest(planAtlases(pictures)) : null;
+  const atlas = (preset.atlases ?? true) ? largest(planAtlases(pictures, wishes)) : null;
   const picture = largest(pictures.values());
   const [what, size] = atlas !== null && atlas.width * atlas.height >= (picture?.width ?? 0) * (picture?.height ?? 0) ? ['atlas', atlas] : ['picture', picture];
   rows.push(row(about('textures'), 'Textures fit the size limit', size === null ? 'The project has none' : `Largest ${what} ${size.width} × ${size.height}`, (count) => (count === 1 ? 'A texture is very large' : `${count} textures are very large`)));

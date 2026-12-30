@@ -134,18 +134,19 @@ interface TextProps {
   readonly lines?: number;
   readonly changed?: boolean;
   readonly mono?: boolean;
+  readonly disabled?: boolean;
   readonly list?: readonly string[];
 }
 
 /** Takes over what was typed on Enter and when the field is left. */
-export function TextField({ value, onChange, label, placeholder, lines, changed, mono, list }: TextProps) {
+export function TextField({ value, onChange, label, placeholder, lines, changed, mono, disabled, list }: TextProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const finish = (): void => {
     if (draft !== null && draft !== value) onChange(draft);
     setDraft(null);
   };
   const shared = {
-    class: `field ${mono ? 'mono' : ''} ${changed ? 'changed' : ''}`, 'aria-label': label, value: draft ?? value, placeholder,
+    class: `field ${mono ? 'mono' : ''} ${changed ? 'changed' : ''}`, 'aria-label': label, value: draft ?? value, placeholder, disabled,
     onInput: (event: { readonly currentTarget: HTMLInputElement | HTMLTextAreaElement }) => setDraft(event.currentTarget.value), onBlur: finish,
   };
   if (lines !== undefined) return <textarea {...shared} rows={lines} />;

@@ -17,9 +17,14 @@ export interface PixelSource {
 
 export type TextureSource = ImageBitmap | PixelSource;
 
+/** What is beyond the edges of a texture: the color of its outermost pixels, or the texture again. */
+export type TextureWrap = 'clamp' | 'repeat';
+
 export interface TextureOptions {
   /** Default `nearest`. */
   readonly filter?: TextureFilter;
+  /** Default `clamp`. */
+  readonly wrap?: TextureWrap;
 }
 
 /** An image on the GPU. Only the renderer that made it can draw it. */

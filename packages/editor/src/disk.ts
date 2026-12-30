@@ -2,7 +2,7 @@
 import { readProject } from 'triangle/files';
 import { decode, nameOf, type OpenProject, PROJECT_FILE } from './project/project.ts';
 import type { Bytes } from './project/store.ts';
-import { ask, project, toast } from './state.ts';
+import { ask, changedOnDisk, chosenFile, project, reimported, toast } from './state.ts';
 
 /** Newer browsers can tell of changes at once. In the others, coming back to the page is when they are looked for. */
 interface Observer { observe(folder: FileSystemDirectoryHandle, options: { readonly recursive: boolean }): Promise<void>; disconnect(): void }
@@ -59,6 +59,9 @@ async function take(open: OpenProject, changes: Map<string, Bytes | null>): Prom
   }
   if (changes.size === 0 || project.peek() !== open) return;
   open.takeFromDisk(changes);
+  const now = new Date();
+  changedOnDisk.value = new Map([...changedOnDisk.peek(), ...[...changes].filter(([, data]) => data !== null).map(([path]) => [path, now] as const)]);
+  if (changes.has(chosenFile.peek() ?? '')) reimported.value = chosenFile.peek();
   // A running game gets the new scripts, as after saving.
   open.asked.value += 1;
   const [first, ...others] = changes;

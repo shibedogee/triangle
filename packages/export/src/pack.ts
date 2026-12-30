@@ -1,5 +1,5 @@
 /** Makes the pictures and sounds of a game smaller, without a difference that anybody could see. */
-import { kindOf, type PackedFile } from 'triangle/files';
+import { kindOf, type PackedFile, type SheetFile } from 'triangle/files';
 import { pictureSize, type PictureSize } from './picture-size.ts';
 import { encodePng, type Pixels } from './png.ts';
 
@@ -85,20 +85,42 @@ export const isRawSound = (path: string): boolean => /\.(wav|flac)$/i.test(path)
 
 const count = (number: number, one: string, many = `${one}s`): string => `${number} ${number === 1 ? one : many}`;
 
+/** What the files beside images say about them. */
+export interface PictureWishes {
+  /** They stay as they are. */
+  readonly keep: ReadonlySet<string>;
+  /** They don't share an atlas with others. */
+  readonly alone: ReadonlySet<string>;
+}
+
+export function wishesFor(files: ReadonlyMap<string, Bytes>): PictureWishes {
+  const [keep, alone] = [new Set<string>(), new Set<string>()];
+  for (const path of files.keys()) {
+    const sheet = isPackable(path) ? files.get(path.replace(/\.[^.]+$/, '.sheet')) : undefined;
+    if (sheet === undefined) continue;
+    try {
+      const { encode, atlas } = JSON.parse(new TextDecoder().decode(sheet)) as SheetFile;
+      if (encode === false) keep.add(path);
+      if (atlas === false) alone.add(path);
+    } catch { /* What uses it tells what is wrong with it. */ }
+  }
+  return { keep, alone };
+}
+
 /** Says how far it is, from 0 to 1. Throws if the export was canceled. */
 type Tell = (part: number) => Promise<void>;
 
 /** How large the atlases would be, without making them. Pictures that aren't in any are left out. */
-export function planAtlases(pictures: ReadonlyMap<string, PictureSize>): readonly PictureSize[] {
-  const small = new Map([...pictures].filter(([path, size]) => /\.(png|bmp)$/i.test(path) && goesIntoAtlas(size)));
+export function planAtlases(pictures: ReadonlyMap<string, PictureSize>, { keep, alone }: PictureWishes): readonly PictureSize[] {
+  const small = new Map([...pictures].filter(([path, size]) => /\.(png|bmp)$/i.test(path) && !keep.has(path) && !alone.has(path) && goesIntoAtlas(size)));
   return small.size < 2 ? [] : placeInAtlases(small);
 }
 
-/** `keep` has files that are needed as they are. Gives a sentence on what it did. */
-export async function packPictures(all: ReadonlyMap<string, Bytes>, keep: ReadonlySet<string>, { tools, atlases, webp }: PackOptions, to: Packed, tell: Tell): Promise<string> {
+/** `keep` has files that are needed as they are, and `alone` those that aren't put together with others. Gives a sentence on what it did. */
+export async function packPictures(all: ReadonlyMap<string, Bytes>, { keep, alone }: PictureWishes, { tools, atlases, webp }: PackOptions, to: Packed, tell: Tell): Promise<string> {
   const wanted = [...all].filter(([path, data]) => {
     if (keep.has(path) || !isPackable(path) || !isLossless(path, data)) return false;
-    return webp || goesIntoAtlas(pictureSize(data));
+    return webp || (!alone.has(path) && goesIntoAtlas(pictureSize(data)));
   });
   const taken = new Set(all.keys());
   const pictures = new Map<string, Pixels>();
@@ -116,7 +138,7 @@ export async function packPictures(all: ReadonlyMap<string, Bytes>, keep: Readon
     if (pixels === null) unread += 1;
     if (pixels === null || pixels.width > MOST_WEBP || pixels.height > MOST_WEBP) continue;
     // Without atlases, there is no need to have them all at once.
-    if (atlases && goesIntoAtlas(pixels)) pictures.set(path, pixels);
+    if (atlases && !alone.has(path) && goesIntoAtlas(pixels)) pictures.set(path, pixels);
     else if (webp) {
       const small = await tools.encodeWebp(pixels);
       if (small !== null && small.length < data.length) add(path, freeName(path, 'webp', taken), small);

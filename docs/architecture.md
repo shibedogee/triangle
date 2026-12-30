@@ -521,6 +521,9 @@ turns them into one list of steps (`stepsOf` in the editor's `project/sheet.ts`)
 - How an image could be cut is a guess from its pixels: the smallest size whose cuts go through nothing, or for
   tiles without space between them, the one at whose cuts the colors change most.
 - The scene shows the first frame of the animation that a sprite starts with, as the game does, and says if there is none of that name.
+- The file also has the import settings of the image: `type`, `filter`, `wrap`, `anchor`, `atlas` and `encode`. Only what
+  differs from the usual is written. `Assets` waits for the file before it makes the texture, and makes it anew when the
+  file asks for another look. `wishesFor` in `packages/export` reads what an atlas and the encoder have to leave alone.
 - Frames are dragged with pointer events and not with the browser's drag and drop, which tests can't do in Firefox.
 
 ### Icons are text, and take the color of their button

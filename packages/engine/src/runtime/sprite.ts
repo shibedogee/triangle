@@ -280,7 +280,7 @@ export function makeSprite(def: SpriteDef, _owner: NodeState, at: Place, { asset
   sprite.frame = frame ?? null;
   if (def.size) [sprite.width, sprite.height] = def.size;
   const slice = typeof frame === 'string' ? sprite.sheet?.slices?.[frame] : undefined;
-  const anchor = def.anchor ?? slice?.anchor;
+  const anchor = def.anchor ?? slice?.anchor ?? sprite.sheet?.anchor;
   if (anchor) [sprite.anchor.x, sprite.anchor.y] = anchor;
   sprite.flipX = def.flipX ?? false;
   sprite.flipY = def.flipY ?? false;

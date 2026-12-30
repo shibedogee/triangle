@@ -78,7 +78,7 @@ Its program isn't in this repository, only what it reads from here: see "The ins
 
 - `npm run check` in headless Chrome 159 with software rendering, on both renderers. `tests/editor.spec.ts`
   drives the built editor: change, undo, save and open again; a new script in each language; scripts in each language without an import, the log for one that imports anyway, completion of every name in an empty script, and `**` comments as tooltips in the inspector; CoffeeScript that is colored, completed, explained, checked and formatted; autosave, also with two windows; play and take over a changed script; mistakes
-  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
+  in scripts; painted tiles that are solid; polygons that fit the outline of tiles and of a picture, with a ball that lies on them; an image that is sliced, and frames that are chosen, dragged, copied, given a length and deleted; import settings of an image, which make it smooth, hold it at its feet, or make a font or a tileset of it; normal maps of sprites and tilesets, the height of a light, and directional light; a light with shadows that says that nothing blocks it, and adds occluders; particles on the graphics card; a shader graph on both renderers; a path that is drawn and followed, and skew by dragging; a navigation mesh that is baked around walls, and baked again after they have moved, with a node that chases another one over it; the "Pathfinding" template; an animation
   that is recorded in the scene, changed on the timeline and played by the game; loose pictures
   that are attached to each other, get their joints and are posed; the hand of a character that is dragged with its arm, and "Little Buddy" thrown through his room; the "Rhythm" template played by a script that presses at the exact moments, the timing test with one that taps 120 ms late, and the tempo changes of a clip; regions of a sound that are marked, moved, renamed, trimmed along and repeated, and a sound that is clicked several times while it still loads; files of Aseprite and LDtk that are
   dropped, played and imported again; values of nodes; the exported page.
@@ -332,10 +332,18 @@ Known gaps of the animation editor:
 
 - All frames of an animation come from one image. Frames that are files of their own, such as `walk1.png` and
   `walk2.png`, have to be put into one image first.
-- "Move each cut alone" makes named parts of the frames and takes the grid away. If a scene or prefab shows a frame
+- "Manual" makes named parts of the frames and takes the grid away. If a scene or prefab shows a frame
   by its number, the grid stays. Numbers in scripts and in keys of timelines aren't looked for.
 - Renaming or deleting an animation changes the nodes that start with it, in all scenes and prefabs. Scripts aren't looked through.
 - Copied frames can only be pasted into animations of the same image.
+
+Known gaps of the import settings of images:
+
+- "Wrap" matters for shaders, and for smooth images that repeat over a sprite. Sprites never show what is beyond the edges.
+- "Atlas" and "Compression" say what an export may do with the image. Its preset still has to pack atlases and compress textures.
+- The place of a frame can only be typed for those that are cut by hand. The grid says it for the others.
+- A bitmap font that is made of an image has letters that are all as wide as a cell.
+- "Changed on disk … reimported" is only there for a folder that is open in the editor, which only Chrome and Edge can do.
 
 Known gaps of songs:
 

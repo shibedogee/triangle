@@ -251,7 +251,9 @@ From Aseprite, each tag is an animation of the `Animator`, and each slice is a p
     this.animator.play('walk')
     this.sprite.frame = 'shield'
 
-A slice can bring its own `edges` and `anchor`, which a sprite uses unless its scene says otherwise.
+A slice can bring its own `edges` and `anchor`, which a sprite uses unless its scene says otherwise. The
+`anchor` of a whole image, and whether it is drawn smoothly or with sharp pixels, are in the same `.sheet`
+file. The Assets sheet of the editor sets them under "Import settings".
 
 From LDtk, each level is a prefab with a node for each layer, and each entity is a node:
 
@@ -1091,7 +1093,7 @@ New:
   with values from there.
 - Nodes in files: `enabled`, `runsWhenPaused`, `skew`, `drawsAsOne`, and `off` for parts that the game leaves out, as `"off": ["body"]`.
 - `node.properties`: values from the scene file, which scripts can change. The same in all three languages.
-- Slices of a sheet can have `edges` and an `anchor`, which sprites use by default.
+- Slices of a sheet can have `edges` and an `anchor`, which sprites use by default. An image can have an `anchor`, a `filter` and a `wrap` for all its sprites.
 - Tile maps from LDtk can have tiles on top of each other. They are only seen. See the notes at `Tilemap`.
 - `node.drawsAsOne`, for characters made of several pictures.
 - `node.skew` leans a node over, in radians. It is the same in all three languages.

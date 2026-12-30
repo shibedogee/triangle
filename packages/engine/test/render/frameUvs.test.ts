@@ -17,6 +17,12 @@ test('a frame is a part of the texture', () => {
   });
 });
 
+test('a texture that repeats goes on with its other side, where the frame is as large as it', () => {
+  const sheet = { ...SHEET, wrap: 'repeat' } as const;
+  expect(frameUvs(sheet, null)).toMatchObject({ minU: 0, minV: 0, maxU: 1, maxV: 1 });
+  expect(frameUvs(sheet, { x: 0, y: 1, width: 8, height: 2 })).toMatchObject({ minU: 0, maxU: 1, minV: 1.5 / 4, maxV: 2.5 / 4 });
+});
+
 test('a frame narrower than a pixel is sampled in its middle', () => {
   const { minU, maxU, minV, maxV } = frameUvs(SHEET, {
     x: 3,

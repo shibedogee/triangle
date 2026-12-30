@@ -73,7 +73,7 @@ export interface SpriteDef {
   readonly frame?: Frame | string;
   /** Width and height in meters. By default the size in pixels / `pixelsPerMeter`. */
   readonly size?: readonly [width: number, height: number];
-  /** The point of the image that sits at the node, 0 to 1. By default the one of the slice, or [0.5, 0.5]. */
+  /** The point of the image that sits at the node, 0 to 1. By default the one of the slice or of the image, which its `.sheet` file has, or [0.5, 0.5]. */
   readonly anchor?: readonly [x: number, y: number];
   /** Default false. */
   readonly flipX?: boolean;

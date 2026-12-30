@@ -117,7 +117,7 @@ export class Painter {
     this.#particles = new ParticleBuffers(backend.renderer);
     this.#textures = textures;
     const data = new Uint8Array([255, 255, 255, 255]);
-    this.#white = new SpriteTexture({ width: 1, height: 1, data }, 'linear', backend, () => {});
+    this.#white = new SpriteTexture({ width: 1, height: 1, data }, { filter: 'linear' }, backend, () => {});
     textures.add(this.#white);
     this.#pool = new TexturePool(textures, backend.maxTextureSize);
   }

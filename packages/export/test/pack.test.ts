@@ -118,6 +118,17 @@ test('small pictures go into an atlas, larger ones become WebP, and the game kno
   expect(sizes.get('game/atlases/1.webp')).toBe('webp 32x30'.length);
 });
 
+test('an image can stay out of atlases, or as it is', async () => {
+  const picture = await encodePng(pixels(20, 10, 3));
+  const { files } = await run({
+    ...{ 'a.png': picture, 'b.png': await encodePng(pixels(12, 30, 5)), 'alone.png': picture, 'same.png': picture },
+    ...{ 'a.sheet': '{ "format": 1, "filter": "linear" }', 'alone.sheet': '{ "format": 1, "atlas": false }', 'same.sheet': '{ "format": 1, "encode": false }' },
+  }, { pack });
+  const { packed } = JSON.parse(decode(files.get('game/project.triangle')));
+  expect(Object.fromEntries(Object.entries<{ file: string }>(packed).map(([path, { file }]) => [path, file]))).toEqual({ 'a.png': 'atlases/1.webp', 'b.png': 'atlases/1.webp', 'alone.png': 'alone.webp' });
+  expect(files.get('game/same.png')).toEqual(picture);
+});
+
 test('an atlas without WebP has the exact pixels, and is only made where it is smaller', async () => {
   const [a, b] = [pixels(20, 10, 3), pixels(12, 30, 5)];
   // Not packed as well as they could be, like those of many programs.

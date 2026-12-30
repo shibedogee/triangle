@@ -80,7 +80,12 @@ interface Loaded {
   readonly needs?: Uses;
   /** The nodes in it. */
   readonly nodes?: readonly NodeDef[];
+  /** For an image, how the file beside it said that it is drawn. */
+  readonly look?: string;
 }
+
+/** What about a texture can't be changed once it is made. */
+const lookOf = ({ filter, wrap }: Partial<SheetFile> = {}): string => `${filter} ${wrap}`;
 
 export interface AssetOptions {
   readonly baseUrl: string;
@@ -240,7 +245,13 @@ export class Assets {
     }
     this.#loaded.set(path, loaded);
     this.#names.remember(path);
+    if (kind === 'sheet') this.#forgetImageOf(path, loaded.value as SheetFile);
     return loaded;
+  }
+
+  /** In the editor, a file that was changed comes again while its image stays, which has to be made anew if it is drawn in another way now. */
+  #forgetImageOf(path: string, sheet: SheetFile): void {
+    this.release([...this.#loaded].filter(([, { look, needs }]) => look !== undefined && needs!.has(path) && look !== lookOf(sheet)).map(([image]) => image));
   }
 
   async #convert(path: string, kind: FileKind): Promise<Loaded> {
@@ -299,19 +310,23 @@ export class Assets {
   }
 
   async #convertImage(path: string): Promise<Loaded> {
-    const image = await this.#fetchImage(path);
+    // How it is drawn, the names of its parts and its animations are in a file beside it.
+    const sheet = path.replace(/\.[^.]+$/, '.sheet');
+    const hasSheet = this.#names.isListed(sheet);
+    // What is wrong with that file is told where it is needed, below.
+    const [image, about] = await Promise.all([this.#fetchImage(path), hasSheet ? this.#need(sheet).catch(() => null) : null]);
     try {
       if (this.#destroyed) throw new Error(`${path} was still loading when the game ended`);
-      const texture = this.#renderer.createTexture(image, { filter: this.#options.filter });
+      const own = (about?.value ?? {}) as Partial<SheetFile>;
+      const { filter = this.#options.filter, wrap } = own;
+      const texture = this.#renderer.createTexture(image, { filter, ...(wrap !== undefined && { wrap }) });
       if (this.#options.looksAtImages === true || this.#outlined.has(path)) this.silhouettes.read(texture, image);
-      // The names of its parts and its animations are in a file beside it.
-      const sheet = path.replace(/\.[^.]+$/, '.sheet');
       this.#paths.set(texture, path);
       const free = (): void => {
         this.#paths.delete(texture);
         texture.destroy();
       };
-      return { value: texture, free, needs: new Map(this.#names.isListed(sheet) ? [[sheet, [path]]] : []) };
+      return { value: texture, free, needs: new Map(hasSheet ? [[sheet, [path]]] : []), ...(hasSheet && { look: lookOf(own) }) };
     } finally {
       if ('close' in image) image.close();
     }

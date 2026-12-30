@@ -2,6 +2,7 @@
 import { buildScripts, type BuildOptions, type BuiltScripts, isScript, ScriptBuildError } from '@triangle/scripts';
 import { glslToWgsl, isGenerated, readGlsl, ShaderError, shaderToGlsl } from '@triangle/shaders';
 import { type AxisActionDef, type ButtonActionDef, FileError, FileNames, kindOf, LoadError, NameError, Place, type Project, type ProjectFile, readFile, readProject } from 'triangle/files';
+import { type PictureWishes, wishesFor } from './pack.ts';
 import { pictureSize, type PictureSize } from './picture-size.ts';
 
 /** The files of a project or of the built engine, wherever they are kept. Paths use `/`. */
@@ -53,6 +54,7 @@ export interface GameFiles {
   readonly counts: GameCounts;
   /** Pictures that are part of the game, by path. */
   readonly pictures: ReadonlyMap<string, PictureSize>;
+  readonly wishes: PictureWishes;
 }
 
 export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart'> {
@@ -285,5 +287,5 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     actions: Object.keys(project.actions).length,
     shaders: [...files.keys()].filter((path) => kindOf(path) === 'shader' && !made.has(path)).length,
   };
-  return { project, json, files, made, scripts: built, unused: unused.filter((path) => !inScripts.has(path)), problems, counts, pictures };
+  return { project, json, files, made, scripts: built, unused: unused.filter((path) => !inScripts.has(path)), problems, counts, pictures, wishes: wishesFor(files) };
 }

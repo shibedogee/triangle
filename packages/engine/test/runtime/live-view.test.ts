@@ -70,3 +70,22 @@ test('elements are shown before the font of the project is there, and say so if 
   const { view } = await openWith({ files: ['a.fnt'], text: { font: 'a.fnt' } }, label);
   expect(view.problems.get('Words')?.get('font')?.message).toContain('a.fnt');
 });
+
+test('an image that is to be drawn in another way is made anew, and cuts leave it as it is', async () => {
+  let sheet: object = { format: 1 };
+  const renderer = new FakeRenderer({ width: 640, height: 480 } as HTMLCanvasElement, 'auto');
+  const view = new SceneView(renderer, {
+    fetch: async (url: string) => new Response(url.endsWith('.sheet') ? JSON.stringify(sheet) : ''),
+    decodeImage: async () => ({ width: 32, height: 32, data: new Uint8Array(0) }),
+  } as unknown as ConstructorParameters<typeof SceneView>[1], projectFile({ files: ['a.png', 'a.sheet'] }));
+  const change = async (next: object) => {
+    sheet = { format: 1, ...next };
+    view.forget(['a.sheet']);
+    await view.show([viewNode({ name: 'A', sprite: { texture: 'a.png' } })], null);
+    return renderer.textures.map(({ options, destroyed }) => [options!.filter, destroyed]);
+  };
+  expect(await change({})).toEqual([['nearest', false]]);
+  expect(await change({ grid: { width: 16, height: 16 } })).toEqual([['nearest', false]]);
+  expect(await change({ filter: 'linear' })).toEqual([['nearest', true], ['linear', false]]);
+  expect(view.problems.size).toBe(0);
+});

@@ -2173,7 +2173,7 @@ final class SpriteDef extends PartDef<Sprite> {
   /// - [texture]: Path of the image.
   /// - [frame]: The part of the image to show: pixels, or the name of a slice. Default all of it. The slices are in the `.sheet` file beside the image. One can have edges and an anchor, for example from Aseprite.
   /// - [size]: Width and height in meters. By default the size in pixels / `pixelsPerMeter`.
-  /// - [anchor]: The point of the image that sits at the node, 0 to 1. By default the one of the slice, or [0.5, 0.5].
+  /// - [anchor]: The point of the image that sits at the node, 0 to 1. By default the one of the slice or of the image, which its `.sheet` file has, or [0.5, 0.5].
   /// - [flipX]: Default false.
   /// - [flipY]: Default false.
   /// - [tint]: `#RRGGBB`. Default white, which leaves the image as it is.

@@ -49,6 +49,17 @@ test('a part of an image can have edges and an anchor, which sprites take over',
   expect(settings).toEqual([[edges, 0.5, 1], [own, 0, 0], [null, 0.5, 0.5]]);
 });
 
+test('the file beside an image says how it is drawn and where it is held', async () => {
+  const { game, renderer } = await startTestGame({
+    project: { files: ['hero.png', 'hero.sheet', 'b.png'] },
+    images: { ...images, 'b.png': [8, 8] },
+    files: { 'hero.sheet': JSON.stringify({ ...sheet, filter: 'linear', wrap: 'repeat', anchor: [0.5, 1] }) },
+    nodes: [{ name: 'A', sprite: { texture: 'hero.png' } }, { name: 'B', sprite: { texture: 'b.png' } }, { name: 'C', sprite: { texture: 'hero.png', anchor: [0, 0] } }],
+  });
+  expect(['A', 'B', 'C'].map((name) => { const { x, y } = game.scene.find(name)!.sprite.anchor; return [x, y]; })).toEqual([[0.5, 1], [0.5, 0.5], [0, 0]]);
+  expect(renderer.textures.map(({ options }) => options)).toEqual(expect.arrayContaining([{ filter: 'linear', wrap: 'repeat' }, { filter: 'nearest' }]));
+});
+
 describe('animations', () => {
   test('come from the file beside the image and go around', async () => {
     const { animator, pass, x } = await start();

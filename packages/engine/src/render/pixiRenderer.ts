@@ -57,8 +57,7 @@ export class PixiRenderer implements Renderer {
         `An image of ${width} × ${height} pixels needs ${bytes} bytes, but it has ${source.data.length}.`,
       );
     }
-    const { filter = 'nearest' } = options;
-    const texture = new SpriteTexture(source, filter, this.#backend, (released) => this.#forget(released));
+    const texture = new SpriteTexture(source, options, this.#backend, (released) => this.#forget(released));
     this.#textures.add(texture);
     return texture;
   }

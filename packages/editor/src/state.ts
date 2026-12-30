@@ -23,6 +23,10 @@ export const scenePath: Signal<string | null> = signal(null);
 export const selection: Signal<readonly string[]> = signal([]);
 export const dockTab: Signal<string> = signal('Assets');
 /** The file that is chosen in the file browser, and the script and shader that are open. */
+/** When files came from the disk the last time that another program had changed them. */
+export const changedOnDisk = signal<ReadonlyMap<string, Date>>(new Map());
+/** The image that was taken in again last, for the bar at the bottom. */
+export const reimported = signal<string | null>(null);
 export const chosenFile: Signal<string | null> = signal(null);
 /** The folder that the file browser is in, as in `sounds/`, and those that nothing is in, which no file tells of. */
 export const openedFolder: Signal<string> = signal('');

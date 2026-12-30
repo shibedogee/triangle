@@ -297,6 +297,12 @@ function troubleOf(id: string, part: string): Trouble | undefined {
 
 let copied: { readonly name: PartName; readonly value: unknown } | null = null;
 
+/** Where a sprite is held unless its scene says otherwise: that of its part of the image, or that of the whole image. */
+function anchorOf(texture: string | undefined, frame: unknown): readonly [number, number] | undefined {
+  const { slices = {}, anchor } = sheetOf(texture);
+  return (typeof frame === 'string' ? slices[frame]?.anchor : undefined) ?? anchor;
+}
+
 function Part({ node, name, inherited }: { node: EditNode; name: PartName; inherited: Partial<NodeDef> }) {
   void stage.drawn.value;
   const { id, def } = node;
@@ -314,7 +320,7 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
   // A baked mesh fits only the settings that it was made with.
   const shown = name === 'navmesh' && def.navmesh === undefined ? [] : fields.filter(({ when }) => when?.(whole) ?? true);
   const mark = (key: string) => <KeyMark id={id} property={`${name}.${key}`} />;
-  const row = (field: Field) => <FieldRow key={field.key + (field.when === undefined ? '' : field.max)} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={mark(field.key)} />;
+  const row = (field: Field) => <FieldRow key={field.key + (field.when === undefined ? '' : field.max)} field={field} value={own[field.key]} first={from[field.key] ?? (name === 'sprite' && field.key === 'anchor' ? anchorOf(sheet, whole.frame) : undefined) ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={mark(field.key)} />;
   /** Several yes or no in one row. */
   const checks = (title: string, keys: readonly (readonly [key: string, label: string])[]) => (
     <Row label={title}><div class="checks">

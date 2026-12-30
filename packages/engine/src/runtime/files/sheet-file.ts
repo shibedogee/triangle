@@ -1,5 +1,5 @@
 import { NameError } from '../../errors.ts';
-import type { Frame } from '../../render/types.ts';
+import type { Frame, TextureFilter, TextureWrap } from '../../render/types.ts';
 import {
   arrayOf,
   boolean,
@@ -74,6 +74,18 @@ export interface SliceDef extends Frame {
  */
 export interface SheetFile {
   readonly format: 1;
+  /** What the editor shows the image as. By default it goes by what is in this file and which others use the image. */
+  readonly type?: 'sheet' | 'texture' | 'tileset' | 'font';
+  /** Instead of the project's `textureFilter`. */
+  readonly filter?: TextureFilter;
+  /** What is beyond the edges, which shaders and smooth images that repeat can see. Default `clamp`. */
+  readonly wrap?: TextureWrap;
+  /** The point of each picture that sits at the node, 0 to 1. Sprites and slices can have their own. Default [0.5, 0.5]. */
+  readonly anchor?: readonly [x: number, y: number];
+  /** Whether an export may put the image together with others. Default true. */
+  readonly atlas?: boolean;
+  /** Whether an export may write the image as WebP. Otherwise its file stays as it is. Default true. */
+  readonly encode?: boolean;
   readonly grid?: GridDef;
   /** Parts of the image by name. */
   readonly slices?: Readonly<Record<string, SliceDef>>;
@@ -138,6 +150,12 @@ export const checkGrid = object<GridDef>({
 
 const checkSheet = object<SheetFile>({
   format: oneOf(1),
+  type: optional(oneOf('sheet', 'texture', 'tileset', 'font')),
+  filter: optional(oneOf('nearest', 'linear')),
+  wrap: optional(oneOf('clamp', 'repeat')),
+  anchor: optional(pair(fraction)),
+  atlas: optional(boolean),
+  encode: optional(boolean),
   grid: optional(checkGrid),
   slices: optional(record(checkSlice)),
   animations: optional(record(checkAnimation)),

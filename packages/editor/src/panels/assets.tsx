@@ -1,35 +1,67 @@
 /** The Assets sheet: all files, and a closer look at the chosen one. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { kindOf } from 'triangle/files';
-import { deleteFile, download, openFile, renameFile } from '../files.ts';
+import { openFile } from '../files.ts';
 import { playClip } from '../play/clips.ts';
+import { folderPath, nearestFolder } from '../project/folders.ts';
 import { decode, nameOf, PROJECT_FILE } from '../project/project.ts';
 import { repaired } from '../project/spots.ts';
 import { placeInJson, replaceFile } from '../remedies.ts';
-import { attempt, chosenFile, messageOf, project, revealedText, SolvableError, toast, view, workspace } from '../state.ts';
-import { Button, Empty, Row, Select, Split } from '../ui/controls.tsx';
-import { imageNow, SheetEditor, useImage } from './animation.tsx';
+import { attempt, changedOnDisk, chosenFile, emptyFolders, messageOf, openedFolder, project, reimported, revealedText, sheetStatus, SolvableError, toast, view, workspace } from '../state.ts';
+import { Button, Empty, Split } from '../ui/controls.tsx';
 import { FileBrowser } from './files.tsx';
+import { AnimationPanel } from './frames.tsx';
+import { anchorNow, AnimationPreview, ChosenFrame, Guess, ImportSettings, UsedBy } from './import-settings.tsx';
+import { imageNow, type OpenSheet, useSheet } from './open-sheet.ts';
+import { Carried, leftOver, SheetImage, SliceBar, tellLeftOver } from './slice.tsx';
 
-const KINDS: Readonly<Record<string, string>> = { texture: 'Image', sheet: 'Parts and animations of an image', sound: 'Sound', font: 'Font', bitmapFont: 'Bitmap font', script: 'Script', scene: 'Scene', prefab: 'Prefab', shader: 'Shader', json: 'JSON', text: 'Text', bytes: 'File' };
 const sizeOf = (bytes: number): string => (bytes < 1024 ? `${bytes} B` : bytes < 1_048_576 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
+
+const clockOf = (date: Date): string => `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`;
+
+sheetStatus.Assets = () => leftOver.value ?? (reimported.value !== null && reimported.value === chosenFile.value ? `${nameOf(reimported.value)} reimported` : null);
 
 export function AssetsSheet() {
   const open = project.value!;
   const file = chosenFile.value !== null && open.paths.value.includes(chosenFile.value) ? chosenFile.value : null;
   const isText = file !== null && revealedText.value?.path === file;
   const image = file !== null && !isText && ['texture', 'sheet'].includes(kindOf(file)) ? imageNow() : null;
+  const tools = useSheet(image);
+  const isReady = tools !== null && tools.image === image;
   useEffect(() => { if (!isText) revealedText.value = null; }, [file]);
+  useEffect(() => { if (tools !== null) tellLeftOver(tools); return () => tellLeftOver(null); }, [tools?.sheet.grid, tools?.picture, tools?.way]);
+  const folder = nearestFolder(openedFolder.value, open.paths.value, emptyFolders.value);
   return (
     <div class="body">
-      <div class="panel" style={`width: ${view.left.value || 292}px`}><div class="head">Project files</div><FileBrowser /></div>
+      <div class="panel" style={`width: ${view.left.value || 292}px`}>
+        <div class="head"><span class="title">Project files</span></div><FileBrowser />
+        <div class="mut below">Files that are dropped here land in <b>{folder === '' ? 'Project' : folderPath(folder)}</b>, the folder that is open.</div>
+      </div>
       <Split size={view.left} side="left" />
-      <div class="main"><div class="panel" style="flex: 1; min-height: 0">
-        {file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <SheetEditor key={image} image={image} tall /> : isText ? <TextLook key={`${file} as text`} path={file} /> : <Look key={file} path={file} />}
-      </div></div>
+      <div class="main">
+        {image !== null && isReady ? <><SliceBar tools={tools} /><SheetImage tools={tools} anchor={anchorNow(tools)} />{tools.type === 'sheet' ? <AnimationPanel tools={tools} /> : tools.type === 'texture' && tools.guesses.length > 0 && <Guess tools={tools} />}<Carried /></>
+          : <div class="panel" style="flex: 1; min-height: 0">{file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <Empty title="Reading the image…" /> : isText ? <TextLook key={`${file} as text`} path={file} /> : <Look key={file} path={file} />}</div>}
+      </div>
       <Split size={view.right} side="right" />
-      <div class="panel" style={`width: ${view.right.value || 304}px`}>{file !== null && <Details key={file} path={file} />}</div>
+      <div class="panel scroll" style={`width: ${view.right.value || 304}px; flex: none`}>
+        {isReady && <><ImportSettings tools={tools} />{tools.type === 'sheet' && <><AnimationPreview tools={tools} /><ChosenFrame tools={tools} /></>}</>}
+        {file !== null && (image === null || isReady) && <><UsedBy path={image ?? file} /><AboutFile path={file} tools={isReady ? tools : null} /></>}
+      </div>
     </div>
+  );
+}
+
+function AboutFile({ path, tools }: { path: string; tools: OpenSheet | null }) {
+  const { settings: { value: { value: { world } } }, bytes } = { settings: project.value!.settings, bytes: project.value!.bytes(path) };
+  const perMeter = world?.pixelsPerMeter ?? 32;
+  const size = (pixels: number): number => Number((pixels / perMeter).toFixed(3));
+  const changed = changedOnDisk.value.get(path);
+  return (
+    <>
+      <div class="section">File</div>
+      <div class="row mono mut" title={tools === null ? undefined : `${size(tools.picture.width)} × ${size(tools.picture.height)} m in the world`}><span style="overflow-wrap: anywhere; user-select: text">{path} · {sizeOf(bytes?.length ?? 0)}</span></div>
+      {changed !== undefined && <div class="row mono mut">Changed on disk {clockOf(changed)} · reimported</div>}
+    </>
   );
 }
 
@@ -98,31 +130,6 @@ function TextLook({ path }: { path: string }) {
       <div class="tool"><span class="grow mut">{isProject ? 'Change this in the project settings' : path.endsWith('.tileset') || path.endsWith('.tilemap') ? 'Select a node with this map to paint in it, or change the text here' : 'Plain text'}</span>
         {!isProject && <Button small icon="save" onClick={() => void attempt('This is no valid JSON', save)}>Save text</Button>}</div>
       <textarea ref={field} class="field mono" wrap="off" style="flex: 1; border: 0; border-radius: 0; resize: none; padding: 12px" readOnly={isProject} aria-label={path} defaultValue={text} spellcheck={false} />
-    </>
-  );
-}
-
-function Details({ path }: { path: string }) {
-  const open = project.value!;
-  const kind = kindOf(path);
-  const image = useImage(kind === 'texture' ? path : undefined);
-  const users = open.usersOf(path);
-  const { settings, history } = open;
-  const perMeter = settings.value.value.world?.pixelsPerMeter ?? 32;
-  return (
-    <>
-      <div class="head"><span class="cut">{nameOf(path)}</span></div>
-      <div class="scroll">
-        <Row label="Kind"><span>{KINDS[kind]}</span></Row>
-        <Row label="Size"><span class="mono">{sizeOf(open.bytes(path)?.length ?? 0)}</span></Row>
-        {image && <><Row label="Pixels"><span class="mono">{image.width} × {image.height}</span></Row><Row label="In the world"><span class="mono">{Number((image.width / perMeter).toFixed(3))} × {Number((image.height / perMeter).toFixed(3))} m</span></Row>
-          <Row label="Filter" title="For all images of the project"><Select label="Texture filter" value={settings.value.value.rendering?.textureFilter ?? 'nearest'} options={[{ value: 'nearest', label: 'Nearest (pixel art)' }, { value: 'linear', label: 'Linear (smooth)' }]} onChange={(value) => history.change(settings, 'Change filter', { ...settings.value.peek(), rendering: { ...settings.value.peek().rendering, textureFilter: value as 'nearest' } })} /></Row></>}
-        <Row label="Path"><span class="mono" style="overflow-wrap: anywhere; user-select: all">{path}</span></Row>
-        <div class="section">Used by</div>
-        {users.map((each) => <div key={each} class="row"><a class="cut" onClick={() => openFile(each)}>{each}</a></div>)}
-        {users.length === 0 && <div class="row mut">Nothing names it. Scripts may still put its name together.</div>}
-        {path !== PROJECT_FILE && <div class="row" style="flex-wrap: wrap; padding-top: 12px"><Button small onClick={() => void renameFile(path)}>Rename or move…</Button><Button small onClick={() => download(nameOf(path), open.bytes(path)!)}>Download</Button><Button small kind="danger" onClick={() => void deleteFile(path)}>Delete…</Button></div>}
-      </div>
     </>
   );
 }

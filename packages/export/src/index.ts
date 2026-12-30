@@ -3,14 +3,14 @@ import type { BuildOptions } from '@triangle/scripts';
 import type { ProjectFile } from 'triangle/files';
 import { addCopies, type CompressBrotli } from './copies.ts';
 import { pageHtml } from './html.ts';
-import { isPackable, isRawSound, type Packed, type PackOptions, packPictures, packSounds } from './pack.ts';
+import { isPackable, isRawSound, type Packed, type PackOptions, packPictures, packSounds, type PictureWishes } from './pack.ts';
 import { type FileSource, type GameCounts, type Problem, readGame } from './project.ts';
 import type { PictureSize } from './picture-size.ts';
 import { bundlePage } from './single.ts';
 import { type OnSteps, type StepKind, Steps } from './steps.ts';
 
 export type { CompressBrotli } from './copies.ts';
-export { type PackOptions, type PackTools, planAtlases } from './pack.ts';
+export { type PackOptions, type PackTools, type PictureWishes, planAtlases } from './pack.ts';
 export type { PictureSize } from './picture-size.ts';
 export type { Pixels } from './png.ts';
 export { fileNameOf, FIRST_PRESETS, optionsOf } from './preset.ts';
@@ -88,6 +88,7 @@ export interface CheckedGame {
   readonly counts: GameCounts;
   /** Pictures that are part of the game, by path, as they are in the project. */
   readonly pictures: ReadonlyMap<string, PictureSize>;
+  readonly wishes: PictureWishes;
 }
 
 export interface ExportedGame extends CheckedGame {
@@ -139,10 +140,10 @@ const readOptions = (options: ExportOptions): Parameters<typeof readGame>[0] => 
   };
 };
 
-const checkedOf = ({ problems, scripts, unused, counts, pictures }: Awaited<ReturnType<typeof readGame>>): CheckedGame => ({
+const checkedOf = ({ problems, scripts, unused, counts, pictures, wishes }: Awaited<ReturnType<typeof readGame>>): CheckedGame => ({
   warnings: problems,
   notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
-  ...{ unused, counts, pictures },
+  ...{ unused, counts, pictures, wishes },
 });
 
 /** Everything that an export looks at, without making one. Errors are among the `warnings`. `sizes` are those in a folder. */
@@ -222,8 +223,8 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   const packed: Packed = { packed: new Map(), files: new Map() };
   if (pack?.atlases === true || pack?.webp === true) {
     // A picture that the page itself shows has to stay a file of its own.
-    const keep = new Set([options.icon, options.loadingImage].flatMap((path) => path ?? []));
-    if ([...files.keys()].some(isPackable)) await steps.run('textures', (tell) => packPictures(files, keep, pack, packed, tell));
+    const keep = new Set([...game.wishes.keep, ...[options.icon, options.loadingImage].flatMap((path) => path ?? [])]);
+    if ([...files.keys()].some(isPackable)) await steps.run('textures', (tell) => packPictures(files, { ...game.wishes, keep }, pack, packed, tell));
   }
   const sounds = new Map([...files].filter(([path]) => isRawSound(path) && project.audio.clips[path]?.encode !== false));
   if (pack?.vorbis === true && sounds.size > 0) await steps.run('audio', (tell) => packSounds(sounds, new Set(files.keys()), pack, packed, tell));
