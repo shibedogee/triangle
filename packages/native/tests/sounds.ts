@@ -62,6 +62,7 @@ const buses = {
   Under: { duck: { by: 'SFX', db: 14 } },
   Side: { pan: -0.7 },
   Through: { output: 'Low', pan: 0.4, volume: 0.8 },
+  Louder: { volume: 1.8 },
 };
 /** Each gets `at`, the moment when it has to begin. */
 const CASES: readonly (readonly [name: string, code: string])[] = [
@@ -86,6 +87,7 @@ const CASES: readonly (readonly [name: string, code: string])[] = [
   ['ducking', `Audio.play('loud.wav', { ...at, bus: 'Under', volume: 0.3 }), Audio.play('mono.wav', { when: at.when + 0.3, bus: 'SFX', region: { from: 0, to: 0.4 } })`],
   ['mono on a side', `Audio.play('mono.wav', { ...at, bus: 'Side' })`],
   ['through another bus', `Audio.play('stereo.wav', { ...at, bus: 'Through' })`],
+  ['a bus above 0 dB', `Audio.play('stereo.wav', { ...at, bus: 'Louder', volume: 0.5 })`],
   ['fades of the clip', `Audio.play('fades.wav', at)`],
   ['too loud', `[330, 1, 2].map(() => Audio.play('loud.wav', at))`],
 ];
