@@ -76,6 +76,29 @@ test('an error of a script is changed from the console', async ({ page }) => {
   onlyAbout(/jmp/);
 });
 
+test('a script gets the node that is chosen in the inspector, and a wrong name and color are solved', async ({ page }) => {
+  const props = (target: string, color: string): object => ({ script: { file: 'guard.ts', props: { target, color } } });
+  await open(page, {
+    'guard.ts': "export default class Guard extends Node2D {\n  @expose({ type: 'node' }) target: Node2D | null = null;\n  @expose({ type: 'color' }) color = 0xffd342;\n\n  override onReady(): void {\n    console.log(`${this.name} sees ${this.target?.name} at ${this.target?.position.x} in ${this.color}`);\n  }\n}\n",
+    'scenes/main.scene': scene({ name: 'Door', position: [1, 0] }, { name: 'House', children: [{ name: 'Door', position: [2, 0] }] }, { name: 'Guard', ...props('Dor', '#FFFFFF') }),
+  });
+  await choose(page, 'Guard');
+  await expect(page.getByLabel('Color', { exact: true }).first()).toHaveValue(/^#ffffff$/i, { timeout: 20_000 });
+  await page.keyboard.press('F5');
+  await expect(page.locator('.main')).toContainText('names the node "Dor", which isn\'t in the scene');
+  await page.locator('.main').getByRole('button', { name: 'Change it to “Door”' }).first().click();
+  await expect(page.locator('.console')).toContainText('Guard sees Door at 1 in 16777215');
+  await page.locator('.top').getByRole('button', { name: 'Stop' }).click();
+  await choose(page, 'Guard');
+  const target = page.getByLabel('Target', { exact: true });
+  await expect(target).toHaveValue('Door');
+  await target.fill('House/Door');
+  await target.press('Enter');
+  await page.keyboard.press('F5');
+  await expect(page.locator('.console')).toContainText('Guard sees Door at 2 in 16777215');
+  onlyAbout(/Dor/);
+});
+
 test('a scene that can’t be read is repaired, and its mistakes are solved in it', async ({ page }) => {
   await open(page, { 'art/hero.png': HERO, 'scenes/main.scene': '{ "format": 1, "name": "Main", // mine\n  "nodes": [{ "name": "Hero", "layer": "Frnt", "sprite": { "texture": "art/hero.png" } }], }' });
   await expect(page.getByText('This scene can’t be read')).toBeVisible();

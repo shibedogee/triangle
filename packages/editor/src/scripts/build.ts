@@ -3,7 +3,7 @@ import { signal, type Signal } from '@preact/signals';
 import { buildScripts, type Esbuild, isScript, ScriptBuildError, type ScriptProblem } from '@triangle/scripts';
 import * as wasm from 'esbuild-wasm';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
-import { type ExposeOptions, exposedOptions, incline, typeOfScript } from 'triangle/editor';
+import { exposedOptions, type FieldOptions, incline, typeOfScript } from 'triangle/editor';
 import { LoadError } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { beforeClose, project } from '../state.ts';
@@ -107,7 +107,7 @@ async function run(open: OpenProject): Promise<Built> {
 
 export interface ExposedField {
   readonly name: string;
-  readonly options: ExposeOptions;
+  readonly options: FieldOptions;
   /** The value that it starts with. */
   readonly first: unknown;
   /** From the inspector's way of writing a value to that of the script. */

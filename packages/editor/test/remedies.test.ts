@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'vitest';
-import { kindOf, LoadError, NameError, readFile, readProject } from 'triangle/files';
+import { kindOf, LoadError, NameError, Place, readFile, readProject } from 'triangle/files';
 import { formatJson } from '../src/project/format.ts';
 import { mended } from '../src/project/mend.ts';
 import { encode, OpenProject, PROJECT_FILE } from '../src/project/project.ts';
@@ -52,6 +52,25 @@ describe('places in files', () => {
       expect(text.slice(offsetIn(text, ['nodes', 0, 'position']))).toMatch(/^\{\s*"name":\s*"x"/);
     }
   });
+});
+
+test('a script that names a node that is not there gets the one that was meant, or none', async () => {
+  const at = new Place('scenes/a.scene', 'nodes[1].script.props.target');
+  const wrong = (name: string): Error => errorOf(() => at.fail(`names the node "${name}", which isn't in the scene`, undefined, { kind: 'node', name, known: [] }));
+  const guard = (target: string): object => ({ name: 'Guard', script: { file: 'guard.ts', props: { target, speed: 2 } } });
+  await open({ 'scenes/a.scene': sceneWith({ name: 'Door' }, guard('Dor')) });
+  await press(wrong('Dor'), 'Change it to “Door”');
+  expect(nodesOf()[1].script.props).toEqual({ target: 'Door', speed: 2 });
+  await open({ 'scenes/a.scene': sceneWith({ name: 'Door' }, guard('Window')) });
+  await press(wrong('Window'), 'Take “target” out');
+  expect(nodesOf()[1].script.props).toEqual({ speed: 2 });
+});
+
+test('a color of a script that is none can be taken out', async () => {
+  const wrong = errorOf(() => new Place('scenes/a.scene', 'nodes[0].script.props.color').fail('must be a color such as "#FF8800"'));
+  await open({ 'scenes/a.scene': sceneWith({ name: 'Lamp', script: { file: 'lamp.ts', props: { color: 'white', speed: 2 } } }) });
+  await press(wrong, 'Take “color” out');
+  expect(nodesOf()[0].script.props).toEqual({ speed: 2 });
 });
 
 test('JSON with comments and commas too many is repaired, and texts stay as they are', () => {

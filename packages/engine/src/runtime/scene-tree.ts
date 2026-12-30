@@ -30,6 +30,19 @@ function isVisible(state: NodeState): boolean {
 /** Whether the camera of a node, if it has one, draws on the screen and not on a texture. */
 const isForScreen = ({ camera }: NodeState): boolean => camera !== null && camera.texture === null;
 
+/** Gives the fields of a script the nodes that the scene file names. */
+function linkFields(state: NodeState): void {
+  for (const [key, { name, at }] of state.links ?? []) {
+    const node = findNear(state, name) ?? at.fail(`names the node "${name}", which isn't in the scene`, undefined, { kind: 'node', name, known: [] });
+    try {
+      (state.node as unknown as Record<string, unknown>)[key] = node;
+    } catch (error) {
+      // Fields in Dart have a type.
+      at.fail(`doesn't fit: ${error instanceof Error ? error.message : String(error)}`, error);
+    }
+  }
+}
+
 /** Destroys the node's body. Whoever still holds the node finds it where the body was last. */
 function leaveBehind(state: NodeState): void {
   refresh(state);
@@ -161,6 +174,7 @@ export class SceneTree {
       for (const state of entering) {
         this.#findCameraTarget(state);
         for (const part of state.hooks) part.link?.((name) => findNear(state, name));
+        linkFields(state);
         this.createBody(state);
       }
     } catch (error) {

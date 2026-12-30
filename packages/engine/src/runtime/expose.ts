@@ -39,6 +39,12 @@ export interface ExposeOptions {
  */
 export type Exposed = readonly string[] | Readonly<Record<string, object>>;
 
+/** What the engine knows about a field. */
+export interface FieldOptions extends ExposeOptions {
+  /** A field for a node gets its name. Scripts in Dart say so by the type of the field. In others, the first value is a text. */
+  readonly byName?: boolean;
+}
+
 /** The fields that each class exposes with `@expose`, by the metadata object of the class. */
 const ownFields = new WeakMap<object, Map<string, ExposeOptions>>();
 
@@ -76,8 +82,8 @@ export const expose = ((first: ExposeOptions | undefined, context?: ClassFieldDe
  * The fields that a script class exposes with their options, in the order they are written, with
  * those of the classes it extends first. `new Script()[name]` gives the initial value of one.
  */
-export function exposedOptions(script: typeof SceneNode | (new () => SceneNode)): ReadonlyMap<string, ExposeOptions> {
-  const fields = new Map<string, ExposeOptions>();
+export function exposedOptions(script: typeof SceneNode | (new () => SceneNode)): ReadonlyMap<string, FieldOptions> {
+  const fields = new Map<string, FieldOptions>();
   const collect = (script: typeof SceneNode | null): void => {
     if (script === null) return;
     collect(Object.getPrototypeOf(script) as typeof SceneNode | null);

@@ -14,7 +14,7 @@ export { EFFECT_SETTINGS } from './audio/effects.ts';
 export type { AudioSystem, BusDef, ClipDef, EffectDef, MasterDef, MixerDef, RegionDef, RegionSpan, SyncedTrackDef, SyncedTracks, TempoChange } from './audio/types.ts';
 export type { Affine } from './runtime/affine.ts';
 export { exposedOptions } from './runtime/expose.ts';
-export type { ExposeOptions } from './runtime/expose.ts';
+export type { ExposeOptions, FieldOptions } from './runtime/expose.ts';
 export { Color } from './color.ts';
 export { Easing } from './easing.ts';
 export { Curve, type Knot, knotOf, type PathPoint } from './curve.ts';

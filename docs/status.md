@@ -337,6 +337,8 @@ Known gaps in the engine:
   because naga doesn't read that.
 - The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
   the design of the export page shows. Presets for exports have no place in the project file yet.
+- When a node gets another name in the editor, cameras, paths and the like that name it follow, but not fields of scripts. The
+  game then doesn't start and says so, with a button that solves it.
 - The hosted game is the first version. It wasn't published again after the engine grew.
 
 ## Found elsewhere

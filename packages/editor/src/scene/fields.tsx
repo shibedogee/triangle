@@ -1,7 +1,7 @@
 /** One setting of a node or a script, with the field that fits its kind. */
 import type { ComponentChildren } from 'preact';
 import { isLiveTexture, kindOf, liveTextureName, type SheetFile, type SliceDef } from 'triangle/files';
-import type { ExposeOptions } from 'triangle/editor';
+import type { FieldOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
 import { type Field, fromShown, toShown } from '../parts.ts';
 import { type LiveTexture, liveTexturesOf, pathOfTexture } from '../project/live-textures.ts';
@@ -249,7 +249,7 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
 }
 
 /** The field for something that a script exposes. */
-export function fieldOf(name: string, options: ExposeOptions, first: unknown): Field {
+export function fieldOf(name: string, options: FieldOptions, first: unknown): Field {
   const label = options.label ?? name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/^./, (each) => each.toUpperCase());
   const shared = {
     key: name, label, default: first, ...(options.tooltip && { tip: options.tooltip }), ...(options.unit && { unit: options.unit }), ...(options.min !== undefined && { min: options.min }), ...(options.max !== undefined && { max: options.max }), ...(options.step !== undefined && { step: options.step }),
@@ -261,7 +261,9 @@ export function fieldOf(name: string, options: ExposeOptions, first: unknown): F
     if (options.type === 'angle') return { ...shared, kind: 'number', unit: '°', step: options.step ?? 1 };
     if (options.type === 'point') return { ...shared, kind: 'pair' };
     if (options.type === 'animation') return { ...shared, kind: 'animation' };
-    return { ...shared, kind: options.type as 'node' | 'font' | 'color' | 'multiline' };
+    // The engine looks for the node from this one on. A script that gets the name mostly has the scene look for it.
+    if (options.type === 'node') return { ...shared, kind: 'node', near: typeof first !== 'string' && options.byName !== true };
+    return { ...shared, kind: options.type as 'font' | 'color' | 'multiline' };
   }
   if (typeof first === 'boolean') return { ...shared, kind: 'boolean' };
   if (typeof first === 'number') return { ...shared, kind: 'number', step: options.step ?? (Number.isInteger(first) && Math.abs(first) >= 10 ? 1 : 0.1) };

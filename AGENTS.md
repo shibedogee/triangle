@@ -131,6 +131,7 @@ What scene files can say is there too: `NodeDef` in `scene.d.ts`, and a `…Def`
 - **One script that makes everything.** The editor then shows an empty scene, and there is nothing to arrange. Scripts spawn only what comes while the game runs.
 - **Pixels for meters.** The world is in meters, x to the right and y down. Angles are radians, clockwise. A picture of 32 pixels is 1 m wide at 32 `pixelsPerMeter`. Only the user interface is in pixels.
 - **`scale` on a node with a body.** That is an error. Set the `size` of the sprite and of the shape.
+- **Looking for nodes by names in the code.** `@expose({ type: 'node' }) target: Node2D | null = null` lets the scene say which one: `"props": { "target": "Door" }`. The field holds the node in `onReady`.
 - **A sound that isn't listed.** Scripts can only play what is in `audio.clips` of `project.triangle`.
 - **Speeds that depend on the frame rate.** Multiply by `dt` in `onUpdate`. Set velocities and forces in `onFixedUpdate`.
 - **Loading what is loaded.** What a scene, its prefabs and exposed fields name is there in `onReady`. `Assets.load` is only for files that a script picks by itself.

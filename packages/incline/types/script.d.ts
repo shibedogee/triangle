@@ -19,6 +19,11 @@ export interface ExposeOptions {
   /**
    * What the field holds, where its first value doesn't show it. `node` and the asset kinds start
    * out as null. `angle` is edited in degrees and stored in radians.
+   *
+   * A field for a node holds the node itself, from `onReady` on. The scene file has its name, or its path such as
+   * `House/Door`, and what is near the script's node is found first. A field that starts with a text, such as `''`, gets that name instead.
+   *
+   * A field for a color can be written as `"#FF8800"` in the scene file, also if it starts with a number such as `0xff8800`.
    */
   readonly type?:
     | 'node' | 'prefab' | 'scene' | 'texture' | 'sound' | 'font' | 'animation' | 'shader'

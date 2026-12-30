@@ -1,5 +1,5 @@
-import { buildNode, placeNode } from './build-node.ts';
-import { exposedFields } from './expose.ts';
+import { buildNode, placeNode, setField } from './build-node.ts';
+import { exposedFields, exposedOptions } from './expose.ts';
 import type { Place } from './files/check.ts';
 import type { NodeDef } from './files/scene-file.ts';
 import { Node2D, type SceneNode, stateOf } from './node.ts';
@@ -22,6 +22,8 @@ interface Rested {
   readonly all: readonly NodeState[];
   /** The first values of the fields that each script exposes. */
   readonly fields: readonly Readonly<Record<string, unknown>>[];
+  /** The nodes that the description names for some of them. */
+  readonly links: readonly NodeState['links'][];
 }
 
 /**
@@ -69,7 +71,7 @@ export class NodePool<T extends SceneNode = Node2D> {
       const names = exposedFields(node.constructor as typeof SceneNode);
       return Object.fromEntries(names.map((name) => [name, copy(values[name])]));
     });
-    const rested = { state, all, fields };
+    const rested = { state, all, fields, links: all.map(({ links }) => links && new Map(links)) };
     this.#known.set(state, rested);
     return rested;
   }
@@ -79,17 +81,22 @@ export class NodePool<T extends SceneNode = Node2D> {
     if (this.#used >= this.#max) return null;
     const { context } = current('NodePool').scenes;
     const rested = this.#free.pop() ?? this.#make();
-    const { state, all, fields } = rested;
+    const { state, all, fields, links } = rested;
     all.forEach((each, index) => {
       for (const [name, value] of Object.entries(fields[index]!)) {
         (each.node as unknown as Record<string, unknown>)[name] = copy(value);
       }
+      const own = links[index]!;
+      each.links = own && new Map(own);
     });
     const { def } = describe(this.#def, options, context);
     if (def.position === undefined && state.node instanceof Node2D) state.node.position.set(0, 0);
     placeNode(state, { rotation: 0, z: 0, visible: true, opacity: 1, drawsAsOne: false, ...def }, this.#at, context);
     state.name = def.name;
-    Object.assign(state.node, structuredClone(options.props ?? {}));
+    const exposed = exposedOptions(state.node.constructor as typeof SceneNode);
+    for (const [name, value] of Object.entries(options.props ?? {})) {
+      setField(state.node, name, value, exposed.get(name) ?? {}, this.#at.key('script').key('props').key(name));
+    }
     this.#used += 1;
     const { parent = this.#scene.root } = options;
     return parent.add(state.node) as SceneNode as T;

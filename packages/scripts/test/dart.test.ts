@@ -180,7 +180,7 @@ describe('scripts in Dart', () => {
     const { default: Orbit, Mood } = modules['scripts/orbit.dart']!;
     expect(Orbit.name).toBe('Orbit');
     expect(Mood).toEqual({ calm: 'calm', wild: 'wild' });
-    expect(Object.fromEntries(exposedOptions(Orbit))).toEqual({ radius: { min: 0, max: 10 }, count: { step: 1 }, mood: { choices: ['calm', 'wild'] }, target: { type: 'node' }, steps: {} });
+    expect(Object.fromEntries(exposedOptions(Orbit))).toEqual({ radius: { min: 0, max: 10 }, count: { step: 1 }, mood: { choices: ['calm', 'wild'] }, target: { type: 'node', byName: true }, steps: {} });
     const orbit = new Orbit();
     expect(orbit).toMatchObject({ radius: 2, count: 3, mood: 'calm', target: null, steps: [1, 2], angle: 0, turns: 0.1 });
     expect(orbit.twice(2)).toBe(5);
@@ -279,7 +279,7 @@ const failures: [string, Record<string, string>, string][] = [
   ['a package', { 'a.dart': "import 'package:http/http.dart';" }, "Scripts can import Dart's own libraries, such as \"dart:math\", and files of the project"],
   ['a name that every node has', { 'a.dart': 'class A extends Node2D {\n  double z = 1;\n}' }, 'scripts/a.dart:2:10: Every node has "z" already. To set it, write A() { z = …; }'],
   ['a constructor that needs something', { 'a.dart': 'class A extends Node2D {\n  A(this.x);\n  int x;\n}' }, 'The scene makes A by itself, so its constructor can\'t need "x"'],
-  ['a node in the inspector', { 'a.dart': 'class A extends Node2D {\n  @expose Node2D? target;\n}' }, 'Write @Expose(type: .node) String? target; and look for it with find(target!)'],
+  ['a field for a node that can not be empty', { 'a.dart': 'class A extends Node2D {\n  @expose Node2D target = Node2D();\n}' }, 'scripts/a.dart:2:18: The scene can leave out the node, so its field has to be able to hold null. Write @expose Node2D? target;'],
   ['a setting that is calculated', { 'a.dart': 'int f() => 1;\nclass A extends Node2D {\n  @Expose(max: f()) int a = 1;\n}' }, 'scripts/a.dart:3:'],
   ['Dart below JavaScript below Dart', { 'a.dart': "import 'b.js';\nclass A extends B {}", 'b.js': "import C from './c.dart';\nexport class B extends C {}", 'c.dart': 'class C extends Node2D {}' }, "scripts/a.dart:2:17: A class in Dart can't extend B, because that one extends a class in Dart itself"],
 ];
@@ -296,6 +296,38 @@ test('a file can be written in parts, and a script needs no class', async () => 
   });
   const { default: Whole, Piece } = await loaded('scripts/whole.dart');
   expect([new Whole().size, new Piece!().size]).toEqual([7, 7]);
+}, 30_000);
+
+test('a field for a node holds the node, and one for a color is a number, in each language', async () => {
+  const languages: Record<string, string> = {
+    'a.ts': "export default class A extends Node2D {\n  @expose({ type: 'node' }) target: Node2D | null = null;\n  @expose({ type: 'color' }) color = 0xffd342;\n  found = '';\n  override onReady() { this.found = `${this.target?.name} ${this.color}`; }\n}\n",
+    'b.js': "export default class B extends Node2D {\n  @expose({ type: 'node' }) target = null;\n  @expose({ type: 'color' }) color = 0xffd342;\n  found = '';\n  onReady() { this.found = `${this.target?.name} ${this.color}`; }\n}\n",
+    'c.coffee': 'export default class C extends Node2D\n  @exposed: { target: { type: \'node\' }, color: { type: \'color\' } }\n  target: null\n  color: 0xffd342\n  found: \'\'\n  onReady: -> @found = "#{@target?.name} #{@color}"\n',
+    'd.dart': "class D extends Node2D {\n  @expose Node2D? target;\n  @Expose(type: .color) int color = 0xffd342;\n  String found = '';\n  @override\n  void onReady() => found = '${target?.name} $color';\n}\n",
+  };
+  const loaded = await load({ ...languages, 'e.dart': "import 'd.dart';\nclass E extends Node2D {\n  @expose D? target;\n  @expose Label? label;\n  @Expose(type: .node) String? where;\n}\n" });
+  const scripts = Object.fromEntries(await Promise.all([...Object.keys(languages), 'e.dart'].map(async (path) => [path, await loaded(path)])));
+  const exposed = (path: string): unknown => Object.fromEntries(exposedOptions(scripts[path].default));
+  for (const path of Object.keys(languages)) expect(exposed(path), path).toMatchObject({ target: { type: 'node' }, color: { type: 'color' } });
+  expect(exposed('e.dart')).toEqual({ target: { type: 'node' }, label: { type: 'node' }, where: { type: 'node', byName: true } });
+
+  const begin = (nodes: object[]) => startTestGame({ scripts: scripts as never, nodes: nodes as never });
+  const all = Object.keys(languages).map((path) => ({ name: path, script: { file: path, props: { target: 'House/Door', color: '#FFFFFF' } } }));
+  const { game, errors } = await begin([
+    ...all, { name: 'house', script: { file: 'e.dart', props: { target: 'd.dart', label: 'Coins', where: 'House/Door' } } }, { name: 'empty', script: { file: 'e.dart' } },
+    { name: 'House', children: [{ name: 'Door' }] }, { name: 'Coins', type: 'Label', text: '0' },
+  ]);
+  const node = (name: string): any => game.scene.find(name);
+  for (const path of Object.keys(languages)) {
+    expect(node(path).target, path).toBe(node('Door'));
+    expect(node(path).found, path).toBe('Door 16777215');
+  }
+  expect(node('house')).toMatchObject({ where: 'House/Door' });
+  expect([node('house').target, node('house').label, node('empty').target]).toEqual([node('d.dart'), node('Coins'), null]);
+  expect(errors).toEqual([]);
+  // A field in Dart has a type.
+  await expect(begin([{ name: 'house', script: { file: 'e.dart', props: { target: 'Door' } } }, { name: 'Door' }])).rejects
+    .toThrow('nodes[0].script.props.target doesn\'t fit: E.target: the node Node2D "Door" was given, but it has to be a D?');
 }, 30_000);
 
 test('Dart sees the methods and first values that a class in another language gives to those of its own', async () => {

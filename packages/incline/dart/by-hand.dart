@@ -54,6 +54,9 @@ const expose = Expose();
 
 /// What a field holds, where its first value doesn't show it. [node] and the kinds of files start out as null, so
 /// their type needs a `?`. [angle] is edited in degrees and stored in radians.
+///
+/// A field whose type is a class of nodes, such as `Node2D?`, needs no [node]. It holds the node itself, from `onReady` on.
+/// With [node], a `String?` gets the name that the scene file has.
 enum ExposeType { node, prefab, scene, texture, sound, font, animation, shader, color, angle, point, multiline }
 
 /// A part that a node can have, by its name.

@@ -1,6 +1,7 @@
-import { expose, Input, Node2D, Physics } from 'incline';
+import { expose, Input, Node2D, NodePool, Physics } from 'incline';
 import { type Exposed, exposedFields } from '../../src/runtime/expose.ts';
-import { expect, test } from 'vitest';
+import type { NodeDef } from '../../src/runtime/files/scene-file.ts';
+import { describe, expect, test } from 'vitest';
 import { STEP, startTestGame } from './fakes.ts';
 
 // The script of the editor design, word for word.
@@ -177,4 +178,111 @@ test('nodes made from the same scene do not share the lists in their props', asy
   });
   await game.restart();
   expect((game.scene.find('Bag') as Bag).items).toEqual(['coin', 'sword']);
+});
+
+describe('a field for a node', () => {
+  class Guard extends Node2D {
+    @expose({ type: 'node' }) target: Node2D | null = null;
+    @expose({ type: 'node' }) byName = '';
+    seen: string[] = [];
+    override onReady() {
+      this.seen.push(this.target?.name ?? 'nobody');
+    }
+  }
+  /** As CoffeeScript writes its classes, with `static exposed` and the first value in the class. */
+  class Listed extends Node2D {
+    static override exposed: Exposed = { target: { type: 'node' } };
+    declare target: Node2D | null;
+  }
+  Object.assign(Listed.prototype, { target: null });
+  const scripts = { 'guard.ts': Guard, 'listed.coffee': Listed };
+  const guard = (name: string, props: object, file = 'guard.ts'): NodeDef => ({ name, script: { file, props: props as Record<string, unknown> } });
+
+  test('holds the node that the scene names, from onReady on', async () => {
+    const { game, errors } = await startTestGame({
+      scripts,
+      nodes: [
+        guard('A', { target: 'House/Door' }), guard('B', { target: 'Door', byName: 'House/Door' }), guard('C', {}), guard('D', { target: 'Door' }, 'listed.coffee'),
+        { name: 'House', children: [{ name: 'Door' }] },
+      ],
+    });
+    const { scene } = game;
+    const door = scene.find('Door');
+    expect(door).not.toBeNull();
+    for (const name of ['A', 'B', 'D']) expect((scene.find(name) as Guard).target, name).toBe(door);
+    expect((scene.find('A') as Guard).seen).toEqual(['Door']);
+    // A text to start with says that the script wants the name.
+    expect((scene.find('B') as Guard).byName).toBe('House/Door');
+    expect((scene.find('C') as Guard).target).toBeNull();
+    expect((scene.find('C') as Guard).seen).toEqual(['nobody']);
+    expect(errors).toEqual([]);
+  });
+
+  test('finds what is near first, so that each instance of a prefab has its own', async () => {
+    const { game } = await startTestGame({
+      scripts,
+      files: { 'post.prefab': JSON.stringify({ format: 1, node: { name: 'Post', children: [guard('Guard', { target: 'Lamp' }), { name: 'Lamp' }] } }) },
+      nodes: [{ name: 'Lamp' }, { name: 'One', prefab: 'post.prefab' }, { name: 'Two', prefab: 'post.prefab' }],
+    });
+    for (const name of ['One', 'Two']) {
+      expect((game.scene.find(`${name}/Guard`) as Guard).target).toBe(game.scene.find(`${name}/Lamp`));
+    }
+  });
+
+  test('says which name is wrong, and where', async () => {
+    const start = (target: unknown) => startTestGame({ scripts, nodes: [guard('A', { target })] });
+    await expect(start('Door')).rejects.toThrow('scenes/test.scene: nodes[0].script.props.target names the node "Door", which isn\'t in the scene');
+    await expect(start('Door')).rejects.toMatchObject({ unknown: { kind: 'node', name: 'Door' } });
+    await expect(start(5)).rejects.toThrow('nodes[0].script.props.target must be the name of a node');
+  });
+
+  test('takes a node or a name when a script makes the node, also from a pool', async () => {
+    const { game } = await startTestGame({ scripts, nodes: [guard('First', { target: 'Door' }), { name: 'Door' }, { name: 'Gate' }] });
+    const { scene } = game;
+    const [door, gate] = [scene.find('Door'), scene.find('Gate')];
+    const what = guard('Made', { target: 'Door' });
+    expect(scene.spawn<Guard>(what).target).toBe(door);
+    expect(scene.spawn<Guard>(what, { props: { target: 'Gate' } }).target).toBe(gate);
+    expect(scene.spawn<Guard>(what, { props: { target: gate } }).target).toBe(gate);
+    expect(scene.spawn<Guard>(what, { props: { target: null } }).target).toBeNull();
+
+    const pool = new NodePool<Guard>(what, { size: 1, max: 1 });
+    for (const [props, expected] of [[{}, door], [{ target: 'Gate' }, gate], [{ target: gate }, gate], [{ target: null }, null], [{}, door]] as const) {
+      const taken = pool.take({ props })!;
+      expect(taken.target).toBe(expected);
+      expect(taken.seen.at(-1)).toBe(expected?.name ?? 'nobody');
+      taken.destroy();
+      game.advance(STEP);
+    }
+  });
+});
+
+describe('a field for a color', () => {
+  class Lamp extends Node2D {
+    @expose({ type: 'color' }) color = 0xffd342;
+    @expose({ type: 'color' }) written = '#FFD342';
+    @expose count = 1;
+  }
+  const start = (props: Record<string, unknown>) => startTestGame({ scripts: { 'lamp.ts': Lamp }, nodes: [{ name: 'Lamp', script: { file: 'lamp.ts', props } }] });
+
+  test('can be written as in the rest of the file, and the script gets what it starts with', async () => {
+    for (const [color, expected] of [['#FFFFFF', 0xffffff], ['#0a0B0c', 0x0a0b0c], [255, 255]] as const) {
+      const { game } = await start({ color, written: '#FFFFFF' });
+      expect(game.scene.find('Lamp')).toMatchObject({ color: expected, written: '#FFFFFF' });
+    }
+  });
+
+  test('says what a color looks like, and is no way to write other numbers', async () => {
+    await expect(start({ color: 'white' })).rejects.toThrow('nodes[0].script.props.color must be a color such as "#FF8800"');
+    await expect(start({ color: true })).rejects.toThrow('nodes[0].script.props.color must be a color such as "#FF8800"');
+    await expect(start({ count: '#FFFFFF' })).rejects.toThrow('nodes[0].script.props.count must be a number, like its initial value 1');
+  });
+
+  test('is the same when a script makes the node, also from a pool', async () => {
+    const { game } = await start({});
+    const what = { name: 'Made', script: { file: 'lamp.ts', props: { color: '#000001' } } };
+    expect(game.scene.spawn<Lamp>(what).color).toBe(1);
+    expect(game.scene.spawn<Lamp>(what, { props: { color: '#000002' } }).color).toBe(2);
+    expect(new NodePool<Lamp>(what).take({ props: { color: '#000003' } })!.color).toBe(3);
+  });
 });

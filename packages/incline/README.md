@@ -901,6 +901,7 @@ Dart is the one that differs most, so it has [a part of its own](#dart). What is
 |---|---|---|---|
 | Fields for the inspector | `@expose speed = 5`, or `static exposed` | the same | `@exposed: ['speed']` and `speed: 5`. It has no decorators. |
 | Settings of such a field | `@expose({ min: 0, max: 9 }) speed = 5` | the same | `@exposed: { speed: { min: 0, max: 9 } }` |
+| A field for a node | `@expose({ type: 'node' }) target: Node2D \| null = null` | `@expose({ type: 'node' }) target = null` | `@exposed: { target: { type: 'node' } }` and `target: null` |
 | Changing what every node has, such as `visible` or `z`, in the class body | `visible = false` | the same | `visible: false` |
 | Saying what `find` returns | `find<Label>('Coins')` | With `/** @type {Label} */` before the variable, if you like | With `###* @type {Label} ###` before the variable, if you like |
 | Private fields, `#hits` | yes | yes | No: `#` starts a comment. |
@@ -921,6 +922,10 @@ The same in these three, though it may look otherwise:
 - The inspector goes by the first value of a field and by `type` in its settings, not by a type that
   is written in TypeScript. `target: Node2D | null = null` shows nothing useful without
   `@expose({ type: 'node' })`.
+- A field for a node holds the node itself, from `onReady` on: `this.target?.position.x`. The scene file has the name or the path
+  (`"props": { "target": "House/Door" }`), and what is near is found first, so each instance of a prefab finds its own. A name that
+  isn't there is an error when the scene starts. A field that starts with a text (`target = ''`) gets the name instead.
+- A field for a color (`@expose({ type: 'color' }) tint = 0xffd342`) holds a number. The scene file can say `"#FFD342"` or the number.
 - Building a game doesn't stop at type errors. The script editor finds them. In JavaScript and
   CoffeeScript it is less strict. See "What the script editor marks".
 - The parameters of hooks need no types: the script editor knows that the `dt` of `onUpdate` is a number.
@@ -979,7 +984,8 @@ What is different from TypeScript:
 | Hooks | `onReady()`, or `override onReady()` | `@override void onReady()` |
 | Fields for the inspector | `@expose speed = 5`, `@expose({ min: 0, max: 9 }) speed = 5` | `@expose double speed = 5;`, `@Expose(min: 0, max: 9) double speed = 5;` |
 | A list to choose from | `@expose({ choices: ['calm', 'wild'] }) mood = 'calm'` | `enum Mood { calm, wild }` and `@expose Mood mood = .calm;` |
-| A node or file that is chosen in the inspector | `@expose({ type: 'node' }) target: Node2D \| null = null` | `@Expose(type: .node) String? target;`, and then `find(target!)` |
+| A node that is chosen in the inspector | `@expose({ type: 'node' }) target: Node2D \| null = null` | `@expose Node2D? target;`. The type says it all, also `Label?` or a script's own class. `@Expose(type: .node) String?` gets the name. |
+| A file that is chosen there | `@expose({ type: 'prefab' }) what: string \| null = null` | `@Expose(type: .prefab) String? what;` |
 | Changing what every node has in the class | `visible = false` | In the constructor: `Coin() { visible = false; }`. A field of that name is an error. |
 | Settings of a call | `Scenes.load('a.scene', { data: 1 })` | `Scenes.load('a.scene', data: 1)` |
 | Names of a fixed list | `sprite.blend = 'add'`, `{ ease: 'backOut' }` | `sprite.blend = .add`, `ease: .backOut` |

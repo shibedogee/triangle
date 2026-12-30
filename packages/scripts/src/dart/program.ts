@@ -299,6 +299,9 @@ export function exposedIn(scripts: DartScripts, library: Library, { type, expose
     const { values } = scripts.enumOf(library, plain) ?? {};
     if (values !== undefined) own.choices = values;
   }
+  if (own.type === undefined && own.choices === undefined && scripts.isNode(library, plain)) own.type = 'node';
+  // A text can only hold the name of a node.
+  if (own.type === 'node' && plain === 'String') own.byName = true;
   if (plain === 'int' && own.step === undefined && own.type === undefined && own.choices === undefined) own.step = 1;
   return own;
 }
@@ -348,8 +351,8 @@ function check({ library, it, base, fields, methods }: NodeClass, isScript: bool
     report(at, kind !== 'field' ? isTaken(name) : ['position', 'scale'].includes(name) ? `Every node has "${name}" already. Set it in the scene, or in onReady with ${name}.set(x, y)` : `Every node has "${name}" already. To set it, write ${it.name}() { ${name} = …; }`);
   }
   for (const { name, at, isStatic, expose, type } of fields) {
-    if (isStatic || expose === null || !scripts.isNode(library, type.replace(/\?$/, ''))) continue;
-    report(at, `The inspector gives a node by its name or path. Write @Expose(type: .node) String? ${name}; and look for it with find(${name}!)`);
+    if (isStatic || expose === null || type.endsWith('?') || !scripts.isNode(library, type)) continue;
+    report(at, `The scene can leave out the node, so its field has to be able to hold null. Write @expose ${type}? ${name};`);
   }
   for (const { name, at, isStatic } of methods) if (!isStatic && known.has(name) && !HOOKS.has(name)) report(at, isTaken(name));
 }

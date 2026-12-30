@@ -45,7 +45,7 @@ page of an exported game, `triangle/embed` puts a game into an element of any pa
   image is in the world: a 64 px image is 2 m wide. How many screen pixels a meter covers comes from
   the camera and the size of the canvas.
 - **Angles are radians**, clockwise on screen, in the API and in files. The editor shows degrees.
-- **Colors** are `0xRRGGBB` in the API and `"#RRGGBB"` in files.
+- **Colors** are `0xRRGGBB` in the API and `"#RRGGBB"` in files. Fields of scripts for a color take both in files.
 - Source is TypeScript in strict mode, imported with the `.ts` ending.
 
 ## Decisions
@@ -156,7 +156,8 @@ The code is our own.
 
 As in the editor design: a script file's default export is a class that extends `Node2D`, and the
 scene's node *is* an instance of it. `onReady`, `onUpdate(dt)` and `onFixedUpdate(dt)` are its
-hooks, and `@expose` marks fields that the scene file, and later the inspector, can set.
+hooks, and `@expose` marks fields that the scene file, and later the inspector, can set. A field for a node gets it when the
+node enters the scene (`links` in `node-state.ts`), since before that the other one may not exist.
 
 The engine gets scripts through one function, `loadScript(path)`, which returns the module. Where a
 bundler makes the game, it provides it. An exported game has it from `packages/scripts`, and the

@@ -101,6 +101,8 @@ export class NodeState implements Placement, PartFields {
   visuals: readonly Visual[] = [];
   hooks: readonly PartHooks[] = [];
 
+  /** The fields of its script that get a node when it enters a scene, with the name to look for and where that is written. */
+  links: Map<string, { readonly name: string; readonly at: Place }> | null = null;
   /** The path of the node's script, for error messages. */
   script: string | null = null;
   /** Where the node was described, such as `scenes/level.scene: nodes[2]`, for error messages. */

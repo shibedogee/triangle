@@ -3,7 +3,7 @@ import { Position, Scale } from './live-point.ts';
 import type { SceneNode } from './node.ts';
 
 /** Copies lists and the like. Everything else, such as another node, stays the same thing. */
-function copy(value: unknown): unknown {
+export function copy(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return value;
   if (Array.isArray(value)) return value.map(copy);
   if (value instanceof Set) return new Set([...value].map(copy));
