@@ -4,7 +4,7 @@ import { Painter } from '../render/painter.ts';
 import { isPixelSource, unpremultiply } from '../render/pixels.ts';
 import { bytesOf, type CapturedPicture, type Picture, type Quality, type Renderer, type RenderStats, type Texture, type TextureOptions, type TextureSource } from '../render/types.ts';
 import { NativeDevice, NativeTexture } from './device.ts';
-import { nativeWindow } from './screen.ts';
+import { nativeWindow } from './page.ts';
 
 /** Draws pictures with the graphics of the runtime. */
 export class NativeRenderer implements Renderer {

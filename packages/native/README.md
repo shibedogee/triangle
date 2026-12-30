@@ -24,6 +24,11 @@ of the runtime. That file has to stay with the game wherever it is given to some
 Pictures have to be PNG, JPEG, GIF or BMP, sounds Ogg Vorbis, MP3, FLAC or WAV, and fonts TTF, OTF or bitmap fonts.
 The exporter names files that aren't.
 
+Scripts run without a page. Of what browsers have, native games know `matchMedia` for the pointer, less motion and the size of the window, an
+empty `location`, `URLSearchParams`, `fetch` for the files of the game, `console` and timers. The rest isn't there, such as `document`, so a script
+can't open or save a file with the browser's dialogs. The exporter names each script that uses such a name without asking for it first,
+as in `typeof document !== 'undefined'`.
+
 Letters are drawn without shaping, so Arabic and the scripts of India come out wrong, and emoji have no colors.
 
 What the runtime writes is in the folder that the system has for programs, under the id of the game:

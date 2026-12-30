@@ -17,7 +17,8 @@ export function report(error: unknown): void {
   console.error(error);
 }
 
-function attempt(run: () => void): void {
+/** A mistake in what it runs doesn't stop anything else. */
+export function attempt(run: () => void): void {
   try {
     run();
   } catch (error) {

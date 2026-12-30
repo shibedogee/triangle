@@ -8,14 +8,12 @@ import type { Edges } from '../runtime/sprite.ts';
 import { eventKind, type NativeEvent } from './calls.ts';
 import { NativeField } from './field.ts';
 import { codeOf } from './keys.ts';
+import { nativeWindow, windowChanged } from './page.ts';
 
 const NO_EDGES: Edges = Object.freeze({ left: 0, top: 0, right: 0, bottom: 0 });
 const POINTERS = ['mouse', 'touch', 'pen'] as const;
 /** From here on, a button of a gamepad counts as pressed, as in browsers. */
 const PRESSED = 0.5;
-
-/** The window, as the runtime told of it last. */
-export const nativeWindow = { width: nativeAsk('width'), height: nativeAsk('height'), fullscreen: nativeAsk('fullscreen') !== 0 };
 
 /** What the player holds down. Events before the game starts count too. */
 let connected: NativeScreen | null = null;
@@ -186,6 +184,7 @@ export function takeEvent(...[kind, time, on, code, x, y, width, height, , point
     case eventKind.resize:
       nativeWindow.width = width;
       nativeWindow.height = height;
+      windowChanged();
       break;
     case eventKind.fullscreen:
       nativeWindow.fullscreen = on !== 0;

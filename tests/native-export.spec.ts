@@ -241,6 +241,17 @@ test('a font that native games can’t read is replaced with one click, and othe
   expect(problems.splice(0).every((each) => each.includes('OTS parsing error') || each.includes('title.')), problems.join()).toBe(true);
 });
 
+test('a script that needs a browser is named before a native game is made, and one click opens it', async ({ page }) => {
+  await serveRuntimes(page, { place: 'here' });
+  await open(page, { ...FILES, 'ship.js': "export default class Ship extends Node2D {\n  onReady() {\n    document.title = 'Ship';\n  }\n}\n" });
+  await expect(row(page, 'All scripts build')).toBeVisible();
+  await target(page, 'Windows').click();
+  const warning = row(page, '1 warning about scripts');
+  await expect(warning).toContainText('“document” is only there in browsers, and native games run without one');
+  await warning.getByRole('button', { name: 'Open ship.js:3' }).click();
+  await expect(page.locator('.cm-activeLine')).toContainText("document.title = 'Ship'");
+});
+
 test('presets for a system are kept in the project and named in its settings', async ({ page }) => {
   await serveRuntimes(page, { place: 'here' });
   await open(page);

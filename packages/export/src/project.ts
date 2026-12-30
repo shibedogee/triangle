@@ -88,7 +88,7 @@ export const checkedOf = ({ problems, scripts, unused, counts, pictures, wishes 
   ...{ unused, counts, pictures, wishes },
 });
 
-export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart'> {
+export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart' | 'forNative'> {
   readonly source: FileSource;
   readonly projectFile: string;
   /** Leaves out files that nothing names. A name that a script puts together isn't found. */

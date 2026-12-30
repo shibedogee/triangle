@@ -1,10 +1,12 @@
 import CoffeeScript, { type Location, type SourceMap } from 'coffeescript';
 import type { BuildFailure, Message, OnLoadResult, PartialMessage, Plugin } from 'esbuild';
+import { browserNamesIn } from './browser-names.ts';
 import { faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 import { buildDart, type BuiltDart, DART, type DartTools } from './dart/build.ts';
 import { ALREADY_IMPORTED, INCLINE_NAMES, needlessImport } from './incline.ts';
 import { joinPath, SCRIPT_ENDINGS } from './paths.ts';
 
+export { ONLY_IN_BROWSERS } from './browser-names.ts';
 export { type Fault, faultsIn, NO_TAGS, openTag } from './coffee-faults.ts';
 export type { Compiled, DartTools } from './dart/build.ts';
 export { INCLINE_NAMES } from './incline.ts';
@@ -62,6 +64,8 @@ export interface BuildOptions {
   readonly console?: string;
   /** Dart's compiler. It is large, so this is only called if one of the scripts is in Dart. */
   readonly dart?: () => Promise<DartTools>;
+  /** Warns about what only browsers have, for games that run without one. Scripts in Dart can't reach any of it. */
+  readonly forNative?: boolean;
 }
 
 export interface BuiltScripts {
@@ -99,6 +103,7 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
   const { esbuild, scripts, sourceMap = 'none', minify = false, console } = options;
   const coffees = new Map<string, Coffee>();
   const ignored = new Map<string, ScriptProblem>();
+  const foreign = new Map<string, readonly ScriptProblem[]>();
   const files = findIn(options.read);
   const dart = await buildDart(scripts, files.find, files.read, options.dart);
   if (dart.problems.length > 0) throw new ScriptBuildError(dart.problems.map(({ path, at, message }) => ({ path, message, ...(at === null ? { line: 0, column: 0, text: '' } : placeIn(dart.sources.get(path)!, at)) })));
@@ -124,13 +129,13 @@ export async function buildScripts(options: BuildOptions): Promise<BuiltScripts>
       tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
       inject: [NAMES],
       ...(console !== undefined && { define: { console } }),
-      plugins: [projectFiles(scripts, options, files, dart, coffees, ignored)],
+      plugins: [projectFiles(scripts, options, files, dart, coffees, ignored, foreign)],
     });
     const find = (ending: string) => outputFiles.find(({ path }) => path.endsWith(ending))?.text;
     return {
       code: find('.js')!,
       map: find('.map') ?? null,
-      warnings: warnings.map(toProblem),
+      warnings: [...warnings.map(toProblem), ...[...foreign.keys()].sort().flatMap((path) => foreign.get(path)!)],
       ignored: [...ignored.values()].sort((a, b) => (a.path < b.path ? -1 : 1)),
       files: Object.keys(metafile.inputs)
         .filter((input) => !input.startsWith(`${INCLINE}:`))
@@ -198,7 +203,11 @@ function findIn(read: ReadText): Files {
 }
 
 /** Lets esbuild find and read the files of the project, wherever they are kept. */
-function projectFiles(scripts: readonly string[], { incline }: BuildOptions, { read, find }: Files, dart: BuiltDart, coffees: Map<string, Coffee>, ignored: Map<string, ScriptProblem>): Plugin {
+function projectFiles(scripts: readonly string[], { esbuild, incline, forNative = false }: BuildOptions, { read, find }: Files, dart: BuiltDart, coffees: Map<string, Coffee>, ignored: Map<string, ScriptProblem>, foreign: Map<string, readonly ScriptProblem[]>): Plugin {
+  const lookIn = async (path: string, source: string, code: string | undefined, loader: 'js' | 'ts'): Promise<void> => {
+    if (!forNative || code === undefined) return;
+    foreign.set(path, (await browserNamesIn(esbuild, source, code, loader)).map(({ at, message }) => ({ path, message, ...placeIn(source, at) })));
+  };
   return {
     name: 'triangle-project',
     setup(build) {
@@ -239,12 +248,14 @@ function projectFiles(scripts: readonly string[], { incline }: BuildOptions, { r
             const [row, from] = coffees.get(path)!.map.sourceLocation([line - 1, column - 1]) ?? [0, 0];
             ignored.set(path, { path, line: row + 1, column: from + 1, message: ALREADY_IMPORTED, text: source.split('\n')[row]! });
           }
+          await lookIn(path, source, compiled.contents as string | undefined, 'js');
           return compiled;
         }
         const loader = LOADERS[ending as keyof typeof LOADERS];
         if (loader !== undefined) {
           const at = loader === 'json' ? -1 : needlessImport(source);
           if (at >= 0) ignored.set(path, { path, message: ALREADY_IMPORTED, ...placeIn(source, at) });
+          if (loader !== 'json') await lookIn(path, source, source, loader);
           return { contents: source, loader };
         }
         return { errors: [{ text: `Scripts can only import scripts and .json files. Load ${path} with Assets` }] };

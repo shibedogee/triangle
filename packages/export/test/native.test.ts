@@ -1,6 +1,6 @@
 import * as esbuild from 'esbuild';
 import { expect, test } from 'vitest';
-import { checkNative, exportNative, type FileSource, type PackTools, readRuntime, zip } from '../src/index.ts';
+import { checkGame, checkNative, exportNative, type FileSource, type PackTools, readRuntime, zip } from '../src/index.ts';
 import { packParts, putInside } from '../src/inside.ts';
 import { packFiles } from '../src/native.ts';
 import { encodePng } from '../src/png.ts';
@@ -125,6 +125,15 @@ test('says which files a native game can’t read, by what is in them', async ()
   await expect(make({ source: folder({ ...PROJECT, 'c.woff2': 'wOF2' }) })).resolves.toMatchObject({ unused: ['c.woff2'] });
   // Some runtimes bring decoders of their own.
   await expect(make({ source, runtime: runtimeWith({ reads: ['webp', 'woff2'] }) })).resolves.toBeDefined();
+});
+
+test('says where a script needs a browser, and only for native games', async () => {
+  const source = folder({ ...PROJECT, 'one.ts': 'export default class One extends Node2D {\n  onReady() { document.title = "1"; }\n}' });
+  const { warnings } = await checkNative({ esbuild, engine, source, runtime: runtimeWith(), target: 'windows-x64' });
+  expect(warnings).toEqual([{ kind: 'warning', about: 'scripts', message: 'one.ts:2: “document” is only there in browsers, and native games run without one', place: { path: 'one.ts', line: 2, column: 15 } }]);
+  // The script may do without it, so the game can be made all the same.
+  await expect(make({ source })).resolves.toBeDefined();
+  await expect(checkGame({ esbuild, source, engine })).resolves.toMatchObject({ warnings: [] });
 });
 
 test('pictures and sounds that a native game can’t read get another format where the export can read them', async () => {
