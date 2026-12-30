@@ -12,6 +12,8 @@ only say how nodes behave. To work on the engine itself, go to [the end](#workin
 3. Give a script to each thing that does something, and `@expose` the numbers that somebody may want to change.
 4. Check it: `npm run export -- "/full/path/of/the/game" --debug --out "/full/path/of/the/game/build/game.html"`, in Triangle's folder.
    That lists mistakes in all files, but no wrong types and no misspelled names in scripts. Only the script editor marks those.
+   With the installer, Triangle's folder is `app` in `%LOCALAPPDATA%\Programs\Triangle` on Windows, in `~/Library/Application Support/Triangle` on a Mac
+   and in `~/.local/share/Triangle` on Linux, and `node` beside it has a Node.js for where there is no other.
 5. Play it: open `game.html` in a browser, go through all of it, and read the console. Errors in scripts don't stop the game, they show up there.
 6. Tell the person what is missing or was never tried. They open the game with "Open folder…" or by dropping the folder onto the Projects page.
 
@@ -144,6 +146,8 @@ What scene files can say is there too: `NodeDef` in `scene.d.ts`, and a `…Def`
 ## Working on the engine
 
 - [`docs/architecture.md`](docs/architecture.md) has the parts, the conventions and the reasons, [`docs/status.md`](docs/status.md) what works, what was tried and the known gaps. Update them with the change.
+- `main` only gets what is finished: the installers that people have already take it from there, so `start.mjs --install` and
+  `installer.json` have to stay what older installers expect.
 - `npm run check` runs all tests. A change of a call in Incline goes into `packages/incline`: `types`, `README.md` with what differs between the languages, and the generated files.
 - Templates have scripts in all four languages, with `**` comments on classes and fields.
 - Files and commits have no personal information: no names, no paths of someone's computer, no links to chats or sessions.

@@ -2,6 +2,8 @@
 title Triangle
 pushd "%~dp0"
 if not exist "start.mjs" goto zipped
+rem The installer puts a Node.js beside this folder, which is only for Triangle.
+if exist "..\node\node.exe" set "PATH=%~dp0..\node;%PATH%"
 node --version >nul 2>nul
 if errorlevel 1 goto nonode
 

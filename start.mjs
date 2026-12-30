@@ -1,10 +1,11 @@
 /**
  * Starts the editor and opens it in the browser: `npm start`, or a double-click on "Start Triangle.cmd" on Windows.
  * It gets the packages when they are missing or don't fit, so there is nothing to install by hand.
+ * With `--install` it only does that, for the installer.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +14,11 @@ const folder = dirname(fileURLToPath(import.meta.url));
 const ADDRESS = 'http://localhost:5180/';
 /** Tells "Start Triangle.cmd" to offer a newer Node. */
 const OLD_NODE = 20;
+/** The installer counts the packages in what npm says, to show how far it is. */
+const isInstaller = process.argv.includes('--install');
+
+// The installer brings a Node of its own, which isn't in PATH. Its npm has to be found, and not that of another one.
+process.env.PATH = dirname(process.execPath) + delimiter + process.env.PATH;
 
 const say = (text = '') => console.log(text && `  ${text}`);
 
@@ -52,6 +58,17 @@ async function whoRuns() {
   }
 }
 
+function prepare() {
+  if (!isInstalled()) {
+    say('Getting the packages that Triangle needs. This happens the first time, and after an update or a move.');
+    say();
+    if (!npm(`ci --ignore-scripts --prefer-offline --no-audit --no-fund --no-update-notifier --loglevel=${isInstaller ? 'http' : 'error'}`)) {
+      throw new Problem('The packages could not be installed, for the reason above. Often it is the internet connection.');
+    }
+  }
+  if (!npm('run --silent engine')) throw new Problem('The engine could not be built, for the reason above.');
+}
+
 async function start() {
   const running = await whoRuns();
   if (running !== null) {
@@ -59,14 +76,7 @@ async function start() {
     say(`The editor already runs at ${ADDRESS}`);
     return openBrowser();
   }
-  if (!isInstalled()) {
-    say('Getting the packages that Triangle needs. This happens the first time, and after an update or a move.');
-    say();
-    if (!npm('ci --ignore-scripts --prefer-offline --no-audit --no-fund --no-update-notifier --loglevel=error')) {
-      throw new Problem('The packages could not be installed, for the reason above. Often it is the internet connection.');
-    }
-  }
-  if (!npm('run --silent engine')) throw new Problem('The engine could not be built, for the reason above.');
+  prepare();
   const { createServer } = await import('vite');
   const server = await createServer({ configFile: join(folder, 'packages/editor/vite.config.ts'), logLevel: 'warn' });
   try {
@@ -88,7 +98,8 @@ if (!process.features.typescript) {
 }
 for (;;) {
   try {
-    await start();
+    if (isInstaller) prepare();
+    else await start();
     break;
   } catch (error) {
     say();

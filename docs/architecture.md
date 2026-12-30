@@ -554,6 +554,22 @@ it only opens the browser. Only the dev server answers it, and the built editor 
 `start.mjs` compares `package-lock.json` with what npm wrote down about the last install, and looks where the links of the workspaces lead, instead of
 running `npm ci` each time. On Windows those links hold whole paths, so they lead to the old place after a move.
 
+### The installers get `main`, and bring a Node of their own
+
+The program of the installers isn't in this repository. This is what the two expect of each other:
+
+- They install the last commit of `main`, so a new Triangle needs no new installer, and nobody gets an old one from an old download. They have one inside for when GitHub
+  can't be reached, limits its answers (60 an hour for each address) or changes how it answers. It is never put over a newer one without a question.
+- GitHub has no sum for the zip of a branch, but one for each file: the repository uses SHA-256, so git's own ID of a file is the sum of its content. The
+  list comes from `api.github.com` and the zip from `codeload.github.com`, and all files have to be in both. That finds a zip that is damaged, incomplete, or
+  changed on the way. It doesn't help against someone who can write to `main`, or against GitHub itself, since the list would then fit too.
+- `installer.json` says which Node.js this Triangle needs, with the sums and sizes from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The installers put it beside
+  Triangle, and nobody else uses it. A Node.js that is there already could be too old, be changed by another program later, or only be found in a terminal.
+- They run `start.mjs --install`, which gets the packages and builds the engine, with the npm of that Node.js. The files are in `app`, and `installed.json` beside it names each of them.
+  Updating and uninstalling only touch these and what Triangle itself makes, so nothing of anyone is lost that was put into the folder.
+- An editor that runs would keep files open on Windows. It ends itself on a POST to `stop`, which other pages can't send. Then the window of `Start Triangle.cmd` closes too,
+  which would wait for a key if the editor was ended from outside.
+
 ### The list of projects can be read by older editors
 
 - What the list knows of a project (picture, category, when it was deleted) are fields of its entry that may be missing. The

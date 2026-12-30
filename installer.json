@@ -1,0 +1,13 @@
+{
+  "node": {
+    "version": "26.15.1",
+    "archives": {
+      "win32-x64": { "file": "win-x64.zip", "sha256": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e", "size": 41382715 },
+      "win32-arm64": { "file": "win-arm64.zip", "sha256": "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a", "size": 36992411 },
+      "darwin-x64": { "file": "darwin-x64.tar.gz", "sha256": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32", "size": 60010689 },
+      "darwin-arm64": { "file": "darwin-arm64.tar.gz", "sha256": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515", "size": 58495756 },
+      "linux-x64": { "file": "linux-x64.tar.gz", "sha256": "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd", "size": 64168271 },
+      "linux-arm64": { "file": "linux-arm64.tar.gz", "sha256": "445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5", "size": 63387939 }
+    }
+  }
+}

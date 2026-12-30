@@ -1,4 +1,4 @@
-# Status on 2026-12-29
+# Status on 2026-12-30
 
 The engine has everything that Incline, the script API, describes. The visual editor has all 13 sheets of
 its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, and a copy to try is at a private address. This page is meant to be enough to go on at any time.
@@ -53,6 +53,21 @@ start file for Windows adds what needs no Node: it says when it is still inside 
   `npm start` on a Mac.
 - npm 12 warns about packages with an install script. esbuild is the only one, and works without it, so `allowScripts` in `package.json` says no.
 - The small project in `AGENTS.md` is checked by `packages/editor/test/guide.test.ts`, which exports it, and its scripts by `shipped.test.ts`.
+
+## The installer
+
+Its program isn't in this repository, only what it reads from here: see "The installers get `main`" in `architecture.md`. `packages/editor/test/installer.test.ts` checks that.
+
+- Linux on x86-64: tried with the real downloads, in a path with spaces and "&", from the window and without one. Installing, a folder with other files in it, going on after
+  a cancel in the middle of the packages, no internet, closing the window halfway, installing again while the editor runs, uninstalling with a file of one's own in
+  the folder, and "Open Triangle" in the same terminal. The installed editor played "Platformer". The window without tabs was tried with Chrome.
+- The newest Triangle from GitHub: an update to the real `main`, a zip with one changed file, and no answer from GitHub, all on Linux. While the repository isn't public, GitHub only answers with a sign-in, which the installer doesn't have, so it takes the one inside.
+- Windows: only under Wine, where everything works but `npm ci`, because Wine has no links to folders. With a stand-in for the packages: the shortcuts,
+  opening Triangle with its own Node.js, the list of programs, and uninstalling. It was never tried on a real Windows, nor was Edge as its window.
+- Mac: only built, and its signature read. Never run. Linux on ARM64: the installer itself ran in an emulator, up to starting Node.js.
+- The warnings of Windows and macOS about programs without a signature are described from what Microsoft and Apple write.
+- Known gaps: uninstalling on Windows leaves a copy of the uninstaller in the folder for temporary files, since a program can't delete itself there. A proxy is only used
+  if it is in `HTTPS_PROXY`. The entry in the applications menu of Linux needs a desktop that knows a terminal to open.
 
 ## What was tested
 

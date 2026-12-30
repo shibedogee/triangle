@@ -9,32 +9,49 @@
 
 ![The editor with a scene that has a lamp, moonlight and shadows](docs/images/editor.webp)
 
-## Start
+## Install
 
-**On Windows**
+Download the installer for your system, and open it. It gets the newest Triangle and what that needs, about 150 MB, and changes nothing else on your
+computer. It needs no administrator.
 
-1. Download Triangle: the newest version is under [Releases](../../releases), as "Source code (zip)".
-2. Right-click the zip and choose "Extract All…".
-3. Double-click **Start Triangle** in the new folder.
+| System | File | How to open it |
+|---|---|---|
+| Windows 10 or 11 | [Install-Triangle-Windows.exe](../../releases/download/v1.0/Install-Triangle-Windows.exe) | Double-click it. |
+| macOS 13.5 or newer | [Install-Triangle-Mac.zip](../../releases/download/v1.0/Install-Triangle-Mac.zip) | Double-click it, and then **Install Triangle**, which comes out of it. |
+| Linux, on x86-64 or ARM64 | [Install-Triangle-Linux.sh](../../releases/download/v1.0/Install-Triangle-Linux.sh) | In a terminal: `sh Install-Triangle-Linux.sh` |
 
-Triangle needs [Node.js](https://nodejs.org/en/download) 22.18 or newer. If it isn't there, the window that opens offers to install it.
-Windows may ask first whether to run the file, because it comes from the internet.
+<p align="center"><img src="docs/images/installer.webp" alt="The installer, with what it gets and where Triangle will be" width="560"></p>
 
-**On a Mac or on Linux**, install Node.js 22.18 or newer, extract the zip, and run this in its folder:
+**Windows and macOS will warn you.** The installers aren't signed, because a signature costs money each year, so your system says that it doesn't know
+who made them:
 
-    npm start
+- On Windows, "Windows protected your PC" comes up. Choose **More info** and then **Run anyway**. If Smart App Control is on, it blocks the installer
+  and has no such button. Then take [the way without the installer](#without-the-installer).
+- On a Mac, the first try says that Apple couldn't check the app. Close that, go to **System Settings > Privacy & Security**, scroll down, choose
+  **Open Anyway**, and open the app again.
 
-Either way, the editor opens in your browser at <http://localhost:5180>, and runs until you close the window that it was started from. The
-first start needs the internet, to get the packages that Triangle is built on. Later ones don't.
+After that, **Triangle** is in the Start menu on Windows, in the Applications folder of your home folder on a Mac, and in the applications menu on
+Linux. The editor opens in your browser at <http://localhost:5180>, and runs until you close the window that opens with it.
 
 Good to know:
 
 - **Your projects are in the browser**, not in Triangle's folder. Another browser doesn't show them, and clearing the data of the page deletes
   them. "File > Download project as zip" makes a copy. In Chrome and Edge, a project can also be in a folder on your computer.
-- **To update**, extract the new version into a folder of its own and start it there. It has the same address, so your projects are there too.
-- **The folder can be moved or renamed.** The next start puts right what has to change.
+- **To update**, open the installer again. It always gets the newest version, and your projects stay as they are. If something in Triangle's folder is
+  broken, that repairs it too.
+- **To uninstall**, open the installer again and choose "Uninstall", or use the list of apps in the settings of Windows. That leaves your projects in the
+  browser, and any file in Triangle's folder that isn't from Triangle.
 - Scripts in Dart need a download of 40 MB, once. The editor asks before it, when you open a project with such a script or make the first
   one. The other languages need nothing.
+
+### Without the installer
+
+1. Install [Node.js](https://nodejs.org/en/download) 22.18 or newer. On Windows, the next steps offer that by themselves.
+2. Download [Triangle as a zip](../../archive/refs/heads/main.zip) and extract it: on Windows, right-click it and choose "Extract All…".
+3. On Windows, double-click **Start Triangle** in the new folder. On a Mac or on Linux, run `npm start` in it.
+
+The first start needs the internet, to get the packages that Triangle is built on. Later ones don't. The folder can be moved or renamed, since the next
+start puts right what has to change. To update, extract the new version into a folder of its own: it has the same address, so your projects are there too.
 
 ## Your first game
 
@@ -121,5 +138,9 @@ Triangle was tried in Chrome and Firefox on a computer. Safari and phones were n
 
 ## License
 
-Triangle is under [MIT-0](LICENSE): do with it what you like, without naming anyone. The packages that it uses have licenses of their own. The editor
-lists them under "Help > Credits", and each exported game comes with the ones that it needs.
+The engine was made using LLM (A.I.) assistance and is therefore [MIT-0](LICENSE) for any to take as they please. The packages the engine itself uses
+still require their own attributions.
+
+The editor lists those packages with their licenses under "Help > Credits", and each exported game comes with the ones that it needs, so keep that list with your
+game. The installers have none of them inside, but get Node.js and the packages from where these are published. They are written
+in Go, whose library is in them under [its own license](docs/installer-license.txt).

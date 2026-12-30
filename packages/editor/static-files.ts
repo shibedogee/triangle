@@ -60,11 +60,12 @@ function engineFiles(): string[] {
 
 const TYPES: Readonly<Record<string, string>> = { json: 'application/json', js: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain' };
 
+/** Only the editor itself and programs on this computer may ask for something to be done, and no other page that is open in the browser. */
+const isAllowed = ({ method, headers: { origin, host } }: IncomingMessage): boolean => method === 'POST' && (origin === undefined || origin.endsWith(`://${host}`));
+
 /** Downloads Dart and tells how far it is, one line of JSON after the other: `[bytes, all]`, and in the end `"done"` or `{ "error": … }`. */
 async function installDart(request: IncomingMessage, response: ServerResponse): Promise<void> {
-  const { origin, host } = request.headers;
-  // Only the editor itself may ask for it, and no other page that is open in the browser.
-  if (request.method !== 'POST' || (origin !== undefined && !origin.endsWith(`://${host}`))) return void response.writeHead(403).end();
+  if (!isAllowed(request)) return void response.writeHead(403).end();
   const gone = new AbortController();
   response.on('close', () => { if (!response.writableEnded) gone.abort(); });
   response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
@@ -98,6 +99,11 @@ export function staticFiles(): Plugin {
         if (path === 'running.json') {
           response.setHeader('Content-Type', TYPES.json!);
           return void response.end(json({ folder: root }));
+        }
+        // The installer asks for it before it changes the files of an editor that runs.
+        if (path === 'stop') {
+          if (!isAllowed(request)) return void response.writeHead(403).end();
+          return void response.end('The editor ends', () => process.exit());
         }
         if (path === 'dart/install') return void installDart(request, response);
         const isEngine = path.startsWith('engine/') && existsSync(join(engine, path.slice(7)));
