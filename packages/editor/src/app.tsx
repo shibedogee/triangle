@@ -17,6 +17,7 @@ import { Opening } from './launcher/opening.tsx';
 import { Dock } from './panels/dock.tsx';
 import { followProject } from './play/play.ts';
 import { PlayScreen } from './play/screen.tsx';
+import { RuntimeDialog } from './exporting/runtime-dialog.tsx';
 import { DartDialog } from './scripts/dart-dialog.tsx';
 import { follow } from './scripts/language.ts';
 import { Inspector } from './scene/inspector.tsx';
@@ -42,7 +43,7 @@ export function App() {
     <>
       {project.value === null ? <Launcher /> : <Editor key={project.value.info.id} />}
       {project.value !== null && page.value !== null && <Overlay />}
-      <Menu /><Dialog /><LauncherDialogs /><Opening /><DartDialog /><Picker /><Toasts />
+      <Menu /><Dialog /><LauncherDialogs /><Opening /><DartDialog /><RuntimeDialog /><Picker /><Toasts />
     </>
   );
 }

@@ -3,7 +3,7 @@
  * is. All changes to files that are open can be undone.
  */
 import { batch } from '@preact/signals';
-import { ExportError } from '@triangle/export';
+import { ExportError, UnreadError } from '@triangle/export';
 import { SCRIPT_ENDINGS, ScriptBuildError } from '@triangle/scripts';
 import { asDrawOrder, FileError, isUiType, kindOf, LoadError, NameError, Place, type ProjectFile, type Unknown } from 'triangle/files';
 import { bytesOf, chooseFiles, listClip, openFile } from './files.ts';
@@ -88,12 +88,12 @@ function showSpot(open: OpenProject, { file, node, steps }: Spot): Remedy {
 const ENDINGS: Readonly<Record<string, string>> = { texture: '.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp', sound: '.mp3,.wav,.ogg,.m4a,.aac,.flac,.opus,.webm', font: '.ttf,.otf,.woff,.woff2', bitmapFont: '.fnt' };
 
 /** Puts a file of the disk in the place of one that is missing or broken. */
-export function replaceFile(path: string, label = 'Choose another file…'): Remedy {
+export function replaceFile(path: string, label = 'Choose another file…', accept = ENDINGS[kindOf(path)] ?? ''): Remedy {
   const open = project.peek()!;
   return {
     label, fixes: true,
     run: async () => {
-      const [file] = await chooseFiles({ accept: ENDINGS[kindOf(path)] ?? '', multiple: false });
+      const [file] = await chooseFiles({ accept, multiple: false });
       if (file === undefined || project.peek() !== open) return;
       const ending = /\.\w+$/.exec(file.name)?.[0].toLowerCase() ?? '';
       const to = path.replace(/\.\w+$/, ending);
@@ -341,6 +341,8 @@ function solve(open: OpenProject | null, chain: readonly Error[], { place, node 
     else found.push({ label: `Open ${nameOf(own.def.prefab!)}`, run: () => openFile(own.def.prefab!) });
   }
 
+  const unread = chain.find((each) => each instanceof UnreadError);
+  if (unread !== undefined) return [replaceFile(unread.path, `Choose another ${kindOf(unread.path) === 'font' ? 'font' : 'file'}…`, unread.endings.join(','))];
   if (load?.isMissing && !load.path.endsWith('.glsl')) found.push(...forMissing(open, load.path, usedIn));
   else if (load !== undefined && kindOf(load.path) in ENDINGS && open.has(load.path) && unknown === undefined) found.push(replaceFile(load.path));
   if (load !== undefined && !load.isMissing && isScript(load.path)) found.push(...exportClass(open, load.path));

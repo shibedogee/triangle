@@ -2,6 +2,7 @@
 import { useRef, useState } from 'preact/hooks';
 import { messageOf } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
+import { Downloaded } from '../ui/downloaded.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
 import { Modal } from '../ui/overlays.tsx';
@@ -11,8 +12,6 @@ export function DartDialog() {
   const open = dartQuestion.value;
   return open === null ? null : <DartBox key={open.title} {...open} />;
 }
-
-const inMegabytes = (bytes: number): string => (bytes / 1e6).toFixed(0);
 
 function DartBox({ title, text, then, without, answer }: NonNullable<typeof dartQuestion.value>) {
   /** Null as long as nothing is downloaded. */
@@ -41,7 +40,7 @@ function DartBox({ title, text, then, without, answer }: NonNullable<typeof dart
     </>}>
       <span>{text} It is a download of 40 MB from its maker, Google, and only needed once.</span>
       {without && <span class="mut">{without.about}</span>}
-      {progress !== null && <label style="display: grid; gap: 5px"><progress max={progress[1]} value={progress[0]} aria-label="Download of Dart" /><span class="mono mut">{progress[0] < progress[1] ? `${inMegabytes(progress[0])} of ${inMegabytes(progress[1])} MB` : 'Unpacking…'}</span></label>}
+      {progress !== null && <Downloaded name="Dart" progress={progress} />}
       {problem !== null && <span class="row" role="alert" style="padding: 0; gap: 6px; color: var(--bad-text); align-items: start"><Icon name="error" /><span class="grow"><Long text={problem} /></span></span>}
     </Modal>
   );

@@ -8,17 +8,18 @@ import { PixiDevice } from './pixiDevice.ts';
 import { isPixelSource, unpremultiply } from './pixels.ts';
 import { SpriteTexture } from './spriteTexture.ts';
 import { type TargetKind, TargetTexture } from './targetTexture.ts';
-import type {
-  CapturedPicture,
-  GraphicsFeature,
-  Picture,
-  Quality,
-  Renderer,
-  RendererBackend,
-  RenderStats,
-  Texture,
-  TextureOptions,
-  TextureSource,
+import {
+  bytesOf,
+  type CapturedPicture,
+  type GraphicsFeature,
+  type Picture,
+  type Quality,
+  type Renderer,
+  type RendererBackend,
+  type RenderStats,
+  type Texture,
+  type TextureOptions,
+  type TextureSource,
 } from './types.ts';
 
 /** How often PixiJS throws away what it no longer uses, such as old combinations of textures. */
@@ -82,9 +83,7 @@ export class PixiRenderer implements Renderer {
   }
 
   get textureBytes(): number {
-    let bytes = 0;
-    for (const { width, height } of this.#textures) bytes += width * height * 4;
-    return bytes;
+    return bytesOf(this.#textures);
   }
 
   #forget(texture: Texture): void {

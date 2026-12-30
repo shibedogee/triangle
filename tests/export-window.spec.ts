@@ -70,8 +70,8 @@ test('the Export window has what its design sheet shows', async ({ page }) => {
   // From the sheet, in its order.
   for (const heading of ['Output', 'Renderer', 'Page and canvas', 'Optimization']) await expect(page.locator('.exporting main').getByRole('heading', { name: heading, exact: true })).toBeVisible();
   await expect(page.locator('.exporting main .row > .label')).toHaveText(['Make', 'File', 'Page title', 'Start scene', 'No support page', 'Canvas', 'Loading screen', 'Icon', 'Options', 'Scripts', 'Textures', 'Audio', 'Compression', 'Unused assets']);
-  await expect(page.locator('.presets b')).toHaveText(['Release', 'Debug', 'Kiosk']);
-  await expect(page.locator('.presets [role=radio] .mut')).toHaveText(['WebGL2 only · standalone HTML', 'Source maps · no compression', 'WebGL2 only · fixed 640 × 360']);
+  await expect(page.locator('.presets b')).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux']);
+  await expect(page.locator('.presets [role=radio] .mut')).toHaveText(['WebGL2 only · standalone HTML', 'Source maps · no compression', 'WebGL2 only · fixed 640 × 360', /^Triangle [\d.]+ · zip$/, /^Triangle [\d.]+ · zip$/]);
   for (const title of ['All scripts build', 'Start scene exists', 'Every referenced asset is in the project', 'Nothing names 2 files', 'Input actions have bindings', 'Textures fit the size limit']) await expect(check(page, title)).toBeVisible();
   await expect(page.locator('.checks .row .grow')).toHaveText(['Engine and Box2D', 'Game scripts', 'Textures', 'Audio', 'Scenes, fonts and others']);
   await expect(page.locator('.export-foot button')).toHaveText(['Close', 'Export debug build', 'Export']);
@@ -281,7 +281,7 @@ test('presets are added, renamed and removed, and are saved in the project', asy
   await expect(dialog).toContainText('There is one with this name');
   await dialog.getByRole('textbox').fill('For itch');
   await dialog.getByRole('button', { name: 'Add' }).click();
-  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'For itch']);
+  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux', 'For itch']);
   await expect(page.locator('.exporting main')).toContainText('Preset: For itch');
   await page.getByLabel('Kind of export').selectOption('zip');
   await page.getByRole('radio', { name: 'WebGPU only', exact: true }).click();
@@ -293,12 +293,12 @@ test('presets are added, renamed and removed, and are saved in the project', asy
   await card('For itch').dblclick();
   await dialog.getByRole('textbox').fill('Itch');
   await dialog.getByRole('button', { name: 'Rename' }).click();
-  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Itch']);
+  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux', 'Itch']);
   await card('Kiosk').click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Remove' }).click();
-  await expect(names).toHaveText(['Release', 'Debug', 'Itch']);
+  await expect(names).toHaveText(['Release', 'Debug', 'Windows', 'Linux', 'Itch']);
   await page.locator('.toast', { hasText: 'Removed the preset Kiosk' }).getByRole('button', { name: 'Undo' }).click();
-  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Itch']);
+  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux', 'Itch']);
   await card('Itch').click();
   await expect(page.locator('.exporting main')).toContainText('Preset: Itch');
 
@@ -307,7 +307,7 @@ test('presets are added, renamed and removed, and are saved in the project', asy
   await page.getByTitle('All projects').click();
   await page.getByRole('list', { name: 'Projects' }).getByRole('listitem').first().getByRole('button').first().click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Itch']);
+  await expect(names).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux', 'Itch']);
   await expect(page.locator('.exporting main')).toContainText('Preset: Itch');
   await expect(page.getByLabel('Kind of export')).toHaveValue('zip');
 });

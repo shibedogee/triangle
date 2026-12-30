@@ -4,7 +4,7 @@ import { download } from '../files.ts';
 import type { Bytes } from '../project/store.ts';
 import { askForFolder, canOpenFolders, pickFolder } from '../project/store.ts';
 import { beforeClose } from '../state.ts';
-import type { Make } from './presets.ts';
+import type { Make } from '@triangle/export';
 
 type PickFile = (options: { readonly id?: string; readonly suggestedName: string; readonly startIn?: string; readonly types: readonly object[] }) => Promise<FileSystemFileHandle>;
 const filePicker = (): PickFile | undefined => (window as { showSaveFilePicker?: PickFile }).showSaveFilePicker;
@@ -24,11 +24,12 @@ export const pickedFor = (preset: string, make: Make, name: string): Picked | nu
 const TYPES: Readonly<Record<Exclude<Make, 'folder'>, object>> = {
   html: { description: 'Web page', accept: { 'text/html': ['.html'] } },
   zip: { description: 'Zip', accept: { 'application/zip': ['.zip'] } },
+  program: { description: 'Program', accept: { 'application/octet-stream': ['.exe'] } },
 };
 
 /** Lets someone choose, and gives the name of the file or the folder. */
 export async function browse(preset: string, make: Make, name: string): Promise<string> {
-  const handle = make === 'folder' ? await pickFolder() : await filePicker()!.call(window, { id: 'triangle-export', suggestedName: name, startIn: 'downloads', types: [TYPES[make]] });
+  const handle = make === 'folder' ? await pickFolder() : await filePicker()!.call(window, { id: 'triangle-export', suggestedName: name, startIn: 'downloads', types: make === 'program' && !name.endsWith('.exe') ? [] : [TYPES[make]] });
   all.value = [...all.peek().filter((each) => each.preset !== preset || each.make !== make), { preset, make, name: handle.name, handle }];
   return handle.name;
 }
@@ -46,13 +47,13 @@ export async function prepare(preset: string, make: Make, name: string): Promise
   if (picked !== null) await askForFolder(picked.handle as FileSystemDirectoryHandle);
 }
 
-/** Writes all files into a folder of their own, also over an earlier export. */
-export async function writeFolder(preset: string, name: string, files: ReadonlyMap<string, Bytes>): Promise<string> {
+/** Writes all files into a folder of their own, also over an earlier export, which has all of `marks`. */
+export async function writeFolder(preset: string, name: string, files: ReadonlyMap<string, Bytes>, marks: readonly string[]): Promise<string> {
   const around = pickedFor(preset, 'folder', name)!.handle as FileSystemDirectoryHandle;
   const folder = await around.getDirectoryHandle(name, { create: true });
   const names: string[] = [];
   for await (const each of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(each);
-  if (names.length > 0 && !['index.html', 'engine', 'game'].every((each) => names.includes(each))) throw new Error(`The folder ${name} in ${around.name} has files in it that are no earlier export. Choose another name under “File”, or another folder with “Browse…”`);
+  if (names.length > 0 && !marks.every((each) => names.includes(each))) throw new Error(`The folder ${name} in ${around.name} has files in it that are no earlier export. Choose another name under “File”, or another folder with “Browse…”`);
   for (const [path, data] of files) {
     const parts = path.split('/');
     let at = folder;
@@ -66,10 +67,10 @@ export async function writeFolder(preset: string, name: string, files: ReadonlyM
 }
 
 /** Null if the file has gone to the browser's downloads. */
-export async function writeOne(preset: string, make: 'html' | 'zip', name: string, data: Bytes): Promise<string | null> {
+export async function writeOne(preset: string, make: Exclude<Make, 'folder'>, name: string, data: Bytes): Promise<string | null> {
   const picked = pickedFor(preset, make, name);
   if (picked === null) {
-    download(name, data, make === 'html' ? 'text/html' : 'application/zip');
+    download(name, data, { html: 'text/html', zip: 'application/zip', program: 'application/octet-stream' }[make]);
     return null;
   }
   await writeFile(picked.handle as FileSystemFileHandle, data);

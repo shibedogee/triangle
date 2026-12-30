@@ -19,6 +19,10 @@ export interface RuntimeState {
   /** Where to get it, and how many bytes that are. */
   readonly address: string;
   readonly size: number;
+  /** How many bytes of it a game has. */
+  readonly inGame: number;
+  /** What its `runtime.json` says, also before it is there. */
+  readonly runtime: object;
   /** `none` is a server that can't download anything. */
   readonly place: Place | 'none';
 }
@@ -26,7 +30,8 @@ export interface RuntimeState {
 export const runtimeStates = (canDownload = true): Readonly<Record<RuntimeTarget, RuntimeState>> =>
   Object.fromEntries(Object.entries(downloads).map(([id, download]) => {
     const { version, address, size } = download.wanted;
-    return [id, { ...{ version, address, size }, title: published.targets[id as RuntimeTarget].title, place: canDownload ? download.place() : 'none' }];
+    const { title, inGame, runtime } = published.targets[id as RuntimeTarget];
+    return [id, { ...{ title, version, address, size, inGame, runtime }, place: canDownload ? download.place() : 'none' }];
   })) as Record<RuntimeTarget, RuntimeState>;
 
 export const installRuntime = (target: RuntimeTarget, onProgress?: OnProgress, signal?: AbortSignal): Promise<void> => downloads[target].install(onProgress, signal);

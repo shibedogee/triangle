@@ -2,7 +2,7 @@ import { clampSize } from '../render/canvasSize.ts';
 import type { PixelSize } from '../render/paintDevice.ts';
 import { Painter } from '../render/painter.ts';
 import { isPixelSource, unpremultiply } from '../render/pixels.ts';
-import type { CapturedPicture, Picture, Quality, Renderer, RenderStats, Texture, TextureOptions, TextureSource } from '../render/types.ts';
+import { bytesOf, type CapturedPicture, type Picture, type Quality, type Renderer, type RenderStats, type Texture, type TextureOptions, type TextureSource } from '../render/types.ts';
 import { NativeDevice, NativeTexture } from './device.ts';
 import { nativeWindow } from './screen.ts';
 
@@ -52,6 +52,10 @@ export class NativeRenderer implements Renderer {
   #keep(texture: NativeTexture): NativeTexture {
     this.#textures.add(texture);
     return texture;
+  }
+
+  get textureBytes(): number {
+    return bytesOf(this.#textures);
   }
 
   #forget(texture: NativeTexture): void {

@@ -1,6 +1,6 @@
 /** Makes native games: programs that run without a browser. A runtime folder brings the programs. */
 import { kindOf } from 'triangle/files';
-import { fileNameOf } from './preset.ts';
+import { fileNameOf, programNameOf } from './preset.ts';
 import { type CheckedGame, checkedOf, ExportError, type FileSource, type GameFiles, type Problem, readGame } from './project.ts';
 import { canHaveInside, putInside } from './inside.ts';
 import { makeNative, type NativeInfo, packFiles } from './native.ts';
@@ -97,13 +97,15 @@ export interface NativeGame extends CheckedGame {
 
 /** What the library can't read, and what to use instead. Browsers bring all of these along. */
 const UNREAD = [
-  { files: /\.(webp|avif)$/i, starts: (text: string) => /^(RIFF....WEBP|....ftypavi)/s.test(text), instead: 'a PNG or JPEG' },
-  { files: /\.(m4a|aac|opus|webm|ogg)$/i, starts: (text: string) => /^(....ftyp|\xff[\xf0\xf1\xf8\xf9]|\x1a\x45\xdf\xa3|OggS.{24}OpusHead)/s.test(text), instead: 'an Ogg Vorbis, MP3, FLAC or WAV' },
-  { files: /\.woff2?$/i, starts: (text: string) => /^wOF[F2]/.test(text), instead: 'a TTF or OTF', isFont: true },
+  { files: /\.(webp|avif)$/i, starts: (text: string) => /^(RIFF....WEBP|....ftypavi)/s.test(text), instead: 'a PNG or JPEG', endings: ['.png', '.jpg', '.jpeg'] },
+  { files: /\.(m4a|aac|opus|webm|ogg)$/i, starts: (text: string) => /^(....ftyp|\xff[\xf0\xf1\xf8\xf9]|\x1a\x45\xdf\xa3|OggS.{24}OpusHead)/s.test(text), instead: 'an Ogg Vorbis, MP3, FLAC or WAV', endings: ['.ogg', '.mp3', '.flac', '.wav'] },
+  { files: /\.woff2?$/i, starts: (text: string) => /^wOF[F2]/.test(text), instead: 'a TTF or OTF', endings: ['.ttf', '.otf'], isFont: true },
 ] as const;
 
+type Instead = Pick<(typeof UNREAD)[number], 'instead' | 'endings'>;
+
 /** Files of a game that a runtime can't read, with whether an export that can read them writes them anew. */
-function unreadIn(files: GameFiles['files'], reads: readonly string[]): ReadonlyMap<string, { readonly instead: string; readonly isFont?: boolean }> {
+function unreadIn(files: GameFiles['files'], reads: readonly string[]): ReadonlyMap<string, Instead & { readonly isFont?: boolean }> {
   return new Map([...files].flatMap(([path, data]) => {
     if (reads.some((ending) => path.toLowerCase().endsWith(`.${ending.toLowerCase()}`))) return [];
     const kind = UNREAD.find((each) => each.files.test(path) && each.starts(String.fromCharCode(...data.subarray(0, 64))));
@@ -111,19 +113,29 @@ function unreadIn(files: GameFiles['files'], reads: readonly string[]): Readonly
   }));
 }
 
-const unreadable = (path: string, instead: string): Problem => ({ kind: 'error', about: 'files', message: `${path}: Native games can’t read this format. Use ${instead} file` });
+/** A file that browsers can read and native games can't. */
+export class UnreadError extends Error {
+  override readonly name = 'UnreadError';
+  readonly path: string;
+  /** The endings of what can take its place. */
+  readonly endings: readonly string[];
 
-/** What a program may be called on every system. */
-function programName(title: string, { program }: NativeTarget): string {
-  const [, ending = ''] = /(\.[^.]+)$/.exec(program) ?? [];
-  // Windows' own programs have names that people read, and those for a terminal have none with spaces.
-  if (ending === '') return fileNameOf(title);
-  const name = title.replaceAll(/[\\/:*?"<>|\0-\x1f]+/g, ' ').replaceAll(/ +/g, ' ').replace(/^[ .]+|[ .]+$/g, '');
-  return `${name === '' || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name) ? 'Game' : name}${ending}`;
+  constructor(path: string, { instead, endings }: Instead) {
+    super(`${path} has to be ${instead} file, since native games can’t read this format`);
+    this.path = path;
+    this.endings = endings;
+  }
 }
 
+function unreadable(path: string, instead: Instead): Problem {
+  const error = new UnreadError(path, instead);
+  return { kind: 'error', about: 'formats', message: error.message, error };
+}
+
+const endingOf = (program: string): string => /\.[^.]+$/.exec(program)?.[0] ?? '';
+
 /** The folder where the system keeps saved games, from the id of the project, which is its name unless it has one. */
-function idOf(name: string): string {
+export function saveFolderOf(name: string): string {
   const file = fileNameOf(name);
   const plain = file.normalize('NFKD').replaceAll(/[^a-z0-9-]/g, '');
   if (plain === file && plain.length <= 63) return plain;
@@ -136,13 +148,13 @@ function idOf(name: string): string {
 const isPicture = (path: string): boolean => kindOf(path) === 'texture';
 
 /** Reads the runtime, and how the game has to be read for it. */
-async function prepare(options: NativeExportOptions) {
-  const { esbuild, source, runtime: folder, projectFile = 'project.triangle', debug = false, minify = !debug, pack } = options;
+async function prepare(options: Omit<NativeExportOptions, 'pack'>, converts: boolean) {
+  const { esbuild, source, runtime: folder, projectFile = 'project.triangle', debug = false, minify = !debug } = options;
   const runtime = await readRuntime(folder);
   const target = runtime.targets.find(({ id }) => id === options.target);
   if (target === undefined) throw new Error(`The runtime has no ${options.target}, only ${runtime.targets.map(({ id }) => id).join(', ')}`);
   /** Files that get another format, if this can read them. Nothing here can read those of fonts. */
-  const anewIn = (files: GameFiles['files']): string[] => (pack === undefined ? [] : [...unreadIn(files, runtime.reads)].filter(([, { isFont }]) => isFont !== true).map(([path]) => path));
+  const anewIn = (files: GameFiles['files']): string[] => (!converts ? [] : [...unreadIn(files, runtime.reads)].filter(([, { isFont }]) => isFont !== true).map(([path]) => path));
   const reading: Parameters<typeof readGame>[0] = {
     ...{ esbuild, source, projectFile, minify },
     ...(options.dart !== undefined && { dart: options.dart }),
@@ -153,9 +165,9 @@ async function prepare(options: NativeExportOptions) {
     startScene: options.startScene,
     needsGlsl: () => target.shaders.includes('glsl'),
     needsWgsl: () => target.shaders.includes('wgsl'),
-    checkFiles(files) {
-      const anew = anewIn(files);
-      return [...unreadIn(files, runtime.reads)].flatMap(([path, { instead }]) => (anew.includes(path) ? [] : [unreadable(path, instead)]));
+    checkFiles(files, unused) {
+      const fine = [...unused, ...anewIn(files)];
+      return [...unreadIn(files, runtime.reads)].flatMap(([path, instead]) => (fine.includes(path) ? [] : [unreadable(path, instead)]));
     },
   };
   const read = async (path: string): Promise<Uint8Array<ArrayBuffer>> => {
@@ -166,13 +178,16 @@ async function prepare(options: NativeExportOptions) {
   return { runtime, target, anewIn, reading, read, projectFile, debug, minify };
 }
 
-/** As `checkGame`. `anew` are files that the export writes in another format, since native games can't read theirs. */
-export async function checkNative(options: NativeExportOptions): Promise<CheckedGame & Pick<NativeGame, 'sizes'> & { readonly anew: readonly string[] }> {
-  const { target, anewIn, reading, read } = await prepare(options);
+/**
+ * As `checkGame`. With `converts`, the export will have the tools of `pack`, and `anew` are the files that it writes in
+ * another format then, since native games can't read theirs.
+ */
+export async function checkNative({ converts = false, ...options }: Omit<NativeExportOptions, 'pack'> & { readonly converts?: boolean }): Promise<CheckedGame & Pick<NativeGame, 'sizes'> & { readonly anew: readonly string[] }> {
+  const { target, anewIn, reading, read } = await prepare(options, converts);
   const game = await readGame(reading);
   const sizes = new Map<string, number>([...game.files].map(([path, { length }]) => [`game/${path}`, length] as const));
   sizes.set('scripts.js', encode(game.scripts.code).length);
-  for (const path of target.files) sizes.set(`engine/${path}`, (await read(`${target.id}/${path}`)).length);
+  for (const path of target.files) sizes.set(`engine/${path}`, (await options.runtime.sizeOf?.(`${target.id}/${path}`)) ?? (await read(`${target.id}/${path}`)).length);
   for (const path of await options.engine.list()) if (!path.endsWith('.txt')) sizes.set(`engine/${path}`, (await options.engine.read(path))!.length);
   return { ...checkedOf(game), sizes, anew: anewIn(game.files) };
 }
@@ -196,11 +211,12 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
       ['scripts', scripts === undefined ? 'Build the scripts' : `Build ${counted(scripts, 'script')}`],
       ...(pictures === 0 ? [] : [['textures', pictures === null ? 'Pack the textures' : `Pack ${counted(pictures, 'texture')}`] as const]),
       ...(sounds === 0 ? [] : [['audio', sounds === null ? 'Encode the audio clips' : `Encode ${counted(sounds, 'audio clip')}`] as const]),
-      ['licenses', 'Add the licenses of the engine’s parts (always included)'],
+      ['licenses', 'Add the licenses of the engine’s parts and of the runtime (always included)'],
+      ['program', 'Put the game into the program'],
       ...(write === undefined ? [] : [['write', write.text] as const]),
     ]);
   plan();
-  const { runtime, target, anewIn, reading, read, projectFile, debug, minify } = await prepare(options);
+  const { runtime, target, anewIn, reading, read, projectFile, debug, minify } = await prepare(options, pack !== undefined);
   let anew: readonly string[] = [];
   const game = await readInSteps(steps, (scripts, { files }) => {
     anew = anewIn(files);
@@ -214,12 +230,12 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
   const { project, scripts } = game;
   // The library can't read WebP, and pictures in one program wouldn't load any faster.
   const packed = await packGame(game, pack && { ...pack, webp: false }, steps, { keep: options.icon === undefined ? [] : [options.icon], unread: anew });
-  const stuck = anew.filter((path) => !packed.packed.has(path));
-  if (stuck.length > 0) throw new ExportError(stuck.map((path) => unreadable(path, unreadIn(game.files, runtime.reads).get(path)!.instead)));
+  const stuck = anew.filter((path) => !packed.packed.has(path) && !game.unused.includes(path));
+  if (stuck.length > 0) throw new ExportError(stuck.map((path) => unreadable(path, unreadIn(game.files, runtime.reads).get(path)!)));
 
   const title = options.title ?? project.name;
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
-  const program = programName(title, target);
+  const program = programNameOf(title, endingOf(target.program));
   for (const path of target.files) files.set(path === target.program ? program : path, await read(`${target.id}/${path}`));
   const icon = options.icon === undefined ? null : await readIcon(options.icon, options);
   if (icon !== null) {
@@ -227,7 +243,7 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
     if (paintIcon(painted, icon.pixels) > 0) files.set(program, painted);
   }
   const info: NativeInfo = {
-    ...{ id: idOf(project.id), title, version: project.version, width: project.display.width, height: project.display.height },
+    ...{ id: saveFolderOf(project.id), title, version: project.version, width: project.display.width, height: project.display.height },
     ...{ fullscreen: options.startsFullscreen ?? false, fullscreenKey: options.fullscreen ?? true },
   };
   // The game finds files by their name alone only if it knows all of them.
@@ -246,16 +262,21 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
     if (scripts.files.some((path) => path.endsWith('.dart'))) notices = withNotice(notices, 'Dart', (await options.dart!()).license);
     files.set(NOTICES, notices);
   });
-  if (canHaveInside(files.get(program)!)) {
-    // The program often goes around alone then, so it has the licenses in it too.
-    inGame.set(`triangle/${NOTICES}`, files.get(NOTICES)!);
-    files.set(program, putInside(files.get(program)!, 'game', packFiles(info, inGame)));
-  } else files.set(PACK, packFiles(info, inGame));
+  const total = (): number => [...files.values()].reduce((sum, { length }) => sum + length, 0);
+  await steps.run('program', async () => {
+    const isAlone = canHaveInside(files.get(program)!);
+    if (isAlone) {
+      // The program often goes around alone then, so it has the licenses in it too.
+      inGame.set(`triangle/${NOTICES}`, files.get(NOTICES)!);
+      files.set(program, putInside(files.get(program)!, 'game', packFiles(info, inGame)));
+    } else files.set(PACK, packFiles(info, inGame));
+    return `Put the game ${isAlone ? 'into' : 'beside'} the program · ${Math.ceil(total() / 1_048_576)} MB`;
+  });
 
   const sizes = new Map<string, number>([...packed.files].map(([path, { length }]) => [`game/${path}`, length] as const));
   sizes.set('scripts.js', encode(scripts.code).length);
   sizes.set(NOTICES, files.get(NOTICES)!.length);
-  sizes.set('engine/', [...files.values()].reduce((sum, { length }) => sum + length, 0) - [...sizes.values()].reduce((sum, size) => sum + size, 0));
+  sizes.set('engine/', total() - [...sizes.values()].reduce((sum, size) => sum + size, 0));
   const done: NativeGame = { ...checkedOf(game), files, sizes, program };
   if (write !== undefined) await steps.run('write', () => write.run(done));
   return done;

@@ -1,6 +1,7 @@
 /** Whether Dart is on this computer, and getting it. That is a download of 40 MB, so people are asked before it. */
 import { signal, type Signal } from '@preact/signals';
 import type { DartPlace } from '@triangle/dart/files';
+import { downloadBy } from '../server-download.ts';
 
 /** Where the files of Dart are. */
 export const folder = (): string => new URL('dart/', document.baseURI).href;
@@ -52,24 +53,8 @@ export async function needDart(question: DartQuestion): Promise<Answer> {
 
 export const usesDart = (paths: Iterable<string>): boolean => [...paths].some((path) => path.endsWith('.dart'));
 
-/** Lets the editor's own server download it. The server stops when `end` is aborted, or the page is closed. */
+/** Lets the editor's own server download it. */
 export async function downloadDart(onProgress: (bytes: number, all: number) => void, end: AbortSignal): Promise<void> {
-  const silent = new Error('The editor’s own server doesn’t answer');
-  const response = await fetch(`${folder()}install`, { method: 'POST', signal: end }).catch(() => { throw silent; });
-  if (!response.ok || response.body === null) throw new Error(`The editor’s own server refuses the download (${response.status})`);
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let rest = '';
-  for (;;) {
-    const { done, value = '' } = await reader.read().catch(() => { throw silent; });
-    const lines = (rest + value).split('\n');
-    rest = done ? '' : lines.pop()!;
-    for (const line of lines) {
-      if (line === '') continue;
-      const said = JSON.parse(line) as readonly [number, number] | 'done' | { readonly error: string };
-      if (said === 'done') return void (dartPlace.value = 'here');
-      if ('error' in said) throw new Error(said.error);
-      onProgress(...said);
-    }
-    if (done) throw silent;
-  }
+  await downloadBy(`${folder()}install`, onProgress, end);
+  dartPlace.value = 'here';
 }

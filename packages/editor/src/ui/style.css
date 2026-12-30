@@ -213,6 +213,10 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .stack { margin: 10px 12px 6px; height: 14px; border-radius: 3px; overflow: hidden; display: flex; } .checks .about { padding-top: 4px; padding-bottom: 6px; }
 .export-foot { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: var(--panel); border-top: 1px solid var(--line); }
 @media (max-width: 1100px) { .presets { width: 190px; } .checks { width: 280px; } }
+/* Native games in the Export window. */
+.exporting .title:has(.targets) { align-items: center; } .targets { display: flex; gap: 6px; } .targets > .button { min-width: 72px; justify-content: center; }
+.said { display: flex; gap: 6px; align-items: flex-start; padding-top: 4px; overflow-wrap: anywhere; } .said > .icon { flex: none; } .said > .icon[width="12"] { margin-top: 3px; } .said.bad { color: var(--bad-text); }
+.downloaded { display: grid; gap: 5px; }
 /* The project settings. */
 .project-settings { gap: 1px; } .project-settings .nav { width: 220px; flex: none; } .project-settings nav { display: flex; flex-direction: column; overflow: auto; min-height: 0; } .project-settings nav button { height: 30px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; border: 0; border-left: 2px solid transparent; background: none; color: #c9ceda; text-align: left; cursor: pointer; }
 .project-settings nav button:hover { background: #20242c; } .project-settings nav button[aria-current] { background: var(--raised); border-color: var(--accent); color: #fff; } .dot-of { font-size: 10px; color: var(--accent); } .project-settings .foot { flex: none; padding: 8px 12px 12px; border-top: 1px solid var(--line); line-height: 1.35; }

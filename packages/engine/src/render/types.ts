@@ -322,6 +322,13 @@ export interface CapturedPicture {
 /** Things that only some graphics APIs or browsers can do. */
 export type GraphicsFeature = 'compute' | 'floatTextures' | 'msaa';
 
+/** Four bytes for each pixel, which all of them have. */
+export function bytesOf(textures: Iterable<{ readonly width: number; readonly height: number }>): number {
+  let bytes = 0;
+  for (const { width, height } of textures) bytes += width * height * 4;
+  return bytes;
+}
+
 export interface Renderer {
   readonly backend: RendererBackend;
   readonly canvas: HTMLCanvasElement;

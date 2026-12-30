@@ -26,6 +26,8 @@ const PROJECT = {
   'a.scene': JSON.stringify({ format: 1, name: 'A', nodes: [{ name: 'One', script: { file: 'one.ts' } }] }),
   'one.ts': 'export default class One extends Node2D {}',
 };
+/** The project with more files, which it says that the game loads. */
+const using = (files: Readonly<Record<string, string>>): FileSource => folder({ ...PROJECT, ...files, 'project.triangle': JSON.stringify({ ...(JSON.parse(PROJECT['project.triangle']) as object), files: Object.keys(files) }) });
 const make = (changes: Partial<Parameters<typeof exportNative>[0]> = {}) => exportNative({ esbuild, engine, source: folder(PROJECT), runtime: runtimeWith(), target: 'windows-x64', ...changes });
 
 /** Reads a pack by the table in packages/native/src/pack.c. */
@@ -117,8 +119,10 @@ test('files in a pack are in the order of their bytes, which the library searche
 });
 
 test('says which files a native game can’t read, by what is in them', async () => {
-  const source = folder({ ...PROJECT, 'pictures/a.webp': 'RIFF\0\0\0\0WEBPVP8 ', 'pictures/b.webp': '\u0001PNG', 'c.woff2': 'wOF2' });
-  await expect(make({ source })).rejects.toThrow('pictures/a.webp: Native games can’t read this format. Use a PNG or JPEG file\nc.woff2: Native games can’t read this format. Use a TTF or OTF file');
+  const source = using({ 'pictures/a.webp': 'RIFF\0\0\0\0WEBPVP8 ', 'pictures/b.webp': '\u0001PNG', 'c.woff2': 'wOF2' });
+  await expect(make({ source })).rejects.toThrow('pictures/a.webp has to be a PNG or JPEG file, since native games can’t read this format\nc.woff2 has to be a TTF or OTF file, since native games can’t read this format');
+  // One that nothing names doesn't stop the game.
+  await expect(make({ source: folder({ ...PROJECT, 'c.woff2': 'wOF2' }) })).resolves.toMatchObject({ unused: ['c.woff2'] });
   // Some runtimes bring decoders of their own.
   await expect(make({ source, runtime: runtimeWith({ reads: ['webp', 'woff2'] }) })).resolves.toBeDefined();
 });
@@ -132,15 +136,15 @@ test('pictures and sounds that a native game can’t read get another format whe
   };
   const pack = { tools, atlases: true, webp: true, vorbis: true };
   const source = folder({ ...PROJECT, 'a.webp': 'RIFF\0\0\0\0WEBPVP8 ', 'b.m4a': '\0\0\0\0ftypM4A ' });
-  expect(await checkNative({ esbuild, engine, source, runtime: runtimeWith(), target: 'windows-x64', pack })).toMatchObject({ warnings: [], anew: ['a.webp', 'b.m4a'] });
+  expect(await checkNative({ esbuild, engine, source, runtime: runtimeWith(), target: 'windows-x64', converts: true })).toMatchObject({ warnings: [], anew: ['a.webp', 'b.m4a'] });
   const inside = unpack((await make({ source, pack })).files.get('game.pack')!);
   expect([...inside.keys()]).toEqual(['a.png', 'a.scene', 'b.ogg', 'game.js', 'project.triangle', 'triangle/box2d.wasm']);
   expect(JSON.parse(inside.get('project.triangle')!)).toMatchObject({ files: ['a.scene', 'a.webp', 'b.m4a'], packed: { 'a.webp': { file: 'a.png' }, 'b.m4a': { file: 'b.ogg', seconds: 1.5 } } });
 
   // Not each browser reads each format, and none gives the letters of a font.
-  const wrong = folder({ ...PROJECT, 'a.avif': '\0\0\0\0ftypavif', 'c.woff2': 'wOF2' });
-  expect((await checkNative({ esbuild, engine, source: wrong, runtime: runtimeWith(), target: 'windows-x64', pack })).warnings.map(({ message }) => message)).toEqual(['c.woff2: Native games can’t read this format. Use a TTF or OTF file']);
-  await expect(make({ source: folder({ ...PROJECT, 'a.avif': '\0\0\0\0ftypavif' }), pack })).rejects.toThrow('a.avif: Native games can’t read this format');
+  const wrong = using({ 'a.avif': '\0\0\0\0ftypavif', 'c.woff2': 'wOF2' });
+  expect((await checkNative({ esbuild, engine, source: wrong, runtime: runtimeWith(), target: 'windows-x64', converts: true })).warnings.map(({ message }) => message)).toEqual(['c.woff2 has to be a TTF or OTF file, since native games can’t read this format']);
+  await expect(make({ source: using({ 'a.avif': '\0\0\0\0ftypavif' }), pack })).rejects.toThrow('a.avif has to be a PNG or JPEG file');
 });
 
 test('a native game knows its icon, and how its window begins', async () => {

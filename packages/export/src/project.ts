@@ -7,6 +7,8 @@ import { pictureSize, type PictureSize } from './picture-size.ts';
 
 /** The files of a project or of the built engine, wherever they are kept. Paths use `/`. */
 export interface FileSource {
+  /** For those that know it without reading the file. */
+  readonly sizeOf?: (path: string) => Promise<number | null>;
   list(): Promise<readonly string[]>;
   /** Null if there is no such file. */
   read(path: string): Promise<Uint8Array<ArrayBuffer> | null>;
@@ -15,8 +17,8 @@ export interface FileSource {
 /** Something that is wrong with a project. Errors stop the export. */
 export interface Problem {
   readonly kind: 'error' | 'warning';
-  /** What it is a problem of. `files` are those that others name, and what is in scenes and the like. */
-  readonly about: 'start' | 'files' | 'sounds' | 'input' | 'textures' | 'shaders' | 'scripts';
+  /** What it is a problem of. `files` are those that others name, and what is in scenes and the like, and `formats` those that a native game can't read. */
+  readonly about: 'start' | 'files' | 'formats' | 'sounds' | 'input' | 'textures' | 'shaders' | 'scripts';
   /** With the place in it, where that is known. */
   readonly message: string;
   /** What says more about it, for tools: a `FileError`, a `LoadError` and the like. */
@@ -94,8 +96,8 @@ export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | '
   /** Files that the page needs, apart from the game, by what they are for. The names are those of a preset. */
   readonly needed: Readonly<Partial<Record<'icon' | 'loadingImage' | 'noSupport', string | undefined>>>;
   readonly startScene?: string | undefined;
-  /** What else is wrong with the files, for the place where the game will run. */
-  readonly checkFiles?: ((files: GameFiles['files']) => readonly Problem[]) | undefined;
+  /** What else is wrong with the files, for the place where the game will run. Nothing names those in `unused`. */
+  readonly checkFiles?: ((files: GameFiles['files'], unused: readonly string[]) => readonly Problem[]) | undefined;
   /** Called when all but the scripts is checked, and before they are built. */
   readonly onChecked?: ((game: Pick<GameFiles, 'files' | 'problems'>, scripts: number) => Promise<void>) | undefined;
   /** Whether the game may draw with WebGL2, which has shaders of its own. */
@@ -293,7 +295,7 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
       }
     }
   }
-  problems.push(...(options.checkFiles?.(files) ?? []));
+  problems.push(...(options.checkFiles?.(files, unused) ?? []));
   await options.onChecked?.({ files, problems }, scripts.size);
 
   let built: BuiltScripts = { code: '', map: null, warnings: [], ignored: [], files: [] };

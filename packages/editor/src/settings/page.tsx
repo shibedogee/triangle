@@ -2,6 +2,8 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { LANGUAGES as ENDINGS, type ProjectFile, type ScriptLanguage } from 'triangle/files';
+import { isNative, makeOf, systemOf } from '@triangle/export';
+import { titleOf } from '../exporting/native.ts';
 import { choosePreset, presets } from '../exporting/presets.ts';
 import { canShowFolder } from '../exporting/run.ts';
 import { usualLanguage } from '../files.ts';
@@ -158,7 +160,7 @@ function Audio({ file }: { file: ProjectFile }) {
   );
 }
 
-const KINDS = { html: 'HTML file', zip: 'Zip', folder: 'Folder' } as const;
+const KINDS = { html: 'HTML file', zip: 'Zip', folder: 'Folder', program: 'Program' } as const;
 
 function ExportDefaults({ editor }: { editor: EditorWishes }) {
   const name = 'Export defaults';
@@ -166,7 +168,7 @@ function ExportDefaults({ editor }: { editor: EditorWishes }) {
   return (
     <Section name={name}>
       <div class="settings-grid">
-        <Field section={name} label="Presets" title="Each says how the game is exported. The Export window has their settings"><span class="chips">{presets.value.map(({ name: each, make = 'html' }) => <Button key={each} small title={`Open ${each} in the Export window`} onClick={() => { choosePreset(each); workspace.value = 'Export'; }}>{each} <span class="mut">{KINDS[make]}</span></Button>)}</span></Field>
+        <Field section={name} label="Presets" title="Each says how the game is exported. The Export window has their settings"><span class="chips">{presets.value.map((each) => <Button key={each.name} small title={`Open ${each.name} in the Export window`} onClick={() => { choosePreset(each.name); workspace.value = 'Export'; }}>{each.name} <span class="mut">{isNative(each) ? `${titleOf(systemOf(each.target))} · ${KINDS[makeOf(each)].toLowerCase()}` : KINDS[makeOf(each)]}</span></Button>)}</span></Field>
         <Field section={name} label="After export" title="Kept in this browser instead of the project"><Check value={editor.opensGame} onChange={(value) => change('editor.opensGame', value)}>Open the game</Check><Check value={isHere && editor.showsFolder} disabled={!isHere} title={isHere ? 'Only where the file goes to the Downloads folder' : 'Only the Triangle that is installed on a computer can do that'} onChange={(value) => change('editor.showsFolder', value)}>Show the folder</Check></Field>
       </div>
     </Section>

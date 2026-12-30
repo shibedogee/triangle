@@ -181,7 +181,8 @@ export const openDatabase = (): Promise<Database> => (database ??= open());
 
 // Folders on the disk
 
-type Picker = (options: { mode: 'readwrite'; startIn?: FileSystemHandle }) => Promise<FileSystemDirectoryHandle>;
+type Mode = 'read' | 'readwrite';
+type Picker = (options: { mode: Mode; startIn?: FileSystemHandle; id?: string }) => Promise<FileSystemDirectoryHandle>;
 const picker = (): Picker | undefined => (window as { showDirectoryPicker?: Picker }).showDirectoryPicker;
 
 /** Firefox and Safari can't write to folders. There, a folder is copied into the browser. */
@@ -192,18 +193,21 @@ export const pickFolder = (beside?: FileSystemHandle): Promise<FileSystemDirecto
 
 type Permitted = FileSystemDirectoryHandle & {
   queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
-  requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
+  requestPermission?: (options: { mode: Mode }) => Promise<PermissionState>;
 };
 
-/** Browsers ask again after a while whether the page may still write into a folder. */
-export async function askForFolder(folder: FileSystemDirectoryHandle): Promise<void> {
-  const answer = await (folder as Permitted).requestPermission?.({ mode: 'readwrite' });
+/** Browsers ask again after a while whether the page may still write into a folder, or read what is in it. */
+export async function askForFolder(folder: FileSystemDirectoryHandle, mode: Mode = 'readwrite'): Promise<void> {
+  const answer = await (folder as Permitted).requestPermission?.({ mode });
   if (answer !== undefined && answer !== 'granted') throw new Error(`The browser may not use the folder ${folder.name}`);
 }
 
+/** Whether the browser lets the page read a folder without asking again. */
+export const mayRead = async (folder: FileSystemDirectoryHandle): Promise<boolean> => (await (folder as Permitted).queryPermission?.({ mode: 'read' })) === 'granted';
+
 /** Whether a folder was moved, renamed or deleted. Null while the browser doesn't let the page look. */
 export async function isMissing(folder: FileSystemDirectoryHandle): Promise<boolean | null> {
-  if ((await (folder as Permitted).queryPermission?.({ mode: 'read' })) !== 'granted') return null;
+  if (!(await mayRead(folder))) return null;
   try {
     for await (const _name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) break;
     return false;
@@ -282,3 +286,53 @@ export async function folderStore(folder: FileSystemDirectoryHandle): Promise<Fi
     },
   };
 }
+
+// Folders that aren't projects
+
+/** The way to a folder of this computer. Browsers that don't have one keep a copy of its files. */
+export interface KeptFolder {
+  readonly name: string;
+  readonly handle?: FileSystemDirectoryHandle;
+  readonly files?: ReadonlyMap<string, File>;
+}
+
+/** Asks for a folder to read from. */
+export const pickToRead = async (id: string): Promise<KeptFolder> => {
+  const handle = await picker()!.call(window, { mode: 'read', id });
+  return { name: handle.name, handle };
+};
+
+/** A file of a folder, or null if it isn't there. */
+export async function fileIn({ handle, files }: KeptFolder, path: string): Promise<File | null> {
+  if (handle === undefined) return files?.get(path) ?? null;
+  const parts = path.split('/');
+  try {
+    let at = handle;
+    for (const part of parts.slice(0, -1)) at = await at.getDirectoryHandle(part);
+    return await (await at.getFileHandle(parts.at(-1)!)).getFile();
+  } catch (error) {
+    if (['NotFoundError', 'TypeMismatchError'].includes((error as Error).name)) return null;
+    throw error;
+  }
+}
+
+/** Those that belong to this computer instead of a project, by what they are for. A browser that keeps nothing forgets them with the page. */
+async function folders(mode: IDBTransactionMode): Promise<IDBObjectStore> {
+  const request = indexedDB.open('triangle-folders', 1);
+  request.onupgradeneeded = () => void request.result.createObjectStore('folders');
+  return (await promised(request)).transaction('folders', mode).objectStore('folders');
+}
+export const keptFolder = async (use: string): Promise<KeptFolder | null> => {
+  try {
+    return (await promised<KeptFolder | undefined>((await folders('readonly')).get(use))) ?? null;
+  } catch {
+    return null;
+  }
+};
+export const keepFolder = async (use: string, folder: KeptFolder): Promise<void> => {
+  try {
+    await promised((await folders('readwrite')).put(folder, use));
+  } catch (error) {
+    console.warn('This browser doesn’t keep the folder:', error);
+  }
+};

@@ -2,7 +2,7 @@
 import { ExportError, type GameFiles, type Problem, type ReadOptions } from './project.ts';
 import { counted, encode } from './texts.ts';
 
-export type StepKind = 'check' | 'scripts' | 'textures' | 'audio' | 'licenses' | 'copies' | 'write';
+export type StepKind = 'check' | 'scripts' | 'textures' | 'audio' | 'licenses' | 'program' | 'copies' | 'write';
 
 export interface ExportStep {
   readonly kind: StepKind;
@@ -24,6 +24,7 @@ const DOING: Readonly<Record<StepKind, string>> = {
   textures: 'Packing textures',
   audio: 'Encoding audio',
   licenses: 'Adding licenses',
+  program: 'Putting the game into the program',
   copies: 'Compressing copies',
   write: 'Writing the game',
 };

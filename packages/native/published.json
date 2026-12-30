@@ -4,7 +4,28 @@
     "windows-x64": {
       "title": "Windows",
       "size": 19447785,
+      "inGame": 24164795,
       "sha256": "a2acbf7676dc5943e04779c77ffab2641dca92dbb21eaf90907bf0bf8ad2136d",
+      "runtime": {
+        "format": 1,
+        "name": "Triangle",
+        "version": "1.0.0",
+        "api": 1,
+        "notices": "THIRD-PARTY-NOTICES.txt",
+        "targets": [
+          {
+            "id": "windows-x64",
+            "title": "Windows",
+            "program": "game.exe",
+            "files": [
+              "game.exe"
+            ],
+            "shaders": [
+              "wgsl"
+            ]
+          }
+        ]
+      },
       "files": {
         "runtime.json": "4c50f1b3d41481b34c289604c8249899fbbfbcbc2cee3fb479877d1f8a695e7d",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",
@@ -15,7 +36,28 @@
     "linux-x64": {
       "title": "Linux",
       "size": 24951548,
+      "inGame": 30137356,
       "sha256": "34af6a0ba078b64c3eaabda5e7d48dc556a8a6b995c9903537428b879988e24d",
+      "runtime": {
+        "format": 1,
+        "name": "Triangle",
+        "version": "1.0.0",
+        "api": 1,
+        "notices": "THIRD-PARTY-NOTICES.txt",
+        "targets": [
+          {
+            "id": "linux-x64",
+            "title": "Linux",
+            "program": "game",
+            "files": [
+              "game"
+            ],
+            "shaders": [
+              "wgsl"
+            ]
+          }
+        ]
+      },
       "files": {
         "runtime.json": "9df7c121688b57a504c9d9cf1762db2715becf288a41233e2875fa198990d85a",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",

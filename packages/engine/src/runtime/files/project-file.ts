@@ -58,11 +58,21 @@ export interface PackedFile {
 /** A way to export the game, as the Export window of the editor has it. */
 export interface ExportPreset {
   readonly name: string;
-  /** One HTML file, a zip or a folder. Default `html`. */
-  readonly make?: 'html' | 'zip' | 'folder';
+  /**
+   * `web`, or a system that native games are for, as runtimes call it: `windows-x64` and `linux-x64` are Triangle's own.
+   * It begins with the name of the system. Default `web`.
+   */
+  readonly target?: string;
+  /** `own` is a runtime for native games that was chosen on this computer. Default: Triangle's own. */
+  readonly runtime?: 'own';
+  /**
+   * For the web, that is one HTML file, a zip or a folder, by default `html`. For a system, it is a zip, only the program or
+   * a folder, by default `zip`.
+   */
+  readonly make?: 'html' | 'zip' | 'folder' | 'program';
   /** What the file is called, without its ending. By default like the project. */
   readonly file?: string;
-  /** Of the page. By default the name of the project. */
+  /** Of the page or the window. By default the name of the project. */
   readonly title?: string;
   /** Used instead of the project's own. */
   readonly startScene?: string;
@@ -74,10 +84,12 @@ export interface ExportPreset {
   readonly canvas?: 'fill' | 'fixed';
   /** A picture of the project that is there while the game loads. */
   readonly loadingImage?: string;
-  /** A picture of the project for the browser's tab. */
+  /** A picture of the project for the browser's tab, or for a native game and its window. */
   readonly icon?: string;
-  /** Whether the page has a button that lets the game fill the screen. Default true. */
+  /** Whether the page has a button that lets the game fill the screen, and native games do that with F11. Default true. */
   readonly fullscreen?: boolean;
+  /** Whether a native game fills the screen from the start. Default false. */
+  readonly startsFullscreen?: boolean;
   /** Whether the game stops while nobody sees its page. Default true. */
   readonly pauseWhenHidden?: boolean;
   /** Default true. */
@@ -284,13 +296,14 @@ const checkClip = object<ClipDef>({
 
 const checkPreset = object<ExportPreset>({
   name: text,
-  make: optional(oneOf('html', 'zip', 'folder')),
+  ...{ target: optional(text), runtime: optional(oneOf('own')) },
+  make: optional(oneOf('html', 'zip', 'folder', 'program')),
   ...{ file: optional(text), title: optional(text), startScene: optional(text) },
   renderer: optional(oneOf('auto', 'webgpu', 'webgl2')),
   noSupport: optional(text),
   canvas: optional(oneOf('fill', 'fixed')),
   ...{ loadingImage: optional(text), icon: optional(text) },
-  ...{ fullscreen: optional(boolean), pauseWhenHidden: optional(boolean) },
+  ...{ fullscreen: optional(boolean), startsFullscreen: optional(boolean), pauseWhenHidden: optional(boolean) },
   ...{ minify: optional(boolean), sourceMaps: optional(boolean), atlases: optional(boolean), webp: optional(boolean) },
   audio: optional(oneOf('vorbis', 'keep')),
   compression: optional(oneOf('copies', 'none')),

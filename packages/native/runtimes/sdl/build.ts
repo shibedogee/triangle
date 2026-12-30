@@ -228,14 +228,16 @@ async function publish(folder: string): Promise<void> {
   for (const id of targets) {
     const { title, program } = TARGETS[id];
     const paths = ['THIRD-PARTY-NOTICES.txt', 'triangle_native.h', ...readdirSync(join(`${out}.part`, id)).sort().map((file) => `${id}/${file}`)];
+    const runtime = runtimeWith([id]);
     const files = new Map([
-      ['runtime.json', new TextEncoder().encode(runtimeWith([id]))],
+      ['runtime.json', new TextEncoder().encode(runtime)],
       ...paths.map((path) => [path, new Uint8Array(readFileSync(join(`${out}.part`, path)))] as const),
     ]);
     const data = await zip(files, { date: new Date(2027, 0, 1), programs: [`${id}/${program}`] });
     const name = `triangle-runtime-${id}.zip`;
     writeFileSync(join(folder, name), data);
-    published[id] = { title, size: data.length, sha256: hashOf(data), files: Object.fromEntries([...files].map(([path, bytes]) => [path, hashOf(bytes)])) };
+    const inGame = [...files].reduce((sum, [path, { length }]) => sum + (path.startsWith(`${id}/`) ? length : 0), 0);
+    published[id] = { title, size: data.length, inGame, sha256: hashOf(data), runtime: JSON.parse(runtime) as object, files: Object.fromEntries([...files].map(([path, bytes]) => [path, hashOf(bytes)])) };
     console.log(`${join(folder, name)}: ${(data.length / 1e6).toFixed(1)} MB`);
   }
   writeFileSync(join(native, 'published.json'), `${JSON.stringify({ version: VERSION, targets: published }, null, 2)}\n`);
