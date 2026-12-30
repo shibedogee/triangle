@@ -2,7 +2,7 @@
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dartFile, type DartPlace, inclineFiles, install, isInstalled, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
+import { dartFile, type DartPlace, dartPlace, inclineFiles, install, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
 import type { Plugin } from 'vite';
 import { licensesOf } from '../export/src/notices.ts';
 
@@ -85,7 +85,7 @@ async function installDart(request: IncomingMessage, response: ServerResponse): 
 /** What a project with scripts in Dart needs. */
 async function forDart(path: string): Promise<string | Buffer | null> {
   if (path === 'dart/incline.json') return json(await inclineFiles());
-  if (path === 'dart/state.json') return json((isInstalled() ? 'here' : 'missing') satisfies DartPlace);
+  if (path === 'dart/state.json') return json(dartPlace() satisfies DartPlace);
   return path.startsWith('dart/') ? dartFile(path.slice(5)) : null;
 }
 

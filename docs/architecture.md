@@ -239,7 +239,10 @@ asks the engine's node for everything (`Scripted.js`). The engine knows nothing 
 The compilers are Dart's own:
 
 - Play and the script editor use what Dart makes for its web page DartPad: one worker with the development compiler (DDC) and the
-  language server. The editor's server downloads it from Dart (`packages/dart/src/files.ts`), checks it, and keeps it in `.cache`.
+  language server. The editor's server downloads it from Dart (`packages/dart/src/files.ts`), checks it, and keeps it
+  in the folder for caches of whoever uses it, such as `%LOCALAPPDATA%\Triangle\dart` on Windows, with a folder for its version. All copies of Triangle on the computer
+  share it, since an update can be a new folder. Each file has its SHA-256 in `files.ts` (`SUMS`). If one is missing or another, or only another version is there, Dart is downloaded again,
+  and other versions are deleted after it. A new version of Dart needs its own sums there.
 - That is a large download, so it never happens without a yes. `dart/state.json` tells the page where Dart is. If it is missing, whatever is about to use it
   first calls `needDart` (`dart-install.ts`), which asks. Only a POST to `dart/install` starts the download. It answers with how far it is, and closing the request stops it.
 - A built editor has the files in `dart/`. If they can't be had, the build leaves them out, and the editor says so in projects with Dart.
@@ -563,13 +566,15 @@ The program of the installers isn't in this repository. This is what the two exp
 
 - They install the last commit of `main`, so a new Triangle needs no new installer, and nobody gets an old one from an old download. They have one inside for when GitHub
   can't be reached, limits its answers (60 an hour for each address) or changes how it answers. It is never put over a newer one without a question.
+- The README links to the files of the latest release (`releases/latest/download/…`), so each release that isn't a pre-release needs all three installers. They
+  have to be on it before it is published. For a release they are built again, with its commit inside.
 - GitHub has no sum for the zip of a branch, but one for each file: the repository uses SHA-256, so git's own ID of a file is the sum of its content. The
   list comes from `api.github.com` and the zip from `codeload.github.com`, and all files have to be in both. That finds a zip that is damaged, incomplete, or
   changed on the way. It doesn't help against someone who can write to `main`, or against GitHub itself, since the list would then fit too.
 - `installer.json` says which Node.js this Triangle needs, with the sums and sizes from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The installers put it beside
   Triangle, and nobody else uses it. A Node.js that is there already could be too old, be changed by another program later, or only be found in a terminal.
 - They run `start.mjs --install`, which gets the packages and builds the engine, with the npm of that Node.js. The files are in `app`, and `installed.json` beside it names each of them.
-  Updating and uninstalling only touch these and what Triangle itself makes, so nothing of anyone is lost that was put into the folder.
+  Updating and uninstalling only touch these and what Triangle itself makes, so nothing of anyone is lost that was put into the folder. Uninstalling also deletes Dart from the folder for caches.
 - An editor that runs would keep files open on Windows. It ends itself on a POST to `stop`, which other pages can't send. Then the window of `Start Triangle.cmd` closes too,
   which would wait for a key if the editor was ended from outside.
 

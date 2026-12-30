@@ -18,7 +18,7 @@ import { Long } from '../ui/long.tsx';
 import { openMenu, type MenuEntry } from '../ui/overlays.tsx';
 import { type ExposedField, buildCount, exposedOf, isBuilding, problems as buildProblems, build } from './build.ts';
 import { codeName, codeState, EditorView, showNames, showProblems } from './code.ts';
-import { dartPlace } from './dart-install.ts';
+import { lackOfDart, lacksDart } from './dart-install.ts';
 import { dartState, getDart, isDartNeeded, retryDart } from './dart.ts';
 import { wanted } from './goto.ts';
 import { askNow, isReady, problemsOf, unfollow, withDocs } from './language.ts';
@@ -329,7 +329,7 @@ const matches = computed((): readonly Found[] => {
 function DartState() {
   const state = dartState.value;
   if (!isDartNeeded.value) return null;
-  if (dartPlace.value === 'missing') return <><span style="color: var(--bad-text)">Dart isn’t on this computer yet</span><Button small icon="download" onClick={() => void attempt('Could not download Dart', getDart)}>Download…</Button></>;
+  if (lacksDart()) return <><span style="color: var(--bad-text)">Dart {lackOfDart()}</span><Button small icon="download" onClick={() => void attempt('Could not download Dart', getDart)}>Download…</Button></>;
   if (state === 'loading') return <span>Starting Dart…</span>;
   if (typeof state !== 'object') return null;
   return <><span style="color: var(--bad-text)" title={state.error}>Dart couldn’t be loaded</span><Button small icon="restart" onClick={() => void retryDart()}>Try again</Button></>;

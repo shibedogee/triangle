@@ -354,10 +354,10 @@ test('a download of Dart that fails can be tried again with a click', async ({ p
 });
 
 /** Lets the editor think that Dart isn't on this computer. `install` is what the server says about the download. */
-async function withoutDart(page: Page, install: readonly string[]): Promise<{ readonly downloads: () => number }> {
+async function withoutDart(page: Page, install: readonly string[], place: 'missing' | 'old' = 'missing'): Promise<{ readonly downloads: () => number }> {
   let count = 0;
   let isThere = false;
-  await page.route(/\/dart\/state\.json/, (route) => route.fulfill({ json: isThere ? 'here' : 'missing' }));
+  await page.route(/\/dart\/state\.json/, (route) => route.fulfill({ json: isThere ? 'here' : place }));
   await page.route(/\/dart\/install$/, (route) => {
     const body = install[Math.min(count, install.length - 1)]!;
     count += 1;
@@ -394,7 +394,8 @@ test('a template with a script in Dart asks before Dart is downloaded, and makes
 });
 
 test('the first script in Dart asks before Dart is downloaded, and isn’t made after a no', async ({ page }) => {
-  const { downloads } = await withoutDart(page, [DONE]);
+  // An update of Triangle can need another version than the one that is there.
+  const { downloads } = await withoutDart(page, [DONE], 'old');
   await open(page, { 'plain.js': 'export default class Plain extends Node2D {}\n' }, [node('Plain', 'plain.js')]);
   await tab(page, 'Script');
   const make = async (): Promise<void> => {

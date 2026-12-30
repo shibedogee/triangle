@@ -16,9 +16,9 @@ computer. It needs no administrator.
 
 | System | File | How to open it |
 |---|---|---|
-| Windows 10 or 11 | [Install-Triangle-Windows.exe](../../releases/download/v1.0/Install-Triangle-Windows.exe) | Double-click it. |
-| macOS 13.5 or newer | [Install-Triangle-Mac.zip](../../releases/download/v1.0/Install-Triangle-Mac.zip) | Double-click it, and then **Install Triangle**, which comes out of it. |
-| Linux, on x86-64 or ARM64 | [Install-Triangle-Linux.sh](../../releases/download/v1.0/Install-Triangle-Linux.sh) | In a terminal: `sh Install-Triangle-Linux.sh` |
+| Windows 10 or 11 | [Install-Triangle-Windows.exe](../../releases/latest/download/Install-Triangle-Windows.exe) | Double-click it. |
+| macOS 13.5 or newer | [Install-Triangle-Mac.zip](../../releases/latest/download/Install-Triangle-Mac.zip) | Double-click it, and then **Install Triangle**, which comes out of it. |
+| Linux, on x86-64 or ARM64 | [Install-Triangle-Linux.sh](../../releases/latest/download/Install-Triangle-Linux.sh) | In a terminal: `sh Install-Triangle-Linux.sh` |
 
 <p align="center"><img src="docs/images/installer.webp" alt="The installer, with what it gets and where Triangle will be" width="560"></p>
 
@@ -42,7 +42,7 @@ Good to know:
 - **To uninstall**, open the installer again and choose "Uninstall", or use the list of apps in the settings of Windows. That leaves your projects in the
   browser, and any file in Triangle's folder that isn't from Triangle.
 - Scripts in Dart need a download of 40 MB, once. The editor asks before it, when you open a project with such a script or make the first
-  one. The other languages need nothing.
+  one. Updates of Triangle keep it, and only download it again when they need another version of Dart. The other languages need nothing.
 
 ### Without the installer
 

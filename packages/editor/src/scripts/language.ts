@@ -8,7 +8,7 @@ import { messageOf, project, toast } from '../state.ts';
 import type { ExposedField } from './build.ts';
 import { DartAnswers, join, startServer } from './dart-answers.ts';
 import { dartState, dartFailed, inclineForDart, isDartNeeded, onRetry } from './dart.ts';
-import { dartPlace, findDart } from './dart-install.ts';
+import { dartPlace, findDart, lacksDart } from './dart-install.ts';
 import { type Named, namedIn, namesFile } from './names.ts';
 import type { Answer, Asked, Found, Problem } from './protocol.ts';
 
@@ -200,7 +200,7 @@ type DartQuestion = keyof typeof NOTHING;
 
 async function askDart<K extends DartQuestion>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
   const nothing = NOTHING[what] as Asked[K]['output'];
-  if (typeof dartState.peek() === 'object' || (dartPlace.peek() ?? (await findDart())) === 'missing') return nothing;
+  if (typeof dartState.peek() === 'object' || lacksDart(dartPlace.peek() ?? (await findDart()))) return nothing;
   try {
     return await (dart![what] as (...input: unknown[]) => Promise<Asked[K]['output']>)(...input);
   } catch (error) {

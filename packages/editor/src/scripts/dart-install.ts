@@ -7,13 +7,17 @@ export const folder = (): string => new URL('dart/', document.baseURI).href;
 
 /** Null until the server has said it. */
 export const dartPlace: Signal<DartPlace | null> = signal(null);
+/** Whether it has to be downloaded first. */
+export const lacksDart = (place: DartPlace | null = dartPlace.value): boolean => place === 'missing' || place === 'old';
+/** What is the matter with Dart then, as the end of a sentence. */
+export const lackOfDart = (): string => (dartPlace.value === 'old' ? 'is out of date on this computer' : 'isn’t on this computer yet');
 /** Whether someone has opened a project without it on purpose. */
 export const goesWithout: Signal<boolean> = signal(false);
 
 /** Asks the server where Dart is. Another window can have got it since the last time. */
 export async function findDart(): Promise<DartPlace> {
   const { value } = dartPlace;
-  if (value !== null && value !== 'missing') return value;
+  if (value !== null && !lacksDart(value)) return value;
   // A server that doesn't know it still gets the chance to have the files, and what is wrong is told when they are loaded.
   const found = await fetch(`${folder()}state.json`, { cache: 'no-store' }).then(async (response) => (response.ok ? ((await response.json()) as DartPlace) : 'online')).catch(() => 'online' as const);
   dartPlace.value = found;
@@ -23,7 +27,7 @@ export async function findDart(): Promise<DartPlace> {
 /** What someone is asked before a download. */
 export interface DartQuestion {
   readonly title: string;
-  /** What uses it, and that it isn't there. */
+  /** What uses it, as the beginning of a sentence that ends with what is the matter with Dart. */
   readonly text: string;
   /** What happens after the download, such as `create project`. */
   readonly then: string;
@@ -36,9 +40,9 @@ export const dartQuestion: Signal<(DartQuestion & { readonly answer: (answer: An
 
 /** Makes sure that Dart is there before something uses it. If it isn't, it asks first. Null if someone would rather not. */
 export async function needDart(question: DartQuestion): Promise<Answer> {
-  if ((await findDart()) !== 'missing') return 'there';
+  if (!lacksDart(await findDart())) return 'there';
   return new Promise((resolve) => {
-    dartQuestion.value = { ...question, answer: (answer) => {
+    dartQuestion.value = { ...question, text: `${question.text} ${lackOfDart()}.`, answer: (answer) => {
       dartQuestion.value = null;
       if (answer === 'without') goesWithout.value = true;
       resolve(answer);

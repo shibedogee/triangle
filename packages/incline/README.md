@@ -977,7 +977,7 @@ The same three lines in each language:
 ### Dart
 
 Dart is checked and built by its own compiler, which only projects with a script in Dart load. The first of them downloads 40 MB from Dart's
-server, once. If that fails, "Try again" is in the message and in the Script sheet.
+server, once for each version of Dart. If that fails, "Try again" is in the message and in the Script sheet.
 
 What is different from TypeScript:
 

@@ -261,7 +261,7 @@ It takes some 100 MB of memory from the start, and 200 MB more where Dart is on 
 
 Known gaps of Dart:
 
-- Dart needs the internet once, for 40 MB from its server. Later it works without. Until then, a project with a script in Dart can be opened and
+- Dart needs the internet once for each of its versions, for 40 MB from its server. Later it works without, also in other copies of Triangle on the computer. Until then, a project with a script in Dart can be opened and
   edited, but not played, and the inspector shows no fields of any script in it, because all scripts are built together.
 - One script in Dart with an error stops the build of all scripts, so the game goes on with what was built before.
 - Other languages don't see functions, values, classes that aren't nodes, and named parameters of scripts in Dart.

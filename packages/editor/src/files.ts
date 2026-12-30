@@ -105,7 +105,7 @@ async function rewriteSettings(info: ProjectInfo, store: FileStore, name: string
 
 /** Asks before Dart is downloaded for a project that has scripts in it. False if someone would rather not open it. */
 const agreeOnDart = async (paths: Iterable<string>, name: string): Promise<boolean> => !usesDart(paths) || (await needDart({
-  title: `“${name}” needs Dart`, text: 'Some of its scripts are in Dart, which isn’t on this computer yet.', then: 'open',
+  title: `“${name}” needs Dart`, text: 'Some of its scripts are in Dart, which', then: 'open',
   without: { label: 'Open without Dart', about: 'Without Dart, the project can be edited but not played, and its scripts in Dart aren’t checked.' },
 })) !== null;
 
@@ -164,7 +164,7 @@ export async function importProject(files: ReadonlyMap<string, Bytes>, fallback:
 
 export async function createProject(template: Template, options: NewProject, folder?: FileSystemDirectoryHandle): Promise<void> {
   const files = await template.make(options);
-  const isAgreed = async (): Promise<boolean> => !template.usesDart || (await needDart({ title: `“${template.name}” needs Dart`, text: 'One of its scripts is in Dart, which isn’t on this computer yet.', then: 'create project' })) !== null;
+  const isAgreed = async (): Promise<boolean> => !template.usesDart || (await needDart({ title: `“${template.name}” needs Dart`, text: 'One of its scripts is in Dart, which', then: 'create project' })) !== null;
   if (folder === undefined) return void ((await isAgreed()) && (await importProject(files, options.name, true)));
   const store = await folderStore(folder);
   if ((await store.readAll()).has(PROJECT_FILE)) {
@@ -440,7 +440,7 @@ export async function newScript(attach = false, language?: Language, folder = FO
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath(folder, base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
   if (path === null) return null;
-  if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart isn’t on this computer yet.', then: 'create script' })) === null) return null;
+  if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart', then: 'create script' })) === null) return null;
   await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
   if (node !== null) editNodesScript(node.id, path);
   openFile(path);

@@ -4,7 +4,7 @@ import { compileForExport, type Dartpad, FOLDER as SCRIPT_FOLDER, loadLibraries,
 import { type Compiled, type DartTools, joinPath } from '@triangle/scripts';
 import { project, SolvableError, toast } from '../state.ts';
 import { build, scriptConsole } from './build.ts';
-import { dartPlace, findDart, folder, goesWithout, needDart, usesDart } from './dart-install.ts';
+import { dartPlace, findDart, folder, goesWithout, lackOfDart, lacksDart, needDart, usesDart } from './dart-install.ts';
 import { askForDart } from './language.ts';
 import { loadModule, Places, registerPlaces } from './module.ts';
 
@@ -37,9 +37,9 @@ export const dartpad: () => Promise<Dartpad> = (() => {
   let current: Promise<Dartpad> | null = null;
   return () => {
     current ??= (async () => {
-      if ((await findDart()) === 'missing') {
+      if (lacksDart(await findDart())) {
         current = null;
-        throw new SolvableError('Scripts in Dart need Dart, which isn’t on this computer yet', { label: 'Download Dart…', icon: 'download', run: getDart });
+        throw new SolvableError(`Scripts in Dart need Dart, which ${lackOfDart()}`, { label: 'Download Dart…', icon: 'download', run: getDart });
       }
       dartState.value = 'loading';
       try {
@@ -84,7 +84,7 @@ export async function retryDart(): Promise<void> {
 
 /** Asks whether Dart may be downloaded, for a project that is open and has use for it. */
 export async function getDart(): Promise<void> {
-  const answer = await needDart({ title: 'Download Dart?', text: 'This project has scripts in Dart, which isn’t on this computer yet.', then: 'use it' });
+  const answer = await needDart({ title: 'Download Dart?', text: 'This project has scripts in Dart, which', then: 'use it' });
   // Whoever cancels sees the reason again where they were.
   if (answer !== 'there') throw new DOMException('Cancelled', 'AbortError');
   await retryDart();
@@ -104,7 +104,7 @@ let isMissingTold = false;
 effect(() => {
   if (!isDartNeeded.value) return void (isMissingTold = false);
   if (dartPlace.value === null) return void findDart();
-  if (dartPlace.value !== 'missing') {
+  if (!lacksDart()) {
     if (!isWarm) setTimeout(warm, 300);
     isWarm = true;
   } else if (!isMissingTold && !goesWithout.value) {

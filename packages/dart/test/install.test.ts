@@ -2,7 +2,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { install } from '../src/files.ts';
 
-vi.mock('node:fs', async (original) => ({ ...(await original<typeof import('node:fs')>()), existsSync: () => false }));
+vi.mock('node:fs', async (original) => ({ ...(await original<typeof import('node:fs')>()), statSync: () => { throw new Error('ENOENT'); } }));
 
 let send: (part: Uint8Array<ArrayBuffer>) => void = () => {};
 let end = (): void => {};
