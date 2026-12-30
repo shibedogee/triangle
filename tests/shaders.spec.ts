@@ -12,9 +12,9 @@ test.afterEach(() => expect(problems).toEqual([]));
 type Graphics = 'auto' | 'webgpu' | 'webgl2';
 
 /** Makes a project, and opens its shaders. */
-async function openShaders(page: Page, renderer: Graphics, sample?: string): Promise<void> {
+async function openShaders(page: Page, renderer: Graphics, sample?: string, template = 'Empty'): Promise<void> {
   await page.goto(editor.address);
-  await page.getByRole('radio', { name: 'Empty' }).click();
+  await page.getByRole('radio', { name: template }).click();
   await page.getByLabel('Graphics').selectOption(renderer);
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByLabel('Scene view')).toBeVisible();
@@ -122,11 +122,35 @@ test.describe('the preview of a shader has the graphics API of the project', () 
   });
 });
 
+test('a shader that is written as text says why it has no graph, and makes a new one beside it', async ({ page }) => {
+  await openShaders(page, 'auto', undefined, 'Four languages');
+  await expect(shader(page, 'glow.wgsl')).toHaveClass(/selected/);
+  await expect(page.locator('.tool')).toContainText('Written as WGSL text, so it has no graph.');
+  // Its effect can be seen at once.
+  await expect(page.getByLabel('strength', { exact: true })).toHaveValue('0.8');
+  await isPainted(page, ON_GL);
+  const text = await written(page);
+  // All of it can be read in a small window too.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  expect(await page.locator('.tool').evaluate(({ scrollHeight, clientHeight }) => scrollHeight - clientHeight)).toBe(0);
+
+  await page.getByRole('button', { name: 'New graph' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('shaders/own.wgsl');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-node]').first()).toBeVisible();
+  await expect(shader(page, 'own.wgsl')).toContainText('graph');
+  await expect(page.locator('.tool')).not.toContainText('no graph');
+  await shader(page, 'glow.wgsl').click();
+  await expect.poll(() => written(page)).toBe(text);
+});
+
 test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
   test('as a new shader, with its mistakes at their lines', async ({ page }) => {
     await openShaders(page, 'webgl2');
     await newGlsl(page, 'red.glsl');
     await expect(shader(page, 'red.glsl')).toContainText('GLSL');
+    await expect(page.locator('.tool')).toContainText('Written as GLSL text, so it has no graph.');
+    await expect(page.getByRole('button', { name: 'New graph' })).toBeVisible();
     await isPainted(page, ON_GL);
     await expect(page.getByLabel('strength', { exact: true })).toBeVisible();
     await expect(page.locator('.cm-line .cm-lint, .cm-line').filter({ hasText: 'uniform float strength;' })).toBeVisible();
@@ -150,8 +174,10 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
     expect(text).not.toMatch(/void main|triangle/i);
     await isPainted(page, ON_GL);
     await expect(page.locator('[data-node]')).toHaveCount(0);
+    await expect(page.locator('.tool')).toContainText('used instead of the graph');
+    await expect(page.locator('.tool')).not.toContainText('no graph');
 
-    await page.getByRole('button', { name: 'Use the generated GLSL' }).click();
+    await page.getByRole('button', { name: 'Back to the graph' }).click();
     await expect(page.locator('[data-node]').first()).toBeVisible();
     await expect(shader(page, 'dissolve.wgsl')).toContainText('graph');
     // Nothing that was written is lost.

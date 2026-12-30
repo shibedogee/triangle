@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { readShader } from 'triangle/editor';
 import { checkWgsl, glslFromWgsl, glslToWgsl, readGlsl, shaderToGlsl } from '@triangle/shaders';
-import { createShader, newGlsl, openFile } from '../files.ts';
+import { createShader, newGlsl, newShader, openFile } from '../files.ts';
 import { fileMenu } from '../panels/files.tsx';
 import { API_NAMES, apisOf, AUTOMATIC, type GraphicsApi, rendererOf } from '../project/graphics.ts';
 import { type Doc, nameOf, type OpenProject } from '../project/project.ts';
@@ -398,15 +398,17 @@ function PutAway({ open, path, apis }: { open: OpenProject; path: string; apis: 
 // Shaders as text
 
 const ABOUT = {
-  wgsl: <>WGSL text. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
-  glsl: <>GLSL text. Uniforms are its settings. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
+  wgsl: <>Written as WGSL text, so it has no graph. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
+  glsl: <>Written as GLSL text, so it has no graph. Uniforms are its settings. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
+  overGraph: <>GLSL text, used instead of the graph. Uniforms are its settings. <span class="mono">picture(uv)</span> is the color at another place, <span class="mono">pictureSize()</span> the size in meters.</>,
   archived: <>Archived, so no game uses it. You can go on with it here.</>,
 };
 
 /** `path` is the shader by the name that scripts use, and `doc` the file with the text. */
-function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>; built: Built; kind: keyof typeof ABOUT }) {
+function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>; built: Built; kind: 'wgsl' | 'glsl' | 'archived' }) {
   const open = project.value!;
   const file = doc.path;
+  const isOverGraph = kind === 'glsl' && file !== path && readGraph(open.text(path) ?? '') !== null;
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   useEffect(() => {
@@ -435,8 +437,9 @@ function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>
   }, [built]);
   return (
     <>
-      <div class="tool"><b class="cut">{nameOf(kind === 'archived' ? file : path)}</b><span class="mut grow">{ABOUT[kind]}</span>
-        {kind === 'glsl' && file !== path && <Button small icon="back" title="Goes on with the GLSL that is made from the WGSL. What you wrote is archived" onClick={() => void attempt('Could not archive it', () => archive(open, file))}>Use the generated GLSL</Button>}
+      <div class="tool" style="height: auto; min-height: 36px; padding: 5px 10px"><b class="cut">{nameOf(kind === 'archived' ? file : path)}</b><span class="mut grow">{ABOUT[isOverGraph ? 'overGraph' : kind]}</span>
+        {kind !== 'archived' && !isOverGraph && <Button small icon="add" title="Makes another shader, as a graph. This one stays as it is" onClick={() => void attempt('Could not make the shader', newShader)}>New graph</Button>}
+        {kind === 'glsl' && file !== path && <Button small icon="back" title={`Goes on with the ${isOverGraph ? 'graph, and with the GLSL that is made from it' : 'GLSL that is made from the WGSL'}. What you wrote is archived`} onClick={() => void attempt('Could not archive it', () => archive(open, file))}>{isOverGraph ? 'Back to the graph' : 'Use the generated GLSL'}</Button>}
         {kind === 'archived' && <>{built.error === null && <Button small kind="primary" icon="fix" title={byHandOf(open, path) !== null && !drawsNothing(open, path) ? 'What is used now is archived for it' : undefined} onClick={() => void attempt('Could not bring it back', () => useAgain(open, file))}>Use it again</Button>}<Button small icon="close" onClick={() => { openArchive.value = null; }}>Close</Button></>}
       </div>
       <div ref={host} style="flex: 1; min-height: 0; background: var(--well)" />

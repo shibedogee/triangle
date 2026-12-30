@@ -1,4 +1,7 @@
-struct Settings { strength: f32, time: f32 }
+struct Settings {
+  strength: f32, // = 0.8 [0, 1]
+  time: f32,
+}
 @group(1) @binding(0) var<uniform> settings: Settings;
 
 // Brighter in the middle, in waves. `time` counts the seconds by itself.

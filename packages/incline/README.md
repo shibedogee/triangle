@@ -778,7 +778,8 @@ editor offers the names of the textures in the scenes.
 
 A project whose graphics are "WebGL2 only" can have shaders that are written in GLSL by hand: new ones, whose files
 end in `.glsl`, or the GLSL that the editor made from a graph or from WGSL, with "Edit the GLSL". Scripts use both like
-any other shader. One that began as `glow.wgsl` keeps that name for them.
+any other shader. One that began as `glow.wgsl` keeps that name for them. "Back to the graph" goes on with the graph, and
+archives the GLSL. A shader that was written as text from the start has no graph.
 
     // shaders/glow.glsl
     uniform float strength; // = 0.5 [0, 1]

@@ -103,7 +103,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
-- Shaders: the graph with a picture for each node, WGSL and GLSL, and text. The preview has the graphics API of the project, or both
+- Shaders: the graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
 - Settings, Export (the check and the sizes), Credits.

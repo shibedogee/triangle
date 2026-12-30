@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { dartTools } from '@triangle/dart/node';
 import { buildScripts, isScript } from '@triangle/scripts';
 import * as esbuild from 'esbuild';
+import { readShader } from 'triangle/editor';
 import type { ProjectFile } from 'triangle/files';
 import ts from 'typescript-js';
 import { beforeAll, expect, test, vi } from 'vitest';
@@ -66,6 +67,17 @@ test.each(Object.keys(projects))('the TypeScript in %s has no marks as JavaScrip
     return [path.replace(/ts$/, 'js'), outputText.replaceAll(/\.ts(?=["'])/g, '.js')];
   }));
   expect(marksIn(files)).toEqual([]);
+});
+
+test('the settings of shaders have a usual value, so that the preview shows what they do', async () => {
+  const bare: string[] = [];
+  for (const [name, make] of Object.entries(projects)) {
+    for (const [path, text] of Object.entries(await make())) {
+      if (!path.endsWith('.wgsl')) continue;
+      for (const { name: setting, first } of readShader(path, text, null).settings) if (setting !== 'time' && !first) bare.push(`${name}: ${setting} in ${path}`);
+    }
+  }
+  expect(bare).toEqual([]);
 });
 
 /** The scripts of each template, by its name. */
