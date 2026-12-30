@@ -202,6 +202,34 @@ test('each new script can be in another language', async ({ page }) => {
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
 });
 
+test('selected code is highlighted, also in the current line and in one with a mistake', async ({ page }) => {
+  await create(page, 'Top-down');
+  await tab(page, 'Script');
+  await page.locator('.item', { hasText: 'player.ts' }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  /** The background behind the empty rest of a line, and whether the start of it is highlighted. */
+  const look = async (line: Locator): Promise<{ rest: string; selected: boolean }> => {
+    const picture = (await line.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const [start, rest] = [3, bitmap.width - 3].map((x) => [...context.getImageData(x, 3, 1, 1).data.slice(0, 3)]) as [number[], number[]];
+      return { rest: `#${rest.map((value) => value.toString(16).padStart(2, '0')).join('')}`, selected: start[2]! - rest[2]! > 40 };
+    }, picture);
+  };
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+End');
+  for (const [text, background] of [['const fine = 1;', '#1b1f29'], ["wrong.name = 'something';", '#2a181b']] as const) {
+    await page.keyboard.type(`\n${text}`);
+    const line = page.locator('.cm-line', { hasText: text });
+    await expect.poll(() => look(line)).toEqual({ rest: background, selected: false });
+    await line.dblclick({ position: { x: 12, y: 10 } });
+    await expect.poll(() => look(line)).toEqual({ rest: background, selected: true });
+    await page.keyboard.press('Control+End');
+  }
+});
+
 test('mistakes in scripts are found while typing', async ({ page }) => {
   await create(page, 'Top-down');
   await tab(page, 'Script');
