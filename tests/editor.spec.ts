@@ -188,7 +188,7 @@ test('the game plays in the page, and takes over a changed script', async ({ pag
   await page.keyboard.press('Control+s');
   await tab(page, 'Scene');
   await expect(async () => expect(await run(page, 'new (scene.find("Player").constructor)().speed')).toBe('9')).toPass();
-  await page.locator('.tool').getByRole('button', { name: 'Stop' }).click();
+  await page.locator('.top').getByRole('button', { name: 'Stop' }).click();
   await expect(page.getByLabel('Scene view')).toBeVisible();
 });
 

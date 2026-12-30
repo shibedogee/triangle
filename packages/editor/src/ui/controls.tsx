@@ -85,7 +85,7 @@ export function NumberField({ value, onChange, label, unit, step = 0.1, min = -I
     <input
       ref={field} class={`field mono scrub ${changed ? 'changed' : ''} ${draft !== null && draft.trim() !== '' && calculate(draft) === null ? 'bad' : ''}`}
       aria-label={label} title={label} value={draft ?? shown} placeholder={placeholder} disabled={disabled} inputMode="decimal"
-      onFocus={() => { setDraft(value === undefined ? '' : show(value, 6)); requestAnimationFrame(() => field.current?.select()); }}
+      onFocus={() => { setDraft(value === undefined ? '' : show(value, 6)); requestAnimationFrame(() => { if (document.activeElement === field.current) field.current?.select(); }); }}
       onInput={(event) => setDraft(event.currentTarget.value)}
       onBlur={(event) => { if (draft !== null) finish(event.currentTarget.value); }}
       onKeyDown={(event) => {

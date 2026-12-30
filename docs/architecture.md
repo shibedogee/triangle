@@ -430,7 +430,7 @@ happens, so it costs nothing.
 - An occluder is made from its own points, or else solid tiles and the shapes of the body, or else the outline of
   the sprite (`runtime/silhouettes.ts`, which uses the same search as "Fit"). A picture that a scene or prefab needs
   it for is looked at while it loads, so its shadow is there from the first frame.
-- The scene view of the editor has no physics. There the shapes come from the definition of the body
+- The scene view of the editor has no physics, except in the Physics sheet. So the shapes come from the definition of the body
   (`runtime/solid-shapes.ts`), and `SceneView.shadeOf` says what the inspector writes about an occluder.
 - What has no normal map gets the light evenly, as before. It still covers the normals behind it.
 - The faces are kept as directions in the world, so a turned camera needs no extra work. Sprites and
@@ -741,6 +741,20 @@ has no second version to keep up.
 The compiler does it, so nothing has to run. The definitions are written by hand all the same,
 because their comments are the documentation, and because scripts should not see what is only for
 the engine.
+
+### The Physics sheet has a world of its own
+
+`SceneView.usePhysics` gives a scene that is being edited bodies and joints, in a new Box2D world that nothing else sees
+(`runtime/body-preview.ts`). They are made by the same code as in a game, so what the game refuses, the sheet refuses too, with the
+same message at the node. Only physics advances there: no scripts, no timelines, no followers and no movers.
+
+- The simulation moves nodes in the view, and never in the scene file. After an edit the world is made anew, and each body goes on from
+  where it was with its speed, except where the edit has moved its node.
+- A place in time is reached by simulating everything up to it, which gives the same result each time.
+- Box2D's list of contacts only says which shapes touch. The points come from the two outlines (`runtime/touch-points.ts`), and
+  the groups of bodies that are worked out together are counted from contacts and joints.
+- A joint stands at one of its two nodes and names the other one, as `follow` and `chase` do (`runtime/body-joints.ts`). The game makes the joints of
+  a scene when all its bodies are there, and those of a prefab with the prefab.
 
 ### Fixed physics steps, free frame rate
 

@@ -87,6 +87,11 @@ export const view = {
   snapSize: kept('snapSize', 0.5),
   grid: kept('grid', true),
   colliders: kept('colliders', true),
+  // Beside the shapes, in the Physics sheet.
+  contacts: kept('contacts', true),
+  bounds: kept('bounds', false),
+  joints: kept('joints', true),
+  sleeping: kept('sleeping', false),
   bones: kept('bones', true),
   lights: kept('lights', true),
   navigation: kept('navigation', true),

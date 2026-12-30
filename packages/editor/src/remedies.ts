@@ -174,7 +174,7 @@ function inData(open: OpenProject, spot: Spot, unknown: Unknown): Remedy[] {
     if (near !== null && (kind === 'field' || helps(open, spot, renamed))) return [fix(open, `Change it to “${near}”`, `Changed “${key}” to “${near}”`, () => spot.change(`Change ${key} to ${near}`, renamed))];
     return takeOut(open, { ...spot, steps: [...holder, key] }, true);
   }
-  const names = kind !== 'node' ? known : spot.node === null ? [] : [...walk(open.scene(spot.file).value.peek().nodes)].filter(({ node: { id, def } }) => id !== spot.node!.id && (steps[0] !== 'follower' || def.path !== undefined || def.prefab !== undefined)).map(({ node }) => node.def.name);
+  const names = kind !== 'node' ? known : spot.node === null ? [] : [...walk(open.scene(spot.file).value.peek().nodes)].filter(({ node: { id, def } }) => id !== spot.node!.id && (steps[0] !== 'follower' || def.path !== undefined || def.prefab !== undefined) && (steps[0] !== 'body' || def.body !== undefined || def.tilemap !== undefined || def.prefab !== undefined)).map(({ node }) => node.def.name);
   const near = kind === 'file' ? null : meant(name, names);
   const instead = (to: string) => (each: unknown): unknown => changeAt(each, steps, (value) => withName(withName(value, name, to), `camera:${name}`, `camera:${to}`));
   const choices = kind === 'file' ? known.slice(0, 2) : near === null ? [] : [near];

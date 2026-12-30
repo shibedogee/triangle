@@ -1,5 +1,6 @@
 /** The picture of the scene with its tools. */
 import { batch, effect, type Signal, signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
 import { addFiles, chooseFiles, filesOfDrop, openFile } from '../files.ts';
@@ -9,7 +10,7 @@ import { nameOf, type OpenProject } from '../project/project.ts';
 import { type EditNode, findNode } from '../project/nodes.ts';
 import { brief } from '../brief.ts';
 import type { Trouble } from '../remedies.ts';
-import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, runCommand, scene, scenePath, sceneProblem, select, selection, view as settings } from '../state.ts';
+import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, runCommand, scene, scenePath, sceneProblem, select, selection, view as settings, workspace } from '../state.ts';
 import { Button, Empty, NumberField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
@@ -39,11 +40,11 @@ const attempts = signal(0);
 /** What is dragged from the file browser or the tree. */
 export const DRAG_FILE = 'application/x-triangle-file';
 
-export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
+export function Toolbar() {
   return (
     <>
       <div class="tool" role="toolbar" aria-label="Scene tools">
-        {tools.map(([name, label, key]) => <Button key={name} on={tool.value === name} icon={name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }} />)}
+        {TOOLS.map(([name, label, key]) => <Button key={name} on={tool.value === name} icon={name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }} />)}
         <span class="grow" />
         <ScreenPicker tool title="Screen: shows the frame of the camera and the user interface as on another one" />
         <Button class="mono" title="Zoom to 100%" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter  ?? 32)) * 100)}%</Button>
@@ -64,7 +65,9 @@ const pointOf = (event: MouseEvent, element: Element): Point => {
   return { x: event.clientX - left, y: event.clientY - top };
 };
 
-export function Viewport({ open }: { open: OpenProject }) {
+/** `children` are over the picture. */
+export function Viewport({ open, children }: { open: OpenProject; children?: ComponentChildren }) {
+  const isPhysics = workspace.value === 'Physics';
   const host = useRef<HTMLDivElement>(null);
   const size = useSize((width, height) => stage.resize(width, height));
   const gesture = useRef<{ from: Point; last: Point; run: Gesture | null; pan: boolean; moved: boolean; button: number } | null>(null);
@@ -173,8 +176,9 @@ export function Viewport({ open }: { open: OpenProject }) {
       <EmptyScene />
       <Problems />
       {isShown.value && <span class="badge" style={`display: flex; gap: 6px; align-items: center; left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value && !poser.resting.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{isRecording.value && !poser.resting.value && <Icon name="record" size={12} />}{poser.resting.value ? 'At rest, without the animation' : `${animationName.value} at ${time.value.toFixed(2)} s`}</span>}
-      <Place />
-      {scene.value !== null && <span class="badge legend" aria-hidden="true"><span style="color: var(--select)">Selection</span>{settings.colliders.value && <span style="color: var(--good)">Collider</span>}<span style="color: var(--audio)">Camera</span></span>}
+      {children}
+      {!isPhysics && <Place />}
+      {scene.value !== null && !isPhysics && <span class="badge legend" aria-hidden="true"><span style="color: var(--select)">Selection</span>{settings.colliders.value && <span style="color: var(--good)">Collider</span>}<span style="color: var(--audio)">Camera</span></span>}
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
     </div>

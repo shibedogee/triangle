@@ -6,9 +6,10 @@ import { displayOf, screenBox } from '../project/aspect.ts';
 import { type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
 import { changeNode, type EditNode, findNode, findParent, isEqual, walk } from '../project/nodes.ts';
 import type { OpenProject } from '../project/project.ts';
-import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings } from '../state.ts';
+import { messageOf, placing, project, scene, sceneDoc, scenePath, selection, view as settings, workspace } from '../state.ts';
 import { drawOverlay } from './overlay.ts';
 import { bonesAt } from './bone-tool.ts';
+import { isOn } from './geometry.ts';
 import { cameraBox, firstFrame, layersLeftOut } from './frame.ts';
 import { isOnArea } from './mesh-tool.ts';
 import { curveOf } from './path-tool.ts';
@@ -123,7 +124,7 @@ class Stage {
         this.#show(view);
       }),
       effect(() => {
-        void [selection.value, settings.grid.value, settings.colliders.value, settings.bones.value, settings.lights.value, settings.navigation.value, settings.screen.value, this.locked.value];
+        void [selection.value, settings.grid.value, settings.colliders.value, settings.contacts.value, settings.bounds.value, settings.joints.value, settings.sleeping.value, settings.bones.value, settings.lights.value, settings.navigation.value, settings.screen.value, this.locked.value];
         view.lights = settings.lights.value;
         this.draw();
       }),
@@ -328,7 +329,13 @@ class Stage {
     const pictures = view.pick(x, y, this.frame);
     const clear = new Set(pictures.filter((id) => view.isClear(id, x, y, 3 / view.look.scale)));
     const seen = pictures.filter((id) => !clear.has(id));
-    return [...new Set([...bonesAt(screen), ...marks, ...lines, ...seen, ...(isSolid ? [] : clear)])].filter((id) => !this.isLocked(id));
+    return [...new Set([...bonesAt(screen), ...marks, ...lines, ...(workspace.peek() === 'Physics' ? this.#bodiesAt(view, screen) : []), ...seen, ...(isSolid ? [] : clear)])].filter((id) => !this.isLocked(id));
+  }
+
+  /** The bodies at a point of the screen, the smallest first. Many have no picture. */
+  #bodiesAt(view: SceneView, screen: Point): string[] {
+    return view.bodies.filter(({ outlines }) => outlines.some(({ points, kind }) => isOn(screen, points.map((point) => this.toScreen(point)), kind !== 'chain')))
+      .sort((one, other) => one.bounds.width * one.bounds.height - other.bounds.width * other.bounds.height).map(({ id }) => id);
   }
 
   isLocked(id: string): boolean {

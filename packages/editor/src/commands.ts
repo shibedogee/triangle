@@ -30,6 +30,8 @@ const isOpen = (): boolean => project.value !== null;
 /** Changes of the settings that aren't saved have steps of their own. */
 const historyNow = (): History => (workspace.value === 'Settings' && (draft.history.canUndo || draft.history.canRedo) ? draft.history : project.value!.history);
 const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Physics'].includes(workspace.value) && game.value === null;
+/** The Physics sheet has tools of its own. */
+const hasTools = (): boolean => inScene() && workspace.value === 'Scene';
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
 
@@ -124,8 +126,8 @@ export function registerCommands(): void {
     { id: 'view.navigation', title: 'View: Toggle navigation meshes', icon: 'navmesh', key: 'Alt+N', enabled: inScene, run: () => { view.navigation.value = !view.navigation.value; } },
     { id: 'view.bones', title: 'View: Toggle bones', icon: 'bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
     { id: 'view.snap', title: 'View: Toggle snapping to the grid', icon: 'snap', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
-    ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, icon: name, key, enabled: inScene, run: () => { if (name === 'bones') nextBones(); else tool.value = name; } })),
-    ...BONES.map(([mode, label]) => ({ id: `bones.${mode}`, title: `Bones: ${label}`, icon: mode, enabled: inScene, run: () => chooseBones(mode) })),
+    ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, icon: name, key, enabled: hasTools, run: () => { if (name === 'bones') nextBones(); else tool.value = name; } })),
+    ...BONES.map(([mode, label]) => ({ id: `bones.${mode}`, title: `Bones: ${label}`, icon: mode, enabled: hasTools, run: () => chooseBones(mode) })),
     { id: 'node.add', title: 'Scene: Add node…', icon: 'add', key: 'Ctrl+Shift+A', enabled: inScene, run: pickNode },
     { id: 'node.filter', title: 'Scene: Filter nodes', icon: 'search', key: 'Ctrl+F', always: true, enabled: () => workspace.value === 'Scene' && inScene(), run: focusFilter },
     { id: 'node.component', title: 'Scene: Add component…', icon: 'add', enabled: hasNode, run: () => pickPart(active.peek()!) },

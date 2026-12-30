@@ -35,6 +35,9 @@ test('names follow nodes that are renamed or moved', () => {
   const chased = [{ name: 'Player' }, { name: 'Ghost', agent: { chase: 'Player' } }].map(fromDef);
   const renamed = keepNames(chased, changeNode(chased, chased[0]!.id, (node) => ({ ...node, def: { ...node.def, name: 'Hero' } })));
   expect(renamed[1]!.def.agent).toEqual({ chase: 'Hero' });
+  const held = [{ name: 'Door', body: { shapes: [], joints: [{ kind: 'revolute', b: 'Frame' }, { kind: 'weld' }] } }, { name: 'Frame' }].map((def) => fromDef(def as NodeDef));
+  const named = keepNames(held, changeNode(held, held[1]!.id, (node) => ({ ...node, def: { ...node.def, name: 'Post' } })));
+  expect(named[0]!.def.body?.joints).toEqual([{ kind: 'revolute', b: 'Post' }, { kind: 'weld' }]);
   // What nothing names stays the same objects, so that it isn't drawn anew.
   expect(rename('Lift 2/Track', 'Rail')[0]).toBe(nodes[0]);
   const track = at(nodes, 'Lift/Track');

@@ -6,7 +6,7 @@ import { type Game, type RendererPreference, ScriptError, startGame } from 'tria
 import { displayOf } from '../project/aspect.ts';
 import { API_NAMES, apisOf, type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { type Action, beforeClose, dockTab, helping, inGame, kept, messageOf, openScript, project, scenePath, showFile, toast, toasts, type Workspace, workspace } from '../state.ts';
+import { type Action, beforeClose, dockTab, helping, inGame, kept, messageOf, openScript, project, scenePath, showFile, toast, toasts, workspace } from '../state.ts';
 import { troublesOf } from '../remedies.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
 import { archivesOf, drawsNothing, mistakeIn, shaderFile } from '../shader/by-hand.ts';
@@ -243,27 +243,17 @@ export async function fetchFor(open: OpenProject, url: string): Promise<Response
   return (await shaderFile(path, (each) => open.text(each), apisOf(open.settings.value.peek()))) ?? open.fetch(path);
 }
 
-/** Takes the scripts out of a scene or prefab, to see how its bodies move by themselves. */
-function withoutScripts(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutScripts);
-  if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'script').map(([key, each]) => [key, withoutScripts(each)]));
-}
-
-let backTo: Workspace | null = null;
 let lastStart: Parameters<typeof start> = [];
 /** The scene that the game begins with, if it isn't the first one of the project. */
 export const startScene = (): string | null => { const { value } = scenePath; return lastStart[0] === true && value !== null && kindOf(value) === 'scene' ? value : null; };
 
-/** `physics` runs the scene that is open without its scripts, and shows its colliders. */
-export async function start(fromScene = false, physics = false): Promise<void> {
+export async function start(fromScene = false): Promise<void> {
   const open = project.peek();
   if (open === null || state.peek() === 'starting') return;
   stop();
-  lastStart = [fromScene, physics];
+  lastStart = [fromScene];
   told.clear();
   forgetWarnings();
-  backTo = physics ? 'Physics' : null;
   const own = (run += 1);
   batch(() => {
     state.value = 'starting';
@@ -301,10 +291,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     const started = await startGame({
       canvas, project: scene === null ? file : { ...file, startScene: scene },
       baseUrl: 'https://project.invalid/',
-      fetch: async (url) => {
-        const response = await followed(url, () => fetchFor(open, url));
-        return physics && response.ok && /\.(scene|prefab)$/.test(new URL(url).pathname) ? Response.json(withoutScripts(await response.json())) : response;
-      }, loadScript: built.loadScript,
+      fetch: (url) => followed(url, () => fetchFor(open, url)), loadScript: built.loadScript,
       renderer: renderer.peek() === 'auto' ? rendererOf(file) : renderer.peek(),
       onProgress: (value) => { if (own !== run) return; progress.value = value; loaded = elapsed(); },
       onError: reportError,
@@ -313,7 +300,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     });
     if (own !== run) return started.destroy();
     started.audio.master.muted = isMuted.peek();
-    started.debug.showColliders = physics || showColliders.peek();
+    started.debug.showColliders = showColliders.peek();
     started.debug.showNavigation = showNavigation.peek();
     frames.length = 0;
     const { width, height } = displayOf(file, 'project');
@@ -427,8 +414,6 @@ export function stop(): void {
   endRequests = null;
   running?.destroy();
   holder.peek()?.replaceChildren();
-  if (backTo !== null && workspace.peek() === 'Scene') workspace.value = backTo;
-  backTo = null;
 }
 
 export function togglePause(): void {

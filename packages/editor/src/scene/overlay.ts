@@ -10,6 +10,7 @@ import { colorOfIcon, drawIcon } from '../ui/icons.ts';
 import { meshHandles } from './mesh-tool.ts';
 import { curveOf, pathHandles } from './path-tool.ts';
 import { boneHandles, boneLines, link, linkLines, linkText, shownCharacters } from './bone-tool.ts';
+import { drawPhysics } from './physics-overlay.ts';
 import { elementOf, expandedDef } from './prefabs.ts';
 import { marked, type Point, stage } from './stage.ts';
 import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool } from './tools.ts';
@@ -17,15 +18,15 @@ import { band, handlesOf, hovered, hoveredCell, shapeHandles, shapeIndex, tool }
 type Context = CanvasRenderingContext2D;
 type Shape = NonNullable<NodeDef['body']>['shapes'][number];
 
-const SELECT = '#4cc9f0';
-const BODY = '#5bd68a';
+export const SELECT = '#4cc9f0';
+export const BODY = '#5bd68a';
 const CAMERA = '#b79cff';
-const PIVOT = '#ffb224';
+export const PIVOT = '#ffb224';
 const LINE = '#ff9ec4';
 const BONE = '#f1f3f8';
 const MESH = '#2dd4bf';
 
-const path = (context: Context, points: readonly Point[], closed: boolean): void => {
+export const path = (context: Context, points: readonly Point[], closed: boolean): void => {
   context.beginPath();
   points.forEach(({ x, y }, index) => (index === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
   if (closed) context.closePath();
@@ -84,7 +85,7 @@ function drawGrid(context: Context, width: number, height: number): void {
   context.stroke();
 }
 
-function label(context: Context, text: string, x: number, y: number, color: string): void {
+export function label(context: Context, text: string, x: number, y: number, color: string): void {
   context.font = "11px 'JetBrains Mono', monospace";
   context.lineWidth = 3;
   context.strokeStyle = 'rgb(18 20 26 / .8)';
@@ -110,7 +111,7 @@ function drawSolidTiles(context: Context, id: string): void {
 
 function drawBodies(context: Context, nodes: readonly EditNode[]): void {
   const chosen = active.peek();
-  const isEditing = tool.peek() === 'collider' || workspace.peek() === 'Physics';
+  const isEditing = tool.peek() === 'collider';
   for (const { node } of walk(nodes)) {
     const isActive = node === chosen;
     const { off = [], ...def } = node.def.prefab === undefined ? node.def : expandedDef(node);
@@ -339,7 +340,7 @@ function drawLinks(context: Context): void {
   context.fillText(text, left + 8, top + 16);
 }
 
-function drawBox(context: Context, id: string, color: string, width: number): void {
+export function drawBox(context: Context, id: string, color: string, width: number): void {
   const box = stage.boxOf(id);
   if (box === null) return;
   path(context, cornersOf(box.rect, box.at).map((each) => stage.toScreen(each)), true);
@@ -349,7 +350,7 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
 }
 
 /** The name of the selected node, to the right of it. A camera has its own. */
-function drawName(context: Context, { id, def }: EditNode): void {
+export function drawName(context: Context, { id, def }: EditNode): void {
   const box = stage.boxOf(id);
   if (box === null || def.camera !== undefined) return;
   const corners = cornersOf(box.rect, box.at).map((each) => stage.toScreen(each));
@@ -404,6 +405,11 @@ export function drawOverlay(context: Context, width: number, height: number): vo
   const model = scene.peek();
   if (model === null || project.peek() === null) return;
   if (settings.grid.peek()) drawGrid(context, width, height);
+  if (workspace.peek() === 'Physics') {
+    drawPhysics(context, width, height, model.nodes);
+    drawHandles(context);
+    return drawBand(context);
+  }
   for (const { node } of walk(model.nodes)) if (node.def.navmesh !== undefined) drawMesh(context, node);
   drawBodies(context, model.nodes);
   for (const { node } of walk(model.nodes)) if (node.def.camera !== undefined) drawCamera(context, node);
@@ -440,6 +446,10 @@ export function drawOverlay(context: Context, width: number, height: number): vo
     context.strokeStyle = PIVOT;
     context.stroke();
   }
+  drawBand(context);
+}
+
+function drawBand(context: Context): void {
   const { from, to } = band.peek() ?? {};
   if (from && to) {
     context.fillStyle = 'rgb(76 201 240 / .1)';

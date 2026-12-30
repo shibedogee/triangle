@@ -1,11 +1,13 @@
 /** What the mouse does in the picture of the scene. */
-import { batch, effect, signal, type Signal } from '@preact/signals';
+import { batch, computed, effect, signal, type Signal } from '@preact/signals';
 import { type Affine, apply, invert } from 'triangle/editor';
 import type { NodeDef } from 'triangle/files';
 import { changeNode, type EditNode, topmost, withKey } from '../project/nodes.ts';
-import { active, dockTab, duplicateSelected, editNodes, poser, project, scene, select, selection, view as settings, workspace } from '../state.ts';
-import { bodyMatrix } from './overlay.ts';
+import { active, dockTab, duplicateSelected, editNodes, poser, project, scene, select, selection, toast, view as settings, workspace } from '../state.ts';
+import { alongLine, awayFrom, distance, isOn } from './geometry.ts';
+import { bodyMatrix, outlineOf } from './overlay.ts';
 import { elementOf, inheritedDef } from './prefabs.ts';
+import { reset } from './simulation.ts';
 import { type Box, type Point, round, stage, turnBetween, unite } from './stage.ts';
 import { addPoint, pathHandles } from './path-tool.ts';
 import { boneHandles, settled, startLinking, startPosing } from './bone-tool.ts';
@@ -41,6 +43,8 @@ export const hoveredCell: Signal<readonly Point[] | null> = signal(null);
 export const band: Signal<{ readonly from: Point; readonly to: Point } | null> = signal(null);
 /** Which shape of the body is being edited. */
 export const shapeIndex = signal(0);
+const activeId = computed(() => active.value?.id);
+activeId.subscribe(() => { shapeIndex.value = 0; });
 
 /** Called with each new place of the mouse, in meters and on the screen. */
 export type Drag = (world: Point, event: PointerEvent, screen: Point) => void;
@@ -229,16 +233,69 @@ const hasRoom = (_handle: Handle, _index: number, all: readonly Handle[]): boole
 
 // Shapes of bodies
 
-export const editShape = (id: string, index: number, change: (shape: Shape) => Shape, key: string | null = null): void =>
-  editNodes('Change shape', (nodes) => setDef(nodes, id, (def) => def.body === undefined ? def : { ...def, body: { ...def.body, shapes: def.body.shapes.map((each, at) => (at === index ? change(each) : each)) } }), key);
+/** The shapes of a node's body, with those that its prefab gives it. */
+export const shapesOf = (node: EditNode): readonly Shape[] => node.def.body?.shapes ?? (inheritedDef(node).body?.shapes ?? []);
 
-export const isEditingShapes = (): boolean => tool.peek() === 'collider' || (workspace.peek() === 'Physics' && tool.peek() === 'select');
+/** Changes the shapes of a body. An instance of a prefab then has its own. */
+export const editShapes = (id: string, label: string, change: (shapes: readonly Shape[]) => readonly Shape[], key: string | null = null): void =>
+  editNodes(label, (nodes) => changeNode(nodes, id, (node) => ({ ...node, def: { ...node.def, body: { ...node.def.body, shapes: change(shapesOf(node)) } } })), key);
+
+export const editShape = (id: string, index: number, change: (shape: Shape) => Shape, key: string | null = null): void =>
+  editShapes(id, 'Change shape', (shapes) => shapes.map((each, at) => (at === index ? change(each) : each)), key);
+
+export const isEditingShapes = (): boolean => tool.peek() === 'collider' || workspace.peek() === 'Physics';
+
+/** The shape that is being edited, and its node. */
+function editedShape(): { readonly node: EditNode; readonly index: number; readonly shape: Shape } | null {
+  const node = active.peek();
+  if (node === null || !isEditingShapes()) return null;
+  const shapes = shapesOf(node);
+  const index = Math.min(shapeIndex.peek(), shapes.length - 1);
+  return shapes[index] === undefined ? null : { node, index, shape: shapes[index] };
+}
+
+/** Chooses another shape of the same body where it is clicked. */
+function chooseShape(screen: Point): boolean {
+  const edited = editedShape();
+  if (edited === null) return false;
+  const { node, index } = edited;
+  const body = bodyMatrix(stage.matrixOf(node.id));
+  const has = (shape: Shape): boolean => { const { points, closed } = outlineOf(shape); return isOn(screen, points.map(({ x, y }) => stage.toScreen(apply(body, x, y))), closed); };
+  const shapes = shapesOf(node);
+  const at = shapes.findIndex((shape, each) => each !== index && has(shape));
+  if (at < 0 || has(shapes[index]!)) return false;
+  shapeIndex.value = at;
+  return true;
+}
+
+/** With Alt, a drag moves a shape in its node, wherever it is taken. */
+function startShifting(world: Point, screen: Point): Drag | null {
+  const edited = editedShape();
+  if (edited === null) return null;
+  const { node: { id }, index, shape } = edited;
+  const body = bodyMatrix(stage.matrixOf(id));
+  const { points, closed } = outlineOf(shape);
+  const corners = points.map(({ x, y }) => stage.toScreen(apply(body, x, y)));
+  if (!isOn(screen, corners, closed, 8) && !shapeHandles().some(({ at }) => distance(stage.toScreen(at), screen) < 8)) return null;
+  const back = invert(body)!;
+  const from = apply(back, world.x, world.y);
+  const [ox, oy] = shape.offset ?? [0, 0];
+  project.peek()!.history.seal();
+  return (to, event) => {
+    const now = apply(back, to.x, to.y);
+    let [x, y] = [ox + now.x - from.x, oy + now.y - from.y];
+    if (event.shiftKey) Math.abs(now.x - from.x) > Math.abs(now.y - from.y) ? (y = oy) : (x = ox);
+    if (isSnapping(event)) [x, y] = [snapped(x, 0.05), snapped(y, 0.05)];
+    editShape(id, index, (each) => placed(each, round(x), round(y)), 'shape');
+  };
+}
+
+const placed = <T extends Shape>({ offset: _offset, ...rest }: T, x: number, y: number): T => ({ ...rest, ...((x !== 0 || y !== 0) && { offset: [x, y] as const }) }) as T;
 
 export function shapeHandles(): Handle[] {
-  const node = active.peek();
-  const index = shapeIndex.peek();
-  const shape = node?.def.body?.shapes[index];
-  if (!node || shape === undefined || !isEditingShapes()) return [];
+  const edited = editedShape();
+  if (edited === null) return [];
+  const { node, index, shape } = edited;
   const { id } = node;
   const { offset: [ox, oy] = [0, 0], angle = 0 } = shape;
   const body = bodyMatrix(stage.matrixOf(id));
@@ -258,27 +315,34 @@ export function shapeHandles(): Handle[] {
       };
     },
   });
-  const center = handle('move', 0, 0, 'move', (_own, { x, y }) => ({ ...shape, offset: [x, y] }));
+  // The Physics sheet shows the center of mass there, and Alt moves the shape.
+  const center = workspace.peek() === 'Physics' ? [] : [handle('move', 0, 0, 'move', (_own, { x, y }) => ({ ...shape, offset: [x, y] }))];
   const least = (value: number): number => round(Math.max(value, 0.02));
   switch (shape.kind) {
     case 'box': {
       const [w, h] = [shape.width / 2, shape.height / 2];
-      /** The opposite side stays where it is, except with Alt. */
-      const side = (sx: number, sy: number): Handle => handle(sx !== 0 && sy !== 0 ? 'corner' : 'edge', sx * w, sy * h, sx !== 0 && sy !== 0 ? 'nwse-resize' : sx === 0 ? 'ns-resize' : 'ew-resize', ({ x, y }, _node, { altKey }) => {
-        const width = sx === 0 ? shape.width : least(altKey ? 2 * x * sx : x * sx + w);
-        const height = sy === 0 ? shape.height : least(altKey ? 2 * y * sy : y * sy + h);
-        const middle = altKey ? { x: ox, y: oy } : apply(own, (sx * (width - shape.width)) / 2, (sy * (height - shape.height)) / 2);
+      /** The opposite side stays where it is, except with Shift. */
+      const side = (sx: number, sy: number): Handle => handle(sx !== 0 && sy !== 0 ? 'corner' : 'edge', sx * w, sy * h, sx !== 0 && sy !== 0 ? 'nwse-resize' : sx === 0 ? 'ns-resize' : 'ew-resize', ({ x, y }, _node, { shiftKey }) => {
+        const width = sx === 0 ? shape.width : least(shiftKey ? 2 * x * sx : x * sx + w);
+        const height = sy === 0 ? shape.height : least(shiftKey ? 2 * y * sy : y * sy + h);
+        const middle = shiftKey ? { x: ox, y: oy } : apply(own, (sx * (width - shape.width)) / 2, (sy * (height - shape.height)) / 2);
         const { offset: _offset, ...rest } = shape;
         return { ...rest, width, height, ...((middle.x !== 0 || middle.y !== 0) && { offset: [round(middle.x), round(middle.y)] as const }) };
       });
-      return [center, side(-1, -1), side(1, -1), side(1, 1), side(-1, 1), side(0, -1), side(1, 0), side(0, 1), side(-1, 0)];
+      return [...center, side(-1, -1), side(1, -1), side(1, 1), side(-1, 1), side(0, -1), side(1, 0), side(0, 1), side(-1, 0)];
     }
-    case 'circle': return [center, handle('edge', shape.radius, 0, 'ew-resize', ({ x, y }) => ({ ...shape, radius: least(Math.hypot(x, y)) }))];
-    case 'capsule': return [
-      center,
-      handle('edge', shape.radius, 0, 'ew-resize', ({ x }) => ({ ...shape, radius: least(Math.min(Math.abs(x), shape.height / 2)) })),
-      handle('edge', 0, -shape.height / 2, 'ns-resize', ({ y }) => ({ ...shape, height: round(Math.max(2 * Math.abs(y), 2 * shape.radius)) })),
-    ];
+    case 'circle': {
+      const wide = ({ x, y }: Point): Shape => ({ ...shape, radius: least(Math.hypot(x, y)) });
+      return [...center, ...([[1, 0], [0, 1], [-1, 0], [0, -1]] as const).map(([dx, dy]) => handle('edge', dx * shape.radius, dy * shape.radius, dy === 0 ? 'ew-resize' : 'ns-resize', wide))];
+    }
+    case 'capsule': {
+      const wide = ({ x }: Point): Shape => ({ ...shape, radius: least(Math.min(Math.abs(x), shape.height / 2)) });
+      const high = ({ y }: Point): Shape => ({ ...shape, height: round(Math.max(2 * Math.abs(y), 2 * shape.radius)) });
+      return [
+        ...center, handle('edge', 0, -shape.height / 2, 'ns-resize', high), handle('edge', shape.radius, 0, 'ew-resize', wide),
+        handle('edge', 0, shape.height / 2, 'ns-resize', high), handle('edge', -shape.radius, 0, 'ew-resize', wide),
+      ];
+    }
     case 'polygon':
     case 'chain':
       return shape.points.map(([x, y], at) => handle('point', x, y, 'move', ({ x: px, y: py }) => ({ ...shape, points: shape.points.map((each, which) => (which === at ? [round(px), round(py)] : each)) }) as Shape));
@@ -287,10 +351,9 @@ export function shapeHandles(): Handle[] {
 
 /** Adds a corner to a polygon or chain where its line was double-clicked, or takes one out. */
 export function changeCorner(screen: Point): boolean {
-  const node = active.peek();
-  const index = shapeIndex.peek();
-  const shape = node?.def.body?.shapes[index];
-  if (!node || !isEditingShapes() || (shape?.kind !== 'polygon' && shape?.kind !== 'chain')) return false;
+  const edited = editedShape();
+  if (edited === null || (edited.shape.kind !== 'polygon' && edited.shape.kind !== 'chain')) return false;
+  const { node, index, shape } = edited;
   const near = shapeHandles().findIndex(({ at }) => distance(stage.toScreen(at), screen) < 9);
   const least = shape.kind === 'polygon' ? 3 : 2;
   if (near >= 0) {
@@ -302,8 +365,8 @@ export function changeCorner(screen: Point): boolean {
   const count = shape.kind === 'chain' && !shape.loop ? corners.length - 1 : corners.length;
   for (let at = 0; at < count; at++) {
     const [from, to] = [corners[at]!, corners[(at + 1) % corners.length]!];
-    const along = Math.min(Math.max(((screen.x - from.x) * (to.x - from.x) + (screen.y - from.y) * (to.y - from.y)) / (distance(from, to) ** 2 || 1), 0), 1);
-    if (distance(screen, { x: from.x + (to.x - from.x) * along, y: from.y + (to.y - from.y) * along }) > 8) continue;
+    if (awayFrom(screen, from, to) > 8) continue;
+    const along = alongLine(screen, from, to);
     const [[ax, ay], [bx, by]] = [shape.points[at]!, shape.points[(at + 1) % shape.points.length]!];
     editShape(node.id, index, () => ({ ...shape, points: shape.points.toSpliced(at + 1, 0, [round(ax + (bx - ax) * along), round(ay + (by - ay) * along)]) }) as Shape);
     return true;
@@ -312,8 +375,6 @@ export function changeCorner(screen: Point): boolean {
 }
 
 // The mouse
-
-const distance = (one: Point, other: Point): number => Math.hypot(one.x - other.x, one.y - other.y);
 
 export function handleAt(screen: Point): Handle | null {
   let ring: Handle | null = null;
@@ -333,6 +394,8 @@ export interface Gesture { readonly move: Drag; readonly end?: (moved: boolean) 
 export function press(screen: Point, event: PointerEvent): Gesture {
   const world = stage.toWorld(screen);
   if (tool.peek() === 'paint') return startPainting(world, event) ?? { move: () => {} };
+  const shifting = event.altKey ? startShifting(world, screen) : null;
+  if (shifting !== null) return { move: shifting, end: () => project.peek()?.history.seal() };
   const handle = handleAt(screen);
   if (handle !== null) return { move: handle.start(world, event), end: () => project.peek()?.history.seal() };
   const drawn = addPoint(world, screen, event);
@@ -347,8 +410,9 @@ export function press(screen: Point, event: PointerEvent): Gesture {
   else if (add) return { move: () => {}, end: (moved) => { if (!moved) select([own], true); } };
   const isBones = tool.peek() === 'bones';
   const posing = isBones ? (boneMode.peek() === 'pose' ? startPosing(own ?? under[0]!, world, true) : () => {}) : null;
-  if (event.altKey && posing === null) duplicateSelected();
-  const drag = posing ?? startMoving(world);
+  const isPhysics = workspace.peek() === 'Physics';
+  if (event.altKey && posing === null && !isPhysics) duplicateSelected();
+  const drag = posing ?? (isSimulated() ? once(tellSimulated) : startMoving(world));
   let isMoving = false;
   return {
     move: (to, next, at) => {
@@ -357,7 +421,8 @@ export function press(screen: Point, event: PointerEvent): Gesture {
     },
     end: () => {
       project.peek()?.history.seal();
-      if (!isMoving && own !== undefined) select([under[(under.indexOf(own) + (selection.peek().length === 1 ? 1 : 0)) % under.length]!]);
+      if (isMoving || (isPhysics && chooseShape(screen))) return;
+      if (own !== undefined) select([under[(under.indexOf(own) + (selection.peek().length === 1 ? 1 : 0)) % under.length]!]);
     },
   };
 }
@@ -384,9 +449,18 @@ function startBand(from: Point, add: boolean): Gesture {
 
 const topLevel = (nodes: readonly EditNode[], isPrefab: boolean): readonly EditNode[] => (isPrefab ? nodes[0]!.children : nodes);
 
+/** Whether the Physics sheet has moved the bodies, so that they aren't where the scene has them. */
+const isSimulated = (): boolean => (stage.view.peek()?.physicsSteps ?? 0) > 0;
+
+/** Nodes are moved where the scene has them, and not where they fell. */
+const tellSimulated = (): void => toast('info', 'The simulation has moved the bodies', 'Put them back to where the scene has them, and then move them.', { label: 'Reset', run: reset });
+
+const once = (run: () => void): Drag => { let isDone = false; return () => { if (!isDone) run(); isDone = true; }; };
+
 /** Moves the selected nodes with the arrow keys. */
 export function nudge(x: number, y: number, far: boolean): void {
   if (selection.peek().length === 0) return;
+  if (isSimulated()) return tellSimulated();
   const step = far ? 1 : settings.snap.peek() ? settings.snapSize.peek() : 1 / stage.display.perMeter;
   startMovingBy(x * step, y * step, far ? 10 : 1);
 }

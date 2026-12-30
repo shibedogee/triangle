@@ -418,7 +418,7 @@ export const TEMPLATES: readonly Template[] = [
             { name: 'MainCamera', camera: {} },
             { name: 'Ground', position: [0, 9], layer: 'World', sprite: { texture: 'sprites/ground.png', size: [36, 1.5], fit: 'tile' }, body: { type: 'static', shapes: [{ kind: 'box', width: 36, height: 1.5 }] } },
             { name: 'Ramp', position: [-8, 2], rotation: 0.35, layer: 'World', sprite: { texture: 'sprites/ground.png', size: [10, 0.5], fit: 'tile' }, body: { type: 'static', shapes: [{ kind: 'box', width: 10, height: 0.5 }] } },
-            { name: 'Seesaw', position: [7, 6.5], layer: 'World', sprite: { texture: 'sprites/ground.png', size: [8, 0.4], fit: 'tile' }, body: { shapes: [{ kind: 'box', width: 8, height: 0.4 }] } },
+            { name: 'Seesaw', position: [7, 6.5], layer: 'World', sprite: { texture: 'sprites/ground.png', size: [8, 0.4], fit: 'tile' }, body: { shapes: [{ kind: 'box', width: 8, height: 0.4 }], joints: [{ kind: 'revolute', b: 'Pivot', limits: [-0.3491, 0.3491] }] } },
             { name: 'Pivot', position: [7, 7.45], layer: 'World', sprite: { texture: 'sprites/ball.png', size: [1.5, 1.5] }, body: { type: 'static', shapes: [{ kind: 'circle', radius: 0.75 }] } },
             { name: 'Dropper', script: { file: 'scripts/dropper.dart' } },
             { name: 'Crate', position: [-10, -4], prefab: 'prefabs/crate.prefab' }, { name: 'Ball', position: [-9, -7], prefab: 'prefabs/ball.prefab' },

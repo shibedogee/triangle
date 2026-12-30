@@ -83,8 +83,8 @@ function Editor() {
       {/* The game goes on while another sheet is open. */}
       {inGame.value && <div class="body" style={workspace.value === 'Scene' ? '' : 'position: absolute; visibility: hidden; pointer-events: none; width: 100%; height: 80%'}><PlayScreen /></div>}
       <Boundary key={workspace.value}>
-        {!inGame.value && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
-        {Sheet !== undefined && (workspace.value !== 'Physics' || inGame.value) && <Sheet />}
+        {(workspace.value === 'Physics' || (workspace.value === 'Scene' && !inGame.value)) && <SceneSheet />}
+        {Sheet !== undefined && <Sheet />}
       </Boundary>
       {/* The settings and the Export window have a bar of their own there. */}
       {workspace.value !== 'Export' && workspace.value !== 'Settings' && <StatusBar />}
@@ -96,7 +96,7 @@ function Editor() {
 function SceneSheet() {
   const open = project.value!;
   const isPhysics = workspace.value === 'Physics';
-  const { PhysicsLeft, PhysicsRight, PhysicsBar } = sheets;
+  const { PhysicsLeft, PhysicsRight, PhysicsBar, PhysicsDock, Editing } = sheets;
   return (
     <div class="body">
       {view.left.value > 0 && <div class="panel" style={`width: ${view.left.value}px`}>{isPhysics ? <PhysicsLeft /> : <SceneTree />}</div>}
@@ -104,8 +104,9 @@ function SceneSheet() {
       <div class="main">
         {isPhysics ? <PhysicsBar /> : <Toolbar />}
         <RendererNote />
-        <Viewport open={open} />
-        {!isPhysics && <><Split size={view.bottom} side="bottom" min={120} /><Dock tabs={['Assets', 'Console', 'Animation', 'Timeline', 'Tile palette']} /></>}
+        <Viewport open={open}>{isPhysics && <Editing />}</Viewport>
+        <Split size={view.bottom} side="bottom" min={120} />
+        {isPhysics ? view.bottom.value > 0 && <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}><PhysicsDock /></div> : <Dock tabs={['Assets', 'Console', 'Animation', 'Timeline', 'Tile palette']} />}
       </div>
       <Split size={view.right} side="right" />
       {view.right.value > 0 && <div class="panel" style={`width: ${view.right.value}px`}>{isPhysics ? <PhysicsRight /> : <Inspector />}</div>}

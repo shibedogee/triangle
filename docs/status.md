@@ -7,7 +7,7 @@ its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, a
 |---|---|
 | `games/first-playable` | Playable by keyboard and touch, with music and five sounds. Switches renderer while it runs. |
 | `packages/engine/src/render` | PixiJS 8.24.0 behind our own `Renderer` interface. Sprites, triangle meshes, blend modes, groups, masks, lights that use normal maps, 14 effects, shaders of the game, picture effects, one view per camera. |
-| `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, rays and other queries, movers, water, wind, explosions. |
+| `packages/engine/src/physics` | Bodies, shapes that change, polygons with dents, contacts, hits, triggers, one-way platforms, six kinds of joints, by script or in a scene, rays and other queries, movers, water, wind, explosions. |
 | `packages/engine/src/audio` | zvuk 2.0.1 behind our own `AudioSystem` interface. Buses that lead to each other or to the master, with a pan, their own levels left and right, and six kinds of effects that scripts can change at any time, a limiter of our own on everything, ducking, music that can change on the beat, sounds at a place or a node, priorities, songs of several tracks that start on the same sample and stay together, with a clock that follows what is heard, regions of clips that are played by name and follow each other on the exact sample, with events, clips that fade in and out by themselves, and long ones that are read while they play. Without Web Audio the game is silent. |
 | `packages/engine/src/runtime` | Scene tree, scripts, prefabs, assets, scenes with transitions, timers, tweens, states, pause, saves, settings, input actions with the exact moment of each press, mouse, fingers and gamepads, songs that count their beats and play sounds on them, bindings that players can change, clicks and drags on nodes, a user interface of 12 kinds of elements, cameras, pictures that keep their shape or take that of the screen, pixel art that is drawn on whole pixels and scaled by whole numbers, cameras that draw on textures, sound emitters, drawing by script, parallax, debug lines, text, sprite animation, timelines with keys for any property that fade into each other, characters made of separate pictures that are drawn as one, paths and nodes that follow them, skew, particles that the graphics card can move, trails, tilemaps (own files and Tiled), lights with shadows (points, cones, and directional like the sun), movers, path finding over navigation meshes, grids and points, with ways that a crowd shares. `game.reloadScripts` puts new code into a running game. |
 | `packages/scripts` | Makes one JavaScript module out of the TypeScript, JavaScript, CoffeeScript and Dart of a game, with esbuild and the compilers of CoffeeScript and Dart. Gives scripts the names of Incline without an import. Runs in Node, and in the editor with `esbuild-wasm`. |
@@ -141,7 +141,10 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   JavaScript and CoffeeScript get warnings for what looks wrong, and errors only for what certainly fails (`src/scripts/marks.ts`).
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
-- Physics: the list of bodies, the table of what collides, shapes with handles.
+- Physics, after sheet 3 (`src/panels/physics.tsx`): the list of bodies, where three or more that only differ in their number are one row, the table of what collides, shapes with handles or by numbers,
+  joints, and a simulation that runs the bodies of the scene without its scripts (`src/scene/simulation.ts`). Contacts, bounds, joints and bodies that sleep are drawn over the picture (`src/scene/physics-overlay.ts`).
+  `tests/physics-sheet.spec.ts` goes through it. While the simulation has moved the bodies, nodes can't be dragged, only shapes. Known gaps: joints are changed by numbers and not in the picture, movers stay
+  where they are, since scripts move them, and the points of contacts are worked out from the outlines for showing them, so they aren't always the exact ones that Box2D uses.
 - Audio, after sheet 4: clips with their lengths and buses, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, what plays now, fades, how a clip is loaded and exported, a mixer with faders and with meters for left and right, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
 - Assets, below the scene and as a sheet: one folder at a time, from the project's top folder on, with folders first and the path to go back. Files and
   folders are dragged onto a folder or a part of the path, new files land in the folder that is open, and a search covers all
@@ -253,7 +256,7 @@ is, and what `**` comments describe shows in the script editor and the inspector
 Dart's 40 MB (`usesDart` in `templates.ts`). The timing test stays in TypeScript, because it can be added to projects without Dart. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
-shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
+shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Physics toy" has a seesaw on a joint that is in the scene. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
 template has a lift on a path, a gate on a timeline and grass that leans, without any script. "Little Buddy"
 is a character of 15 parts, made from nine pictures. He stands, walks and waves by a timeline, and the player can pick him up by any
 part and throw him: his arms and legs dangle on joints until he lies still and gets up. The template draws
@@ -272,7 +275,7 @@ in `songs/pip-on-the-wire.json`, and can be changed by hand. The timing test is 
 "New timing test" in the File menu adds to any project.
 
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
-engine doesn't know about graphs. Joints have no place in scene files, so only scripts can make them.
+engine doesn't know about graphs. A joint between two nodes of a scene is written at one of them, in `joints` of its `body`.
 The single HTML file that the export makes has the licenses of third parties in a comment at its end. The editor makes such
 a file by default, and the command line a folder, which `packages/host` and `embed.js` need.
 
@@ -395,7 +398,7 @@ Known gaps of characters:
 
 - Each part is a picture of its own that doesn't bend. Bending one picture was put off until after v1.0.
 - Posing turns two bones at a time, and there are no limits for how far a joint turns.
-- What makes a character limp is a script. Joints of physics can't be made in the editor.
+- What makes a character limp is a script, also when its joints are in the scene.
 - The Bones tool attaches parts within one layer. Texts, drawings, lights and prefabs can be attached too, but
   only plain pictures can have their joint moved without moving with it.
 

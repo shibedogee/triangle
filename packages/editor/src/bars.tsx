@@ -107,7 +107,7 @@ function message(): { readonly icon: IconName; readonly text: string } {
     const [first] = open.dirty.value;
     return { icon: 'unsaved', text: count === 1 ? `${nameOf(first!.path)} has unsaved changes` : `${count} files have unsaved changes` };
   }
-  if (own !== null) return { icon: 'saved', text: own };
+  if (own !== null) return { icon: own.endsWith('running') ? 'live' : 'saved', text: own };
   void clock.value;
   return { icon: 'saved', text: open.savedAt.value === null ? 'Saved' : `Saved ${ago(open.savedAt.value)}` };
 }
@@ -128,7 +128,7 @@ function showProblems(): void {
   const [first] = buildProblems.peek();
   if (first !== undefined) goTo(first);
   else if (inScripts || errors + warnings === 0) workspace.value = 'Script';
-  else workspace.value = 'Scene';
+  else if (workspace.peek() !== 'Physics') workspace.value = 'Scene';
 }
 
 /** How many pictures a second the browser draws, measured for a moment every two seconds. */

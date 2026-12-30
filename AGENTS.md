@@ -123,6 +123,7 @@ What scene files can say is there too: `NodeDef` in `scene.d.ts`, and a `…Def`
 | Pictures in a row | `animator`, with animations in a `.sheet` beside the image |
 | Many short-lived things | `this.scene.spawn` with a prefab, and `NodePool` for bullets |
 | Touching and hitting | Shapes with `trigger`, `category` and `collidesWith`, and `onContact`, `onHit`, `Physics.raycast` |
+| Hinges, ropes, wheels | `joints` in the `body` of one of the two nodes, with the name of the other one as `b`, or `Physics.join` in a script |
 | Characters | `mover` or a body, `agent` with `navmesh` to find a way, `StateMachine` for what they are doing |
 | Levels | `tilemap`, `path`, `parallax`, `light`, `particles`, and one scene for each level with `Scenes.load` |
 | Keeping values | `Game.state` from scene to scene, `Save` and `Settings` from day to day |

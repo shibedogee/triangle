@@ -8,7 +8,7 @@ import { ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, type Field, PART_ORDER, type Pa
 import { changeNode, childNames, type EditNode, findNode, freeName, fromDef, insertNodes, isEqual, pathOf, walk, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { changeBase, type Trouble, troublesOf } from '../remedies.ts';
-import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, view, workspace } from '../state.ts';
+import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, workspace } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { withDocs } from '../scripts/language.ts';
 import { Button, Check, ColorField, NumberField, OrderField, Row, Select, show, showBriefly, TextField } from '../ui/controls.tsx';
@@ -568,8 +568,20 @@ function MapTools({ node: { id, def } }: { node: EditNode }) {
 }
 
 /** Tiles stay where they are. Those that are solid need no shapes. */
-const newBody = (id: string, { tilemap }: NodeDef): NonNullable<NodeDef['body']> =>
-  tilemap === undefined ? { shapes: shapesFor('box', id) } : { type: 'static', shapes: stage.view.peek()?.hasSolidTiles(id) ? [] : shapesFor('polygon', id) };
+const newBody = (id: string, { tilemap }: NodeDef, kind: string | undefined): NonNullable<NodeDef['body']> => ({
+  ...(tilemap !== undefined && { type: 'static' }),
+  shapes: tilemap !== undefined && kind === undefined && stage.view.peek()?.hasSolidTiles(id) ? [] : shapesFor(kind ?? (tilemap === undefined ? 'box' : 'polygon'), id),
+});
+
+/** Gives a node a body that fits its picture. Bodies can't be scaled, so the picture gets the size that it has now. */
+export function giveBody(id: string, kind?: string): void {
+  const box = stage.boxOf(id);
+  editDef(id, `Add ${PARTS.body.label}`, (def) => {
+    const { scale, skew: _skew, ...rest } = { ...def, body: newBody(id, def, kind) };
+    return scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * scale[0]), round(box.rect.height * scale[1])] } };
+  });
+  shapeIndex.value = 0;
+}
 
 export function pickPart(node: EditNode): void {
   const has = new Set(partsOf(node.def));
@@ -579,18 +591,11 @@ export function pickPart(node: EditNode): void {
   const add = (name: PartName): void => {
     const { create, needs, label } = PARTS[name];
     const put = (file?: string): void => {
-      editDef(id, `Add ${label}`, (def) => {
-        const next = { ...def, [name]: name === 'body' ? newBody(id, def) : name === 'navmesh' ? newMesh(id) : create(file) } as NodeDef;
-        // Bodies can't be scaled, so the picture gets the size that it has now.
-        if (name !== 'body') return next;
-        const box = stage.boxOf(id);
-        const { scale: _scale, skew: _skew, ...rest } = next;
-        return def.scale === undefined || def.sprite === undefined || box === null ? rest : { ...rest, sprite: { ...def.sprite, size: [round(box.rect.width * def.scale[0]), round(box.rect.height * def.scale[1])] } };
-      });
+      if (name === 'body') giveBody(id);
+      else editDef(id, `Add ${label}`, (def) => ({ ...def, [name]: name === 'navmesh' ? newMesh(id) : create(file) }) as NodeDef);
       if (name === 'timeline') openTimeline();
       if (name === 'navmesh') tool.value = 'select';
       if (name === 'path') { pointIndex.value = 1; tool.value = 'path'; }
-      if (name === 'body') { shapeIndex.value = 0; if (view.colliders.peek()) stage.draw(); }
     };
     if (needs === undefined) put();
     else chooseFile(`${label}: choose a file`, needs, put);
