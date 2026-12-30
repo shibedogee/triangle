@@ -193,7 +193,7 @@ export function ColorField({ value, onChange, label, changed }: { value: string;
 }
 
 export function Check({ value, onChange, children, title, label, disabled = false }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined; /** For one without words beside it. */ label?: string | undefined; disabled?: boolean }) {
-  return <label class={`check ${disabled ? 'mut' : ''}`} title={title}><input type="checkbox" aria-label={label} checked={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
+  return <label class="check" title={title}><input type="checkbox" aria-label={label} checked={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
 }
 
 export function Row({ label, children, changed, title, onReset, mark }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void; mark?: ComponentChildren }) {
