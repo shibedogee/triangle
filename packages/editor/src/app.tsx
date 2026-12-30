@@ -1,5 +1,5 @@
 /** The frame of the editor: the bar at the top, the sheet that is open, and the bar below. */
-import { effect, signal } from '@preact/signals';
+import { effect } from '@preact/signals';
 import { Component, type ComponentChildren, type FunctionComponent } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { followSaving } from './autosave.ts';
@@ -7,8 +7,10 @@ import { followDisk } from './disk.ts';
 import { StatusBar, TopBar } from './bars.tsx';
 import { registerCommands } from './commands.ts';
 import { LauncherDialogs } from './launcher/dialogs.tsx';
+import { openDropped } from './launcher/drop.ts';
 import { keepInList } from './launcher/pictures.ts';
-import { Launcher } from './launcher.tsx';
+import { Frame } from './launcher/frame.tsx';
+import { page } from './launcher/page.ts';
 import { RendererNote } from './notes.tsx';
 import { Opening } from './launcher/opening.tsx';
 import { Dock } from './panels/dock.tsx';
@@ -20,16 +22,14 @@ import { Inspector } from './scene/inspector.tsx';
 import { SceneTree } from './scene/tree.tsx';
 import { Toolbar, Viewport } from './scene/viewport.tsx';
 import { remediesOf } from './remedies.ts';
-import { commands, handleKey, inGame, messageOf, project, runCommand, view, workspace } from './state.ts';
-import { Button, Split } from './ui/controls.tsx';
-import { Logo } from './ui/icon.tsx';
+import { handleKey, inGame, messageOf, project, runCommand, view, workspace } from './state.ts';
+import { Split } from './ui/controls.tsx';
 import { Long } from './ui/long.tsx';
 import { Dialog, Menu, Picker, Toasts } from './ui/overlays.tsx';
 import { Ways } from './ui/ways.tsx';
 import { sheets } from './sheets.ts';
 
-const page = signal<'credits' | 'shortcuts' | null>(null);
-registerCommands(() => { page.value = 'credits'; }, () => { page.value = 'shortcuts'; });
+registerCommands();
 
 export function App() {
   useEffect(() => {
@@ -40,7 +40,7 @@ export function App() {
   return (
     <>
       {project.value === null ? <Launcher /> : <Editor key={project.value.info.id} />}
-      {page.value !== null && <Overlay />}
+      {project.value !== null && page.value !== null && <Overlay />}
       <Menu /><Dialog /><LauncherDialogs /><Opening /><DartDialog /><Picker /><Toasts />
     </>
   );
@@ -111,20 +111,16 @@ function SceneSheet() {
   );
 }
 
+/** Without a project. */
+const Launcher = () => (
+  <div class="app" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (event.dataTransfer?.types.includes('Files')) openDropped(event.dataTransfer); }}><Frame /></div>
+);
+
+/** One of the pages over the project that is open. */
 function Overlay() {
-  const { Credits } = sheets;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => box.current!.focus(), []);
   return (
-    <div ref={box} tabIndex={-1} class="app" style="position: fixed; inset: 0; z-index: 40; background: var(--app); outline: none" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') page.value = null; }}>
-      <div class="top"><span class="brand"><Logo />Triangle</span><span class="grow" /><Button icon="close" onClick={() => { page.value = null; }}>Close</Button></div>
-      {page.value === 'credits' ? <Credits /> : (
-        <div class="page"><h1>Shortcuts</h1><span class="mut">On a Mac, Cmd works like Ctrl.</span>
-          <div style="columns: 3 280px; column-gap: 40px">{[...commands.values()].filter(({ key }) => key !== undefined).map(({ id, title, key }) => <div key={id} class="row" style="padding: 0; break-inside: avoid"><span class="grow">{title}</span><span class="chip mono" style="cursor: default">{key}</span></div>)}</div>
-          <h2>In the picture of the scene</h2>
-          <span>Turn the wheel to zoom, drag with the middle or right button or with Space to look around. Shift+click selects more. Alt+drag makes a copy. Ctrl turns snapping around while dragging. When painting tiles, Shift fills a rectangle, Alt takes the tile under the mouse, and the right button rubs out.</span></div>
-      )}
-    </div>
+    <div ref={box} tabIndex={-1} class="app" style="position: fixed; inset: 0; z-index: 40; background: var(--app); outline: none" onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') page.value = null; }}><Frame /></div>
   );
 }
-

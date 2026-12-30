@@ -28,13 +28,15 @@ export interface License {
   /** Such as `MIT`. */
   readonly license: string;
   readonly text: string;
+  /** The package that needs it, if it isn't one of ours. */
+  readonly usedBy?: string;
 }
 
 /** Everything that these packages need, except for our own ones, with what each license says. */
 export function licensesOf(names: readonly string[]): readonly License[] {
   const found = new Map<string, License>();
   const seen = new Set<string>();
-  const visit = (name: string, from: string): void => {
+  const visit = (name: string, from: string, usedBy?: string): void => {
     // Types leave nothing in a game.
     if (name.startsWith('@types/') || name === '@webgpu/types') return;
     const folder = folderOf(name, from);
@@ -42,13 +44,16 @@ export function licensesOf(names: readonly string[]): readonly License[] {
     seen.add(folder);
     const file = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as PackageFile;
     if (!file.private) {
-      const license = readdirSync(folder).find((each) => /^(licen[sc]e|copying)/i.test(each));
-      if (license === undefined) throw new Error(`${name} has no license file`);
       const { version, license: kind = 'see text' } = file;
+      // Where one may choose between licenses, it is MIT.
+      const isMit = kind.split(' OR ').includes('MIT');
+      const licenses = readdirSync(folder).filter((each) => /^(licen[sc]e|copying)/i.test(each));
+      const license = (isMit ? licenses.find((each) => /mit/i.test(each)) : undefined) ?? licenses[0];
+      if (license === undefined) throw new Error(`${name} has no license file`);
       const text = readFileSync(join(folder, license), 'utf8').trim();
-      found.set(`${file.name} ${version}`, { name: file.name, version, license: kind, text });
+      found.set(`${file.name} ${version}`, { name: file.name, version, license: isMit ? 'MIT' : kind, text, ...(usedBy !== undefined && { usedBy }) });
     }
-    for (const each of Object.keys(file.dependencies ?? {})) visit(each, folder);
+    for (const each of Object.keys(file.dependencies ?? {})) visit(each, folder, file.private ? undefined : file.name);
   };
   for (const name of names) visit(name, root);
   const box2d = readFileSync(join(root, 'packages/box2d/dist/LICENSE'), 'utf8').trim();

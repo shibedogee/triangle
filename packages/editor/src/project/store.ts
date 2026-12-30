@@ -179,15 +179,17 @@ export const openDatabase = (): Promise<Database> => (database ??= open());
 
 // Folders on the disk
 
-type Picker = (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>;
+type Picker = (options: { mode: 'readwrite'; startIn?: FileSystemHandle }) => Promise<FileSystemDirectoryHandle>;
 const picker = (): Picker | undefined => (window as { showDirectoryPicker?: Picker }).showDirectoryPicker;
 
 /** Firefox and Safari can't write to folders. There, a folder is copied into the browser. */
 export const canOpenFolders = (): boolean => picker() !== undefined && window.isSecureContext && window === window.top;
 
-export const pickFolder = (): Promise<FileSystemDirectoryHandle> => picker()!.call(window, { mode: 'readwrite' });
+/** The dialog begins in the folder of `beside`. */
+export const pickFolder = (beside?: FileSystemHandle): Promise<FileSystemDirectoryHandle> => picker()!.call(window, { mode: 'readwrite', ...(beside && { startIn: beside }) });
 
 type Permitted = FileSystemDirectoryHandle & {
+  queryPermission?: (options: { mode: 'read' }) => Promise<PermissionState>;
   requestPermission?: (options: { mode: 'readwrite' }) => Promise<PermissionState>;
 };
 
@@ -195,6 +197,17 @@ type Permitted = FileSystemDirectoryHandle & {
 export async function askForFolder(folder: FileSystemDirectoryHandle): Promise<void> {
   const answer = await (folder as Permitted).requestPermission?.({ mode: 'readwrite' });
   if (answer !== undefined && answer !== 'granted') throw new Error(`The browser may not use the folder ${folder.name}`);
+}
+
+/** Whether a folder was moved, renamed or deleted. Null while the browser doesn't let the page look. */
+export async function isMissing(folder: FileSystemDirectoryHandle): Promise<boolean | null> {
+  if ((await (folder as Permitted).queryPermission?.({ mode: 'read' })) !== 'granted') return null;
+  try {
+    for await (const _name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) break;
+    return false;
+  } catch (error) {
+    return error instanceof DOMException && error.name === 'NotFoundError' ? true : null;
+  }
 }
 
 export async function folderStore(folder: FileSystemDirectoryHandle): Promise<FileStore> {

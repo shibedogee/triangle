@@ -1,5 +1,6 @@
 /** Everything that menus, shortcuts and the command palette can do. */
 import { batch } from '@preact/signals';
+import { openPage } from './launcher/page.ts';
 import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab, spawnerScript } from './files.ts';
 import { ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
 import { nameOf } from './project/project.ts';
@@ -85,7 +86,7 @@ export function pickNode(): void {
 }
 const groups = ['Basics', 'Drawing', 'Physics', 'Sound', 'Interface', 'Logic'];
 
-export function registerCommands(credits: () => void, shortcuts: () => void): void {
+export function registerCommands(): void {
   const go = (name: Workspace) => (): void => void (workspace.value = name);
   addCommands(
     { id: 'file.save', title: 'File: Save', icon: 'save', key: 'Ctrl+S', always: true, enabled: isOpen, run: save },
@@ -143,7 +144,8 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'build.export', title: 'Export: Export for the web…', icon: 'export', key: 'Ctrl+Shift+E', always: true, enabled: isOpen, run: go('Export') },
     { id: 'build.openGame', title: 'Export: Run last export in browser', icon: 'play', enabled: () => isOpen() && canOpenLast(), run: openLast },
     { id: 'build.showFolder', title: 'Export: Open build folder', icon: 'open-folder', enabled: () => isOpen() && last.value !== null && canShowFolder(), run: showLast },
-    { id: 'help.shortcuts', title: 'Help: Shortcuts', icon: 'shortcuts', key: '?', run: shortcuts },
-    { id: 'help.credits', title: 'Help: Credits and licenses', icon: 'credits', run: credits },
+    { id: 'edit.preferences', title: 'Edit: Editor preferences', icon: 'editor', run: () => openPage('preferences') },
+    { id: 'help.shortcuts', title: 'Help: Shortcuts', icon: 'shortcuts', key: '?', run: () => openPage('learn') },
+    { id: 'help.credits', title: 'Help: Credits and licenses', icon: 'credits', run: () => openPage('credits') },
   );
 }

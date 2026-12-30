@@ -8,6 +8,7 @@ import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { PNG } from './render/png.ts';
 import { image } from './scene/scene.ts';
 import { toWav } from '../packages/editor/src/project/wav.ts';
+import { newProject } from './new-project.ts';
 
 let editor: BuiltEditor;
 let address = '';
@@ -31,11 +32,9 @@ async function newScript(page: Page, language: string, name: string): Promise<vo
 /** What is wrong with the scripts, below the code. */
 const mistakes = (page: Page): Locator => page.locator('.problems-list .error');
 
-async function create(page: Page, template: string, renderer = 'webgl2'): Promise<void> {
+async function create(page: Page, template: string, renderer: 'auto' | 'webgpu' | 'webgl2' = 'webgl2'): Promise<void> {
   await page.goto(address);
-  await page.getByRole('radio', { name: template }).click();
-  await page.getByLabel('Graphics').selectOption(renderer);
-  await page.getByRole('button', { name: 'Create project' }).click();
+  await newProject(page, template, renderer);
   // The scene has been drawn when the time that it took is there.
   await expect(page.locator('.status')).toContainText(new RegExp(`${renderer === 'webgl2' ? 'WebGL2' : 'WebGPU'} .*\\d ms$`));
 }
@@ -94,7 +93,7 @@ test('a scene can be changed, undone, saved and opened again', async ({ page }) 
   await page.keyboard.press('Control+s');
   await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /^Top-down In this browser/ }).click();
+  await page.getByRole('button', { name: /^Top-down .*in this browser/ }).click();
   await item(page, 'Player').click();
   await expect(x).toHaveValue('2.00 m');
 });
@@ -110,7 +109,7 @@ async function movePlayer(page: Page): Promise<Locator> {
   return x;
 }
 const openAgain = async (page: Page): Promise<void> => {
-  await page.getByRole('button', { name: /^Top-down In this browser/ }).click();
+  await page.getByRole('button', { name: /^Top-down .*in this browser/ }).click();
   await item(page, 'Player').click();
 };
 
@@ -135,9 +134,10 @@ test('changes are saved by themselves, unless that is turned off', async ({ page
   await create(page, 'Top-down');
   await movePlayer(page);
   await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.locator('.menus').getByText('Edit', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Editor preferences' }).click();
   await page.getByLabel('Save changes by themselves').uncheck();
-  await tab(page, 'Scene');
+  await page.keyboard.press('Escape');
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Shift+ArrowRight');
   await page.waitForTimeout(1500);
@@ -1484,9 +1484,7 @@ test('directional light shines on the scene from the side that its node is turne
 test('a project for WebGPU only is switched to Automatic with a click where the browser has no WebGPU', async ({ page }) => {
   await page.addInitScript(() => { delete (Navigator.prototype as { gpu?: unknown }).gpu; });
   await page.goto(address);
-  await page.getByRole('radio', { name: 'Platformer' }).click();
-  await page.getByLabel('Graphics').selectOption('webgpu');
-  await page.getByRole('button', { name: 'Create project' }).click();
+  await newProject(page, 'Platformer', 'webgpu');
   const hidden = page.getByText('The scene can’t be shown');
   const notStarted = page.getByText('The game didn’t start');
   const change = page.getByRole('button', { name: 'Switch to Automatic' });
@@ -1532,7 +1530,7 @@ test('a project for WebGPU only is switched to Automatic with a click where the 
   problems = [];
 });
 
-for (const renderer of ['webgpu', 'webgl2']) {
+for (const renderer of ['webgpu', 'webgl2'] as const) {
   test(`particles are moved by the graphics card if their emitter says so, with ${renderer}`, async ({ page }) => {
     await create(page, 'Fireworks', renderer);
     await item(page, 'Fountain').click();
@@ -1597,7 +1595,7 @@ test('files that tiles are made of can be renamed and moved, and the picture sta
   }
   await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.reload();
-  await page.getByRole('button', { name: /^Lights In this browser/ }).click();
+  await page.getByRole('button', { name: /^Lights .*in this browser/ }).click();
   await expect(async () => expect(await look()).toBe(before)).toPass();
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible();
@@ -1656,9 +1654,7 @@ test('mistakes and settings of one project are gone in the next', async ({ page 
   await page.getByTitle('All projects').click();
   expect(problems.splice(0).length).toBeGreaterThan(0);
   // Without loading the page anew.
-  await page.getByRole('radio', { name: 'Physics toy' }).click();
-  await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await newProject(page, 'Physics toy');
   await expect(page.locator('.status').getByTitle('0 errors, 0 warnings')).toBeVisible();
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.locator('.console .line.error')).toHaveCount(0);
@@ -2262,7 +2258,7 @@ test('a sound that takes long to load plays once, however often Preview is click
   await expect(preview).toBeVisible();
   // It is loaded now, so another file is needed to try more clicks, also in the list of clips.
   await page.reload();
-  await page.getByRole('button', { name: /^Empty In this browser/ }).click();
+  await page.getByRole('button', { name: /^Empty .*in this browser/ }).click();
   await tab(page, 'Audio');
   await page.locator('.item').filter({ hasText: 'song.wav' }).first().click();
   await expect(line).toHaveAttribute('aria-valuemax', '8');

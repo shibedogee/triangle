@@ -6,6 +6,7 @@ import type { Node2D } from '../packages/engine/src/runtime/node.ts';
 import { zip } from '../packages/export/src/zip.ts';
 import { toWav } from '../packages/editor/src/project/wav.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { newProject, pickTemplate } from './new-project.ts';
 
 let editor: BuiltEditor;
 let address = '';
@@ -289,8 +290,7 @@ test('the script editor knows Dart', async ({ page }) => {
 
 test('a new script in Dart is there with a click, and follows its files', async ({ page }) => {
   await page.goto(address);
-  await page.getByRole('radio', { name: 'Empty' }).click();
-  await page.getByRole('button', { name: 'Create project' }).click();
+  await newProject(page, 'Empty');
   await tab(page, 'Script');
   await page.locator('.languages').getByRole('button', { name: 'Dart', exact: true }).click();
   await page.getByLabel('New script name').fill('ship');
@@ -373,15 +373,15 @@ const DONE = '[20000000,40000000]\n"done"';
 test('a template with a script in Dart asks before Dart is downloaded, and makes nothing after a no', async ({ page }) => {
   const { downloads } = await withoutDart(page, ['[0,40000000]\n{"error":"Is there an internet connection?"}', DONE]);
   await page.goto(address);
-  await expect(page.getByRole('radio', { name: /Needs Dart, a download of 40 MB/ })).toHaveCount(5);
-  await page.getByRole('radio', { name: /^Menu/ }).click();
+  await pickTemplate(page, /^Menu/);
+  await expect(page.getByRole('radiogroup', { name: 'Templates' }).getByRole('radio', { name: /Needs Dart, a download of 40 MB/ })).toHaveCount(5);
   const create = page.getByRole('button', { name: 'Create project' });
   await create.click();
   const dialog = page.getByRole('dialog', { name: '“Menu” needs Dart' });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   await expect(create).toBeEnabled();
-  await expect(page.getByText('Nothing here yet')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Templates' })).toBeVisible();
   expect(downloads()).toBe(0);
   // What goes wrong is told in the same place, and the next click tries again.
   await create.click();

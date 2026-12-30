@@ -229,7 +229,7 @@ test('a project goes over to the window that one works in', async ({ page, conte
   await expect(page.locator('.tree')).toContainText('Hero');
   const other = await context.newPage();
   await other.goto(editor.address);
-  await other.getByRole('button', { name: /^Mistakes In this browser/ }).click();
+  await other.getByRole('button', { name: /^Mistakes .*in this browser/ }).click();
   await expect(other.locator('.toast')).toContainText('open in another window');
   await way(other, 'Work here instead').click();
   await expect(page.locator('.toast')).toContainText('saved from another window now');

@@ -276,6 +276,8 @@ sheets. What a sheet shows and a browser can't do is listed in `status.md`, and 
 
 - Panels are as large as on their sheet until someone changes them, for each sheet on its own (`ROOM` in `state.ts`).
 - What only one sheet can say in the status bar, it puts into `sheetStatus`.
+- The pages without a project have one frame with the menu (`launcher/frame.tsx`). It lies over a project that is open when its Help menu leads there.
+- What the project file keeps for the editor alone is in `export` and `scripting`. An export leaves both out.
 
 ### An element of the user interface is a node
 

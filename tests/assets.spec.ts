@@ -71,7 +71,7 @@ test('it opens at the top with the folders first, a click goes into one, and the
   expect(await names(page)).toEqual(['Folder old', 'hero.png', 'hero.sheet']);
   // Another time, it starts at the top again.
   await page.reload();
-  await page.getByRole('button', { name: /^Folders In this browser/ }).click();
+  await page.getByRole('button', { name: /^Folders .*in this browser/ }).click();
   await expect(folder(page, 'art')).toBeVisible();
 });
 

@@ -1,11 +1,11 @@
 /** The list of projects, what is chosen in it, and what can be done with that. */
 import { batch, computed, signal } from '@preact/signals';
-import { storeOf } from '../files.ts';
+import { openProject, storeOf } from '../files.ts';
 import { convertFiles } from '../project/convert.ts';
 import { formatJson } from '../project/format.ts';
 import { decode, encode, PROJECT_FILE } from '../project/project.ts';
-import { type Bytes, type Category, openDatabase, type ProjectInfo } from '../project/store.ts';
-import { type Action, ask, attempt, confirm, kept, messageOf, project, toast } from '../state.ts';
+import { type Bytes, type Category, folderStore, isMissing, openDatabase, pickFolder, type ProjectInfo } from '../project/store.ts';
+import { type Action, ask, attempt, confirm, kept, messageOf, project, SolvableError, toast } from '../state.ts';
 import { categoriesOf, commonName, isDeleted, isOver, KEPT_DAYS, listed, numbered, type Sort } from './list.ts';
 import { pictureOf } from './pictures.ts';
 
@@ -34,9 +34,9 @@ export const filter = computed(() => (wanted.value !== null && categories.value.
 export const found = computed(() => {
   if (place.value === 'deleted') return deleted.value;
   const isHome = place.value === 'home';
-  return listed(living.value ?? [], { text: isHome ? '' : search.value, category: filter.value, sort: isHome ? 'opened' : sort.value });
+  return listed(living.value ?? [], { text: search.value, category: filter.value, sort: isHome ? 'opened' : sort.value });
 });
-export const shown = computed(() => (place.value === 'home' ? found.value.slice(0, FEW) : found.value));
+export const shown = computed(() => (place.value === 'home' && search.value === '' ? found.value.slice(0, FEW) : found.value));
 /** Only what is seen, so that nothing happens to others. */
 export const chosen = computed(() => shown.value.filter(({ id }) => selected.value.has(id)));
 
@@ -72,6 +72,44 @@ export async function refresh(): Promise<void> {
 async function change(infos: readonly ProjectInfo[], next: (info: ProjectInfo) => ProjectInfo): Promise<void> {
   await (await openDatabase()).changeProjects(infos.map(({ id }) => id), next);
   await refresh();
+}
+
+// Folders that aren't where they were
+
+export const missing = signal<ReadonlySet<string>>(new Set());
+
+const setMissing = (id: string, isGone: boolean): void => {
+  if (missing.peek().has(id) === isGone) return;
+  const next = new Set(missing.peek());
+  if (isGone) next.add(id); else next.delete(id);
+  missing.value = next;
+};
+
+/** Looks where the browser lets it. Other folders show it when they are opened. */
+export async function findMissing(infos: readonly ProjectInfo[]): Promise<void> {
+  for (const { id, folder } of infos) {
+    const isGone = folder && (await isMissing(folder).catch(() => null));
+    if (typeof isGone === 'boolean') setMissing(id, isGone);
+  }
+}
+
+export async function openListed(info: ProjectInfo): Promise<void> {
+  try {
+    await openProject(info);
+  } catch (error) {
+    if (info.folder === undefined || (await isMissing(info.folder).catch(() => null)) !== true) throw error;
+    setMissing(info.id, true);
+    throw new SolvableError(`The folder ${info.folder.name} is not where it was`, { label: 'Locate…', run: () => locate(info) }, { label: 'Remove from list', run: () => remove([info]) });
+  }
+}
+
+/** Gives a project the folder that it was moved to. */
+export async function locate(info: ProjectInfo): Promise<void> {
+  const folder = await pickFolder();
+  if ((await (await folderStore(folder)).read(PROJECT_FILE)) === null) throw new SolvableError(`${folder.name} has no ${PROJECT_FILE}, so it is no Triangle project`, { label: 'Choose another folder…', run: () => locate(info) });
+  await change([info], (now) => ({ ...now, folder }));
+  setMissing(info.id, false);
+  toast('good', `Found ${info.name}`, `It is in the folder ${folder.name}.`);
 }
 
 const countOf = (infos: readonly ProjectInfo[]): string => (infos.length === 1 ? infos[0]!.name : `${infos.length} projects`);

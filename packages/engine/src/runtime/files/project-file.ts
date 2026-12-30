@@ -96,6 +96,9 @@ export interface ExportPreset {
   readonly onlyUsed?: boolean;
 }
 
+/** The endings of the languages that scripts can be written in. */
+export type ScriptLanguage = 'ts' | 'js' | 'coffee' | 'dart';
+
 /** What `project.triangle` holds, as JSON. */
 export interface ProjectFile {
   readonly format: 1;
@@ -175,6 +178,11 @@ export interface ProjectFile {
   readonly export?: {
     /** The ways to export the game. Without any, the editor offers its own. */
     readonly presets?: readonly ExportPreset[];
+  };
+  /** For the editor, too. */
+  readonly scripting?: {
+    /** The language of new scripts. Without it, that of the scripts that are there. */
+    readonly language?: ScriptLanguage;
   };
   readonly audio?: {
     /** The sounds of the game by path. Scripts can play only these. */
@@ -310,6 +318,7 @@ const checkProject = object<ProjectFile>({
   files: optional(arrayOf(text)),
   packed: optional(record(object<PackedFile>({ file: text, area: optional(arrayOf(integer(0, Infinity), 4, 4)), seconds: optional(positive) }))),
   export: optional(object<NonNullable<ProjectFile['export']>>({ presets: optional(arrayOf(checkPreset)) })),
+  scripting: optional(object<NonNullable<ProjectFile['scripting']>>({ language: optional(oneOf('ts', 'js', 'coffee', 'dart')) })),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
       clips: optional(record(checkClip)),

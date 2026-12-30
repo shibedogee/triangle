@@ -111,7 +111,7 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
   const projectText = await readText(projectFile);
   if (projectText === null) throw new Error(`There is no ${projectFile} in the project`);
   // How it was exported is none of the game's business.
-  const { export: { presets = [] } = {}, ...json } = JSON.parse(projectText) as Pick<ProjectFile, 'startScene' | 'export'>;
+  const { export: { presets = [] } = {}, scripting: _scripting, ...json } = JSON.parse(projectText) as Pick<ProjectFile, 'startScene' | 'export' | 'scripting'>;
   if (options.startScene !== undefined) Object.assign(json, { startScene: options.startScene });
   const project = readProject(json, projectFile);
   const names = new FileNames(found);

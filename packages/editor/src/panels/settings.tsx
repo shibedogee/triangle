@@ -5,8 +5,6 @@ import { asDrawOrder, type ProjectFile } from 'triangle/files';
 import { withKey, withLayer } from '../project/nodes.ts';
 import { rulesOf } from '../project/aspect.ts';
 import { AUTOMATIC } from '../project/graphics.ts';
-import { autosave } from '../autosave.ts';
-import { hotReload } from '../play/play.ts';
 import { nameOf } from '../project/project.ts';
 import { switchGraphics } from '../shader/switching.ts';
 import { askName, attempt, editEverywhere, project, revealedSetting, toast } from '../state.ts';
@@ -19,7 +17,7 @@ import { AspectSettings } from './aspect.tsx';
 type Action = NonNullable<NonNullable<ProjectFile['input']>['actions']>[string];
 type Binding = NonNullable<Extract<Action, { kind: 'button' }>['bindings']>[number];
 
-const SECTIONS: readonly (readonly [string, IconName])[] = [['General', 'general'], ['Display', 'screen'], ['Rendering', 'shaders'], ['Physics', 'physics'], ['Input actions', 'gamepad'], ['Layers', 'layers'], ['Editor', 'editor']];
+const SECTIONS: readonly (readonly [string, IconName])[] = [['General', 'general'], ['Display', 'screen'], ['Rendering', 'shaders'], ['Physics', 'physics'], ['Input actions', 'gamepad'], ['Layers', 'layers']];
 
 export function SettingsSheet() {
   const open = project.value!;
@@ -74,10 +72,6 @@ export function SettingsSheet() {
         {Object.keys(file.input?.actions ?? {}).length === 0 && <span class="mut">Scripts ask for actions such as “jump” instead of keys, so players can use any of the bindings.</span>}
 
         <LayerList />
-
-        <h2 id="settings-Editor">Editor</h2>
-        <Line label="Autosave" about="Ctrl+S still saves at once."><Check value={autosave.value} onChange={(value) => { autosave.value = value; }}>Save changes by themselves</Check></Line>
-        <Line label="While playing"><Check value={hotReload.value} onChange={(value) => { hotReload.value = value; }}>Put scripts into the running game on Ctrl+S</Check></Line>
       </div>
     </div>
   );

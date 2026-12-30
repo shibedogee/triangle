@@ -5,6 +5,7 @@ import { kindOf, type NodeType, type ProjectFile, readProject } from 'triangle/f
 import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
 import { opening } from './launcher/opening.tsx';
+import { page } from './launcher/page.ts';
 import { finishPicture } from './launcher/pictures.ts';
 import { convertFiles, type Left, type Update } from './project/convert.ts';
 import { commonFolder, folderName, folderPath, isFolder, isFolderName, movedWith, parentOf, renamedFolder, withFreeNames } from './project/folders.ts';
@@ -15,7 +16,7 @@ import { mended } from './project/mend.ts';
 import { askForFolder, type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
 import { timingTest } from './project/rhythm/index.ts';
 import { emptyScript, type Language, SPAWNER, starterScript } from './project/starters.ts';
-import type { NewProject, Template } from './project/templates.ts';
+import { filesOf, type ProjectChoices, type Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
 import { type EditNode, pathOf, toDef, walk } from './project/nodes.ts';
 import {
@@ -152,6 +153,7 @@ async function load(given: ProjectInfo, store: FileStore, isAgreed: boolean): Pr
     openScript.value = scripts[0] ?? null;
     scenePath.value = opened.has(settings.startScene) ? settings.startScene : (scenes[0] ?? null);
     workspace.value = 'Scene';
+    page.value = null;
     project.value = opened;
   });
   if (updated !== null) tellOfUpdate(updated, info.isOld ?? false);
@@ -178,8 +180,8 @@ export async function importProject(files: ReadonlyMap<string, Bytes>, fallback:
   await show({ id, name: fallback, kind: 'browser', opened: Date.now(), renderer: 'auto' }, store, true);
 }
 
-export async function createProject(template: Template, options: NewProject, folder?: FileSystemDirectoryHandle): Promise<void> {
-  const files = await template.make(options);
+export async function createProject(template: Template, options: ProjectChoices, folder?: FileSystemDirectoryHandle): Promise<void> {
+  const files = await filesOf(template, options);
   const isAgreed = async (): Promise<boolean> => !template.usesDart || (await needDart({ title: `“${template.name}” needs Dart`, text: 'One of its scripts is in Dart, which', then: 'create project' })) !== null;
   if (folder === undefined) return void ((await isAgreed()) && (await importProject(files, options.name, true)));
   const store = await folderStore(folder);
@@ -188,12 +190,11 @@ export async function createProject(template: Template, options: NewProject, fol
       { label: 'Open it', run: () => openIn(folder) }, { label: 'Choose another folder…', run: async () => createProject(template, options, await pickFolder()) });
   }
   if (!(await isAgreed())) return;
-  files.set('.gitignore', encode('build/\ndist/\n'));
   await store.writeAll(files);
   await show({ id: crypto.randomUUID(), name: options.name, kind: 'folder', folder, opened: Date.now(), renderer: options.renderer }, store, true);
 }
 
-async function openIn(folder: FileSystemDirectoryHandle): Promise<void> {
+export async function openIn(folder: FileSystemDirectoryHandle): Promise<void> {
   for (const known of await (await openDatabase()).projects()) {
     if (known.folder !== undefined && (await known.folder.isSameEntry(folder))) return openProject(known);
   }
@@ -448,8 +449,10 @@ export async function newTimingTest(): Promise<void> {
   openScene(scene);
 }
 
-/** The language that the project's scripts are in, or TypeScript. */
+/** The language that the project's settings say, or else that its scripts are in, or TypeScript. */
 export function usualLanguage(): Language {
+  const chosen = project.peek()!.settings.value.peek().scripting?.language;
+  if (chosen !== undefined) return chosen;
   const used = project.peek()!.filesOfKind('script')[0]?.split('.').at(-1) as Language | undefined;
   return used !== undefined && ['ts', 'js', 'coffee', 'dart'].includes(used) ? used : 'ts';
 }

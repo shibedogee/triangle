@@ -2,9 +2,9 @@
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { dartFile, type DartPlace, dartPlace, inclineFiles, install, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
+import { dartFile, type DartPlace, dartPlace, inclineFiles, install, OWN, PUBLISHED } from '@triangle/dart/files';
 import type { Plugin } from 'vite';
-import { licensesOf } from '../export/src/notices.ts';
+import { credits } from './credits.ts';
 import { showDownload } from './show-download.ts';
 
 const root = join(import.meta.dirname, '../..');
@@ -39,15 +39,6 @@ function example(name: string): Record<string, string> {
     paths.filter((path) => !path.endsWith('.mjs')).sort().map((path) => [path.replaceAll('\\', '/'), readFileSync(join(cwd, path)).toString('base64')]),
   );
 }
-
-/** What `packages/codecs` is built from, which npm doesn't know. */
-const ENCODERS = [['Ogg', '1.3.6', 'BSD-3-Clause', 'ogg'], ['Vorbis', '1.3.7', 'BSD-3-Clause', 'vorbis'], ['libwebp', '1.6.0', 'BSD-3-Clause', 'libwebp'], ['Brotli', '1.2.0', 'MIT', 'brotli']] as const;
-
-/** Everything whose code is in the editor or in exported games, and what each license says. */
-const credits = (): unknown => ({
-  game: licensesOf(['triangle']),
-  editor: [...licensesOf(['@triangle/editor']), ...ENCODERS.map(([name, version, license, file]) => ({ name, version, license, text: read(`packages/codecs/dist/LICENSE-${file}`).trim() })), { name: 'Dart', version: VERSION, license: 'BSD-3-Clause', text: read('packages/dart/NOTICES-DART.txt').trim() }].sort((a, b) => a.name.localeCompare(b.name)),
-});
 
 const made: Readonly<Record<string, () => string>> = {
   'types.json': () => json(typeFiles()),

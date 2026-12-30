@@ -1,6 +1,7 @@
 /** Pixel art and cameras that draw on textures, in the editor. */
 import { expect, type Page, test } from '@playwright/test';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { newProject } from './new-project.ts';
 
 let editor: BuiltEditor;
 let problems: string[] = [];
@@ -9,12 +10,9 @@ test.afterAll(() => editor.close());
 test.beforeEach(async ({ page }) => { problems = await problemsOf(page); });
 test.afterEach(() => expect(problems).toEqual([]));
 
-async function create(page: Page, template: string, renderer: string): Promise<void> {
+async function create(page: Page, template: string, renderer: 'auto' | 'webgpu' | 'webgl2'): Promise<void> {
   await page.goto(editor.address);
-  await page.getByRole('radio', { name: template }).click();
-  await page.getByLabel('Graphics').selectOption(renderer);
-  await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await newProject(page, template, renderer);
 }
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w)`) }).first();
 /** The value that a line of JavaScript has in the running game. */
@@ -27,7 +25,7 @@ async function run(page: Page, line: string): Promise<unknown> {
   return JSON.parse(answer.replace(/^[\s\S]*← ?/, '').trim());
 }
 
-for (const renderer of ['webgl2', 'webgpu']) {
+for (const renderer of ['webgl2', 'webgpu'] as const) {
   test(`the museum has a small map and a screen for two cameras, with ${renderer}`, async ({ page }) => {
     await create(page, 'Pixel art', renderer);
     await page.keyboard.press('F5');

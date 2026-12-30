@@ -147,7 +147,8 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
 - Shaders, after sheets 12 and 16: a shader is for sprites or for the whole picture, and is tried on a sprite in the first scene or on that scene. The graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
-- Settings, Credits.
+- Settings. Credits, after sheet 13: who made what is in the editor and in games, with each license, from the installed packages (`packages/editor/credits.ts`).
+  Its group "Code copied into the engine" is left out, since no such code is in there.
 - Export, after sheet 9 of the design: presets, which `project.triangle` keeps, where it goes, the graphics API, the page, what is made
   smaller, the steps of an export with Cancel, the checks before it with a way out of each, and what takes up the room
   (`src/panels/export.tsx`, `src/exporting`). `tests/export-window.spec.ts` uses each control and looks at the game that comes out. In Chrome 159 and
@@ -211,8 +212,12 @@ A project from before v1.0, in which elements were a part of other nodes, is con
 large one of someone else. So is one whose draw orders have fractions (`src/project/convert-draw-order.ts`): they are whole
 numbers from -32768 to 32767 now, called "Draw order" in the editor and `z` in scripts (`tests/draw-order.spec.ts`).
 
-The Projects page (`src/launcher`) shows the eight projects that were edited last, and the others under "See all", with a
-search and sorting. Several can be chosen to rename them by a pattern, sort them into categories with colors, or delete them. Deleted
+The Projects page (`src/launcher`, sheet 7) has the menu on the left, which the credits share, and the form for a new project on the right. It shows
+the eight projects that were edited last, and the others under "See all", with a search and sorting. A new project can go into a folder of this computer in Chrome
+and Edge. It has any resolution: scenes that were laid out for another one are fitted with the zoom of their cameras. A project whose folder is gone
+says so, as soon as the browser lets the page look, and can be found again or taken off the list. A `.triangle` file that is dropped leads to the dialog for its folder. Known gaps: browsers only
+tell the name of a folder, not its path, and changes that aren't in git yet are not counted. "Templates", "Learn" and "Editor preferences" have no sheet and are plain pages.
+ Several can be chosen to rename them by a pattern, sort them into categories with colors, or delete them. Deleted
 ones can be restored for 30 days. Each project has a picture of its first scene: made at the start, 10 seconds after the last change
 but at most once a minute, once an hour at the latest while there are changes, and before the project is closed. Someone's own
 picture, cut to size on the page, takes its place until it is taken away. Tried in Chrome and Firefox 146.0.1 (`tests/projects.spec.ts`).
@@ -221,7 +226,7 @@ picture, cut to size on the page, takes its place until it is taken away. Tried 
 Never tried: Safari, a screen to touch, and a large project.
 
 Changes are saved by themselves (`src/autosave.ts`): after 0.7 seconds without a change, and at once when the
-page is hidden, closed or loaded again. A switch in Settings turns it off. Three things to know:
+page is hidden, closed or loaded again. A switch in the editor's preferences turns it off. Three things to know:
 
 - A running game takes over scripts on Ctrl+S only, not on each autosave, since they are half typed then.
 - If a project is open in two windows, the second one saves only on Ctrl+S, because its files get old.
@@ -229,8 +234,8 @@ page is hidden, closed or loaded again. A switch in Settings turns it off. Three
   there takes longer than a page that is closing has. What the browser keeps itself is safe at once. Tried in
   Chrome and Firefox by loading, leaving and closing the page right after a change.
 
-A new project doesn't ask for a script language, which the design still shows. The developer found that it isn't
-needed, since every new script can be in any of the four. The templates are examples of all of them: with two to four scripts, each has
+A new project asks for the language of new scripts, as on the sheet, and keeps it in `scripting.language` of `project.triangle`. Every new script can still be in
+any of the four. The templates are examples of all of them: with two to four scripts, each has
 a language of its own; with more, all four are there; and those with one script are spread evenly. Every script says at its top what it
 is, and what `**` comments describe shows in the script editor and the inspector. `packages/editor/test/shipped.test.ts` checks both.
 "Menu", "Pathfinding", "Physics toy", "Rhythm" and "Four languages" have a script in Dart, so they ask before they get

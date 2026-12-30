@@ -1,5 +1,5 @@
 /** What a new project starts with. */
-import type { ProjectFile, SceneFile } from 'triangle/files';
+import { kindOf, type NodeDef, type ProjectFile, type SceneFile, type ScriptLanguage } from 'triangle/files';
 import { formatJson } from './format.ts';
 import buddyScript from './little-buddy/buddy.ts?raw';
 import { pictures as buddyPictures } from './little-buddy/pictures.ts';
@@ -21,12 +21,23 @@ export interface NewProject {
   readonly height: number;
 }
 
+/** What is asked for beside that, and doesn't change what a template makes. */
+export interface ProjectChoices extends NewProject {
+  /** That of new scripts. */
+  readonly language: ScriptLanguage;
+  readonly hasGitignore: boolean;
+}
+
 export interface Template {
   readonly id: string;
   readonly name: string;
   readonly about: string;
   /** Whether it has a script in Dart, which has to be downloaded once. */
   readonly usesDart?: boolean;
+  /** The resolution that it is made for, in pixels. Default 1280 × 720. */
+  readonly size?: readonly [width: number, height: number];
+  /** Whether it makes itself for any resolution. Others are fitted to it afterwards. */
+  readonly fits?: boolean;
   readonly make: (options: NewProject) => Promise<Map<string, Bytes>>;
 }
 
@@ -256,14 +267,51 @@ async function example(name: string, options: NewProject): Promise<Map<string, B
   return all.set(PROJECT_FILE, encode(formatJson(changed)));
 }
 
+export const USUAL_SIZE = [1280, 720] as const;
+
+/** Those of elements that are in pixels of the game. */
+const IN_PIXELS = ['x', 'y', 'width', 'height', 'gap', 'padding', 'corner', 'fontSize'];
+
+/** Shows the same on a picture with more or fewer pixels: cameras zoom, and elements are larger or smaller. */
+function fittedNode(node: NodeDef, by: number): NodeDef {
+  const { camera, type, children } = node;
+  const fields = type === undefined ? [] : Object.entries(node).filter(([name, value]) => IN_PIXELS.includes(name) && typeof value === 'number');
+  return {
+    ...node, ...Object.fromEntries(fields.map(([name, value]) => [name, Math.round((value as number) * by) || Math.sign(value as number)])),
+    ...(camera !== undefined && camera.texture === undefined && { camera: { ...camera, zoom: (camera.zoom ?? 1) * by } }),
+    ...(children !== undefined && { children: children.map((each) => fittedNode(each, by)) }),
+  } as NodeDef;
+}
+
+/** The files of a new project. */
+export async function filesOf(template: Template, { language, hasGitignore, ...options }: ProjectChoices): Promise<Map<string, Bytes>> {
+  const [width, height] = template.size ?? USUAL_SIZE;
+  const { fits = false } = template;
+  const made = await template.make(fits ? options : { ...options, width, height });
+  const read = <T>(path: string): T => JSON.parse(new TextDecoder().decode(made.get(path)!)) as T;
+  const isOther = !fits && (options.width !== width || options.height !== height);
+  const project = read<ProjectFile>(PROJECT_FILE);
+  made.set(PROJECT_FILE, encode(formatJson({ ...project, ...(isOther && { display: { ...project.display, width: options.width, height: options.height } }), scripting: { language } } satisfies ProjectFile)));
+  if (isOther) {
+    const by = Math.min(options.width / width, options.height / height);
+    for (const path of made.keys()) {
+      if (kindOf(path) !== 'scene') continue;
+      const scene = read<SceneFile>(path);
+      made.set(path, encode(formatJson({ ...scene, nodes: scene.nodes.map((node) => fittedNode(node, by)) })));
+    }
+  }
+  if (hasGitignore) made.set('.gitignore', encode('build/\ndist/\n'));
+  return made;
+}
+
 export const TEMPLATES: readonly Template[] = [
   {
-    id: 'empty', name: 'Empty', about: 'One blank scene',
+    id: 'empty', name: 'Empty', about: 'One blank scene', fits: true,
     make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: [{ name: 'MainCamera', camera: {} }] }),
   },
-  { id: 'platformer', name: 'Platformer', about: 'A small level with coins, crates and sound', make: (options) => example('first-playable', options) },
+  { id: 'platformer', name: 'Platformer', about: 'Player, tiles, camera', make: (options) => example('first-playable', options) },
   {
-    id: 'menu', name: 'Menu', about: 'Buttons, a slider and a way into the game', usesDart: true,
+    id: 'menu', name: 'Menu', about: 'Buttons, a slider and a way into the game', usesDart: true, fits: true,
     make: async (options) => {
       const size = (pixels: number): number => Math.max(Math.round((pixels * options.height) / 720), 1);
       return files(
@@ -335,7 +383,7 @@ export const TEMPLATES: readonly Template[] = [
     },
   },
   {
-    id: 'pixel-art', name: 'Pixel art', about: 'A museum with a small map and a security screen',
+    id: 'pixel-art', name: 'Pixel art', about: 'A museum with a small map and a security screen', size: [320, 180],
     make: async (options) => {
       const { project, scene, files: more } = await pixelArt(options.renderer);
       return files(projectFile(options, project), scene, more);
@@ -360,7 +408,7 @@ export const TEMPLATES: readonly Template[] = [
     ),
   },
   {
-    id: 'toy', name: 'Physics toy', about: 'Click to drop crates and balls', usesDart: true,
+    id: 'toy', name: 'Physics toy', about: 'Bodies and joints', usesDart: true,
     make: async (options) =>
       files(
         projectFile(options, { input: { actions: { drop: { kind: 'button', bindings: [{ mouse: 0 }, 'Space'] } } } }),
@@ -489,7 +537,7 @@ export const TEMPLATES: readonly Template[] = [
     make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: buddyRoom }, { 'scripts/buddy.ts': buddyScript, ...(await buddyPictures()) }),
   },
   {
-    id: 'rhythm', name: 'Rhythm', about: 'A song to sing along with, judged to the millisecond', usesDart: true,
+    id: 'rhythm', name: 'Rhythm', about: 'A song to sing along with, judged to the millisecond', usesDart: true, fits: true,
     make: async (options) => {
       const { pixelsPerMeter } = projectFile(options).world!;
       const { scene, files: more, clips, actions } = await rhythm(options.height, pixelsPerMeter!);
@@ -524,5 +572,5 @@ export const TEMPLATES: readonly Template[] = [
       { 'scripts/firework.js': FIREWORK },
     ),
   },
-  { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', usesDart: true, make: (options) => example('four-languages', options) },
+  { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', usesDart: true, size: [960, 540], make: (options) => example('four-languages', options) },
 ];

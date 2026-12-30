@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { newProject } from './new-project.ts';
 
 let editor: BuiltEditor;
 test.beforeAll(async () => { editor = await serveEditor(); });
@@ -14,10 +15,7 @@ type Graphics = 'auto' | 'webgpu' | 'webgl2';
 /** Makes a project, and opens its shaders. */
 async function openShaders(page: Page, renderer: Graphics, sample?: string, template = 'Empty'): Promise<void> {
   await page.goto(editor.address);
-  await page.getByRole('radio', { name: template }).click();
-  await page.getByLabel('Graphics').selectOption(renderer);
-  await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await newProject(page, template, renderer);
   await page.locator('.tabs').getByText('Shaders', { exact: true }).click();
   if (sample === undefined) return;
   await page.getByRole('button', { name: sample }).click();

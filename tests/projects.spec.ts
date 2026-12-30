@@ -127,7 +127,7 @@ test('a project that is open in another window keeps its name', async ({ page, c
   await keep(page, many(1));
   const other = await context.newPage();
   await other.goto(editor.address);
-  await other.getByRole('button', { name: /^My game In this browser/ }).click();
+  await other.getByRole('button', { name: /^My game .*in this browser/ }).click();
   await expect(other.getByLabel('Scene view')).toBeVisible();
   await choose(cards(page).first(), 'Rename…');
   await page.getByRole('dialog').locator('input').fill('Other');
@@ -171,7 +171,7 @@ test('projects are sorted into categories with colors, which filter the list and
   await page.reload();
   await expect(cards(page).nth(0).locator('.label')).toHaveText('Game jams');
   // All that is known of the project is still there after it was open.
-  await page.getByRole('button', { name: /^My game In this browser/ }).first().click();
+  await page.getByRole('button', { name: /^My game .*in this browser/ }).first().click();
   await page.getByTitle('All projects').click();
   await expect(cards(page).nth(0).locator('.label')).toHaveText('Game jams');
   await chips.getByRole('button', { name: 'Tests' }).click({ button: 'right' });
@@ -204,7 +204,7 @@ test('deleting asks once, says how many, and can be taken back for 30 days', asy
   await bar(page).getByRole('button', { name: 'Delete for good…' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete for good' }).click();
   await expect(cards(page)).toHaveCount(7);
-  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(cards(page)).toHaveCount(2);
   expect((await stored(page)).projects).toHaveLength(9);
   // The restored one still opens.
@@ -231,7 +231,7 @@ test('new projects are named after their template, and get a picture that follow
   for (const wanted of ['Top-down', 'Top-down 2']) {
     await page.getByRole('radio', { name: 'Top-down' }).click();
     await expect(name).toHaveValue(wanted);
-    await page.getByLabel('Graphics').selectOption('webgl2');
+    await page.getByRole('button', { name: 'WebGL2 only' }).click();
     await page.getByRole('button', { name: 'Create project' }).click();
     await expect(page.getByLabel('Scene view')).toBeVisible();
     // It is made at the beginning, and not only when the project is closed.
@@ -326,4 +326,154 @@ test('a file that is no image is refused with its name', async ({ page }) => {
   await (await chooser).setFiles({ name: 'words.png', mimeType: 'image/png', buffer: Buffer.from(text({ no: 'image' })) });
   await expect(page.locator('.toast')).toContainText('words.png is no image that this browser can read');
   expect(problems.splice(0).length).toBeGreaterThan(0);
+});
+
+/** The private folder of the page stands in for one that someone picks. */
+const withFolders = (page: Page): Promise<unknown> => page.addInitScript(() => {
+  const state = window as unknown as { picks: string[]; showDirectoryPicker: () => Promise<FileSystemDirectoryHandle> };
+  state.picks = ['games'];
+  state.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(state.picks[0]!, { create: true });
+});
+const filesIn = (page: Page, path: string): Promise<Record<string, string>> => page.evaluate(async (path) => {
+  let at = await navigator.storage.getDirectory();
+  for (const name of path.split('/')) at = await at.getDirectoryHandle(name);
+  const found: Record<string, string> = {};
+  const visit = async (folder: FileSystemDirectoryHandle, before: string): Promise<void> => {
+    for await (const [name, entry] of (folder as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+      if (entry.kind === 'directory') await visit(entry as FileSystemDirectoryHandle, `${before}${name}/`);
+      else found[before + name] = await (await (entry as FileSystemFileHandle).getFile()).text();
+    }
+  };
+  await visit(at, '');
+  return found;
+}, path);
+
+test('a new project goes into a folder of its own, with the language, the resolution and the file for git that were asked for', async ({ page }) => {
+  await withFolders(page);
+  await page.goto(editor.address);
+  await page.evaluate(async () => { await (await (await navigator.storage.getDirectory()).getDirectoryHandle('games', { create: true })).getDirectoryHandle('older', { create: true }); });
+  const form = page.getByRole('form', { name: 'New project' });
+  const folder = form.getByLabel('Folder on this computer');
+  await expect(folder).toBeDisabled();
+  await form.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(folder).toHaveValue('games/platformer');
+  await form.getByLabel('Name', { exact: true }).fill('Moon Hopper');
+  await expect(folder).toHaveValue('games/moon-hopper');
+  await folder.fill('games/2026/hopper');
+  await form.getByRole('button', { name: 'CoffeeScript' }).click();
+  await form.getByRole('button', { name: 'WebGL2 only' }).click();
+  await form.getByLabel('Game resolution').selectOption('Custom…');
+  await form.getByLabel('Width in pixels').fill('640');
+  await form.getByLabel('Height in pixels').fill('360');
+  await form.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  const files = await filesIn(page, 'games/2026/hopper');
+  expect(files['.gitignore']).toBe('build/\ndist/\n');
+  const project = JSON.parse(files['project.triangle']!);
+  expect(project).toMatchObject({ name: 'Moon Hopper', display: { width: 640, height: 360 }, rendering: { renderer: 'webgl2' }, scripting: { language: 'coffee' } });
+  // Half as many pixels show the same as before.
+  const camera = JSON.parse(files[project.startScene]!).nodes.find((node: { camera?: object }) => node.camera !== undefined);
+  expect(camera.camera.zoom).toBe(0.5);
+  await page.locator('.tabs').getByText('Script', { exact: true }).click();
+  await expect(page.locator('.languages').getByRole('button', { name: 'CoffeeScript' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTitle('All projects').click();
+  await expect(cards(page).first()).toContainText('…/hopper');
+  await expect(cards(page).first()).toContainText('WebGL2');
+});
+
+test('a project whose folder is gone says so, and is found again or taken off the list', async ({ page }) => {
+  await withFolders(page);
+  await page.goto(editor.address);
+  const form = page.getByRole('form', { name: 'New project' });
+  await form.getByRole('radio', { name: 'Empty' }).click();
+  await form.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(form.getByLabel('Folder on this computer')).toHaveValue('games');
+  await form.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.getByTitle('All projects').click();
+  await expect(cards(page).first()).toContainText('…/games');
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const [from, to] = [await root.getDirectoryHandle('games'), await root.getDirectoryHandle('moved', { create: true })];
+    const copy = async (source: FileSystemDirectoryHandle, target: FileSystemDirectoryHandle): Promise<void> => {
+      for await (const [name, entry] of (source as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
+        if (entry.kind === 'directory') { await copy(entry as FileSystemDirectoryHandle, await target.getDirectoryHandle(name, { create: true })); continue; }
+        const writer = await (await target.getFileHandle(name, { create: true })).createWritable();
+        await writer.write(await (entry as FileSystemFileHandle).getFile());
+        await writer.close();
+      }
+    };
+    await copy(from, to);
+    await root.removeEntry('games', { recursive: true });
+  });
+  await page.reload();
+  const card = cards(page).first();
+  await expect(card).toContainText('Folder not found');
+  await page.evaluate(() => { (window as unknown as { picks: string[] }).picks = ['moved']; });
+  await card.getByRole('button', { name: 'Locate', exact: true }).click();
+  await expect(card).toContainText('…/moved');
+  await expect(card).not.toContainText('Folder not found');
+  await card.getByRole('button', { name: /^Empty/ }).first().click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.getByTitle('All projects').click();
+  await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('moved', { recursive: true }));
+  // Nobody has looked since, so it is only seen when it is opened.
+  await card.getByRole('button', { name: /^Empty/ }).first().click();
+  await expect(page.locator('.toast', { hasText: 'The folder moved is not where it was' })).toBeVisible();
+  expect(problems.splice(0).join()).toContain('The folder moved is not where it was');
+  await card.getByRole('button', { name: 'Remove from list' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Take off' }).click();
+  await expect(cards(page)).toHaveCount(0);
+});
+
+test('a project file that is dropped leads to its folder', async ({ page }) => {
+  await withFolders(page);
+  await page.goto(editor.address);
+  await page.evaluate(async () => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('games', { create: true });
+    const write = async (name: string, text: string): Promise<void> => { const writer = await (await folder.getFileHandle(name, { create: true })).createWritable(); await writer.write(text); await writer.close(); };
+    await write('project.triangle', '{ "format": 1, "name": "Dropped", "startScene": "main.scene" }');
+    await write('main.scene', '{ "format": 1, "name": "Main", "nodes": [{ "name": "MainCamera", "camera": {} }] }');
+  });
+  await page.getByText('Drop a project folder here').evaluate((place) => {
+    const data = new DataTransfer();
+    data.items.add(new File(['{ "format": 1, "name": "Dropped", "startScene": "main.scene" }'], 'project.triangle'));
+    place.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+  });
+  const dialog = page.getByRole('dialog', { name: 'Choose the folder of project.triangle' });
+  await dialog.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await expect(page.locator('.tree .item').nth(1)).toContainText('MainCamera');
+});
+
+test('the menu leads to the templates, what can be learned, the preferences and the credits, also over a project', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(editor.address);
+  const menu = page.getByRole('navigation', { name: 'Triangle' });
+  await expect(menu).toContainText(/Triangle \d+\.\d+\.\d+ · in your browser/);
+  await expect(menu).toContainText('WebGL2 available');
+  await menu.getByRole('button', { name: 'Templates' }).click();
+  await expect(page.getByRole('radiogroup', { name: 'Templates' }).getByRole('radio')).toHaveCount(13);
+  await menu.getByRole('button', { name: 'Learn' }).click();
+  await expect(page.getByRole('heading', { name: 'Shortcuts' })).toBeVisible();
+  await menu.getByRole('button', { name: 'Projects' }).click();
+  await page.getByRole('radio', { name: 'Empty' }).click();
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+
+  await page.locator('.menus').getByText('Help', { exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Credits and licenses' }).click();
+  await expect(page.getByRole('heading', { name: 'In the engine and in every exported game' })).toBeVisible();
+  const notice = page.locator('.credit');
+  await expect(notice).toContainText('Physics, as WebAssembly · MIT');
+  await page.getByRole('button', { name: /^tiny-lru/ }).click();
+  await expect(notice).toContainText('Used by PixiJS · BSD-3-Clause');
+  await expect(notice).toContainText('Redistributions of source code must retain');
+  await page.getByRole('button', { name: 'Copy all notices' }).click();
+  await expect(page.locator('.toast')).toContainText('Copied all notices');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  for (const text of ['Box2D', 'SIL OPEN FONT LICENSE', 'Copyright (c) 2002-2020 Xiph.org Foundation']) expect(copied).toContain(text);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Credits' })).toBeHidden();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
 });

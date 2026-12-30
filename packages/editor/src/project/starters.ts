@@ -1,8 +1,8 @@
 /** The scripts that the editor writes for someone: what a new script starts with, and that of a spawner. */
 import { INCLINE_NAMES } from '@triangle/scripts';
-import type { NodeType } from 'triangle/files';
+import type { NodeType, ScriptLanguage } from 'triangle/files';
 
-export type Language = 'ts' | 'js' | 'coffee' | 'dart';
+export type Language = ScriptLanguage;
 export const LANGUAGES: readonly (readonly [ending: Language, name: string])[] = [['ts', 'TypeScript'], ['js', 'JavaScript'], ['coffee', 'CoffeeScript'], ['dart', 'Dart']];
 
 /** The name of the class in a script of this name. A class can't extend one with its own name, and would hide what Incline has under that name. */

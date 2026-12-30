@@ -67,9 +67,18 @@ export function commonName(names: readonly string[]): string {
   return rest.length === 0 ? first : '';
 }
 
+/** `2 minutes ago`, `yesterday`, `3 weeks ago`, `last month`, `in October` or `in October 2025`. */
 export function ago(time: number, now = Date.now()): string {
   const minutes = (now - time) / 60_000;
-  if (minutes < 2) return 'just now';
+  const days = Math.round(minutes / 1440);
   const words = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-  return minutes < 60 ? words.format(-Math.round(minutes), 'minute') : minutes < 1440 ? words.format(-Math.round(minutes / 60), 'hour') : words.format(-Math.round(minutes / 1440), 'day');
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return words.format(-Math.round(minutes), 'minute');
+  if (minutes < 1440) return words.format(-Math.round(minutes / 60), 'hour');
+  if (days < 14) return words.format(-days, 'day');
+  if (days < 31) return words.format(-Math.round(days / 7), 'week');
+  const [then, today] = [new Date(time), new Date(now)];
+  const months = (today.getFullYear() - then.getFullYear()) * 12 + today.getMonth() - then.getMonth();
+  if (months <= 1) return 'last month';
+  return `in ${new Intl.DateTimeFormat('en', { month: 'long', ...(then.getFullYear() !== today.getFullYear() && { year: 'numeric' }) }).format(then)}`;
 }
