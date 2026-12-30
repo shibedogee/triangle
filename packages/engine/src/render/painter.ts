@@ -1,40 +1,33 @@
-import { Rectangle, type RenderOptions, type RenderTexture, type WebGLRenderer, type WebGPURenderer } from 'pixi.js';
 import { areaFor, BLOOM_REACH, boxAround, Lens, reachOf } from './areas.ts';
-import { DrawScene, type FlatDraw, type PixelArea, type PixelSize } from './drawScene.ts';
-import { EffectProgram, type EffectSource, type PassPlace } from './effects/effectProgram.ts';
 import { LIBRARY, type LibraryName } from './effects/library.ts';
 import { effectModule } from './effects/module.ts';
-import { PassScene } from './effects/passNode.ts';
-import type { LightingName } from './lighting/module.ts';
-import { type LightingPrograms, makeLightingPrograms } from './lighting/programs.ts';
-import { ParticleBuffers } from './particles/particleBuffers.ts';
-import { ParticleNode } from './particles/particleNode.ts';
-import type { PixiBackend } from './pixiBackend.ts';
-import { type PairProgram, SpriteBatcher } from './spriteBatcher.ts';
-import { SpriteTexture } from './spriteTexture.ts';
-import { type CanvasTexture, type TargetTexture, TexturePool } from './texturePool.ts';
-import {
-  type DrawItem,
-  type EffectDraw,
-  type GroupDraw,
-  type LightDraw,
-  type Picture,
-  type Quality,
-  type RenderStats,
-  type ShaderSource,
-  type TextureView,
-  type View,
-  SPRITES_PER_BATCH,
+import type {
+  DrawnTexture,
+  FlatDraw,
+  OwnTexture,
+  PaintDevice,
+  PaintProgram,
+  PaintScene,
+  PassPlace,
+  PixelArea,
+  PixelSize,
+  Rgba,
+  SceneKind,
+  Surface,
+} from './paintDevice.ts';
+import { TexturePool } from './texturePool.ts';
+import type {
+  DrawItem,
+  EffectDraw,
+  GroupDraw,
+  LightDraw,
+  Picture,
+  RenderStats,
+  ShaderSource,
+  Texture,
+  TextureView,
+  View,
 } from './types.ts';
-
-type Rgba = [red: number, green: number, blue: number, alpha: number];
-
-/** Where something is drawn: a part of the canvas or of a texture. */
-interface Surface {
-  /** Null is the canvas. */
-  readonly target: RenderTexture | null;
-  readonly area: PixelArea;
-}
 
 const NOTHING: Rgba = [0, 0, 0, 0];
 const BLACK: Rgba = [0, 0, 0, 1];
@@ -49,8 +42,6 @@ const whole = ({ width, height }: PixelSize): PixelArea => ({ x: 0, y: 0, width,
 
 const isOverlay = (item: DrawItem): boolean => 'blend' in item && item.blend === 'overlay';
 
-/** What a scene is drawn as: as it looks, the way it faces, or the light that falls on it. */
-type SceneKind = 'picture' | LightingName;
 const SCENE_KINDS: readonly SceneKind[] = ['picture', 'surface', 'glow'];
 
 /**
@@ -58,14 +49,14 @@ const SCENE_KINDS: readonly SceneKind[] = ['picture', 'surface', 'glow'];
  * each frame, so that most of it can stay as it is.
  */
 class SceneSet {
-  readonly #scenes: Readonly<Record<SceneKind, DrawScene[]>> = { picture: [], surface: [], glow: [] };
+  readonly #scenes: Readonly<Record<SceneKind, PaintScene[]>> = { picture: [], surface: [], glow: [] };
   readonly #inUse: Record<SceneKind, number> = { picture: 0, surface: 0, glow: 0 };
 
   begin(): void {
     for (const kind of SCENE_KINDS) this.#inUse[kind] = 0;
   }
 
-  next(kind: SceneKind, make: () => DrawScene): DrawScene {
+  next(kind: SceneKind, make: () => PaintScene): PaintScene {
     return (this.#scenes[kind][this.#inUse[kind]++] ??= make());
   }
 
@@ -95,50 +86,35 @@ const SECOND: ReadonlySet<LibraryName> = new Set(['glow', 'add', 'mask', 'light'
  */
 export class Painter {
   readonly stats: RenderStats = { drawCalls: 0, sprites: 0 };
-  readonly #renderer: WebGLRenderer | WebGPURenderer;
-  readonly #backend: PixiBackend;
+  readonly #device: PaintDevice;
   readonly #textures: Set<unknown>;
-  readonly #white: SpriteTexture;
   readonly #pool: TexturePool;
   readonly #canvasScenes = new SceneSet();
-  readonly #targetScenes = new Map<TargetTexture, SceneSet>();
+  readonly #targetScenes = new Map<Texture, SceneSet>();
   /** Those of what is being drawn now. */
   #scenes = this.#canvasScenes;
-  /** Made for the first light that falls on a normal map. */
-  #lighting: LightingPrograms | null = null;
-  readonly #pass = new PassScene();
-  readonly #particles: ParticleBuffers;
-  readonly #library = new Map<LibraryName, EffectProgram>();
-  readonly #shaders = new Map<ShaderSource, EffectProgram>();
+  readonly #library = new Map<LibraryName, PaintProgram>();
+  readonly #shaders = new Map<ShaderSource, PaintProgram>();
   #time = 0;
-  readonly #antialias: boolean;
-  readonly #spritesPerBatch: number;
 
   /** `textures` are the ones that sprites and meshes may use. */
-  constructor(backend: PixiBackend, textures: Set<unknown>, { antialias = false, spritesPerBatch = SPRITES_PER_BATCH }: Quality) {
-    this.#antialias = antialias;
-    this.#spritesPerBatch = spritesPerBatch;
-    this.#backend = backend;
-    this.#renderer = backend.renderer;
-    this.#particles = new ParticleBuffers(backend.renderer);
+  constructor(device: PaintDevice, textures: Set<unknown>) {
+    this.#device = device;
     this.#textures = textures;
-    const data = new Uint8Array([255, 255, 255, 255]);
-    this.#white = new SpriteTexture({ width: 1, height: 1, data }, { filter: 'linear' }, backend, () => {});
-    textures.add(this.#white);
-    this.#pool = new TexturePool(textures, backend.maxTextureSize, { format: backend.targetFormat, antialias });
+    textures.add(device.white);
+    this.#pool = new TexturePool(textures, device);
   }
 
   /** `target` has the size of `canvas`, and null is the canvas itself. */
-  paint(picture: Picture, canvas: PixelSize, target: RenderTexture | null, transparent: boolean): void {
+  paint(picture: Picture, canvas: PixelSize, target: Texture | null, transparent: boolean): void {
     this.stats.drawCalls = 0;
     this.stats.sprites = 0;
-    SpriteBatcher.most = this.#spritesPerBatch;
     this.#time = picture.time ?? 0;
     const background: Rgba = transparent ? NOTHING : [...channels(picture.background), 1];
     for (const each of picture.textures ?? []) this.#paintTexture(each);
     this.#useScenes(this.#canvasScenes, () => this.#paintCanvas(picture, canvas, target, background, transparent));
     this.#pool.endFrame();
-    this.#particles.endPicture();
+    this.#device.endPicture();
   }
 
   #useScenes(scenes: SceneSet, paint: () => void): void {
@@ -148,7 +124,7 @@ export class Painter {
     scenes.end();
   }
 
-  #paintCanvas(picture: Picture, canvas: PixelSize, target: RenderTexture | null, background: Rgba, transparent: boolean): void {
+  #paintCanvas(picture: Picture, canvas: PixelSize, target: Texture | null, background: Rgba, transparent: boolean): void {
     const surface: Surface = { target, area: whole(canvas) };
     const effects = (picture.effects ?? []).filter(({ enabled }) => enabled);
     const place = picture.area ?? surface.area;
@@ -157,10 +133,10 @@ export class Painter {
       return;
     }
     const { width, height } = picture.resolution ?? place;
-    const max = this.#backend.maxTextureSize;
+    const max = this.#device.maxTextureSize;
     const drawn = whole({ width: Math.min(width, max), height: Math.min(height, max) });
     const first = this.#pool.take(drawn);
-    this.#paintViews(picture.views, { target: first.pixi, area: drawn }, background, transparent);
+    this.#paintViews(picture.views, { target: first, area: drawn }, background, transparent);
     const [main] = picture.views;
     const meter = main === undefined ? 1 : drawn.width / main.camera.width;
     let last = this.#applyAll(effects, first, placeOf(drawn, drawn, meter));
@@ -172,7 +148,7 @@ export class Painter {
   }
 
   #paintTexture({ target, view, seesItself, background: color }: TextureView): void {
-    const texture = target as TargetTexture;
+    const texture = target as OwnTexture;
     if (texture.destroyed) return;
     const transparent = color === null;
     const background: Rgba = transparent ? NOTHING : [...channels(color), 1];
@@ -180,18 +156,18 @@ export class Painter {
     let scenes = this.#targetScenes.get(texture);
     if (scenes === undefined) this.#targetScenes.set(texture, (scenes = new SceneSet()));
     this.#useScenes(scenes, () => {
-      const surface: Surface = { target: texture.pixi, area: whole(texture) };
+      const surface: Surface = { target: texture, area: whole(texture) };
       if (!seesItself) return this.#paintViews([view], surface, background, transparent);
       // A graphics card can't read a texture while it draws on it.
       const next = this.#pool.take(texture);
-      this.#paintViews([view], { target: next.pixi, area: surface.area }, background, transparent);
+      this.#paintViews([view], { target: next, area: surface.area }, background, transparent);
       this.#copy(next, surface.area, surface, NOTHING);
       this.#pool.give(next);
     });
   }
 
   /** Puts what is on a texture at a place of the surface, and fills the rest with a color. */
-  #copy(texture: CanvasTexture, place: PixelArea, surface: Surface, clear: Rgba): void {
+  #copy(texture: DrawnTexture, place: PixelArea, surface: Surface, clear: Rgba): void {
     const { area } = surface;
     const lens = new Lens({ x: 0, y: 0, width: area.width, height: area.height, rotation: 0 }, area);
     const sprite = { ...lens.sprite(texture, place), frame: whole(place) };
@@ -204,7 +180,7 @@ export class Painter {
   }
 
   /** Call when a texture that cameras draw on is destroyed. */
-  forgetTarget(texture: TargetTexture): void {
+  forgetTarget(texture: Texture): void {
     this.#targetScenes.get(texture)?.destroy();
     this.#targetScenes.delete(texture);
   }
@@ -212,11 +188,8 @@ export class Painter {
   destroy(): void {
     for (const scenes of [this.#canvasScenes, ...this.#targetScenes.values()]) scenes.destroy();
     for (const program of [...this.#library.values(), ...this.#shaders.values()]) program.destroy();
-    for (const { shader } of Object.values(this.#lighting ?? {})) shader.destroy();
-    this.#pass.destroy();
-    this.#particles.destroy();
     this.#pool.destroy();
-    this.#white.destroy();
+    this.#device.destroy();
   }
 
   #paintViews(views: readonly View[], surface: Surface, background: Rgba, transparent: boolean): void {
@@ -237,7 +210,7 @@ export class Painter {
     const lens = new Lens(view.camera, area);
     const { light, cover } = view;
     const effects = (view.effects ?? []).filter(({ enabled }) => enabled);
-    const used: CanvasTexture[] = [];
+    const used: DrawnTexture[] = [];
     /** What comes after everything in the view. */
     const last: FlatDraw[] = [];
     let items = view.items;
@@ -261,7 +234,7 @@ export class Painter {
     }
     if (cover != null && cover.alpha > 0) {
       const { color: tint, alpha } = cover;
-      last.push({ ...lens.sprite(this.#white, area, { tint, alpha, z: Infinity }), frame: null });
+      last.push({ ...lens.sprite(this.#device.white, area, { tint, alpha, z: Infinity }), frame: null });
     }
     const flat = this.#flatten(items, lens, area, used);
     this.#drawFlat(last.length === 0 ? flat : [...flat, ...last], lens, area, surface, clear);
@@ -269,7 +242,7 @@ export class Painter {
   }
 
   /** The light that falls on these items. */
-  #paintLight({ ambient, lights }: LightDraw, items: readonly DrawItem[], lens: Lens, area: PixelArea): CanvasTexture {
+  #paintLight({ ambient, lights }: LightDraw, items: readonly DrawItem[], lens: Lens, area: PixelArea): DrawnTexture {
     const map = this.#pool.take(area);
     const everywhere: Rgba = [...channels(ambient), 1];
     const from = lights.some(({ distance }) => distance !== undefined) ? lowestMap(items) : Infinity;
@@ -278,14 +251,14 @@ export class Painter {
     const front = items.filter(({ z }) => z >= from);
     const surface = this.#drawSurface(this.#pool.take(area), front, lens, area);
     const falling = lights.map((light) => ({ ...light, normalMap: surface }));
-    this.#drawFlat(falling, lens, area, { target: map.pixi, area: whole(area) }, everywhere, 'glow');
+    this.#drawFlat(falling, lens, area, { target: map, area: whole(area) }, everywhere, 'glow');
     this.#pool.give(surface);
     return map;
   }
 
   /** Draws on a texture which way the items face. See `lighting/module.ts`. */
-  #drawSurface(texture: CanvasTexture, items: readonly DrawItem[], lens: Lens, area: PixelArea): CanvasTexture {
-    const used: CanvasTexture[] = [];
+  #drawSurface(texture: DrawnTexture, items: readonly DrawItem[], lens: Lens, area: PixelArea): DrawnTexture {
+    const used: DrawnTexture[] = [];
     const flat = items.flatMap((item): FlatDraw[] => {
       if (!('group' in item)) return coversLight(item) ? [item] : [];
       const drawn = item.alpha > 0 ? this.#drawGroup(item, lens, area, true) : null;
@@ -294,7 +267,7 @@ export class Painter {
       // Being its own normal map says that it is a surface already. See `SURFACE`.
       return [lens.sprite(drawn.texture, drawn.area, { alpha: item.alpha, z: item.z, normalMap: drawn.texture })];
     });
-    this.#drawFlat(flat, lens, area, { target: texture.pixi, area: whole(area) }, NOTHING, 'surface');
+    this.#drawFlat(flat, lens, area, { target: texture, area: whole(area) }, NOTHING, 'surface');
     for (const each of used) this.#pool.give(each);
     return texture;
   }
@@ -303,11 +276,11 @@ export class Painter {
    * Draws items on a texture. Gives back the texture that has the result, which is another one if
    * some of them read what is behind them.
    */
-  #drawOn(texture: CanvasTexture, items: readonly DrawItem[], lens: Lens, area: PixelArea, clear: Rgba): CanvasTexture {
-    const draw = (part: readonly DrawItem[], on: CanvasTexture, color: Rgba | null): void => {
-      const used: CanvasTexture[] = [];
+  #drawOn(texture: DrawnTexture, items: readonly DrawItem[], lens: Lens, area: PixelArea, clear: Rgba): DrawnTexture {
+    const draw = (part: readonly DrawItem[], on: DrawnTexture, color: Rgba | null): void => {
+      const used: DrawnTexture[] = [];
       const flat = this.#flatten(part, lens, area, used);
-      this.#drawFlat(flat, lens, area, { target: on.pixi, area: whole(area) }, color);
+      this.#drawFlat(flat, lens, area, { target: on, area: whole(area) }, color);
       for (const each of used) this.#pool.give(each);
     };
     if (!items.some(isOverlay)) {
@@ -333,7 +306,7 @@ export class Painter {
   }
 
   /** Draws each group on a texture, and puts a sprite with it in its place. */
-  #flatten(items: readonly DrawItem[], lens: Lens, area: PixelArea, used: CanvasTexture[]): readonly FlatDraw[] {
+  #flatten(items: readonly DrawItem[], lens: Lens, area: PixelArea, used: DrawnTexture[]): readonly FlatDraw[] {
     if (!items.some((item) => 'group' in item)) return items as readonly FlatDraw[];
     return items.flatMap((item): FlatDraw[] => {
       if (!('group' in item)) return [item];
@@ -345,7 +318,7 @@ export class Painter {
   }
 
   /** With `asSurface`, it draws which way the group faces. */
-  #drawGroup(group: GroupDraw, lens: Lens, drawn: PixelArea, asSurface = false): { texture: CanvasTexture; area: PixelArea } | null {
+  #drawGroup(group: GroupDraw, lens: Lens, drawn: PixelArea, asSurface = false): { texture: DrawnTexture; area: PixelArea } | null {
     const effects = group.effects.filter(({ enabled }) => enabled);
     const box = boxAround(group.group, lens);
     if (group.mask !== null) {
@@ -359,7 +332,7 @@ export class Painter {
     const reach = effects.reduce((sum, effect) => sum + swayRoom(effect, box.bottom - box.top) + reachOf(effect) * lens.meter, 0);
     const needed = areaFor(box, reach, drawn);
     if (needed === null) return null;
-    const max = this.#backend.maxTextureSize;
+    const max = this.#device.maxTextureSize;
     const area = { ...needed, width: Math.min(needed.width, max), height: Math.min(needed.height, max) };
 
     const empty = this.#pool.take(area);
@@ -376,12 +349,12 @@ export class Painter {
     return { texture: this.#applyAll(shown, texture, place), area };
   }
 
-  #applyAll(effects: readonly EffectDraw[], texture: CanvasTexture, place: Place): CanvasTexture {
+  #applyAll(effects: readonly EffectDraw[], texture: DrawnTexture, place: Place): DrawnTexture {
     return effects.reduce((result, effect) => this.#apply(effect, result, place), texture);
   }
 
   /** Gives `texture` back to the pool, and returns another one with the changed picture. */
-  #apply(effect: EffectDraw, texture: CanvasTexture, place: Place): CanvasTexture {
+  #apply(effect: EffectDraw, texture: DrawnTexture, place: Place): DrawnTexture {
     const { kind } = effect;
     const values = effect as unknown as Readonly<Record<string, number>>;
     const value = (name: string): number => values[name]!;
@@ -422,8 +395,8 @@ export class Painter {
       case 'chromaticAberration':
         return this.#run(kind, [value('amount')], texture, place);
       case 'curtain': {
-        const mask = (effect as unknown as { mask: SpriteTexture | null }).mask;
-        this.#programOf(kind).setTexture(1, 1, 2, (mask?.destroyed === false ? mask : this.#white).pixi);
+        const mask = (effect as unknown as { mask: OwnTexture | null }).mask;
+        this.#programOf(kind).setTexture(1, 1, 2, mask?.destroyed === false ? mask : this.#device.white);
         return this.#run(kind, [...color('color'), value('amount')], texture, place);
       }
       default:
@@ -431,7 +404,7 @@ export class Painter {
     }
   }
 
-  #blur(texture: CanvasTexture, place: Place, radius: number, keep = false): CanvasTexture {
+  #blur(texture: DrawnTexture, place: Place, radius: number, keep = false): DrawnTexture {
     const half = this.#run('blur', [Math.max(radius, 0), 0], texture, place, null, keep);
     return this.#run('blur', [0, Math.max(radius, 0)], half, place);
   }
@@ -439,21 +412,21 @@ export class Painter {
   #run(
     name: LibraryName,
     settings: readonly number[],
-    texture: CanvasTexture,
+    texture: DrawnTexture,
     place: Place,
-    other: CanvasTexture | null = null,
+    other: DrawnTexture | null = null,
     keep = false,
-  ): CanvasTexture {
+  ): DrawnTexture {
     const program = this.#programOf(name);
     program.settings.set(settings);
     return this.#draw(program, texture, place, other, keep);
   }
 
-  #runShader({ source, values }: EffectDraw, texture: CanvasTexture, place: Place): CanvasTexture {
+  #runShader({ source, values }: EffectDraw, texture: DrawnTexture, place: Place): DrawnTexture {
     if (source === undefined) return texture;
     let program = this.#shaders.get(source);
     if (program === undefined) {
-      program = this.#makeProgram({ ...source, hasSettings: source.settings.length > 0, hasOther: false });
+      program = this.#device.createProgram({ ...source, hasSettings: source.settings.length > 0, hasOther: false });
       this.#shaders.set(source, program);
     }
     program.settings.fill(0);
@@ -463,36 +436,33 @@ export class Painter {
       else program.settings.set((value as readonly number[]).slice(0, count), offset);
     }
     for (const { name, binding, sampler } of source.textures) {
-      const value = values?.get(name) as SpriteTexture | undefined;
-      program.setTexture(1, binding, sampler, (value?.destroyed === false ? value : this.#white).pixi);
+      const value = values?.get(name) as OwnTexture | undefined;
+      program.setTexture(1, binding, sampler, value?.destroyed === false ? value : this.#device.white);
     }
     return this.#draw(program, texture, place, null, false);
   }
 
   #draw(
-    program: EffectProgram,
-    texture: CanvasTexture,
+    program: PaintProgram,
+    texture: DrawnTexture,
     place: Place,
-    other: CanvasTexture | null,
+    other: DrawnTexture | null,
     keep: boolean,
-  ): CanvasTexture {
+  ): DrawnTexture {
     const result = this.#pool.take(place);
-    program.setPictures(texture.pixi, other?.pixi ?? null);
-    program.update({ ...place, time: this.#time }, texture.pixi);
-    this.#pass.shader = program.shader;
-    this.#render(this.#pass.container, { target: result.pixi, area: whole(place) }, NOTHING);
+    this.#device.drawEffect(program, texture, other, { ...place, time: this.#time }, { target: result, area: whole(place) });
     this.stats.drawCalls += 1;
     if (!keep) this.#pool.give(texture);
     return result;
   }
 
-  #programOf(name: LibraryName): EffectProgram {
+  #programOf(name: LibraryName): PaintProgram {
     let program = this.#library.get(name);
     if (program === undefined) {
-      program = this.#makeProgram({
+      program = this.#device.createProgram({
         name,
         wgsl: effectModule(LIBRARY[name], true),
-        glsl: this.#backend.libraryGlsl?.[name] ?? null,
+        glsl: this.#device.libraryGlsl?.[name] ?? null,
         size: 8,
         textures: name === 'curtain' ? [{ name: 'mask', binding: 1, sampler: 2 }] : [],
         hasSettings: /\bstruct Settings\b/.test(LIBRARY[name]),
@@ -501,17 +471,6 @@ export class Painter {
       this.#library.set(name, program);
     }
     return program;
-  }
-
-  #makeProgram(source: EffectSource): EffectProgram {
-    return new EffectProgram(source, this.#backend.name === 'webgpu', this.#white.pixi);
-  }
-
-  readonly #makeParticles = (): ParticleNode => new ParticleNode(this.#particles, this.#backend.particlesGlsl);
-
-  #programFor(kind: SceneKind): PairProgram | null {
-    if (kind === 'picture') return null;
-    return (this.#lighting ??= makeLightingPrograms(this.#backend.lightingGlsl))[kind];
   }
 
   /** Draws sprites and meshes. `area` is the part of what the lens sees that fills the surface. */
@@ -523,26 +482,11 @@ export class Painter {
     clear: Rgba | null,
     kind: SceneKind = 'picture',
   ): void {
-    const scene = this.#scenes.next(kind, () => new DrawScene(this.#textures, this.#white, this.#makeParticles, this.#programFor(kind)));
+    const scene = this.#scenes.next(kind, () => this.#device.createScene(kind));
     scene.update(items, lens.camera, lens.canvas, area);
-    this.#render(scene.container, surface, clear, scene.view);
+    this.#device.drawScene(scene, surface, clear);
     this.stats.drawCalls += scene.drawCalls;
     this.stats.sprites += scene.count;
-  }
-
-  #render(container: RenderOptions['container'], { target, area }: Surface, clear: Rgba | null, transform?: RenderOptions['transform']): void {
-    // PixiJS passes `frame` on to where it picks the target, but its types don't know that.
-    const options: RenderOptions & { frame: Rectangle } = {
-      container,
-      clear: clear !== null,
-      clearColor: clear ?? NOTHING,
-      frame: new Rectangle(area.x, area.y, area.width, area.height),
-      ...(transform && { transform }),
-      ...(target && { target }),
-    };
-    this.#renderer.render(options);
-    // WebGL2 keeps the samples of a texture until it is told that nothing more comes.
-    if (target && this.#antialias && this.#backend.name === 'webgl2') this.#renderer.renderTarget.finishRenderPass();
   }
 }
 

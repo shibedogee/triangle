@@ -9,50 +9,30 @@ import {
   type TextureStyle,
   type Texture as PixiTexture,
 } from 'pixi.js';
-import type { ShaderSource } from '../types.ts';
-import { FRAGMENT_ENTRY, GL_VERTEX, VERTEX_ENTRY } from './module.ts';
+import type { EffectSource, PaintProgram, PassPlace } from '../paintDevice.ts';
+import type { Texture } from '../types.ts';
+import { FRAGMENT_ENTRY, GL_VERTEX, PASS_SIZE, passNumbers, VERTEX_ENTRY } from './module.ts';
 
-/** Numbers in `TrianglePass`, with the room at its end that both shader languages ask for. */
-const PASS_SIZE = 12;
-
-/** Sizes and places for one drawing of an effect, in pixels. */
-export interface PassPlace {
-  /** Where the drawn area starts in the picture. */
-  readonly x: number;
-  readonly y: number;
-  /** Of the area. */
-  readonly width: number;
-  readonly height: number;
-  /** Of the picture. */
-  readonly wholeWidth: number;
-  readonly wholeHeight: number;
-  /** Pixels per meter. */
-  readonly meter: number;
-  /** Seconds. */
-  readonly time: number;
-}
-
-/** What an effect is made from. */
-export interface EffectSource extends Pick<ShaderSource, 'name' | 'wgsl' | 'glsl' | 'glNames' | 'size' | 'textures'> {
-  readonly hasSettings: boolean;
-  /** Whether it reads a second picture. */
-  readonly hasOther: boolean;
-}
 
 const GL_BLOCK = /uniform (\w+) \{ \w+ _group_(\d)_binding_(\d+)_fs; \};/g;
 const GL_TEXTURE = /uniform (?:highp )?sampler2D (_group_(\d)_binding_(\d+)_fs);/g;
 
-/** An effect on the GPU, and the numbers and textures for the next time that it is drawn. */
-export class EffectProgram {
+/** Any texture of `pixiDevice.ts`. */
+export interface WithPixi {
+  readonly pixi: PixiTexture;
+}
+const pixiOf = (texture: Texture): PixiTexture => (texture as Texture & WithPixi).pixi;
+
+/** An effect for PixiJS. */
+export class EffectProgram implements PaintProgram {
   readonly shader: Shader;
-  /** The settings of the effect, laid out as its `Settings` in WGSL. */
   readonly settings: Float32Array;
   readonly #pass = new Float32Array(PASS_SIZE);
   readonly #passBuffer: Buffer;
   readonly #settingsBuffer: Buffer | null;
   readonly #groups: BindGroup[];
 
-  constructor(source: EffectSource, isWebGpu: boolean, blank: PixiTexture) {
+  constructor(source: EffectSource, isWebGpu: boolean, blank: Texture) {
     this.settings = new Float32Array(source.size);
     this.#passBuffer = uniformBuffer(this.#pass);
     this.#settingsBuffer = source.hasSettings ? uniformBuffer(this.settings) : null;
@@ -75,22 +55,20 @@ export class EffectProgram {
   }
 
   /** Sets the picture that the effect changes, and the second one that some effects read. */
-  setPictures(picture: PixiTexture, other: PixiTexture | null): void {
+  setPictures(picture: Texture, other: Texture | null): void {
     this.setTexture(0, 1, 2, picture);
     if (other !== null) this.setTexture(0, 3, 4, other);
   }
 
-  setTexture(group: number, binding: number, sampler: number, { source }: PixiTexture): void {
+  setTexture(group: number, binding: number, sampler: number, texture: Texture): void {
+    const { source } = pixiOf(texture);
     this.#groups[group]!.setResource(source, binding);
     this.#groups[group]!.setResource(source.style as TextureStyle, sampler);
   }
 
   /** Sends the settings to the GPU, where they are used from the next drawing on. */
-  update(place: PassPlace, texture: PixiTexture): void {
-    this.#pass.set([
-      ...[place.x, place.y, place.width, place.height, place.wholeWidth, place.wholeHeight],
-      ...[1 / texture.source.pixelWidth, 1 / texture.source.pixelHeight, place.meter, place.time],
-    ]);
+  update(place: PassPlace, texture: Texture): void {
+    this.#pass.set(passNumbers(place, texture));
     this.#passBuffer.update();
     this.#settingsBuffer?.update();
   }

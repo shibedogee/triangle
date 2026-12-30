@@ -18,21 +18,13 @@ import {
   type WebGLRenderer,
   type WebGPURenderer,
 } from 'pixi.js';
-import { colorAt } from '../../color.ts';
-import { type Ramp, rampAt } from '../../math.ts';
 import type { SpriteTexture } from '../spriteTexture.ts';
 import type { ParticlesDraw } from '../types.ts';
-import { FIELD_SIZE, FRAGMENT_ENTRY, PARTICLES, STOPS, VERTEX_ENTRY } from './module.ts';
+import { writeField, writeFieldPlace } from './fieldNumbers.ts';
+import { FIELD_SIZE, FRAGMENT_ENTRY, PARTICLES, VERTEX_ENTRY } from './module.ts';
 import type { ParticleBuffers } from './particleBuffers.ts';
 
 const PARTICLES_PIPE = 'triangleParticles';
-
-/** Where the numbers of `Field` are. */
-const TINT = 8;
-const MOTION = 12;
-const TIME = 16;
-const LOOKS = 20;
-const SIZES = LOOKS + 4 * STOPS;
 
 /** What the shader is made from: the GLSL for WebGL2, or null for WebGPU. */
 export type ParticlesGlsl = { readonly vertex: string; readonly fragment: string } | null;
@@ -67,7 +59,8 @@ export class ParticleNode extends ViewContainer {
    * Shows a field with this matrix. As a surface, it only covers what is behind it. See
    * `lighting/module.ts`.
    */
-  show({ field, blend = 'normal', tint, alpha, grid = 0 }: ParticlesDraw, matrix: ArrayLike<number>, at: number, asSurface: boolean): void {
+  show(draw: ParticlesDraw, matrix: ArrayLike<number>, at: number, asSurface: boolean): void {
+    const { field, blend = 'normal', grid = 0 } = draw;
     this.localTransform.set(matrix[at]!, matrix[at + 1]!, matrix[at + 2]!, matrix[at + 3]!, matrix[at + 4]!, matrix[at + 5]!);
     this._onUpdate();
     this.#grid = grid;
@@ -78,24 +71,7 @@ export class ParticleNode extends ViewContainer {
     this.#group.setResource(source, 1);
     this.#group.setResource(source.style as TextureStyle, 2);
 
-    const { texture, acceleration, size, color, alpha: opacity } = field;
-    const data = this.#data;
-    const light = asSurface ? 0 : 1 / 255;
-    data[TINT] = ((tint >> 16) & 0xff) * light;
-    data[TINT + 1] = ((tint >> 8) & 0xff) * light;
-    data[TINT + 2] = (tint & 0xff) * light;
-    data[TINT + 3] = Math.min(alpha, 1);
-    const longer = 2 * Math.max(texture.width, texture.height);
-    data.set([acceleration.x, acceleration.y, texture.width / longer, texture.height / longer], MOTION);
-    data.set([field.time, stopsOf(size), stopsOf(color), stopsOf(opacity)], TIME);
-    for (let stop = 0; stop < data[TIME + 1]!; stop++) data[SIZES + stop] = rampAt(size, partOf(stop, size));
-    for (let stop = 0; stop < data[TIME + 2]!; stop++) {
-      const rgb = colorAt(color, partOf(stop, color));
-      data[LOOKS + 4 * stop] = (rgb >> 16) & 0xff;
-      data[LOOKS + 4 * stop + 1] = (rgb >> 8) & 0xff;
-      data[LOOKS + 4 * stop + 2] = rgb & 0xff;
-    }
-    for (let stop = 0; stop < data[TIME + 3]!; stop++) data[LOOKS + 4 * stop + 3] = rampAt(opacity, partOf(stop, opacity));
+    writeField(this.#data, draw, asSurface);
 
     this.parts.length = 0;
     for (const chunk of field.chunks) {
@@ -105,8 +81,7 @@ export class ParticleNode extends ViewContainer {
 
   /** `projection` and `world` are what PixiJS gives to every shader. */
   update(projection: Matrix, world: Matrix): void {
-    const { a, b, c, d, tx, ty } = this.#matrix.copyFrom(projection).append(world).append(this.groupTransform);
-    this.#data.set([a, c, tx, this.#grid, b, d, ty, 0]);
+    writeFieldPlace(this.#data, this.#matrix.copyFrom(projection).append(world).append(this.groupTransform), this.#grid);
     this.#uniforms.update();
   }
 
@@ -123,13 +98,6 @@ export class ParticleNode extends ViewContainer {
     this.#uniforms.destroy();
   }
 }
-
-type Stops = number | readonly number[];
-
-const stopsOf = (ramp: Stops): number => (typeof ramp === 'number' ? 1 : Math.min(Math.max(ramp.length, 1), STOPS));
-
-/** Where a stop is in the life, from 0 to 1. */
-const partOf = (stop: number, ramp: Stops & Ramp): number => (stop === 0 ? 0 : stop / (stopsOf(ramp) - 1));
 
 function gpuProgram(): GpuProgram {
   return GpuProgram.from({

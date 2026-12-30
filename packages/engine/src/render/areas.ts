@@ -1,4 +1,4 @@
-import type { PixelArea, PixelSize } from './drawScene.ts';
+import type { PixelArea, PixelSize } from './paintDevice.ts';
 import type { CameraView, DrawItem, EffectDraw, SpriteDraw, Texture } from './types.ts';
 
 /** A rectangle from its left and top edge to its right and bottom one. */

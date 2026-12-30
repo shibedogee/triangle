@@ -15,6 +15,7 @@ import {
 import type { FrameUvs } from './frameUvs.ts';
 import { createSpriteShader } from './spriteShader.ts';
 import type { Mesh } from './types.ts';
+import { VERTEX_WORDS, writeMesh, writeSprite } from './vertices.ts';
 
 export const SPRITE_BATCHER = 'triangleSprite';
 
@@ -43,9 +44,6 @@ export interface PairProgram {
   /** What it needs to know besides: how far the element is turned, or its `distance`. */
   readonly needs: 'turn' | 'distance';
 }
-
-/** 32-bit words per vertex: position 2, UV 2, frame 4, color 1, texture 1. */
-export const VERTEX_WORDS = 10;
 
 /** Shared by all renderers, like the shader of PixiJS's own batcher. */
 const shaders = new Map<number, Shader>();
@@ -96,24 +94,7 @@ export abstract class DrawBatcher extends Batcher {
     textureId: number,
   ): void {
     const { transform, color, mesh, attributeSize } = element as DrawElement;
-    const { a, b, c, d, tx, ty } = transform;
-    const { positions, uvs, clamps, colors, vertexCount } = mesh!;
-    let word = at;
-    for (let i = 0; i < vertexCount; i++) {
-      const x = positions[2 * i]!;
-      const y = positions[2 * i + 1]!;
-      floats[word] = a * x + c * y + tx;
-      floats[word + 1] = b * x + d * y + ty;
-      floats[word + 2] = uvs[2 * i]!;
-      floats[word + 3] = uvs[2 * i + 1]!;
-      floats[word + 4] = clamps === null ? 0 : clamps[4 * i]!;
-      floats[word + 5] = clamps === null ? 0 : clamps[4 * i + 1]!;
-      floats[word + 6] = clamps === null ? 1 : clamps[4 * i + 2]!;
-      floats[word + 7] = clamps === null ? 1 : clamps[4 * i + 3]!;
-      words[word + 8] = colors === null ? color : multiplyColors(colors[i]!, color);
-      words[word + 9] = textureId;
-      word += VERTEX_WORDS;
-    }
+    const word = writeMesh(floats, words, at, transform, mesh!, color, textureId);
     floats.fill(0, word, at + attributeSize * VERTEX_WORDS);
   }
 
@@ -135,32 +116,7 @@ export abstract class DrawBatcher extends Batcher {
     textureId: number,
   ): void {
     const { transform, uvs, color } = element as DrawElement;
-    const { a, b, c, d, tx, ty } = transform;
-    const { left, top, right, bottom } = uvs;
-    floats[at] = tx;
-    floats[at + 1] = ty;
-    floats[at + 2] = left;
-    floats[at + 3] = top;
-    floats[at + 10] = a + tx;
-    floats[at + 11] = b + ty;
-    floats[at + 12] = right;
-    floats[at + 13] = top;
-    floats[at + 20] = a + c + tx;
-    floats[at + 21] = b + d + ty;
-    floats[at + 22] = right;
-    floats[at + 23] = bottom;
-    floats[at + 30] = c + tx;
-    floats[at + 31] = d + ty;
-    floats[at + 32] = left;
-    floats[at + 33] = bottom;
-    for (let vertex = at; vertex < at + 4 * VERTEX_WORDS; vertex += VERTEX_WORDS) {
-      floats[vertex + 4] = uvs.minU;
-      floats[vertex + 5] = uvs.minV;
-      floats[vertex + 6] = uvs.maxU;
-      floats[vertex + 7] = uvs.maxV;
-      words[vertex + 8] = color;
-      words[vertex + 9] = textureId;
-    }
+    writeSprite(floats, words, at, transform, uvs, color, textureId);
   }
 }
 
@@ -190,17 +146,6 @@ export class SpriteBatcher extends DrawBatcher {
     } while (this.elementSize < end);
     this.bindTextures(first, this.maxTextures);
   }
-}
-
-/** Both as 0xAABBGGRR. */
-function multiplyColors(one: number, other: number): number {
-  if (other === 0xffffffff) return one;
-  let result = 0;
-  for (let shift = 0; shift < 32; shift += 8) {
-    const product = ((one >>> shift) & 0xff) * ((other >>> shift) & 0xff);
-    result |= Math.round(product / 255) << shift;
-  }
-  return result >>> 0;
 }
 
 function createGeometry(): Geometry {

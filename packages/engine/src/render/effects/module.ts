@@ -1,3 +1,5 @@
+import type { PassPlace, PixelSize } from '../paintDevice.ts';
+
 /**
  * What an effect finds around its `apply` function. An effect draws an area of whole pixels, from a
  * texture that has the same area in its top left corner. The area can be larger than the picture
@@ -124,3 +126,12 @@ export const glName = {
   texture: (group: number, binding: number): string => `_group_${group}_binding_${binding}_fs`,
   block: (struct: string, index: number): string => `${struct}_block_${index}Fragment`,
 };
+
+/** Numbers in `TrianglePass`, with the room at its end that both shader languages ask for. */
+export const PASS_SIZE = 12;
+
+/** What `TrianglePass` says when an effect reads this texture. */
+export const passNumbers = (place: PassPlace, texture: PixelSize): readonly number[] => [
+  ...[place.x, place.y, place.width, place.height, place.wholeWidth, place.wholeHeight],
+  ...[1 / texture.width, 1 / texture.height, place.meter, place.time],
+];

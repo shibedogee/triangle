@@ -1,11 +1,13 @@
 import { RenderTexture } from 'pixi.js';
 import { clampSize } from './canvasSize.ts';
-import type { PixelSize } from './drawScene.ts';
-import type { PixiBackend } from './pixiBackend.ts';
+import type { WithPixi } from './effects/effectProgram.ts';
+import type { PixelSize } from './paintDevice.ts';
 import { Painter } from './painter.ts';
+import type { PixiBackend } from './pixiBackend.ts';
+import { PixiDevice } from './pixiDevice.ts';
 import { isPixelSource, unpremultiply } from './pixels.ts';
 import { SpriteTexture } from './spriteTexture.ts';
-import { TargetTexture } from './texturePool.ts';
+import { type TargetKind, TargetTexture } from './targetTexture.ts';
 import type {
   CapturedPicture,
   GraphicsFeature,
@@ -32,7 +34,7 @@ export class PixiRenderer implements Renderer {
   /** Those that the game made, and the ones that the painter uses. */
   readonly #textures = new Set<Texture>();
   readonly #painter: Painter;
-  readonly #antialias: boolean;
+  readonly #kind: TargetKind;
   #state: 'ready' | 'lost' | 'destroyed' = 'ready';
   #frame = 0;
 
@@ -40,8 +42,8 @@ export class PixiRenderer implements Renderer {
     this.canvas = canvas;
     this.backend = backend.name;
     this.#backend = backend;
-    this.#antialias = quality.antialias ?? false;
-    this.#painter = new Painter(backend, this.#textures, quality);
+    this.#kind = { format: backend.targetFormat, antialias: quality.antialias ?? false };
+    this.#painter = new Painter(new PixiDevice(backend, this.#textures, quality), this.#textures);
     this.stats = this.#painter.stats;
     backend.onLost = (reason) => {
       if (this.#state !== 'ready') return;
@@ -71,7 +73,7 @@ export class PixiRenderer implements Renderer {
     if (!Number.isInteger(width) || !Number.isInteger(height)) {
       throw new RangeError(`A texture for a camera needs whole pixels, and this one is ${width} × ${height}.`);
     }
-    const texture = new TargetTexture(width, height, options.filter ?? 'nearest', { antialias: this.#antialias, format: this.#backend.targetFormat }, (released) => {
+    const texture = new TargetTexture(width, height, options.filter ?? 'nearest', this.#kind, (released) => {
       if (this.#state !== 'destroyed') this.#painter.forgetTarget(released);
       this.#forget(released);
     });
@@ -118,9 +120,9 @@ export class PixiRenderer implements Renderer {
     const shown = picture.area ?? this.canvas;
     const width = clampSize(options.width ?? shown.width, max);
     const height = clampSize(options.height ?? shown.height, max);
-    const target = RenderTexture.create({ width, height, format: this.#backend.targetFormat, antialias: this.#antialias });
+    const target = RenderTexture.create({ width, height, ...this.#kind });
     try {
-      this.#draw({ ...picture, area: null, textures: [] }, { width, height }, target, transparent);
+      this.#draw({ ...picture, area: null, textures: [] }, { width, height }, { width, height, pixi: target, destroy: () => {} }, transparent);
       const data = await this.#backend.readPixels(target);
       if (transparent) unpremultiply(data);
       return { width, height, data };
@@ -137,7 +139,7 @@ export class PixiRenderer implements Renderer {
     this.#backend.destroy();
   }
 
-  #draw(picture: Picture, size: PixelSize, target: RenderTexture | null, transparent: boolean): void {
+  #draw(picture: Picture, size: PixelSize, target: (Texture & WithPixi) | null, transparent: boolean): void {
     this.#painter.paint(picture, size, target, transparent);
     if (++this.#frame % FRAMES_PER_CLEANUP === 0) this.#backend.renderer.gc.run();
   }
