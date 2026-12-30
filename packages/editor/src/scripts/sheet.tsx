@@ -3,10 +3,10 @@ import { batch, computed, effect, type Signal, signal, untracked } from '@preact
 import { type EditorState, Transaction } from '@codemirror/state';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isScript } from '@triangle/scripts';
+import { nodesThat, showNode } from '../files.ts';
 import { fileMenu } from '../panels/files.tsx';
-import { pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
-import { beforeClose, openScene, openScript, project, select, view } from '../state.ts';
+import { beforeClose, openScript, project, view } from '../state.ts';
 import { Button, Empty, Split } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { About, startNew } from './about.tsx';
@@ -144,23 +144,12 @@ function Mark({ problems }: { problems: readonly Problem[] }) {
   return warnings === 0 ? null : <span class="mark" style="color: var(--accent)">{warnings === 1 ? '1 warning' : `${warnings} warnings`}</span>;
 }
 
-/** The nodes of all scenes that have this script. */
-function usersOf(path: string): { scene: string; id: string; name: string }[] {
-  const open = project.value!;
-  return open.filesOfKind('scene', 'prefab').flatMap((scene) => {
-    try {
-      const { nodes } = open.scene(scene).value.value;
-      return [...walk(nodes)].filter(({ node }) => node.def.script?.file === path).map(({ node }) => ({ scene, id: node.id, name: pathOf(nodes, node.id) }));
-    } catch { return []; }
-  });
-}
-
 function Users({ path }: { path: string | null }) {
-  const users = path === null || isTypes(path) ? [] : usersOf(path);
+  const users = path === null || isTypes(path) ? [] : nodesThat(({ script }) => script?.file === path);
   return (
     <div class="users">
       <div class="head" style="border-top: 1px solid var(--line)">Attached to</div>
-      {users.map(({ scene, id, name }) => <div key={`${scene} ${id}`} class="row" style="height: 34px"><Icon name="node-script" /><a class="cut" onClick={() => { openScene(scene); select([id]); }}>{name}</a><span class="mut cut">in {nameOf(scene)}</span></div>)}
+      {users.map(({ scene, id, name }) => <div key={`${scene} ${id}`} class="row" style="height: 34px"><Icon name="node-script" /><a class="cut" onClick={() => showNode(scene, id)}>{name}</a><span class="mut cut">in {nameOf(scene)}</span></div>)}
       {users.length === 0 && <div class="row mut" style="height: 34px">No node yet.</div>}
     </div>
   );

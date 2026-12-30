@@ -17,10 +17,10 @@ import { timingTest } from './project/rhythm/index.ts';
 import { emptyScript, type Language, SPAWNER, starterScript } from './project/starters.ts';
 import type { NewProject, Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
-import { type EditNode, toDef } from './project/nodes.ts';
+import { type EditNode, pathOf, toDef, walk } from './project/nodes.ts';
 import {
   type Action, active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, counting, dockTab, editNodes, emptyFolders, fileSearch, openArchive, openedFolder, openScene,
-  openScript, openShader, project, scenePath, selection, showFile, SolvableError, messageOf, toast, workspace,
+  openScript, openShader, project, scenePath, select, selection, showFile, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
@@ -483,6 +483,18 @@ export async function createScript(path: string, node: EditNode | null, type?: N
   openFile(path);
   return true;
 }
+
+/** The nodes of all scenes and prefabs that something is true of. */
+export function nodesThat(isMeant: (def: EditNode['def']) => boolean): { readonly scene: string; readonly id: string; readonly name: string }[] {
+  const open = project.value!;
+  return open.filesOfKind('scene', 'prefab').flatMap((scene) => {
+    try {
+      const { nodes } = open.scene(scene).value.value;
+      return [...walk(nodes)].filter(({ node }) => isMeant(node.def)).map(({ node }) => ({ scene, id: node.id, name: pathOf(nodes, node.id) }));
+    } catch { return []; }
+  });
+}
+export const showNode = (scene: string, id: string): void => { openScene(scene); select([id]); };
 
 /** Gives a script the ending of another language, wherever it is named, with the text that it has there. */
 export async function changeLanguage(path: string, ending: Language, text: string): Promise<string> {

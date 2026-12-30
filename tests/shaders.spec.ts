@@ -157,7 +157,7 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
     await code(page).fill(WORKS.replace('color.a * strength', 'colour.a * strength'));
     await expect(page.getByRole('button', { name: 'Problems 1' })).toBeVisible();
     await page.getByRole('button', { name: 'Problems 1' }).click();
-    await expect(page.locator('.console .line.error')).toContainText(/colour.*\(line 3, column 15\)/);
+    await expect(page.locator('.problems-list .row.error')).toContainText(/colour.*\(line 3, column 15\)/);
     await code(page).fill(WORKS);
     await expect(page.getByText('No problems. The shader builds for WebGL2.')).toBeVisible();
     const red = () => page.locator(ON_GL).evaluate((canvas) => [...(canvas as HTMLCanvasElement).getContext('2d')!.getImageData((canvas as HTMLCanvasElement).width / 2, (canvas as HTMLCanvasElement).height / 2, 1, 1).data]);
@@ -166,7 +166,7 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
 
   test('from the GLSL that is made of a graph, and the graph comes back', async ({ page }) => {
     await openShaders(page, 'webgl2', 'Dissolve');
-    await page.getByRole('button', { name: 'Edit the GLSL' }).click();
+    await page.getByText('Edit the GLSL', { exact: true }).click();
     await expect(shader(page, 'dissolve.wgsl')).toContainText('GLSL');
     const text = await written(page);
     expect(text).toContain('uniform float amount; // = ');
@@ -187,7 +187,7 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
 
   test('and in another project after switching it', async ({ page }) => {
     await openShaders(page, 'auto', 'Dissolve');
-    await page.getByRole('button', { name: 'Edit the GLSL' }).click();
+    await page.getByText('Edit the GLSL', { exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Switch to WebGL2 only' }).click();
     await expect(shader(page, 'dissolve.wgsl')).toContainText('GLSL');
     await isPainted(page, ON_GL);
@@ -198,7 +198,7 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
 test.describe('when a project with GLSL by hand is no longer for WebGL2 only', () => {
   test('what WebGPU can run is kept, and the rest is put away and comes back', async ({ page }) => {
     await openShaders(page, 'webgl2', 'Dissolve');
-    await page.getByRole('button', { name: 'Edit the GLSL' }).click();
+    await page.getByText('Edit the GLSL', { exact: true }).click();
     await expect(code(page)).toBeVisible();
     await code(page).fill(ONLY_GL);
     await newGlsl(page, 'red.glsl', WORKS);
@@ -227,7 +227,7 @@ test.describe('when a project with GLSL by hand is no longer for WebGL2 only', (
     await shader(page, 'twice.glsl').click();
     await expect.poll(() => written(page)).toContain('return color;');
     // The way to the line that WebGPU can't run.
-    await page.locator('.note').getByRole('button', { name: 'Show line 3' }).click();
+    await page.locator('.note').getByRole('button', { name: 'Open line 3' }).click();
     await expect.poll(() => written(page)).toBe(ONLY_GL);
     await expect(page.locator('.cm-activeLine')).toHaveText('vec4 twice(sampler2D from, vec2 uv) {');
 
@@ -241,4 +241,56 @@ test.describe('when a project with GLSL by hand is no longer for WebGL2 only', (
       await expect(page.locator('.note')).toHaveCount(0);
     }
   });
+});
+
+test('a shader is for sprites or for the whole picture, and is tried on what it is for', async ({ page }) => {
+  await openShaders(page, 'webgl2', 'Dissolve', 'Platformer');
+  const preview = page.locator('.stage-preview');
+  const row = shader(page, 'dissolve.wgsl');
+  await expect(row).toHaveText(/graph$/);
+  // The sprite stands in the first scene.
+  await expect(preview).toHaveAttribute('style', /^background-image: url\("data:image\/webp/);
+  await page.getByLabel('Preview background').selectOption('checker');
+  await expect(preview).toHaveClass(/checker/);
+  await expect(page.locator('.snippet')).toContainText("const fx = this.effects.add(");
+  await expect(page.locator('.snippet')).toContainText("fx.set('amount', 0.42);");
+  const shape = (): Promise<number> => page.locator(ON_GL).evaluate((canvas) => (canvas as HTMLCanvasElement).width / (canvas as HTMLCanvasElement).height);
+  expect(await shape()).toBeCloseTo(1, 1);
+
+  await page.getByLabel('Shader kind').selectOption('screen');
+  await expect(row).toHaveText(/graph · screen$/);
+  await expect.poll(shape).toBeCloseTo(16 / 9, 1);
+  await isPainted(page, ON_GL);
+  await expect(page.locator('.snippet')).toContainText('const fx = this.camera.effects.add(');
+  // It stays that way when the graph changes, and as text.
+  await page.locator('[data-node=step1]').click({ position: { x: 40, y: 10 } });
+  await page.getByRole('button', { name: 'Delete node' }).click();
+  await expect(page.locator('[data-node=step1]')).toHaveCount(0);
+  await expect(row).toHaveText(/graph · screen$/);
+  await page.getByRole('button', { name: 'Convert to WGSL text…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Convert to text' }).click();
+  await expect(row).toHaveText(/WGSL text · screen$/);
+  await expect.poll(() => written(page)).toMatch(/^\/\/ Screen shader\n/);
+  await page.getByLabel('Shader kind').selectOption('sprite');
+  await expect.poll(() => written(page)).not.toContain('Screen shader');
+  await expect(row).toHaveText(/WGSL text$/);
+});
+
+test('the zoom of a graph changes with its buttons, and nodes that lead nowhere are named below', async ({ page }) => {
+  await openShaders(page, 'webgl2', 'Shine');
+  const zoom = page.getByTitle('Show the whole graph');
+  const first = Number.parseInt(await zoom.innerText());
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(zoom).toHaveText(`${(Math.round(first / 10) + 1) * 10}%`);
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect(zoom).toHaveText(`${(Math.round(first / 10) - 1) * 10}%`);
+  await zoom.click();
+  await expect(zoom).toHaveText(`${first}%`);
+  await page.locator('.library').getByRole('button', { name: /^Noise/ }).click();
+  await page.getByRole('button', { name: 'Problems 1' }).click();
+  await expect(page.locator('.problems-list .warn')).toContainText('Noise isn’t connected to Output. It is left out of the code.');
+  await page.locator('[data-node=output]').click({ position: { x: 40, y: 10 } });
+  await page.getByRole('button', { name: 'Show Noise' }).click();
+  await expect(page.locator('.section', { hasText: 'Soft random spots' })).toBeVisible();
 });

@@ -41,29 +41,29 @@ const OUT: Port = ['out', 'any'];
 const NUMBER: Port = ['out', 'number'];
 
 export const TYPES: Readonly<Record<string, NodeType>> = {
-  uv: { name: 'UV', group: 'Input', about: 'Place in the picture, from 0 to 1', inputs: [], outputs: [UV] },
-  sprite: { name: 'Picture', group: 'Input', about: 'Color and alpha of the sprite', inputs: [UV], outputs: [['color', 'color'], ['alpha', 'number']] },
-  number: { name: 'Property', group: 'Input', about: 'A number that scripts can set', inputs: [], outputs: [['value', 'number']] },
-  color: { name: 'Color property', group: 'Input', about: 'A color that scripts can set', inputs: [], outputs: [['value', 'color']] },
-  time: { name: 'Time', group: 'Input', about: 'Seconds, counted by the engine', inputs: [], outputs: [['time', 'number']], needs: 'time' },
+  uv: { name: 'UV', group: 'Input', about: 'Position inside the sprite', inputs: [], outputs: [UV] },
+  sprite: { name: 'Sprite texture', group: 'Input', about: 'Color and alpha of the sprite', inputs: [UV], outputs: [['color', 'color'], ['alpha', 'number']] },
+  number: { name: 'Property', group: 'Input', about: 'A value scripts can set', inputs: [], outputs: [['value', 'number']] },
+  color: { name: 'Color property', group: 'Input', about: 'A color scripts can set', inputs: [], outputs: [['value', 'color']] },
+  time: { name: 'Time', group: 'Input', about: 'Seconds, set by the engine', inputs: [], outputs: [['time', 'number']], needs: 'time' },
   add: { name: 'Add', group: 'Math', about: 'a + b', inputs: [['a', 'any', 0], ['b', 'any', 0]], outputs: [OUT], code: ([a, b]) => `${a} + ${b}` },
   subtract: { name: 'Subtract', group: 'Math', about: 'a − b', inputs: [['a', 'any', 0], ['b', 'any', 0]], outputs: [OUT], code: ([a, b]) => `${a} - ${b}` },
   multiply: { name: 'Multiply', group: 'Math', about: 'a × b', inputs: [['a', 'any', 1], ['b', 'any', 1]], outputs: [OUT], code: ([a, b]) => `${a} * ${b}` },
   invert: { name: 'One minus', group: 'Math', about: '1 − x', inputs: [['x', 'any', 0]], outputs: [OUT], code: ([x]) => `1.0 - ${x}` },
   power: { name: 'Power', group: 'Math', about: 'x to the power of y', inputs: [['x', 'number', 0.5], ['y', 'number', 2]], outputs: [NUMBER], code: ([x, y]) => `pow(max(${x}, 0.0), ${y})` },
-  sine: { name: 'Sine', group: 'Math', about: 'Swings between 0 and 1', inputs: [['x', 'number', 0]], outputs: [NUMBER], code: ([x]) => `sin(${x}) * 0.5 + 0.5` },
-  step: { name: 'Step', group: 'Math', about: '0 below the edge, 1 above it', inputs: [['edge', 'number', 0], ['x', 'number', 0]], outputs: [NUMBER], code: ([edge, x]) => `step(${edge}, ${x})` },
+  sine: { name: 'Sine', group: 'Math', about: 'Swings from 0 to 1', inputs: [['x', 'number', 0]], outputs: [NUMBER], code: ([x]) => `sin(${x}) * 0.5 + 0.5` },
+  step: { name: 'Step', group: 'Math', about: '0 below the edge, 1 above', inputs: [['edge', 'number', 0], ['x', 'number', 0]], outputs: [NUMBER], code: ([edge, x]) => `step(${edge}, ${x})` },
   smoothstep: { name: 'Smoothstep', group: 'Math', about: 'A soft step', inputs: [['from', 'number', 0], ['to', 'number', 0.1], ['x', 'number', 0]], outputs: [NUMBER], code: ([from, to, x]) => `smoothstep(${from}, ${to}, ${x})` },
-  mix: { name: 'Mix', group: 'Color', about: 'Blends a into b by t', inputs: [['a', 'any', 0], ['b', 'any', 1], ['t', 'number', 0.5]], outputs: [OUT], code: ([a, b, t]) => `mix(${a}, ${b}, ${t})` },
-  brightness: { name: 'Brightness', group: 'Color', about: 'A color as one number', inputs: [['color', 'color']], outputs: [NUMBER], code: ([color]) => `dot(${color}, vec3f(0.299, 0.587, 0.114))` },
+  mix: { name: 'Mix', group: 'Color', about: 'Blend a into b by t', inputs: [['a', 'any', 0], ['b', 'any', 1], ['t', 'number', 0.5]], outputs: [OUT], code: ([a, b, t]) => `mix(${a}, ${b}, ${t})` },
+  brightness: { name: 'Brightness', group: 'Color', about: 'Color to one number', inputs: [['color', 'color']], outputs: [NUMBER], code: ([color]) => `dot(${color}, vec3f(0.299, 0.587, 0.114))` },
   noise: { name: 'Noise', group: 'Pattern', about: 'Soft random spots', inputs: [UV, ['scale', 'number', 8]], outputs: [NUMBER], code: ([uv, scale]) => `value_noise(${uv} * ${scale})`, needs: 'noise' },
-  stripes: { name: 'Stripes', group: 'Pattern', about: 'Slanted bands', inputs: [UV, ['count', 'number', 2]], outputs: [NUMBER], code: ([uv, count]) => `step(0.5, fract((${uv}.x + ${uv}.y) * ${count}))` },
-  distance: { name: 'Distance', group: 'Pattern', about: 'From the middle', inputs: [UV], outputs: [NUMBER], code: ([uv]) => `distance(${uv}, vec2f(0.5))` },
-  scroll: { name: 'Scroll', group: 'Move UV', about: 'Slides as time passes', inputs: [UV, ['speed', 'number', 0.5]], outputs: [UV], code: ([uv, speed]) => `${uv} + vec2f(${speed}, 0.0) * settings.time`, needs: 'time' },
-  pixelate: { name: 'Pixelate', group: 'Move UV', about: 'Makes large pixels', inputs: [UV, ['cells', 'number', 16]], outputs: [UV], code: ([uv, cells]) => `(floor(${uv} * ${cells}) + 0.5) / ${cells}` },
+  stripes: { name: 'Stripes', group: 'Pattern', about: 'Diagonal bands', inputs: [UV, ['count', 'number', 2]], outputs: [NUMBER], code: ([uv, count]) => `step(0.5, fract((${uv}.x + ${uv}.y) * ${count}))` },
+  distance: { name: 'Distance', group: 'Pattern', about: 'From the center', inputs: [UV], outputs: [NUMBER], code: ([uv]) => `distance(${uv}, vec2f(0.5))` },
+  scroll: { name: 'Scroll', group: 'Move UV', about: 'Slides over time', inputs: [UV, ['speed', 'number', 0.5]], outputs: [UV], code: ([uv, speed]) => `${uv} + vec2f(${speed}, 0.0) * settings.time`, needs: 'time' },
+  pixelate: { name: 'Pixelate', group: 'Move UV', about: 'Snaps to big pixels', inputs: [UV, ['cells', 'number', 16]], outputs: [UV], code: ([uv, cells]) => `(floor(${uv} * ${cells}) + 0.5) / ${cells}` },
   split: { name: 'Split', group: 'Move UV', about: 'The x and y of a place', inputs: [UV], outputs: [['x', 'number'], ['y', 'number']] },
   combine: { name: 'Combine', group: 'Move UV', about: 'A place from x and y', inputs: [['x', 'number', 0.5], ['y', 'number', 0.5]], outputs: [UV], code: ([x, y]) => `vec2f(${x}, ${y})` },
-  output: { name: 'Output', group: '', about: 'The color that is drawn', inputs: [['color', 'color'], ['alpha', 'number', 1]], outputs: [] },
+  output: { name: 'Output', group: '', about: 'What the sprite draws', inputs: [['color', 'color'], ['alpha', 'number', 1]], outputs: [] },
 };
 
 export const isProperty = ({ type }: GraphNode): boolean => type === 'number' || type === 'color';
@@ -312,8 +312,14 @@ export function readGraph(text: string): Graph | null {
 /** Nodes that do nothing, and the like. The code is right all the same. */
 export function warningsOf(graph: Graph): readonly { readonly id: string; readonly message: string }[] {
   const used = new Set(inOrder(graph).map(({ id }) => id));
-  return graph.nodes.filter(({ id }) => !used.has(id)).map((node) => ({ id: node.id, message: `${labelOf(node)} isn’t connected to the output, so it does nothing.` }));
+  const loose = graph.nodes.filter(({ id }) => !used.has(id)).map((node) => ({ id: node.id, message: `${labelOf(node)} isn’t connected to Output. ${isProperty(node) ? 'Scripts can set it, but nothing changes.' : 'It is left out of the code.'}` }));
+  return graph.wires.some(({ to }) => nodeOf(to) === 'output') ? loose : [{ id: 'output', message: 'Nothing is connected to Output, so the sprite draws unchanged.' }, ...loose];
 }
+
+/** A shader for the whole picture says so in its first lines, for the editor and whoever reads it. The engine takes any of them for both. */
+const FOR_SCREEN = '// Screen shader\n';
+export const isForScreen = (text: string): boolean => /^\/\/ Screen shader\b/m.test(text.slice(0, 500));
+export const setForScreen = (text: string, isIt: boolean): string => (isIt === isForScreen(text) ? text : isIt ? FOR_SCREEN + text : text.replace(/^\/\/ Screen shader\b.*\n?/m, ''));
 
 // Graphs to begin with
 

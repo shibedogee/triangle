@@ -1687,7 +1687,7 @@ test('a shader graph looks the same on WebGPU and WebGL2', async ({ page }) => {
   await page.getByRole('button', { name: 'Dissolve' }).click();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-node]')).toHaveCount(12);
-  await page.getByRole('button', { name: 'Moving' }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
   const pixels = (name: string) => page.getByRole('img', { name: `Preview on ${name}` }).evaluate((canvas) => { const { width, height } = canvas as HTMLCanvasElement; return [...(canvas as HTMLCanvasElement).getContext('2d')!.getImageData(0, 0, width, height).data]; });
   await expect(async () => {
     const [a, b] = [await pixels('WebGPU'), await pixels('WebGL2')];

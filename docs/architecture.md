@@ -372,6 +372,8 @@ again by naga, if the project is for WebGPU too later on.
   only GLSL. It has the same uniforms, since `ShaderEffect.set` throws for a setting that isn't there.
 - Only the browser knows if WebGL2 takes a shader. The editor compiles it there (`packages/editor/src/shader/gl-check.ts`) before a
   game or an export gets it. The export of the command line can't, so such a mistake shows when the game runs.
+- "Screen shader" is only a comment, `// Screen shader`, in the first lines of the file. The editor reads it to choose what the shader is tried on.
+  The engine draws any shader on nodes, layers and cameras.
 
 ### Lights read the normals from a second picture
 

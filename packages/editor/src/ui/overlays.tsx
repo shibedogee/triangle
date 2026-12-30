@@ -15,6 +15,7 @@ import { Ways } from './ways.tsx';
 
 export type MenuEntry =
   | { readonly label: string; readonly icon?: IconName | undefined; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
+  | { readonly heading: string }
   | null;
 
 /** As it is written on keyboards. */
@@ -65,7 +66,8 @@ export function Menu() {
     buttons.at((buttons.indexOf(document.activeElement as HTMLElement) + by) % buttons.length)?.focus();
   };
   // All words begin at the same place.
-  const [hasChecks, hasIcons] = [open.entries.some((each) => each?.checked !== undefined), open.entries.some((each) => each?.icon !== undefined || each?.color !== undefined)];
+  const buttons = open.entries.flatMap((each) => (each === null || 'heading' in each ? [] : [each]));
+  const [hasChecks, hasIcons] = [buttons.some((each) => each.checked !== undefined), buttons.some((each) => each.icon !== undefined || each.color !== undefined)];
   return (
     <div ref={ref} class="menu" role="menu" onContextMenu={(event) => event.preventDefault()} onKeyDown={(event) => {
       if (event.key === 'ArrowDown') step(1);
@@ -75,7 +77,7 @@ export function Menu() {
       event.preventDefault();
       event.stopPropagation();
     }}>
-      {open.entries.map((entry, index) => entry === null ? <hr key={index} /> : (
+      {open.entries.map((entry, index) => entry === null ? <hr key={index} /> : 'heading' in entry ? <div key={index} class="mut heading">{entry.heading}</div> : (
         <button key={index} type="button" {...(entry.checked === undefined ? { role: 'menuitem' } : { role: 'menuitemcheckbox', 'aria-checked': entry.checked })} class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
           {hasChecks && <span class="spot">{entry.checked && <Icon name="check" />}</span>}
           {hasIcons && <span class="spot">{entry.icon ? <Icon name={entry.icon} /> : entry.color && <span class="dot round" style={`background: ${entry.color}`} />}</span>}

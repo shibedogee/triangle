@@ -3,12 +3,14 @@ import { batch, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { readShader } from 'triangle/editor';
+import { kindOf as fileKindOf } from 'triangle/files';
+import { isScript } from '@triangle/scripts';
 import { checkWgsl, glslFromWgsl, glslToWgsl, readGlsl, shaderToGlsl } from '@triangle/shaders';
-import { createShader, newGlsl, newShader, openFile } from '../files.ts';
+import { createShader, newGlsl, newShader, nodesThat, openFile, showNode } from '../files.ts';
 import { fileMenu } from '../panels/files.tsx';
 import { API_NAMES, apisOf, AUTOMATIC, type GraphicsApi, rendererOf } from '../project/graphics.ts';
 import { type Doc, nameOf, type OpenProject } from '../project/project.ts';
-import { type Action, attempt, confirm, kept, messageOf, openArchive, openShader, project, showSetting, toast, view } from '../state.ts';
+import { type Action, attempt, confirm, kept, messageOf, openArchive, openShader, project, sheetStatus, showSetting, toast, view } from '../state.ts';
 import { Button, Check, ColorField, Empty, NumberField, Row, Select, show, Split, TextField } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
@@ -16,10 +18,11 @@ import { openMenu } from '../ui/overlays.tsx';
 import { Ways } from '../ui/ways.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
 import { goTo, wanted } from '../scripts/goto.ts';
-import { add, arrange, change, codeOf, connect, disconnect, type Graph, type GraphNode, hasPicture, HEAD_HEIGHT, heightOf, isProperty, type Kind, kindOf, labelOf, nodeOf, readGraph, refuse, refuseName, remove, rename, ROW_HEIGHT, SAMPLES, SHOWN, TYPES, typeOf, warningsOf, widthOf, wireInto, writeCode, writeGraph } from './graph.ts';
+import { add, arrange, change, codeOf, connect, disconnect, type Graph, type GraphNode, hasPicture, HEAD_HEIGHT, heightOf, isForScreen, isProperty, type Kind, kindOf, labelOf, nodeOf, readGraph, refuse, refuseName, remove, rename, ROW_HEIGHT, SAMPLES, setForScreen, SHOWN, TYPES, typeOf, warningsOf, widthOf, wireInto, writeCode, writeGraph } from './graph.ts';
 import { archive, archivesOf, byHandOf, drawsNothing, glslPathOf, type Mistake, mistakeIn, mistakeOf, putBack } from './by-hand.ts';
 import { startNaga } from './naga.ts';
-import { explain, forWebGl2Only, switchToAutomatic } from './switching.ts';
+import { explain, forWebGl2Only, switchGraphics, switchToAutomatic } from './switching.ts';
+import { load, useLevel } from './level.ts';
 import { createGlPreview, createGpuPreview, type Preview, samplePicture, type Source, type Values } from './preview.ts';
 
 const COLORS: Readonly<Record<Kind, string>> = { number: '#C9CEDA', vec2: '#5BD68A', color: '#E97B5A' };
@@ -33,7 +36,7 @@ const swept = signal<string | null>(null);
 /** Which one is shown, in a project that is for both. */
 const look = kept<GraphicsApi | 'both'>('shader.look', 'both');
 const pictureOf = kept('shader.picture', '');
-const isChecked = kept('shader.checker', true);
+const isChecked = kept('shader.checker', false);
 const codeTab = kept<'both' | 'wgsl' | 'glsl' | 'problems'>('shader.code', 'both');
 
 /** What came of building the shader that is open. */
@@ -45,6 +48,15 @@ interface Built {
   /** What would keep it from WebGPU, in a project that doesn't use that. */
   readonly limit: Mistake | null;
 }
+/** The last one, for the status bar. */
+const lastBuilt = signal<{ readonly built: Built; readonly apis: readonly GraphicsApi[] } | null>(null);
+sheetStatus.Shaders = () => {
+  const now = lastBuilt.value;
+  if (now === null || openShader.value === null) return null;
+  const { built: { source, error, limit }, apis } = now;
+  if (error !== null) return 'The shader has a mistake';
+  return source === null ? null : `Shader built for ${apis.map((each) => API_NAMES[each]).join(' and ')}${limit === null ? '' : ', and WebGPU couldn’t run it'}`;
+};
 const NOTHING: Built = { source: null, made: '', error: null, limit: null };
 
 /** Of WGSL that someone wrote, or that comes from a graph. */
@@ -94,13 +106,14 @@ export function ShaderSheet() {
     const timer = setTimeout(() => void (isGlsl ? buildGlsl(path, file, code, apis) : buildWgsl(path, code, apis)).then((next) => { if (!isOver) setBuilt((last) => (next.source === null && last.source?.name === path ? { ...next, source: last.source } : next)); }), 120);
     return () => { isOver = true; clearTimeout(timer); };
   }, [path, file, isGlsl, code, apis]);
+  useEffect(() => { lastBuilt.value = { built, apis }; }, [built, apis]);
   useEffect(() => { batch(() => { chosen.value = null; note.value = null; swept.value = null; }); }, [path]);
   return (
     <div class="body">
       <div class="panel" style={`width: ${view.left.value || 240}px`}>
-        <div class="head"><span class="grow">Shaders</span><Button small flat icon="add" onClick={(event) => newMenu(event.currentTarget)}>New</Button></div>
-        <div class={graph === null ? 'scroll' : ''} style="max-height: 34%; overflow: auto; flex: none">
-          {shaders.map((each) => <div key={each} class={`item ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => choose(each)} onKeyDown={(event) => { if (event.key === 'Enter') choose(each); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut small">{drawsNothing(open, each) ? 'archived' : byHandOf(open, each) !== null ? 'GLSL' : readGraph(open.text(each) ?? '') === null ? 'WGSL' : 'graph'}</span></div>)}
+        <div class="head"><span class="grow">Shaders</span><Button small icon="add" onClick={(event) => newMenu(event.currentTarget)}>New</Button></div>
+        <div style={`padding: 4px 0; overflow: auto; ${graph === null ? 'flex: 1; min-height: 0' : 'flex: none; max-height: 34%'}`}>
+          {shaders.map((each) => <div key={each} class={`item shader ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => choose(each)} onKeyDown={(event) => { if (event.key === 'Enter') choose(each); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut">{wayOf(open, each)}</span></div>)}
         </div>
         {graph !== null && doc !== null && <Library doc={doc} graph={graph} />}
       </div>
@@ -111,12 +124,12 @@ export function ShaderSheet() {
         <>
           <div class="main">
             {old === null && <PutAway open={open} path={path} apis={apis} />}
-            {graph === null ? <TextShader key={file} path={path} doc={doc} built={built} kind={old !== null ? 'archived' : isGlsl ? 'glsl' : 'wgsl'} /> : <GraphView key={path} doc={doc} graph={graph} />}
+            {graph === null ? <TextShader key={file} path={path} main={open.textDoc(path)} doc={doc} built={built} kind={old !== null ? 'archived' : isGlsl ? 'glsl' : 'wgsl'} /> : <GraphView key={path} doc={doc} graph={graph} />}
             <Split size={view.bottom} side="bottom" min={90} />
             {view.bottom.value > 0 && <Code path={path} file={file} graph={graph} code={code} built={built} apis={apis} isGlsl={isGlsl} />}
           </div>
           <Split size={view.right} side="right" />
-          <div class="panel" style={`width: ${view.right.value || 304}px`}><About path={path} doc={doc} graph={graph} built={built} apis={apis} /></div>
+          <div class="panel" style={`width: ${view.right.value || 304}px`}><About key={path} path={path} main={open.textDoc(path)} doc={doc} graph={graph} built={built} apis={apis} /></div>
         </>
       )}
     </div>
@@ -125,17 +138,35 @@ export function ShaderSheet() {
 
 const choose = (path: string): void => batch(() => { openShader.value = path; openArchive.value = null; });
 
-const newMenu = (at: Element): void => openMenu(at, [...Object.entries(SAMPLES).map(([name, { about }]) => ({ label: `${name}: ${about.toLowerCase()}`, run: () => void fromSample(name) })), null, { label: 'WGSL text', run: () => void attempt('Could not make the shader', () => createShader()) }, {
-  label: 'GLSL text', key: rendererOf(project.peek()!.settings.value.peek()) === 'webgl2' ? undefined : 'for WebGL2 only', run: () => void attempt('Could not make the shader', async () => { if (await forWebGl2Only(project.peek()!)) await newGlsl(); }),
-}]);
+/** How it is written, and what it is for if that isn't a sprite. */
+function wayOf(open: OpenProject, path: string): string {
+  const text = open.text(path) ?? '';
+  const way = drawsNothing(open, path) ? 'archived' : byHandOf(open, path) !== null ? 'GLSL' : readGraph(text) === null ? 'WGSL text' : 'graph';
+  return isForScreen(text) ? `${way} · screen` : way;
+}
+
+const newMenu = (at: Element): void => openMenu(at, [
+  { heading: 'New' },
+  { label: 'Graph', run: () => void fromSample('Plain') },
+  { label: 'WGSL text', run: () => void attempt('Could not make the shader', () => createShader()) },
+  { label: 'GLSL text', key: rendererOf(project.peek()!.settings.value.peek()) === 'webgl2' ? undefined : 'for WebGL2 only', run: () => void attempt('Could not make the shader', async () => { if (await forWebGl2Only(project.peek()!)) await newGlsl(); }) },
+  null, { heading: 'Graphs to begin with' },
+  ...Object.entries(SAMPLES).filter(([name]) => name !== 'Plain').map(([name, { about }]) => ({ label: `${name}: ${about.toLowerCase()}`, run: () => void fromSample(name) })),
+]);
 const fromSample = (name: string): Promise<unknown> => attempt('Could not make the shader', () => createShader(SAMPLES[name]!.file, writeGraph(SAMPLES[name]!.graph)));
 
 function edit(doc: Doc<string>, label: string, graph: Graph, key: string | null = null): void {
   note.value = null;
-  project.peek()!.history.change(doc, label, writeGraph(graph), key);
+  project.peek()!.history.change(doc, label, setForScreen(writeGraph(graph), isForScreen(doc.value.peek())), key);
 }
 
-const Dot = ({ kind, isFull }: { kind: Kind; isFull: boolean }) => <span style={`width: 8px; height: 8px; flex: none; border: 1.5px solid ${COLORS[kind]}; background: ${isFull ? COLORS[kind] : '#12141A'}; ${SHAPES[kind]}`} />;
+/** What a shader is made for. Only the editor asks for it: the engine draws any of them on both. */
+const Purpose = ({ doc }: { doc: Doc<string> }) => (
+  <span style="width: 116px; flex: none; display: flex"><Select label="Shader kind" value={isForScreen(doc.value.value) ? 'screen' : 'sprite'} options={[{ value: 'sprite', label: 'Sprite shader' }, { value: 'screen', label: 'Screen shader' }]}
+    onChange={(value) => project.peek()!.history.change(doc, 'Change the kind of the shader', setForScreen(doc.value.peek(), value === 'screen'))} /></span>
+);
+
+const Dot = ({ kind, isFull }: { kind: Kind; isFull: boolean }) => <span style={`box-sizing: border-box; width: 8px; height: 8px; flex: none; border: 1.5px solid ${COLORS[kind]}; background: ${isFull ? COLORS[kind] : '#12141A'}; ${SHAPES[kind]}`} />;
 
 /** Where the next node goes: into the middle of what is seen. */
 let middle = { x: 200, y: 150 };
@@ -152,13 +183,13 @@ function Library({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
     <>
       <div class="head" style="border-top: 1px solid var(--line)">Add node</div>
       <div style="padding: 8px 12px 4px"><input class="field" type="search" aria-label="Search nodes" placeholder="Search nodes" value={words} onInput={(event) => setWords(event.currentTarget.value)} /></div>
-      <div class="scroll" style="padding-bottom: 8px">
+      <div class="scroll library" style="padding-bottom: 8px">
         {(['Input', 'Math', 'Color', 'Pattern', 'Move UV'] as const).map((group) => {
           const types = Object.entries(TYPES).filter(([, type]) => type.group === group && `${type.name} ${type.about}`.toLowerCase().includes(words.toLowerCase()));
-          return types.length === 0 ? null : <div key={group}><div class="mut" style="padding: 7px 12px 2px; font-size: 11px; font-weight: 600">{group}</div>{types.map(([type, { name, about, outputs }]) => <button key={type} type="button" class="item" title={about} style="width: 100%; background: none; border: 0; cursor: pointer; padding: 0 12px; height: 22px" onClick={() => put(type)}><Dot kind={outputs[0]![1] === 'any' ? 'number' : (outputs[0]![1] as Kind)} isFull /><span>{name}</span><span class="grow cut mut" style="font-size: 11px; text-align: left">{about}</span></button>)}</div>;
+          return types.length === 0 ? null : <div key={group}><div class="mut" style="padding: 7px 12px 2px; font-size: 11px; font-weight: 600">{group}</div>{types.map(([type, { name, about, outputs }]) => <button key={type} type="button" title={about} onClick={() => put(type)}><Dot kind={outputs[0]![1] === 'any' ? 'number' : (outputs[0]![1] as Kind)} isFull /><span>{name}</span><span class="grow cut mut" style="font-size: 11px; text-align: left">{about}</span></button>)}</div>;
         })}
       </div>
-      <div style="flex: none; padding: 8px 12px; border-top: 1px solid var(--line); display: flex; gap: 14px; font-size: 11px">{(['number', 'vec2', 'color'] as const).map((kind) => <span key={kind} style="display: flex; gap: 6px; align-items: center"><Dot kind={kind} isFull />{kind}</span>)}</div>
+      <div class="legend">{(['number', 'vec2', 'color'] as const).map((kind) => <span key={kind}><Dot kind={kind} isFull />{kind}</span>)}</div>
     </>
   );
 }
@@ -210,13 +241,16 @@ function GraphView({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
     else edit(doc, 'Connect', connect(graph, from, to));
     setPending(null);
   };
+  const zoomTo = (wanted: number, x: number, y: number): void => {
+    const next = Math.min(Math.max(wanted, 0.25), 2.5);
+    setView({ zoom: next, x: x - ((x - panX) / zoom) * next, y: y - ((y - panY) / zoom) * next });
+  };
   const zoomAt = (event: WheelEvent): void => {
     event.preventDefault();
     const box = host.current!.getBoundingClientRect();
-    const next = Math.min(Math.max(zoom * 1.0015 ** -event.deltaY, 0.25), 2.5);
-    const [x, y] = [event.clientX - box.left, event.clientY - box.top];
-    setView({ zoom: next, x: x - ((x - panX) / zoom) * next, y: y - ((y - panY) / zoom) * next });
+    zoomTo(zoom * 1.0015 ** -event.deltaY, event.clientX - box.left, event.clientY - box.top);
   };
+  const zoomBy = (steps: number): void => zoomTo((Math.round(zoom * 10) + steps) / 10, host.current!.clientWidth / 2, host.current!.clientHeight / 2);
   const start = (event: PointerEvent, next: Drag): void => { event.stopPropagation(); host.current!.setPointerCapture(event.pointerId); host.current!.focus({ preventScroll: true }); drag.current = next; setMenu(null); };
   const move = (event: PointerEvent): void => {
     const now = drag.current;
@@ -265,12 +299,12 @@ function GraphView({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
   return (
     <>
       <div class="tool">
-        <b class="cut">{nameOf(doc.path)}</b><span class="grow" />
-        <Button small icon="undo" disabled={!history.canUndo} onClick={() => history.undo()}>Undo</Button>
-        <Button small icon="tidy" title="Puts the nodes into columns" onClick={() => { edit(doc, 'Arrange', arrange(graph)); }}>Arrange</Button>
+        <b class="cut">{nameOf(doc.path)}</b><Purpose doc={doc} /><span class="grow" />
+        <Button icon="undo" disabled={!history.canUndo} onClick={() => history.undo()}>Undo</Button>
+        <Button icon="tidy" title="Puts the nodes into columns" onClick={() => edit(doc, 'Arrange', arrange(graph))}>Arrange</Button>
         <Check value={thumbs.value} onChange={(value) => { thumbs.value = value; }}>Node previews</Check>
-        <Button small class="button small mono" title="Show the whole graph" onClick={fit}>{Math.round(zoom * 100)} %</Button>
-        <Button small icon="script" onClick={() => void confirm('Go on with text?', 'The WGSL stays, and you can write in it. The graph is taken out of the file. This can’t be undone.', 'Convert to text').then((yes) => { if (yes) void project.peek()!.write(doc.path, codeOf(graph)); })}>Convert to WGSL text…</Button>
+        <Button icon="zoom-out" title="Zoom out" onClick={() => zoomBy(-1)} /><Button class="mono" title="Show the whole graph" onClick={fit}>{Math.round(zoom * 100)}%</Button><Button icon="zoom-in" title="Zoom in" onClick={() => zoomBy(1)} />
+        <Button icon="script" onClick={() => void confirm('Go on with text?', 'The WGSL stays, and you can write in it. The graph is taken out of the file. This can’t be undone.', 'Convert to text').then((yes) => { if (yes) void project.peek()!.write(doc.path, setForScreen(codeOf(graph), isForScreen(doc.value.peek()))); })}>Convert to WGSL text…</Button>
       </div>
       <div style="flex: 1; min-height: 0; position: relative; display: flex">
         <div ref={host} tabIndex={0} role="group" aria-label="Shader graph" onKeyDown={key} onWheel={zoomAt} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
@@ -390,7 +424,8 @@ function PutAway({ open, path, apis }: { open: OpenProject; path: string; apis: 
   const why = mistake === null ? '' : `, because ${mistake.api === 'webgpu' ? 'WebGPU can’t run it' : 'it has a mistake'}: ${explain(mistake)}`;
   const ways: Action[] = [
     ...(mistake === null ? [{ label: 'Use it again', run: () => useAgain(open, newest) }] : []),
-    { label: mistake !== null && mistake.line > 0 ? `Show line ${mistake.line}` : 'Look at it', run: () => goTo({ path: newest, line: Math.max(mistake?.line ?? 1, 1), column: Math.max(mistake?.column ?? 1, 1) }) },
+    ...(mistake?.api === 'webgpu' && mistakeIn(newest, text!, ['webgl2']) === null ? [{ label: 'Switch to WebGL2 only', run: async () => { await switchGraphics(open, 'webgl2'); } }] : []),
+    { label: mistake !== null && mistake.line > 0 ? `Open line ${mistake.line}` : 'Look at it', run: () => goTo({ path: newest, line: Math.max(mistake?.line ?? 1, 1), column: Math.max(mistake?.column ?? 1, 1) }) },
   ];
   return <div class="note" style="flex: none; display: grid; gap: 4px"><span><Long text={isEmpty ? `${nameOf(path)} draws the picture as it is. What you wrote in it is archived${why}.` : `The GLSL that you wrote for ${nameOf(path)} is archived${why}. The one that is made from its WGSL is used.`} /></span><Ways ways={ways} /></div>;
 }
@@ -405,7 +440,7 @@ const ABOUT = {
 };
 
 /** `path` is the shader by the name that scripts use, and `doc` the file with the text. */
-function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>; built: Built; kind: 'wgsl' | 'glsl' | 'archived' }) {
+function TextShader({ path, main, doc, built, kind }: { path: string; main: Doc<string>; doc: Doc<string>; built: Built; kind: 'wgsl' | 'glsl' | 'archived' }) {
   const open = project.value!;
   const file = doc.path;
   const isOverGraph = kind === 'glsl' && file !== path && readGraph(open.text(path) ?? '') !== null;
@@ -437,7 +472,7 @@ function TextShader({ path, doc, built, kind }: { path: string; doc: Doc<string>
   }, [built]);
   return (
     <>
-      <div class="tool" style="height: auto; min-height: 36px; padding: 5px 10px"><b class="cut">{nameOf(kind === 'archived' ? file : path)}</b><span class="mut grow">{ABOUT[isOverGraph ? 'overGraph' : kind]}</span>
+      <div class="tool" style="height: auto; min-height: 36px; padding: 5px 10px"><b class="cut">{nameOf(kind === 'archived' ? file : path)}</b>{kind !== 'archived' && <Purpose doc={main} />}<span class="mut grow" style="font-size: 11px">{ABOUT[isOverGraph ? 'overGraph' : kind]}</span>
         {kind !== 'archived' && !isOverGraph && <Button small icon="add" title="Makes another shader, as a graph. This one stays as it is" onClick={() => void attempt('Could not make the shader', newShader)}>New graph</Button>}
         {kind === 'glsl' && file !== path && <Button small icon="back" title={`Goes on with the ${isOverGraph ? 'graph, and with the GLSL that is made from it' : 'GLSL that is made from the WGSL'}. What you wrote is archived`} onClick={() => void attempt('Could not archive it', () => archive(open, file))}>{isOverGraph ? 'Back to the graph' : 'Use the generated GLSL'}</Button>}
         {kind === 'archived' && <>{built.error === null && <Button small kind="primary" icon="fix" title={byHandOf(open, path) !== null && !drawsNothing(open, path) ? 'What is used now is archived for it' : undefined} onClick={() => void attempt('Could not bring it back', () => useAgain(open, file))}>Use it again</Button>}<Button small icon="close" onClick={() => { openArchive.value = null; }}>Close</Button></>}
@@ -460,7 +495,7 @@ function paint(text: string): ComponentChildren {
   })}{comment !== undefined && <span style="color: #8A92A6">{comment}</span>}</>;
 }
 
-function Lines({ lines, about }: { lines: readonly { readonly text: string; readonly id: string | null }[]; about: string }) {
+function Lines({ lines, about }: { lines: readonly { readonly text: string; readonly id: string | null }[]; about: ComponentChildren }) {
   const host = useRef<HTMLDivElement>(null);
   const { value: selected } = chosen;
   useEffect(() => {
@@ -469,9 +504,9 @@ function Lines({ lines, about }: { lines: readonly { readonly text: string; read
     if (host.current && selected !== null && index >= 0) host.current.scrollTop = Math.max(index - 3, 0) * 18;
   }, [selected]);
   return (
-    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--well)">
-      <div class="mut" style="padding: 4px 12px; font-size: 11px">{about}</div>
-      <div ref={host} class="scroll mono" style="font-size: 11px">{lines.map(({ text, id }, index) => <div key={index} style={`display: flex; height: 18px; align-items: center; min-width: max-content; white-space: pre; user-select: text; ${id !== null ? 'cursor: pointer;' : ''} ${id !== null && id === selected ? 'background: var(--select-wash)' : ''}`} onClick={() => { if (id !== null) chosen.value = id; }}><span class="mut" style="width: 34px; padding-right: 10px; text-align: right; user-select: none">{index + 1}</span><span>{paint(text)}</span></div>)}</div>
+    <div class="made-code">
+      <div class="mut about">{about}</div>
+      <div ref={host} class="scroll mono">{lines.map(({ text, id }, index) => <div key={index} class={`line ${id !== null && id === selected ? 'on' : ''}`} style={id === null ? '' : 'cursor: pointer'} onClick={() => { if (id !== null) chosen.value = id; }}><span class="number">{index + 1}</span><span>{paint(text)}</span></div>)}</div>
     </div>
   );
 }
@@ -484,7 +519,7 @@ function Code({ path, file, graph, code, built, apis, isGlsl }: { path: string; 
   const [hasGlsl, hasWgsl] = [!isGlsl && apis.includes('webgl2'), isGlsl ? apis.includes('webgpu') : graph !== null];
   const tabs = [
     ...(graph !== null && hasGlsl ? [['both', 'WGSL and GLSL']] as const : []), ...(hasWgsl ? [['wgsl', 'WGSL']] as const : []),
-    ...(hasGlsl ? [['glsl', 'GLSL']] as const : []), ['problems', `Problems ${count || ''}`],
+    ...(hasGlsl ? [['glsl', 'GLSL']] as const : []), ['problems', `Problems ${count}`],
   ] as const;
   const tab = tabs.some(([name]) => name === codeTab.value) ? codeTab.value : tabs[0]![0];
   const made = useMemo(() => {
@@ -497,22 +532,22 @@ function Code({ path, file, graph, code, built, apis, isGlsl }: { path: string; 
     else chosen.value = writeCode(graph)[line - 1]?.id ?? chosen.peek();
   };
   const messageIn = (mistake: Mistake): string => `${mistake.api === null ? '' : `${API_NAMES[mistake.api]}: `}${mistake.message}${mistake.line > 0 ? ` (line ${mistake.line}, column ${mistake.column})` : ''}`;
-  const second = error === null
-    ? <Lines lines={made} about={isGlsl ? 'WGSL · translated from the GLSL, read only · runs on WebGPU' : 'GLSL · generated from the WGSL, read only · runs on WebGL2'} />
-    : <div class="note bad" style="margin: 10px; flex: 1; align-self: start; white-space: pre-wrap">{messageIn(error)}{error.line > 0 && <> <a onClick={() => showMistake(error)}>Go to it</a></>}</div>;
+  const about = isGlsl ? 'WGSL · translated from the GLSL · runs on WebGPU'
+    : <>GLSL · generated from the WGSL · runs on WebGL2 · <a title="Go on with this GLSL as text, in projects for WebGL2 only" onClick={() => void attempt('Could not take the GLSL over', () => takeOver(project.peek()!, path, code))}>Edit the GLSL</a></>;
+  const second = error === null ? <Lines lines={made} about={about} />
+    : <div class="made-code"><div class="note bad" style="margin: 10px; white-space: pre-wrap">{messageIn(error)}{error.line > 0 && <> <a onClick={() => showMistake(error)}>Go to it</a></>}</div></div>;
   return (
     <div class="panel" style={`height: ${view.bottom.value}px; flex: none`}>
-      <div class="head" style="gap: 4px; padding: 0 8px">
-        {tabs.map(([name, label]) => <Button key={name} small flat on={tab === name} onClick={() => { codeTab.value = name; }}>{label}</Button>)}
-        <span class="grow" />{graph !== null && tab !== 'problems' && <span>Click a line to find its node</span>}
-        {hasGlsl && error === null && (tab === 'glsl' || tab === 'both') && <Button small icon="script" title="Go on with this GLSL as text, in projects for WebGL2 only" onClick={() => void attempt('Could not take the GLSL over', () => takeOver(project.peek()!, path, code))}>Edit the GLSL</Button>}
+      <div class="head" style="gap: 2px; padding: 0 6px">
+        {tabs.map(([name, label]) => <Button key={name} small on={tab === name} onClick={() => { codeTab.value = name; }}>{label}</Button>)}
+        <span class="grow" />{graph !== null && <span class="plain">Click a line to find its node</span>}
       </div>
       {tab === 'problems' ? (
-        <div class="scroll console">
-          {error !== null && <div class="line error"><span>error</span><span class="grow"><Long text={messageIn(error)} /></span>{error.line > 0 && <a onClick={() => showMistake(error)}>Show</a>}</div>}
-          {warnings.map(({ id, message }) => <div key={id} class="line warn"><span>warning</span><span class="grow"><Long text={message} /></span><a onClick={() => { chosen.value = id; }}>Show</a></div>)}
-          {count === 0 && <div class="line mut">No problems. The shader builds for {apis.map((each) => API_NAMES[each]).join(' and ')}.</div>}
-          {error === null && limit !== null && <div class="line mut"><span>note</span><span class="grow"><Long text={`WebGPU couldn’t run it, so it would be archived if the project were for that too. ${messageIn({ ...limit, api: null })}`} /></span>{limit.line > 0 && <a onClick={() => showMistake(limit)}>Show</a>}</div>}
+        <div class="scroll problems-list" style="background: var(--well); font-family: Inter, sans-serif">
+          {error !== null && <div class="row error"><span class="mono what">error</span><span class="grow"><Long text={messageIn(error)} /></span>{error.line > 0 && <Button small onClick={() => showMistake(error)}>{graph === null ? `Open line ${error.line}` : 'Show the node'}</Button>}</div>}
+          {warnings.map(({ id, message }) => <div key={id} class="row warn"><span class="mono what">warn</span><span class="grow"><Long text={message} /></span><Button small onClick={() => { chosen.value = id; }}>Show {labelOf(graph!.nodes.find((node) => node.id === id)!)}</Button></div>)}
+          {count === 0 && <div class="row mut">No problems. The shader builds for {apis.map((each) => API_NAMES[each]).join(' and ')}.</div>}
+          {error === null && limit !== null && <div class="row mut"><span class="mono what">note</span><span class="grow"><Long text={`WebGPU couldn’t run it, so it would be archived if the project were for that too. ${messageIn({ ...limit, api: null })}`} /></span>{limit.line > 0 && <Button small onClick={() => showMistake(limit)}>Open line {limit.line}</Button>}</div>}
         </div>
       ) : (
         <div style="flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line)">
@@ -532,15 +567,16 @@ const hexOf = (value: readonly number[]): string => `#${value.slice(0, 3).map((p
 /** The settings of a shader that is text, while it is open. They are only for the preview. */
 const tried = signal<Values>({});
 
-function usePicture(path: string): ImageBitmap | null {
+/** `level` is the address of what the whole picture shows, or null for something that is as large as a sprite. */
+function usePicture(path: string, level: string | null): ImageBitmap | null {
   const [picture, setPicture] = useState<ImageBitmap | null>(null);
   const bytes = path === '' ? null : project.value!.bytes(path);
   useEffect(() => {
     let isOver = false;
-    const made = bytes === null ? samplePicture() : createImageBitmap(new Blob([bytes], path.endsWith('.svg') ? { type: 'image/svg+xml' } : {}));
+    const made = bytes === null ? (level === null ? samplePicture() : load(level).then(createImageBitmap)) : createImageBitmap(new Blob([bytes], path.endsWith('.svg') ? { type: 'image/svg+xml' } : {}));
     made.catch(() => samplePicture()).then((next) => { if (isOver) next.close(); else setPicture(next); }, console.warn);
     return () => { isOver = true; };
-  }, [bytes, path]);
+  }, [bytes, path, level]);
   return picture;
 }
 
@@ -553,11 +589,13 @@ async function makePreviews(apis: readonly GraphicsApi[]): Promise<Previews> {
   return { ...own, nodes: await make(apis.includes('webgl2') ? 'webgl2' : 'webgpu') };
 }
 
-function About({ path, doc, graph, built, apis }: { path: string; doc: Doc<string>; graph: Graph | null; built: Built; apis: readonly GraphicsApi[] }) {
+function About({ path, main, doc, graph, built, apis }: { path: string; main: Doc<string>; doc: Doc<string>; graph: Graph | null; built: Built; apis: readonly GraphicsApi[] }) {
   const open = project.value!;
   const pictures = open.filesOfKind('texture');
   const picturePath = pictures.includes(pictureOf.value) ? pictureOf.value : '';
-  const picture = usePicture(picturePath);
+  const level = useLevel(open);
+  const isWhole = isForScreen(main.value.value);
+  const picture = usePicture(picturePath, isWhole ? level : null);
   const settings = open.settings.value.value;
   const perMeter = settings.world?.pixelsPerMeter ?? 32;
   const isSmooth = settings.rendering?.textureFilter === 'linear';
@@ -631,36 +669,71 @@ function About({ path, doc, graph, built, apis }: { path: string; doc: Doc<strin
   }, [previews, picture, graph, isReady, probed, isMoving.value, swept.value, look.value, thumbs.value, tried.value, built.source]);
   const shownLooks = apis.length > 1 && look.value !== 'both' ? [look.value] : apis;
   const node = graph?.nodes.find(({ id }) => id === chosen.value);
-  const usual = built.source?.settings.find(({ name }) => name !== 'time');
-  const usage = useRef<HTMLDivElement>(null);
   const wide = picture === null ? 1 : picture.width / picture.height;
+  const count = shownLooks.length;
+  const room = isWhole ? { width: 300 / count, height: 184 } : count > 1 ? { width: 130, height: 130 } : { width: 148, height: 148 };
+  const width = Math.min(room.width, room.height * wide);
+  const isLevel = !isWhole && !isChecked.value;
   return (
     <div class="scroll">
-      <div class="head"><span class="grow">Preview</span><Button small icon={isMoving.value ? 'pause' : 'play'} on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Moving' : 'Animate'}</Button></div>
-      <div style={`height: 184px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 12px; ${isChecked.value ? 'background: repeating-conic-gradient(#252933 0 25%, #1C1F26 0 50%) 0 0 / 20px 20px' : `background: ${settings.display?.background ?? '#000'}`}`}>
-        {shownLooks.map((each) => { const side = shownLooks.length > 1 ? 128 : 156; const [width, height] = wide >= 1 ? [side, side / wide] : [side * wide, side]; const isMissing = previews !== null && previews[each] === null; const cannot = each === 'webgpu' && built.source !== null && built.source.wgsl === null; return (
-          <div key={each} style="display: grid; gap: 6px; justify-items: center"><span class="mono" style="font-size: 10px; color: #C9CEDA; background: rgb(0 0 0 / .45); padding: 1px 5px; border-radius: 3px">{API_NAMES[each]}</span>{isMissing || cannot ? <span class="mut" style={`width: ${side}px; text-align: center`}>{isMissing ? 'not in this browser' : 'can’t run it'}</span> : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round(height * 2), 1)} role="img" aria-label={`Preview on ${API_NAMES[each]}`} style={`width: ${width}px; height: ${height}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
+      <div class="head"><span class="grow">Preview</span><Button small icon={isMoving.value ? 'pause' : 'play'} on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Pause' : 'Animate'}</Button></div>
+      <div class={`stage-preview ${isLevel || isWhole ? '' : 'checker'}`} style={isLevel && level !== null ? `background-image: url("${level}")` : isLevel || isWhole ? `background-color: ${settings.display?.background ?? '#000'}` : ''}>
+        {shownLooks.map((each) => { const isMissing = previews !== null && previews[each] === null; const cannot = each === 'webgpu' && built.source !== null && built.source.wgsl === null; return (
+          <div key={each} class={isWhole ? 'whole' : ''}><span class="mono api">{API_NAMES[each]}</span>{isMissing || cannot ? <span class="mut" style="padding: 0 8px; text-align: center">{isMissing ? 'not in this browser' : 'can’t run it'}</span>
+            : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round((width / wide) * 2), 1)} role="img" aria-label={`Preview on ${API_NAMES[each]}`} style={`width: ${width}px; height: ${width / wide}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
         ); })}
       </div>
-      {failed !== null && <div class="note bad"><Long text={failed} /> <a onClick={() => setAttempts((count) => count + 1)}>Try again</a></div>}
+      {failed !== null && <div class="note bad"><Long text={failed} /> <a onClick={() => setAttempts((times) => times + 1)}>Try again</a></div>}
       {apis.length > 1
-        ? <div class="row" style="padding-top: 8px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} small on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
-        : <div class="row" style="padding-top: 8px"><span class="mut grow">This project is for {API_NAMES[apis[0]!]} only.</span>{previews !== null && previews[apis[0]!] === null
+        ? <div class="row" style="padding: 8px 12px 2px; gap: 6px">{([['webgpu', 'WebGPU'], ['webgl2', 'WebGL2'], ['both', 'Both']] as const).map(([name, label]) => <Button key={name} class="grow" on={look.value === name} onClick={() => { look.value = name; }}>{label}</Button>)}</div>
+        : <div class="row" style="padding-top: 8px; font-size: 11px"><span class="mut grow">This project is for {API_NAMES[apis[0]!]} only.</span>{previews !== null && previews[apis[0]!] === null
           ? <Button small kind="primary" icon="fix" title={AUTOMATIC} onClick={() => void attempt('Could not switch the graphics', () => switchToAutomatic(open, apis[0]!))}>Switch to Automatic</Button>
           : <a onClick={() => showSetting('Rendering')}>Change it</a>}</div>}
-      <Row label="Show on"><Select label="Picture" value={picturePath} options={[{ value: '', label: 'Sample' }, ...pictures.map((each) => ({ value: each, label: nameOf(each) }))]} onChange={(value) => { pictureOf.value = value; }} /></Row>
-      <Row label="Behind it"><Check value={isChecked.value} onChange={(value) => { isChecked.value = value; }}>Checker</Check></Row>
-      <div class="section"><span class="grow">Properties</span><span class="mut" style="font-weight: 400">set from scripts</span></div>
+      <Row label="Show on"><Select label="Preview sprite" value={picturePath} options={[{ value: '', label: isWhole ? 'First scene' : 'Sample' }, ...pictures.map((each) => ({ value: each, label: nameOf(each) }))]} onChange={(value) => { pictureOf.value = value; }} />
+        {!isWhole && <Select label="Preview background" value={isChecked.value ? 'checker' : 'level'} options={[{ value: 'level', label: 'Level' }, { value: 'checker', label: 'Checker' }]} onChange={(value) => { isChecked.value = value === 'checker'; }} />}</Row>
+      <div class="section"><span class="grow">Properties</span><span class="plain">set from scripts</span></div>
       {graph !== null ? <GraphProperties doc={doc} graph={graph} /> : <TextProperties source={built.source} />}
       {node !== undefined && graph !== null && <NodeFields key={node.id} doc={doc} graph={graph} node={node} />}
-      <div class="section"><span class="grow">Use it from a script</span><Button small flat icon="copy" onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(`const effect = this.effects.add(new ShaderEffect('${path}'));`); toast('good', 'Copied'); }, { label: 'Select it', run: () => { getSelection()?.selectAllChildren(usage.current!); } })}>Copy</Button></div>
-      <div ref={usage} class="mono" style="margin: 6px 12px; padding: 8px; background: var(--well); border: 1px solid var(--border); border-radius: 4px; font-size: 10.5px; line-height: 1.6; overflow-wrap: anywhere; user-select: text">const effect = this.effects.add(<br />&nbsp; new ShaderEffect('{path}'));{usual && <><br />effect.set('{usual.name}', {usual.count === 1 ? show(usual.range?.[1] ?? 1) : usual.count === 3 ? `0x${hexOf(Array.isArray(usual.first) ? usual.first : [1, 1, 1]).slice(1)}` : `[${Array.from({ length: usual.count }, () => 1).join(', ')}]`});</>}</div>
-      <div class="row" style="padding-bottom: 14px; align-items: baseline"><span class="label">Used by</span><span class="grow">{open.usersOf(path).map((each) => <a key={each} style="display: block" onClick={() => openFile(each)}>{nameOf(each)}</a>)}{open.usersOf(path).length === 0 && <span class="mut">nothing yet</span>}</span></div>
+      <Usage path={path} isWhole={isWhole} source={built.source} graph={graph} />
     </div>
   );
 }
 
+/** A line that a script can have, colored like in the script editor. */
+function Usage({ path, isWhole, source, graph }: { path: string; isWhole: boolean; source: Source | null; graph: Graph | null }) {
+  const open = project.value!;
+  const code = useRef<HTMLDivElement>(null);
+  const files = open.usersOf(path);
+  const script = files.find(isScript);
+  const nodes = nodesThat(({ script: own, ...rest }) => (own !== undefined && files.includes(own.file)) || JSON.stringify([own, rest]).includes(JSON.stringify(path)));
+  const others = files.filter((each) => !isScript(each) && fileKindOf(each) !== 'scene' && fileKindOf(each) !== 'prefab');
+  const settings = source?.settings.filter(({ name }) => name !== 'time') ?? [];
+  const numbers = graph?.nodes.filter(({ type }) => type === 'number').map(({ id }) => id) ?? settings.filter(({ count }) => count === 1).map(({ name }) => name);
+  const own = settings.find(({ name }) => name === numbers[0]) ?? settings[0];
+  const now = graph?.nodes.find(({ id }) => id === own?.name)?.value;
+  const value = own === undefined ? '' : typeof now === 'string' ? `0x${now.slice(1)}` : typeof now === 'number' ? show(now, 2) : own.count === 1 ? show(typeof own.first === 'number' ? own.first : (own.range?.[1] ?? 1)) : own.count === 3 ? `0x${hexOf(Array.isArray(own.first) ? own.first : [1, 1, 1]).slice(1)}` : `[${Array.from({ length: own.count }, () => 1).join(', ')}]`;
+  // The whole picture belongs to a camera.
+  const [target, line] = [isWhole ? 'this.camera.effects' : 'this.effects', `new ShaderEffect('${path}')`];
+  const text = `const fx = ${target}.add(${line});${own === undefined ? '' : `\nfx.set('${own.name}', ${value});`}`;
+  const [word, type, string, call, number] = ['#B79CFF', '#4CC9F0', '#7BC96F', '#FFD580', '#FFB224'].map((color) => `color: ${color}`) as [string, string, string, string, string];
+  return (
+    <>
+      <div class="section"><span class="grow">Use it from a script</span>{script !== undefined && <a style="font-weight: 400" title={script} onClick={() => openFile(script)}>{nameOf(script)}</a>}</div>
+      <div ref={code} class="snippet"><span style={word}>const</span> fx = <span style={word}>this</span>{target.slice(4)}.<span style={call}>add</span>(<br />&nbsp; <span style={word}>new</span> <span style={type}>ShaderEffect</span>(<br />&nbsp; &nbsp; <span style={string}>'{path}'</span>));{own !== undefined && <><br />fx.<span style={call}>set</span>(<span style={string}>'{own.name}'</span>, <span style={number}>{value}</span>);</>}
+        <Button small icon="copy" title="Copy" onClick={() => void attempt('Could not copy', async () => { await navigator.clipboard.writeText(text); toast('good', 'Copied'); }, { label: 'Select it', run: () => { getSelection()?.selectAllChildren(code.current!); } })} /></div>
+      <div class="row" style="padding-bottom: 10px; align-items: baseline"><span class="label">Used by</span><span class="grow" style="display: grid; gap: 4px">
+        {nodes.slice(0, 8).map(({ scene, id, name }) => <span key={`${scene} ${id}`} class="cut"><a onClick={() => showNode(scene, id)}>{name}</a> <span class="mut">{nameOf(scene)}</span></span>)}
+        {nodes.length > 8 && <span class="mut">and {nodes.length - 8} more nodes</span>}
+        {others.map((each) => <a key={each} class="cut" onClick={() => openFile(each)}>{nameOf(each)}</a>)}
+        {nodes.length + others.length === 0 && (script === undefined ? <span class="mut">nothing yet</span> : <a onClick={() => openFile(script)}>{nameOf(script)}</a>)}
+      </span></div>
+    </>
+  );
+}
+
 const Sweep = ({ name }: { name: string }) => <Button small on={swept.value === name} title="Moves the value back and forth in the preview. This is never saved" onClick={() => { swept.value = swept.value === name ? null : name; if (swept.value !== null) isMoving.value = true; }}>Sweep</Button>;
+
+const SweepNote = () => <div class="row mut" style="font-size: 11px">Sweep moves a value back and forth while Animate is on. It is never saved.</div>;
 
 function GraphProperties({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
   const list = graph.nodes.filter(isProperty);
@@ -670,12 +743,12 @@ function GraphProperties({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
         const set = (value: number | string, isDragging: boolean): void => edit(doc, `Change ${node.id}`, change(graph, node.id, (each) => ({ ...each, value })), isDragging ? `value ${node.id}` : null);
         return (
           <div key={node.id} class="row" style={node.id === chosen.value ? 'background: var(--select-wash)' : ''}>
-            <button type="button" class="mono cut" style="width: 82px; flex: none; padding: 0; border: 0; background: none; font-size: 11px; text-align: left; cursor: pointer" title={node.id} onClick={() => { chosen.value = node.id; }}>{node.id}</button>
-            {node.type === 'color' ? <ColorField label={node.id} value={node.value as string} onChange={(value, dragging) => set(value, dragging)} /> : <><input type="range" class="grow" aria-label={node.id} min={node.min} max={node.max} step="any" value={node.value} onInput={(event) => set(Number(event.currentTarget.valueAsNumber.toFixed(3)), true)} /><span class="mono" style="width: 34px; font-size: 11px">{show(node.value as number, 2)}</span><Sweep name={node.id} /></>}
+            <button type="button" class="mono cut" style="width: 78px; flex: none; padding: 0; border: 0; background: none; font-size: 11px; text-align: left; cursor: pointer" title={node.id} onClick={() => { chosen.value = node.id; }}>{node.id}</button>
+            {node.type === 'color' ? <ColorField label={node.id} value={node.value as string} onChange={(value, dragging) => set(value, dragging)} /> : <><input type="range" class="grow" aria-label={node.id} min={node.min} max={node.max} step="any" value={node.value} onInput={(event) => set(Number(event.currentTarget.valueAsNumber.toFixed(3)), true)} /><span class="mono" style="width: 30px; font-size: 11px">{show(node.value as number, 2)}</span><Sweep name={node.id} /></>}
           </div>
         );
       })}
-      {list.length === 0 && <div class="row mut">None. Add a Property node to make one.</div>}
+      {list.length === 0 ? <div class="row mut">None. Add a Property node to make one.</div> : <SweepNote />}
     </>
   );
 }
@@ -688,32 +761,33 @@ function TextProperties({ source }: { source: Source | null }) {
       {list.map(({ name, count, first, range: [least, most] = [0, 1] }) => {
         const value = tried.value[name] ?? first ?? (count === 1 ? 0 : Array.from({ length: count }, () => 0));
         return (
-          <div key={name} class="row"><span class="mono cut" style="width: 82px; flex: none; font-size: 11px" title={name}>{name}</span>
-            {typeof value === 'number' ? <><input type="range" class="grow" aria-label={name} min={least} max={most} step="any" value={value} onInput={(event) => set(name, event.currentTarget.valueAsNumber)} /><span class="mono" style="width: 34px; font-size: 11px">{show(value, 2)}</span><Sweep name={name} /></>
+          <div key={name} class="row"><span class="mono cut" style="width: 78px; flex: none; font-size: 11px" title={name}>{name}</span>
+            {typeof value === 'number' ? <><input type="range" class="grow" aria-label={name} min={least} max={most} step="any" value={value} onInput={(event) => set(name, event.currentTarget.valueAsNumber)} /><span class="mono" style="width: 30px; font-size: 11px">{show(value, 2)}</span><Sweep name={name} /></>
               : count >= 3 ? <ColorField label={name} value={hexOf(value)} onChange={(next) => set(name, [...(numbersOf(next) as readonly number[]), ...(count === 4 ? [value[3] ?? 1] : [])])} />
                 : value.map((each, index) => <NumberField key={index} label={`${name} ${index}`} value={each} onChange={(next) => set(name, value.map((other, at) => (at === index ? (next ?? 0) : other)))} />)}
           </div>
         );
       })}
+      {list.length > 0 && <SweepNote />}
       <div class="mut" style="font-size: 11px; padding: 4px 12px">These values are only for the preview. A comment after a setting gives its usual value and range: <span class="mono">// = 0.5 [0, 1]</span></div>
     </>
   );
 }
 
 function NodeFields({ doc, graph, node }: { doc: Doc<string>; graph: Graph; node: GraphNode }) {
-  const { inputs, name, about } = typeOf(node);
+  const { inputs, about } = typeOf(node);
   const set = (label: string, next: Partial<GraphNode>, key: string | null = null): void => edit(doc, label, change(graph, node.id, (each) => ({ ...each, ...next })), key);
   return (
     <>
-      <div class="section"><span class="grow cut">{labelOf(node)}</span><span class="mut" style="font-weight: 400">{isProperty(node) ? name : about}</span></div>
+      <div class="section"><span class="grow cut">{labelOf(node)}</span><span class="plain cut">{about}</span></div>
       {isProperty(node) && <Row label="Name"><TextField mono label="Name of the property" value={node.id} onChange={(value) => { const next = value.trim(); if (next === node.id) return; const why = refuseName(graph, next); if (why !== null) { note.value = why; return; } edit(doc, 'Rename property', rename(graph, node.id, next)); chosen.value = next; }} /></Row>}
-      {node.type === 'number' && <><Row label="Value"><NumberField label="Value" step={0.01} value={node.value as number} onChange={(value, dragging) => set('Change value', { value: value ?? 0 }, dragging ? `value ${node.id}` : null)} /></Row><Row label="Slider"><NumberField label="Least" value={node.min ?? 0} onChange={(value) => set('Change range', { min: value ?? 0 })} /><NumberField label="Most" value={node.max ?? 1} onChange={(value) => set('Change range', { max: value ?? 1 })} /></Row></>}
+      {node.type === 'number' && <><Row label="Value"><NumberField label="Value" step={0.01} value={node.value as number} onChange={(value, dragging) => set('Change value', { value: value ?? 0 }, dragging ? `value ${node.id}` : null)} /></Row><Row label="min"><NumberField label="min" value={node.min ?? 0} onChange={(value) => set('Change range', { min: value ?? 0 })} /></Row><Row label="max"><NumberField label="max" value={node.max ?? 1} onChange={(value) => set('Change range', { max: value ?? 1 })} /></Row></>}
       {inputs.map(([port, kind, first]) => {
         const wire = wireInto(graph, node.id, port);
         return (
           <Row key={port} label={port}>
             {wire !== undefined ? <><span class="mut grow cut">from {labelOf(graph.nodes.find(({ id }) => id === nodeOf(wire.from))!)}</span><Button small flat icon="close" title="Take the wire off" onClick={() => edit(doc, 'Disconnect', disconnect(graph, wire.to))} /></>
-              : kind === 'vec2' ? <span class="mut">the place itself</span> : kind === 'color' ? <span class="mut">the picture’s color</span> : node.type === 'output' ? <span class="mut">the picture’s alpha</span>
+              : kind === 'vec2' ? <span class="mut">from the sprite’s own UV</span> : kind === 'color' || node.type === 'output' ? <span class="mut">from the sprite</span>
                 : <NumberField label={port} step={0.05} value={node.inputs?.[port] ?? first ?? 0} onChange={(value, dragging) => set(`Change ${port}`, { inputs: { ...node.inputs, [port]: value ?? first ?? 0 } }, dragging ? `${node.id}.${port}` : null)} />}
           </Row>
         );

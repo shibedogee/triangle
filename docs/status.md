@@ -144,7 +144,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   folders (`src/panels/files.tsx`, sheet 19). `tests/assets.spec.ts` goes through it. A move writes the new path into scenes, prefabs, sheets, the
   project and scripts. Dragging with a real mouse was tried in Firefox 146.0.1 too. Known gaps: paths that scripts put together aren't
   changed, an empty folder is gone when the project is opened again, and only one file or folder is dragged at a time.
-- Shaders: the graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
+- Shaders, after sheets 12 and 16: a shader is for sprites or for the whole picture, and is tried on a sprite in the first scene or on that scene. The graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
 - Settings, Credits.

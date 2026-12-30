@@ -307,7 +307,7 @@ function ChoosePicture({ tools, pictures, isSliced, used, onAdd, whole, newEntri
         const one = under(at);
         openMenu({ x: event.clientX, y: event.clientY }, [
           ...(one === undefined ? [] : [{ label: 'Add this frame', run: () => onAdd([one.picture]) }, null]),
-          ...newEntries().map((entry) => entry && { ...entry, label: entry.label.replace(/^With/, 'New animation with') }),
+          ...newEntries().map((entry) => (entry === null || 'heading' in entry ? entry : { ...entry, label: entry.label.replace(/^With/, 'New animation with') })),
           null, { label: 'Change the slices…', run: () => { isSlicing.value = true; } },
         ]);
       }}
