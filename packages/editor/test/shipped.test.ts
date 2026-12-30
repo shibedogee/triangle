@@ -127,3 +127,11 @@ test('the examples in Dart in the script guide can be built', async () => {
   const { warnings } = await buildScripts({ esbuild, dart: dartTools, scripts: [...files.keys()], read: async (path) => files.get(path) ?? null, incline: './incline.js' });
   expect(warnings).toEqual([]);
 }, 30_000);
+
+test('templates with a script in Dart say so, since it has to be downloaded', async () => {
+  for (const { name, usesDart = false, make } of TEMPLATES) {
+    if (name === 'Platformer' || name === 'Four languages') continue;
+    expect([name, usesDart]).toEqual([name, [...(await make(NEW)).keys()].some((path) => path.endsWith('.dart'))]);
+  }
+  expect(TEMPLATES.find(({ id }) => id === 'languages')!.usesDart).toBe(true);
+});

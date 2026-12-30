@@ -1,14 +1,12 @@
-/** Dart in the editor. A project without a script in Dart loads none of it. */
-import { effect, signal, untracked } from '@preact/signals';
+/** Dart in the editor. */
+import { computed, effect, signal, untracked } from '@preact/signals';
 import { compileForExport, type Dartpad, FOLDER as SCRIPT_FOLDER, loadLibraries, type Piece, PlayCompiler, startDartpad, startProgram } from '@triangle/dart/page';
 import { type Compiled, type DartTools, joinPath } from '@triangle/scripts';
-import { project, toast } from '../state.ts';
+import { project, SolvableError, toast } from '../state.ts';
 import { build, scriptConsole } from './build.ts';
+import { dartPlace, findDart, folder, goesWithout, needDart, usesDart } from './dart-install.ts';
 import { askForDart } from './language.ts';
 import { loadModule, Places, registerPlaces } from './module.ts';
-
-/** Where the files of Dart are. */
-const folder = (): string => new URL('dart/', document.baseURI).href;
 
 export interface InclineForDart { readonly files: Readonly<Record<string, string>>; readonly license: string }
 
@@ -39,9 +37,13 @@ export const dartpad: () => Promise<Dartpad> = (() => {
   let current: Promise<Dartpad> | null = null;
   return () => {
     current ??= (async () => {
+      if ((await findDart()) === 'missing') {
+        current = null;
+        throw new SolvableError('Scripts in Dart need Dart, which isn’t on this computer yet', { label: 'Download Dart…', icon: 'download', run: getDart });
+      }
       dartState.value = 'loading';
       try {
-        // In the editor's own server this is where they are downloaded, and only this tells a mistake.
+        // Only this tells what is wrong, if something is.
         await get('worker.js');
         const started = await startDartpad(folder());
         void started.ended.then((error) => { current = null; compiler = null; dartState.value = { error: error.message }; });
@@ -80,15 +82,36 @@ export async function retryDart(): Promise<void> {
   await dartpad().then(() => { for (const each of [...waiting]) each(); warm(); }, dartFailed);
 }
 
+/** Asks whether Dart may be downloaded, for a project that is open and has use for it. */
+export async function getDart(): Promise<void> {
+  const answer = await needDart({ title: 'Download Dart?', text: 'This project has scripts in Dart, which isn’t on this computer yet.', then: 'use it' });
+  // Whoever cancels sees the reason again where they were.
+  if (answer !== 'there') throw new DOMException('Cancelled', 'AbortError');
+  await retryDart();
+}
+
 /** Gets everything ready before the first Play, which would take a few seconds otherwise. */
 function warm(): void {
   // What is wrong with the scripts is shown where they are.
   build().catch(() => { dartFailed(); });
 }
 
+/** Whether the project that is open has scripts in Dart. */
+export const isDartNeeded = computed(() => project.value !== null && usesDart(project.value.paths.value));
+let isWarm = false;
+let isMissingTold = false;
+
 effect(() => {
-  const isNeeded = project.value?.paths.value.some((path) => path.endsWith('.dart')) === true;
-  if (isNeeded && untracked(() => dartState.value === 'off')) setTimeout(warm, 300);
+  if (!isDartNeeded.value) return void (isMissingTold = false);
+  if (dartPlace.value === null) return void findDart();
+  if (dartPlace.value !== 'missing') {
+    if (!isWarm) setTimeout(warm, 300);
+    isWarm = true;
+  } else if (!isMissingTold && !goesWithout.value) {
+    // Such as after a script was dropped into the project. New ones and projects with some ask before.
+    isMissingTold = true;
+    untracked(() => toast('bad', 'Dart has to be downloaded first', 'This project has a script in Dart now, which can’t run before that.', { label: 'Download Dart…', run: getDart }));
+  }
 });
 
 let compiler: Promise<PlayCompiler> | null = null;
@@ -147,6 +170,7 @@ const compileInTurn: DartTools['compile'] = (files, main) => {
 };
 
 async function compileForPlay(files: ReadonlyMap<string, string>, main: string): Promise<Compiled> {
+  await dartpad();
   const { files: incline } = await inclineForDart();
   const libraries = loadLibraries(`${folder()}dart_sdk.js`);
   // Its failure is told below.

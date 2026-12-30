@@ -93,11 +93,11 @@ doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
 folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-All sheets of the design are there, with the icons and the sign of its sheet 14, and GLSL by hand as on sheet 16. Tried in Chrome:
+All sheets of the design are there, with the icons and the sign of its sheet 14, GLSL by hand as on sheet 16, and the question before Dart is downloaded as on sheet 17. Tried in Chrome:
 
 - Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
   inspector with the fields of scripts, play in the page, look at and change running nodes.
-- Script: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Dart has its own compiler and language server (`tests/dart.spec.ts`), which only projects with Dart load. Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
+- Script: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Dart has its own compiler and language server (`tests/dart.spec.ts`). Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
   JavaScript and CoffeeScript get warnings for what looks wrong, and errors only for what certainly fails (`src/scripts/marks.ts`).
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
@@ -185,8 +185,8 @@ A new project doesn't ask for a script language, which the design still shows. T
 needed, since every new script can be in any of the four. The templates are examples of all of them: with two to four scripts, each has
 a language of its own; with more, all four are there; and those with one script are spread evenly. Every script says at its top what it
 is, and what `**` comments describe shows in the script editor and the inspector. `packages/editor/test/shipped.test.ts` checks both.
-"Menu", "Pathfinding", "Physics toy", "Rhythm" and "Four languages" have a script in Dart, so the first of them that is opened gets
-Dart's 40 MB. The timing test stays in TypeScript, because it can be added to projects without Dart. The "Lights"
+"Menu", "Pathfinding", "Physics toy", "Rhythm" and "Four languages" have a script in Dart, so they ask before they get
+Dart's 40 MB (`usesDart` in `templates.ts`). The timing test stays in TypeScript, because it can be added to projects without Dart. The "Lights"
 template shows normal maps: its lamp follows the pointer, and the wheel changes its height. Its moon is a
 directional light, and its metal tiles are solid, so whatever gets a body can lie on them. Both lights have
 shadows, and the stone and the tiles cast them. While the lamp is over the stone, its light stays in there and the wall gets dark. "Menu" is made of elements of the user interface, with two scripts that extend their classes. "Fireworks" has thousands of particles on the graphics card, and more with each click. The "Motion"
@@ -222,9 +222,13 @@ What the editor builds on:
 
 Speed of Dart: 5,000 nodes whose script moves and turns them took 4.4 ms per frame in Node, and 2 to 3.7 ms in JavaScript.
 
+Help with scripts starts with the page: in Chrome, names in a script had their colors 0.2 to 0.3 seconds after the Script sheet was opened, where it took 1.4 to 2.3 before.
+It takes some 100 MB of memory from the start, and 200 MB more where Dart is on the computer.
+
 Known gaps of Dart:
 
-- The first project with Dart needs the internet once, for 40 MB from Dart's server. Later it works without.
+- Dart needs the internet once, for 40 MB from its server. Later it works without. Until then, a project with a script in Dart can be opened and
+  edited, but not played, and the inspector shows no fields of any script in it, because all scripts are built together.
 - One script in Dart with an error stops the build of all scripts, so the game goes on with what was built before.
 - Other languages don't see functions, values, classes that aren't nodes, and named parameters of scripts in Dart.
 - A class in Dart can't extend one in JavaScript, TypeScript or CoffeeScript that itself extends one in Dart.

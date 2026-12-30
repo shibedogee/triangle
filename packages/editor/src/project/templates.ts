@@ -28,6 +28,8 @@ export interface Template {
   readonly id: string;
   readonly name: string;
   readonly about: string;
+  /** Whether it has a script in Dart, which has to be downloaded once. */
+  readonly usesDart?: boolean;
   readonly make: (options: NewProject) => Promise<Map<string, Bytes>>;
 }
 
@@ -295,7 +297,7 @@ export const TEMPLATES: readonly Template[] = [
   },
   { id: 'platformer', name: 'Platformer', about: 'A small level with coins, crates and sound', make: (options) => example('first-playable', options) },
   {
-    id: 'menu', name: 'Menu', about: 'Buttons, a slider and a way into the game',
+    id: 'menu', name: 'Menu', about: 'Buttons, a slider and a way into the game', usesDart: true,
     make: async (options) => {
       const size = (pixels: number): number => Math.max(Math.round((pixels * options.height) / 720), 1);
       return files(
@@ -374,7 +376,7 @@ export const TEMPLATES: readonly Template[] = [
     },
   },
   {
-    id: 'pathfinding', name: 'Pathfinding', about: 'A crowd, a guard and a gate, with ways around the walls',
+    id: 'pathfinding', name: 'Pathfinding', about: 'A crowd, a guard and a gate, with ways around the walls', usesDart: true,
     make: async (options) => files(
       projectFile(options, {
         world: { pixelsPerMeter: 32, gravity: [0, 0] },
@@ -392,7 +394,7 @@ export const TEMPLATES: readonly Template[] = [
     ),
   },
   {
-    id: 'toy', name: 'Physics toy', about: 'Click to drop crates and balls',
+    id: 'toy', name: 'Physics toy', about: 'Click to drop crates and balls', usesDart: true,
     make: async (options) =>
       files(
         projectFile(options, { input: { actions: { drop: { kind: 'button', bindings: [{ mouse: 0 }, 'Space'] } } } }),
@@ -521,7 +523,7 @@ export const TEMPLATES: readonly Template[] = [
     make: async (options) => files(projectFile(options), { format: 1, name: 'Main', nodes: buddyRoom }, { 'scripts/buddy.ts': buddyScript, ...(await buddyPictures()) }),
   },
   {
-    id: 'rhythm', name: 'Rhythm', about: 'A song to sing along with, judged to the millisecond',
+    id: 'rhythm', name: 'Rhythm', about: 'A song to sing along with, judged to the millisecond', usesDart: true,
     make: async (options) => {
       const { pixelsPerMeter } = projectFile(options).world!;
       const { scene, files: more, clips, actions } = await rhythm(options.height, pixelsPerMeter!);
@@ -556,5 +558,5 @@ export const TEMPLATES: readonly Template[] = [
       { 'scripts/firework.js': FIREWORK },
     ),
   },
-  { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', make: (options) => example('four-languages', options) },
+  { id: 'languages', name: 'Four languages', about: 'A script each in TypeScript, JavaScript, CoffeeScript and Dart', usesDart: true, make: (options) => example('four-languages', options) },
 ];

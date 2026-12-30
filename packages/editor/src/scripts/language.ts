@@ -6,8 +6,9 @@ import { kindOf } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
 import { messageOf, project, toast } from '../state.ts';
 import type { ExposedField } from './build.ts';
-import { DartAnswers, join } from './dart-answers.ts';
-import { dartState, dartFailed, inclineForDart, onRetry } from './dart.ts';
+import { DartAnswers, join, startServer } from './dart-answers.ts';
+import { dartState, dartFailed, inclineForDart, isDartNeeded, onRetry } from './dart.ts';
+import { dartPlace, findDart } from './dart-install.ts';
 import { type Named, namedIn, namesFile } from './names.ts';
 import type { Answer, Asked, Found, Problem } from './protocol.ts';
 
@@ -41,10 +42,29 @@ function start(): Promise<void> {
     const response = await fetch(new URL('types.json', document.baseURI));
     if (!response.ok) throw new Error(`types.json: ${response.status}`);
     await askWorker('start', (await response.json()) as Record<string, string>);
+    void askWorker('warm').catch(console.warn);
   })();
   return started;
 }
 let started: Promise<void> | null = null;
+
+/**
+ * Starts what helps with scripts, for all languages, as soon as the editor is there. Dart only if it is on this computer:
+ * elsewhere it would be a large download, which waits for a project with a script in Dart.
+ */
+export function warmUp(): void {
+  // What fails here is told by the first project.
+  start().catch(() => {});
+  void findDart();
+  effect(() => {
+    if (dartPlace.value !== 'here') return;
+    startServer().catch((error: unknown) => {
+      if (isDartNeeded.peek()) return dartFailed();
+      console.info('Dart didn’t start:', messageOf(error));
+      dartState.value = 'off';
+    });
+  });
+}
 
 const NAMES = 'triangle-names.d.ts';
 
@@ -180,7 +200,7 @@ type DartQuestion = keyof typeof NOTHING;
 
 async function askDart<K extends DartQuestion>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
   const nothing = NOTHING[what] as Asked[K]['output'];
-  if (typeof dartState.peek() === 'object') return nothing;
+  if (typeof dartState.peek() === 'object' || (dartPlace.peek() ?? (await findDart())) === 'missing') return nothing;
   try {
     return await (dart![what] as (...input: unknown[]) => Promise<Asked[K]['output']>)(...input);
   } catch (error) {
@@ -197,7 +217,7 @@ export async function askForDart(paths: readonly string[]): Promise<Asked['descr
   return askNow('describeForDart', paths);
 }
 
-/** Begins with a new worker, as if the script sheet were opened for the first time. */
+/** Begins with a new worker, as if the project were opened again. */
 function startAgain(): void {
   worker?.terminate();
   worker = null;
@@ -209,7 +229,7 @@ function startAgain(): void {
   follow();
 }
 
-/** The languages are looked after from the first time that the script sheet is open. */
+/** The languages are looked after as long as a project is open. */
 let following: { readonly open: OpenProject; readonly end: AbortController } | null = null;
 export function follow(): void {
   const open = project.peek();
@@ -226,7 +246,7 @@ export function follow(): void {
 export async function withDocs(path: string, fields: readonly ExposedField[]): Promise<readonly ExposedField[]> {
   const open = project.peek();
   const names = fields.filter(({ options }) => options.tooltip === undefined).map(({ name }) => name);
-  // The types of the browser are large. They are only read if a comment is there to be found.
+  // Most often there is no comment to be found.
   if (open === null || names.length === 0 || !open.paths.peek().some((each) => isScript(each) && /\/\*\*|#\*\*|###\*/.test(open.text(each) ?? ''))) return fields;
   follow();
   const docs = await askNow('fieldDocs', path, names);

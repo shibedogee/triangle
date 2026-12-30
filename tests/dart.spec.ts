@@ -352,3 +352,99 @@ test('a download of Dart that fails can be tried again with a click', async ({ p
   await expect(page.locator('.cm-api-class').first()).toBeVisible({ timeout: 20_000 });
   problems.length = 0;
 });
+
+/** Lets the editor think that Dart isn't on this computer. `install` is what the server says about the download. */
+async function withoutDart(page: Page, install: readonly string[]): Promise<{ readonly downloads: () => number }> {
+  let count = 0;
+  let isThere = false;
+  await page.route(/\/dart\/state\.json/, (route) => route.fulfill({ json: isThere ? 'here' : 'missing' }));
+  await page.route(/\/dart\/install$/, (route) => {
+    const body = install[Math.min(count, install.length - 1)]!;
+    count += 1;
+    isThere = body.endsWith('"done"');
+    return route.fulfill({ body });
+  });
+  await page.route(/\/dart\/worker\.js/, (route) => { if (!isThere) throw new Error('Dart is loaded without a yes'); return route.fallback(); });
+  return { downloads: () => count };
+}
+const DONE = '[20000000,40000000]\n"done"';
+
+test('a template with a script in Dart asks before Dart is downloaded, and makes nothing after a no', async ({ page }) => {
+  const { downloads } = await withoutDart(page, ['[0,40000000]\n{"error":"Is there an internet connection?"}', DONE]);
+  await page.goto(address);
+  await expect(page.getByRole('radio', { name: /Needs Dart, a download of 40 MB/ })).toHaveCount(5);
+  await page.getByRole('radio', { name: /^Menu/ }).click();
+  const create = page.getByRole('button', { name: 'Create project' });
+  await create.click();
+  const dialog = page.getByRole('dialog', { name: '“Menu” needs Dart' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeEnabled();
+  await expect(page.getByText('Nothing here yet')).toBeVisible();
+  expect(downloads()).toBe(0);
+  // What goes wrong is told in the same place, and the next click tries again.
+  await create.click();
+  await dialog.getByRole('button', { name: 'Download and create project' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Is there an internet connection?');
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  expect(downloads()).toBe(2);
+  // From then on nobody is asked again.
+  await play(page);
+});
+
+test('the first script in Dart asks before Dart is downloaded, and isn’t made after a no', async ({ page }) => {
+  const { downloads } = await withoutDart(page, [DONE]);
+  await open(page, { 'plain.js': 'export default class Plain extends Node2D {}\n' }, [node('Plain', 'plain.js')]);
+  await tab(page, 'Script');
+  const make = async (): Promise<void> => {
+    await page.locator('.panel').getByRole('button', { name: 'Dart', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+  };
+  const scripts = page.locator('.item').filter({ hasText: '.dart' });
+  await make();
+  const dialog = page.getByRole('dialog', { name: 'script.dart needs Dart' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(scripts).toHaveCount(0);
+  expect(downloads()).toBe(0);
+  await make();
+  await dialog.getByRole('button', { name: 'Download and create script' }).click();
+  await expect(scripts).toHaveCount(1);
+  await expect(page.locator('.cm-api-class').first()).toBeVisible({ timeout: 20_000 });
+  await make();
+  await expect(scripts).toHaveCount(2);
+  expect(downloads()).toBe(1);
+});
+
+test('a project with scripts in Dart can be opened without Dart, and gets it later with a click', async ({ page }) => {
+  const { downloads } = await withoutDart(page, [DONE]);
+  const opened = open(page, { 'orbit.dart': ORBIT }, [node('Moon', 'orbit.dart', { speed: 1 })]);
+  const dialog = page.getByRole('dialog', { name: '“Dart” needs Dart' });
+  await dialog.getByRole('button', { name: 'Open without Dart' }).click();
+  await opened;
+  await page.keyboard.press('F5');
+  await expect(page.getByText('The game didn’t start')).toBeVisible();
+  expect(downloads()).toBe(0);
+  problems.length = 0;
+  await page.getByRole('button', { name: 'Download Dart…' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Download and use it' }).click();
+  // The game that didn't start begins by itself.
+  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(lines(page, 'Moon is ready, with 0 hits')).toHaveCount(1);
+});
+
+test('what checks scripts starts with the editor, and Dart only where it needs no download', async ({ page }) => {
+  let place = 'online';
+  await page.route(/\/dart\/state\.json/, (route) => route.fulfill({ json: place }));
+  const asked: string[] = [];
+  page.on('request', (request) => void asked.push(new URL(request.url()).pathname.replace(/^.*?(?=dart\/|[^/]*$)/, '')));
+  await page.goto(address);
+  await expect.poll(() => asked).toContain('types.json');
+  await page.waitForTimeout(1500);
+  expect(asked).not.toContain('dart/worker.js');
+  place = 'here';
+  await page.reload();
+  await expect.poll(() => asked, { timeout: 15_000 }).toContain('dart/sdk.tar');
+  await expect(page.getByRole('button', { name: 'Create project' })).toBeVisible();
+});

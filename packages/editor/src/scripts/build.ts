@@ -74,7 +74,10 @@ export function build(): Promise<Built> {
   if (open === null) throw new Error('No project is open');
   if (latest?.open === open && latest.version === version) return latest.built;
   const built = run(open);
-  latest = { open, version, built };
+  const own = { open, version, built };
+  latest = own;
+  // Scripts with a mistake have it until they change. Anything else, such as a compiler that couldn't be loaded, may be gone the next time.
+  built.catch((error: unknown) => { if (!(error instanceof ScriptBuildError) && latest === own) latest = null; });
   return built;
 }
 

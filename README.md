@@ -33,7 +33,8 @@ Good to know:
   them. "File > Download project as zip" makes a copy. In Chrome and Edge, a project can also be in a folder on your computer.
 - **To update**, extract the new version into a folder of its own and start it there. It has the same address, so your projects are there too.
 - **The folder can be moved or renamed.** The next start puts right what has to change.
-- The first project with a script in Dart downloads 40 MB, once. The other languages need nothing.
+- Scripts in Dart need a download of 40 MB, once. The editor asks before it, when you open a project with such a script or make the first
+  one. The other languages need nothing.
 
 ## Your first game
 

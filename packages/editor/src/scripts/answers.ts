@@ -584,6 +584,12 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
     return null;
   },
   update: (changed) => { update(changed); return null; },
+  warm: () => {
+    const scripts = { 'scripts/a.ts': 'export default class A extends Node2D {\n  @expose speed = 1;\n\n  override onUpdate(dt: number) {\n    this.rotation += this.speed * dt;\n  }\n}\n', 'scripts/b.coffee': 'export default class B extends Node2D\n  onUpdate: (dt) ->\n    @rotation += dt\n' };
+    update(scripts);
+    for (const path of Object.keys(scripts)) { check(path); api(path); outline(path); }
+    return answers.clear();
+  },
   /** Another project. */
   clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); darts.clear(); corrections.clear(); version += 1; return null; },
   startDart: (text) => { library = dartLibrary(text); isDartNew = true; return null; },

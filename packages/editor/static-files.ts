@@ -1,7 +1,8 @@
 /** Files that the editor loads by address: the built engine for exports, types for the script editor, Dart, examples and licenses. */
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { dartFile, inclineFiles, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { dartFile, type DartPlace, inclineFiles, install, isInstalled, OWN, PUBLISHED, VERSION } from '@triangle/dart/files';
 import type { Plugin } from 'vite';
 import { licensesOf } from '../export/src/notices.ts';
 
@@ -59,9 +60,31 @@ function engineFiles(): string[] {
 
 const TYPES: Readonly<Record<string, string>> = { json: 'application/json', js: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain' };
 
-/** What a project with scripts in Dart needs. The first one that is asked for downloads most of them. */
+/** Downloads Dart and tells how far it is, one line of JSON after the other: `[bytes, all]`, and in the end `"done"` or `{ "error": … }`. */
+async function installDart(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  const { origin, host } = request.headers;
+  // Only the editor itself may ask for it, and no other page that is open in the browser.
+  if (request.method !== 'POST' || (origin !== undefined && !origin.endsWith(`://${host}`))) return void response.writeHead(403).end();
+  const gone = new AbortController();
+  response.on('close', () => { if (!response.writableEnded) gone.abort(); });
+  response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
+  let last = -1;
+  try {
+    await install((bytes, all) => {
+      const percent = Math.floor((bytes / all) * 100);
+      if (percent !== last) response.write(`${json([bytes, all])}\n`);
+      last = percent;
+    }, gone.signal);
+    response.end(json('done'));
+  } catch (error) {
+    if (!gone.signal.aborted) response.end(json({ error: error instanceof Error ? error.message : String(error) }));
+  }
+}
+
+/** What a project with scripts in Dart needs. */
 async function forDart(path: string): Promise<string | Buffer | null> {
   if (path === 'dart/incline.json') return json(await inclineFiles());
+  if (path === 'dart/state.json') return json((isInstalled() ? 'here' : 'missing') satisfies DartPlace);
   return path.startsWith('dart/') ? dartFile(path.slice(5)) : null;
 }
 
@@ -76,6 +99,7 @@ export function staticFiles(): Plugin {
           response.setHeader('Content-Type', TYPES.json!);
           return void response.end(json({ folder: root }));
         }
+        if (path === 'dart/install') return void installDart(request, response);
         const isEngine = path.startsWith('engine/') && existsSync(join(engine, path.slice(7)));
         let body: string | Buffer | null;
         try {
@@ -97,14 +121,18 @@ export function staticFiles(): Plugin {
       for (const path of engineFiles()) {
         this.emitFile({ type: 'asset', fileName: `engine/${path}`, source: readFileSync(join(engine, path)) });
       }
+      let place: DartPlace = 'none';
       try {
+        await install();
         const files = [];
         for (const name of ['incline.json', ...Object.keys(OWN), ...PUBLISHED]) files.push({ type: 'asset' as const, fileName: `dart/${name}`, source: (await forDart(`dart/${name}`))! });
         for (const file of files) this.emitFile(file);
+        place = 'online';
       } catch (error) {
         // All else works without it, and the editor says so in projects that have scripts in Dart.
         this.warn(`Dart is left out: ${error instanceof Error ? error.message : String(error)}. Build again to have it.`);
       }
+      this.emitFile({ type: 'asset', fileName: 'dart/state.json', source: json(place) });
     },
   };
 }

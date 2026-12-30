@@ -7,6 +7,7 @@ import type { Sort } from './launcher/list.ts';
 import { freeName } from './project/nodes.ts';
 import { canOpenFolders, pickFolder } from './project/store.ts';
 import { TEMPLATES } from './project/templates.ts';
+import { dartPlace } from './scripts/dart-install.ts';
 import { runCommand } from './state.ts';
 import { Button, Check } from './ui/controls.tsx';
 import { Icon, Logo } from './ui/icon.tsx';
@@ -85,8 +86,9 @@ function NewProject() {
     <>
       <h2>New project</h2>
       <div class="cards" role="radiogroup" aria-label="Template">
-        {TEMPLATES.map(({ id, name, about }) => (
-          <button key={id} type="button" role="radio" aria-checked={template === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; ${template === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => setTemplate(id)} onDblClick={() => void create()}><b style="font-size: 14px">{name}</b><span class="mut">{about}</span></button>
+        {TEMPLATES.map(({ id, name, about, usesDart }) => (
+          <button key={id} type="button" role="radio" aria-checked={template === id} class="card" style={`text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; align-content: start; ${template === id ? 'border-color: var(--accent); background: var(--accent-wash)' : ''}`} onClick={() => setTemplate(id)} onDblClick={() => void create()}><b style="font-size: 14px">{name}</b><span class="mut">{about}</span>
+            {usesDart && dartPlace.value === 'missing' && <span style="display: flex; gap: 5px; align-items: center; color: var(--accent)"><Icon name="download" size={14} />Needs Dart, a download of 40 MB</span>}</button>
         ))}
       </div>
       <form style="display: flex; gap: 14px; align-items: end; flex-wrap: wrap" onSubmit={(event) => { event.preventDefault(); void create(); }}>

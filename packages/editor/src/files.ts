@@ -21,6 +21,7 @@ import {
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
+import { needDart, usesDart } from './scripts/dart-install.ts';
 import { goTo } from './scripts/goto.ts';
 import { isArchived, shaderOf } from './shader/by-hand.ts';
 import { SAMPLES, writeGraph } from './shader/graph.ts';
@@ -101,12 +102,20 @@ async function rewriteSettings(info: ProjectInfo, store: FileStore, name: string
   if (old !== undefined) toast('good', `Repaired ${PROJECT_FILE}`, `The file as it was is ${PROJECT_FILE}.old in the project.`);
 }
 
-async function show(given: ProjectInfo, store: FileStore): Promise<void> {
+/** Asks before Dart is downloaded for a project that has scripts in it. False if someone would rather not open it. */
+const agreeOnDart = async (paths: Iterable<string>, name: string): Promise<boolean> => !usesDart(paths) || (await needDart({
+  title: `“${name}” needs Dart`, text: 'Some of its scripts are in Dart, which isn’t on this computer yet.', then: 'open',
+  without: { label: 'Open without Dart', about: 'Without Dart, the project can be edited but not played, and its scripts in Dart aren’t checked.' },
+})) !== null;
+
+/** `isAgreed` says that someone was asked about Dart before. */
+async function show(given: ProjectInfo, store: FileStore, isAgreed = false): Promise<void> {
   const database = await openDatabase();
   // The list may be older than what is kept.
   const info = (await database.projects()).find(({ id }) => id === given.id) ?? given;
   const files = await store.readAll();
   checkSettings(files, given, store);
+  if (!isAgreed && !(await agreeOnDart(files.keys(), readName(files) ?? info.name))) return;
   const updated = await bringUpToDate(info, store, files);
   const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
@@ -133,7 +142,7 @@ export const storeOf = async ({ id, folder }: ProjectInfo): Promise<FileStore> =
 export const openProject = async (info: ProjectInfo): Promise<void> => show(info, await storeOf(info));
 
 /** Puts files into this browser as a new project, and opens it. */
-export async function importProject(files: ReadonlyMap<string, Bytes>, fallback: string): Promise<void> {
+export async function importProject(files: ReadonlyMap<string, Bytes>, fallback: string, isAgreed = false): Promise<void> {
   // Zips and dropped folders often have one folder around everything.
   const file = [...files.keys()].filter((path) => nameOf(path) === PROJECT_FILE).sort((a, b) => a.length - b.length)[0];
   if (file === undefined) {
@@ -141,23 +150,27 @@ export async function importProject(files: ReadonlyMap<string, Bytes>, fallback:
       { label: 'Choose another zip…', run: async () => importFiles(await chooseFiles({ accept: '.zip' })) }, { label: 'Choose a folder…', run: openFolder });
   }
   const root = folderOf(file);
+  // Before anything is kept.
+  if (!isAgreed && !(await agreeOnDart(files.keys(), readName(new Map([[PROJECT_FILE, files.get(file)!]])) ?? fallback))) return;
   const id = crypto.randomUUID();
   const store = (await openDatabase()).files(id);
   await store.writeAll(new Map([...files].filter(([path]) => path.startsWith(root) && !isSkipped(path.slice(root.length))).map(([path, data]) => [path.slice(root.length), data])));
-  await show({ id, name: fallback, kind: 'browser', opened: Date.now(), renderer: 'auto' }, store);
+  await show({ id, name: fallback, kind: 'browser', opened: Date.now(), renderer: 'auto' }, store, true);
 }
 
 export async function createProject(template: Template, options: NewProject, folder?: FileSystemDirectoryHandle): Promise<void> {
   const files = await template.make(options);
-  if (folder === undefined) return importProject(files, options.name);
+  const isAgreed = async (): Promise<boolean> => !template.usesDart || (await needDart({ title: `“${template.name}” needs Dart`, text: 'One of its scripts is in Dart, which isn’t on this computer yet.', then: 'create project' })) !== null;
+  if (folder === undefined) return void ((await isAgreed()) && (await importProject(files, options.name, true)));
   const store = await folderStore(folder);
   if ((await store.readAll()).has(PROJECT_FILE)) {
     throw new SolvableError(`The folder ${folder.name} has a project already`,
       { label: 'Open it', run: () => openIn(folder) }, { label: 'Choose another folder…', run: async () => createProject(template, options, await pickFolder()) });
   }
+  if (!(await isAgreed())) return;
   files.set('.gitignore', encode('build/\ndist/\n'));
   await store.writeAll(files);
-  await show({ id: crypto.randomUUID(), name: options.name, kind: 'folder', folder, opened: Date.now(), renderer: options.renderer }, store);
+  await show({ id: crypto.randomUUID(), name: options.name, kind: 'folder', folder, opened: Date.now(), renderer: options.renderer }, store, true);
 }
 
 async function openIn(folder: FileSystemDirectoryHandle): Promise<void> {
@@ -415,6 +428,7 @@ export async function newScript(attach = false, language?: Language): Promise<st
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath('scripts/', base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
   if (path === null) return null;
+  if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart isn’t on this computer yet.', then: 'create script' })) === null) return null;
   await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
   if (node !== null) editNodesScript(node.id, path);
   openFile(path);

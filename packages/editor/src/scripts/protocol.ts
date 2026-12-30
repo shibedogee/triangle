@@ -25,6 +25,8 @@ export interface ApiName extends Range { readonly kind: 'class' | 'function' | '
 
 export interface Asked {
   start: { input: [types: Readonly<Record<string, string>>]; output: null };
+  /** Looks at a script of its own, before there is a project. The first one takes long, since all types have to be read. */
+  warm: { input: []; output: null };
   /** The text of scripts by path. Null for one that is gone. */
   update: { input: [changed: Readonly<Record<string, string | null>>]; output: null };
   clear: { input: []; output: null };

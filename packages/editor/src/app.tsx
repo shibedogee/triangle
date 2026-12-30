@@ -12,7 +12,9 @@ import { failure, followProject, game, isMuted, renderer, setMuted, state } from
 import { PlayScreen } from './play/screen.tsx';
 import { nameOf } from './project/project.ts';
 import { isBuilding, problems } from './scripts/build.ts';
+import { DartDialog } from './scripts/dart-dialog.tsx';
 import { goTo } from './scripts/goto.ts';
+import { follow } from './scripts/language.ts';
 import { Inspector } from './scene/inspector.tsx';
 import { stage } from './scene/stage.ts';
 import { SceneTree } from './scene/tree.tsx';
@@ -51,7 +53,7 @@ export function App() {
     <>
       {project.value === null ? <Launcher /> : <Editor key={project.value.info.id} />}
       {page.value !== null && <Overlay />}
-      <Menu /><Dialog /><LauncherDialogs /><Picker /><Toasts />
+      <Menu /><Dialog /><LauncherDialogs /><DartDialog /><Picker /><Toasts />
     </>
   );
 }
@@ -80,6 +82,7 @@ function Editor() {
   const open = project.value!;
   useEffect(() => followProject(open), [open]);
   useEffect(() => followSaving(open), [open]);
+  useEffect(follow, [open]);
   useEffect(() => keepInList(open), [open]);
   const isPlaying = state.value !== 'stopped' || failure.value !== null;
   const Sheet: FunctionComponent | undefined = sheets[workspace.value];

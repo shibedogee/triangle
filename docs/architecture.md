@@ -190,6 +190,10 @@ write, and nothing global, since Incline has names that browsers use too.
 
 ### CoffeeScript gets TypeScript's answers
 
+All help with scripts starts with the page (`warmUp` in `language.ts`), since reading the types takes seconds: the worker looks at two small scripts of its own
+before there is a project, and Dart's language server at one. Dart's only starts by itself if its files are on this computer. In a copy of the
+editor on a web server, it waits for a project with a script in Dart. A project's scripts are looked at from when it is opened, not from when the Script sheet is.
+
 The script editor asks TypeScript's language service in a worker (`packages/editor/src/scripts/answers.ts`), which
 reads TypeScript and JavaScript. For CoffeeScript, `coffee-shadow.ts` writes the syntax tree of its compiler as
 JavaScript that is made for TypeScript to understand, with the place of each word, and nothing ever runs it. The
@@ -228,11 +232,13 @@ asks the engine's node for everything (`Scripted.js`). The engine knows nothing 
   A build without the editor does the same (`packages/dart/src/describe.ts`).
 - A script that is reloaded gets a new Dart object, and `program.ts` copies over what the game has changed, private fields included.
 
-The compilers are Dart's own, and nothing of it is loaded for a project without Dart:
+The compilers are Dart's own:
 
 - Play and the script editor use what Dart makes for its web page DartPad: one worker with the development compiler (DDC) and the
-  language server. The editor's server downloads it from Dart when it is first asked for it (`packages/dart/src/files.ts`), checks it, and keeps it in `.cache`.
-  A built editor has the files in `dart/`. If they can't be had, the build leaves them out, and the editor says so in projects with Dart.
+  language server. The editor's server downloads it from Dart (`packages/dart/src/files.ts`), checks it, and keeps it in `.cache`.
+- That is a large download, so it never happens without a yes. `dart/state.json` tells the page where Dart is. If it is missing, whatever is about to use it
+  first calls `needDart` (`dart-install.ts`), which asks. Only a POST to `dart/install` starts the download. It answers with how far it is, and closing the request stops it.
+- A built editor has the files in `dart/`. If they can't be had, the build leaves them out, and the editor says so in projects with Dart.
 - Exports use `dart2js`, which `packages/dart/build` has built as WebAssembly, since Dart doesn't publish it for browsers.
 - The worker does one thing at a time, so a Play that is asked for goes before questions of the script editor (`compiling` in `dart.ts`).
 - DDC gives a piece of code for each file. The editor keeps the pieces whose text is the same, so a change of one script is built in some 30 ms.

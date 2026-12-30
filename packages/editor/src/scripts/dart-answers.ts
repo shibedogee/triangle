@@ -457,15 +457,21 @@ function callBefore(before: string, library: DartLibrary): { readonly code: stri
   return { code: `${code}${given}"${setting === undefined ? '' : ' }'}); } }\n`, at: code.length + given.length };
 }
 
+/** What the server looks at first, so that it has read Incline and Dart's own libraries when a script comes. */
+const FIRST = new Map([[`${FOLDER}/first.dart`, "import 'package:incline/incline.dart';\n\nclass First extends Node2D {\n  @override\n  void onUpdate(double dt) {\n    rotation += dt;\n  }\n}\n"]]);
+
 /** One for all projects, since it takes a while to start. */
 let running: { readonly on: object; readonly server: Promise<LanguageServer> } | null = null;
-async function startServer(): Promise<LanguageServer> {
+export async function startServer(): Promise<LanguageServer> {
   const pad = await dartpad();
   if (running?.on !== pad) {
     const server = (async () => {
       const { files } = await inclineForDart();
       await compiling;
-      return LanguageServer.start(pad, await pad.openFolder(), new Map([...packageFiles(files), [`${FOLDER}/analysis_options.yaml`, OPTIONS]]));
+      const server = await LanguageServer.start(pad, await pad.openFolder(), new Map([...packageFiles(files), [`${FOLDER}/analysis_options.yaml`, OPTIONS]]));
+      server.show(FIRST);
+      await server.problemsOf([...FIRST.keys()][0]!);
+      return server;
     })();
     server.catch(() => { running = null; });
     running = { on: pad, server };
