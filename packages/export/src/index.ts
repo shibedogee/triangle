@@ -7,14 +7,16 @@ import { isPackable, isRawSound, type Packed, type PackOptions, packPictures, pa
 import { type FileSource, type GameCounts, type Problem, readGame } from './project.ts';
 import type { PictureSize } from './picture-size.ts';
 import { bundlePage } from './single.ts';
-import { type OnSteps, type StepKind, Steps } from './steps.ts';
+import { type OnSteps, readInSteps, type StepKind, Steps } from './steps.ts';
+import { counted, encode, withNotice } from './texts.ts';
 
 export type { CompressBrotli } from './copies.ts';
 export { type PackOptions, type PackTools, type PictureWishes, planAtlases } from './pack.ts';
 export type { PictureSize } from './picture-size.ts';
 export type { Pixels } from './png.ts';
+export { exportNative, type NativeExportOptions, type NativeGame, type NativeRuntime, type NativeTarget, readRuntime } from './native-export.ts';
 export { fileNameOf, FIRST_PRESETS, optionsOf } from './preset.ts';
-export type { FileSource, GameCounts, Problem } from './project.ts';
+export { ExportError, type FileSource, type GameCounts, type Problem } from './project.ts';
 export type { ExportStep, StepKind } from './steps.ts';
 export { zip } from './zip.ts';
 
@@ -103,24 +105,7 @@ export interface ExportedGame extends CheckedGame {
   readonly asPage: () => Promise<Uint8Array<ArrayBuffer>>;
 }
 
-/** Thrown when a project has errors. The message lists all of them. */
-export class ExportError extends Error {
-  override readonly name = 'ExportError';
-  readonly problems: readonly Problem[];
-
-  constructor(problems: readonly Problem[]) {
-    super(problems.map(({ message }) => message).join('\n'));
-    this.problems = problems;
-  }
-}
-
-const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const quote = (value: string): string => JSON.stringify(value);
-
-/** Like those of `noticesOf`. */
-const dartNotice = (license: string): string => `\n${'-'.repeat(80)}\n\nDart\n\n${license.trim()}\n`;
-
-const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 const readOptions = (options: ExportOptions): Parameters<typeof readGame>[0] => {
   const { esbuild, source, shape = 'folder', debug = false, renderer } = options;
@@ -186,42 +171,10 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   };
   plan();
 
-  /** The check goes on while the scripts are built, so the second step ends the first. */
-  let game!: Awaited<ReturnType<typeof readGame>>;
-  const failed = (): ExportError | null => {
-    const errors = game.problems.filter(({ kind }) => kind === 'error');
-    return errors.length === 0 ? null : new ExportError(errors);
-  };
-  const textOf = (problems: readonly Problem[]): string => {
-    const errors = problems.filter(({ kind }) => kind === 'error').length;
-    return `${counted(errors, 'error')}, ${counted(problems.length - errors, 'warning')}`;
-  };
-  let reading!: Promise<Awaited<ReturnType<typeof readGame>>>;
-  let build = (): void => {};
-  await steps.run('check', async () => {
-    const building = new Promise<void>((resolve) => { build = resolve; });
-    const text = await new Promise<string>((resolve, reject) => {
-      reading = readGame({
-        ...readOptions(options),
-        onChecked: async ({ files, problems }, scripts) => {
-          const paths = [...files.keys()];
-          plan(scripts, paths.filter(isPackable).length, paths.filter(isRawSound).length);
-          resolve(`Check project · ${textOf(problems)}`);
-          await building;
-        },
-      });
-      reading.catch(reject);
-    });
-    return text;
-  });
-  await steps.run('scripts', async () => {
-    build();
-    game = await reading;
-    const error = failed();
-    if (error !== null) throw error;
-    const { files, code } = game.scripts;
-    return `Build ${counted(files.length, 'script')} · ${Math.ceil(encode(code).length / 1024)} KB`;
-  });
+  const game = await readInSteps(steps, (scripts, { files }) => {
+    const paths = [...files.keys()];
+    plan(scripts, paths.filter(isPackable).length, paths.filter(isRawSound).length);
+  }, (onChecked) => readGame({ ...readOptions(options), onChecked }));
 
   const { project, scripts } = game;
   const usedRenderer = renderer ?? project.rendering.renderer;
@@ -251,7 +204,7 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
     if (engineNotices === null) throw new Error('The engine is not built. Run "npm run engine" first');
     // Scripts in Dart bring some of Dart's own code along.
     const hasDart = scripts.files.some((path) => path.endsWith('.dart'));
-    notices = hasDart ? encode(`${new TextDecoder().decode(engineNotices).trimEnd()}\n${dartNotice((await options.dart!()).license)}`) : engineNotices;
+    notices = hasDart ? withNotice(engineNotices, 'Dart', (await options.dart!()).license) : engineNotices;
   });
   const settings = [
     ...(renderer === undefined ? [] : [`renderer: ${quote(renderer)}`]),

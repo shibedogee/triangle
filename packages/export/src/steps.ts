@@ -1,4 +1,6 @@
 /** What an export does, one thing after the other, for whoever waits for it. */
+import { ExportError, type GameFiles, type Problem, type ReadOptions } from './project.ts';
+import { counted, encode } from './texts.ts';
 
 export type StepKind = 'check' | 'scripts' | 'textures' | 'audio' | 'licenses' | 'copies' | 'write';
 
@@ -63,4 +65,43 @@ export class Steps {
     await this.#tell(this.#steps);
     this.#signal?.throwIfAborted();
   }
+}
+
+/**
+ * The steps that each export begins with. The check goes on while the scripts are built, so the second step ends the first.
+ * `plan` is called with what there is, once that is known.
+ */
+export async function readInSteps(
+  steps: Steps,
+  plan: (scripts: number, checked: Pick<GameFiles, 'files' | 'problems'>) => void,
+  read: (onChecked: NonNullable<ReadOptions['onChecked']>) => Promise<GameFiles>,
+): Promise<GameFiles> {
+  const textOf = (problems: readonly Problem[]): string => {
+    const errors = problems.filter(({ kind }) => kind === 'error').length;
+    return `${counted(errors, 'error')}, ${counted(problems.length - errors, 'warning')}`;
+  };
+  let game!: GameFiles;
+  let reading!: Promise<GameFiles>;
+  let build = (): void => {};
+  await steps.run('check', async () => {
+    const building = new Promise<void>((resolve) => { build = resolve; });
+    const text = await new Promise<string>((resolve, reject) => {
+      reading = read(async (checked, scripts) => {
+        plan(scripts, checked);
+        resolve(`Check project · ${textOf(checked.problems)}`);
+        await building;
+      });
+      reading.catch(reject);
+    });
+    return text;
+  });
+  await steps.run('scripts', async () => {
+    build();
+    game = await reading;
+    const errors = game.problems.filter(({ kind }) => kind === 'error');
+    if (errors.length > 0) throw new ExportError(errors);
+    const { files, code } = game.scripts;
+    return `Build ${counted(files.length, 'script')} · ${Math.ceil(encode(code).length / 1024)} KB`;
+  });
+  return game;
 }

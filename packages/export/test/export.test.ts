@@ -181,7 +181,7 @@ test('a zip has the files as they were', async () => {
 
 test('the files in a zip have the date on which it was made', async () => {
   const date = new Date(2026, 11, 30, 17, 45, 31);
-  const data = await zip(new Map([['a.txt', encode('a')], ['b.txt', encode('b')]]), date);
+  const data = await zip(new Map([['a.txt', encode('a')], ['b.txt', encode('b')]]), { date });
   const view = new DataView(data.buffer);
   const list = view.getUint32(data.length - 6, true);
   // Each file says it twice: right before its data, and in the list at the end.

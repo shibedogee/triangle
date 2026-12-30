@@ -1,0 +1,111 @@
+import * as esbuild from 'esbuild';
+import { expect, test } from 'vitest';
+import { exportNative, type FileSource, readRuntime, zip } from '../src/index.ts';
+import { packFiles } from '../src/native.ts';
+
+const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
+const folder = (files: Readonly<Record<string, string>>): FileSource => ({
+  list: async () => Object.keys(files),
+  read: async (path) => (files[path] === undefined ? null : encode(files[path])),
+});
+
+const RUNTIME = {
+  ...{ format: 1, name: 'Test', version: '1.2.3', api: 1, notices: 'NOTICES.txt' },
+  targets: [
+    { id: 'windows-x64', title: 'Windows', program: 'run.exe', files: ['run.exe', 'lib/v8.dll'], shaders: ['wgsl'] },
+    { id: 'linux-x64', title: 'Linux', program: 'run', files: ['run'], shaders: ['wgsl', 'glsl'] },
+  ],
+};
+const runtimeWith = (changes: object = {}): FileSource =>
+  folder({ 'runtime.json': JSON.stringify({ ...RUNTIME, ...changes }), 'NOTICES.txt': 'V8 is by others', 'windows-x64/run.exe': 'windows', 'windows-x64/lib/v8.dll': 'v8', 'linux-x64/run': 'linux' });
+const engine = folder({ 'engine.js': 'export class Node2D {}\nexport const startNative = (settings) => globalThis.started = settings;', 'box2d.wasm': 'wasm', 'THIRD-PARTY-NOTICES.txt': 'Box2D is by others' });
+const PROJECT = {
+  'project.triangle': JSON.stringify({ format: 1, name: 'Größe: 2?', startScene: 'a.scene', display: { width: 300, height: 200 } }),
+  'a.scene': JSON.stringify({ format: 1, name: 'A', nodes: [{ name: 'One', script: { file: 'one.ts' } }] }),
+  'one.ts': 'export default class One extends Node2D {}',
+};
+const make = (changes: Partial<Parameters<typeof exportNative>[0]> = {}) => exportNative({ esbuild, engine, source: folder(PROJECT), runtime: runtimeWith(), target: 'windows-x64', ...changes });
+
+/** Reads a pack by the table in packages/native/src/pack.c. */
+function unpack(bytes: Uint8Array): Map<string, string> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  const files = new Map<string, string>();
+  let at = Number(view.getBigUint64(24, true));
+  for (let left = view.getUint32(20, true); left > 0; left--) {
+    const [place, size, length] = [Number(view.getBigUint64(at, true)), Number(view.getBigUint64(at + 8, true)), view.getUint32(at + 16, true)];
+    expect(place % 16).toBe(0);
+    files.set(new TextDecoder().decode(bytes.subarray(at + 20, at + 20 + length)), new TextDecoder().decode(bytes.subarray(place, place + size)));
+    at += 20 + length;
+  }
+  expect(at).toBe(bytes.length);
+  return files;
+}
+const textAt = (bytes: Uint8Array, place: number): string => new TextDecoder().decode(bytes.subarray(place, bytes.indexOf(0, place)));
+
+test('a native game has the program under its own name, what belongs to it, the game and all licenses', async () => {
+  const { files, program } = await make();
+  expect([...files.keys()].sort()).toEqual(['Größe 2.exe', 'THIRD-PARTY-NOTICES.txt', 'game.pack', 'lib/v8.dll']);
+  expect([program, new TextDecoder().decode(files.get(program))]).toEqual(['Größe 2.exe', 'windows']);
+  const notices = new TextDecoder().decode(files.get('THIRD-PARTY-NOTICES.txt'));
+  expect(notices).toContain('Box2D is by others');
+  expect(notices).toContain('V8 is by others');
+  const pack = files.get('game.pack')!;
+  expect([textAt(pack, 0).slice(0, 8), textAt(pack, 40), textAt(pack, 104)]).toEqual(['TRIANGLE', expect.stringMatching(/^groe-2-[0-9a-f]{8}$/), 'Größe: 2?']);
+  const inside = unpack(pack);
+  expect([...inside.keys()]).toEqual(['a.scene', 'game.js', 'project.triangle', 'triangle/box2d.wasm']);
+  expect(JSON.parse(inside.get('project.triangle')!)).toMatchObject({ files: ['a.scene'] });
+  // It runs as a script that isn't a module.
+  const started = new Function(`${inside.get('game.js')}; return globalThis.started;`)() as { project: string; loadScript: (path: string) => unknown };
+  expect(started.project).toBe('project.triangle');
+});
+
+test('programs without an ending get a name without spaces, and zips let them run', async () => {
+  const { files, program } = await make({ target: 'linux-x64', title: 'My  Game' });
+  expect(program).toBe('my-game');
+  const data = await zip(files, { programs: [program] });
+  const view = new DataView(data.buffer);
+  const rights = new Map<string, number>();
+  for (let at = view.getUint32(data.length - 6, true); view.getUint32(at, true) === 0x02014b50; ) {
+    const [name, extra] = [view.getUint16(at + 28, true), view.getUint16(at + 30, true)];
+    expect(view.getUint8(at + 5)).toBe(3);
+    rights.set(new TextDecoder().decode(data.subarray(at + 46, at + 46 + name)), view.getUint32(at + 38, true) >>> 16);
+    at += 46 + name + extra;
+  }
+  expect([rights.get('my-game'), rights.get('game.pack')]).toEqual([0o100755, 0o100644]);
+});
+
+test('games keep their saves apart, also when their names have no plain letters', async () => {
+  const idOf = async (name: string): Promise<string> => {
+    const source = folder({ ...PROJECT, 'project.triangle': JSON.stringify({ ...JSON.parse(PROJECT['project.triangle']), name }) });
+    return textAt((await make({ source, title: 'Other' })).files.get('game.pack')!, 40);
+  };
+  const ids = await Promise.all(['Coins', 'ゲーム', '遊び', 'x'.repeat(80), 'x'.repeat(81)].map(idOf));
+  expect(ids[0]).toBe('coins');
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const id of ids) expect(id).toMatch(/^[a-z0-9][a-z0-9-]{0,62}$/);
+});
+
+test('files in a pack are in the order of their bytes, which the library searches', () => {
+  const names = ['b', 'a/b', 'a', 'ä', 'a.b', 'Z', '👋', '\uffee'];
+  const info = { id: 'a', title: 'x'.repeat(300), version: '1', width: 1, height: 1 };
+  const pack = packFiles(info, new Map(names.map((name) => [name, encode(name)])));
+  expect([...unpack(pack)].map(([path, data]) => (expect(data).toBe(path), path))).toEqual(['Z', 'a', 'a.b', 'a/b', 'b', 'ä', '\uffee', '👋']);
+  expect(textAt(pack, 104)).toHaveLength(255);
+});
+
+test('says which files a native game can’t read, by what is in them', async () => {
+  const source = folder({ ...PROJECT, 'pictures/a.webp': 'RIFF\0\0\0\0WEBPVP8 ', 'pictures/b.webp': '\u0001PNG', 'c.woff2': 'wOF2' });
+  await expect(make({ source })).rejects.toThrow('pictures/a.webp: Native games can’t read this format. Use a PNG or JPEG file\nc.woff2: Native games can’t read this format. Use a TTF or OTF file');
+  // Some runtimes bring decoders of their own.
+  await expect(make({ source, runtime: runtimeWith({ reads: ['webp', 'woff2'] }) })).resolves.toBeDefined();
+});
+
+test('a folder that is no runtime, or a wrong one, says so', async () => {
+  await expect(readRuntime(folder({}))).rejects.toThrow('This folder has no runtime.json');
+  await expect(readRuntime(folder({ 'runtime.json': '{' }))).rejects.toThrow('can’t be read');
+  await expect(readRuntime(runtimeWith({ api: 2 }))).rejects.toThrow('made for version 2 of the native API, and this version of Triangle has 1');
+  const target = RUNTIME.targets[0]!;
+  const wrong = [{ id: '../up' }, { program: 'other.exe' }, { files: ['run.exe', '../secret'] }, { files: ['run.exe', '/etc/passwd'] }, { shaders: ['metal'] }];
+  for (const each of wrong) await expect(readRuntime(runtimeWith({ targets: [{ ...target, ...each }] })), JSON.stringify(each)).rejects.toThrow('runtime.json of the runtime');
+  await expect(make({ target: 'mac' })).rejects.toThrow('The runtime has no mac, only windows-x64, linux-x64');
+});

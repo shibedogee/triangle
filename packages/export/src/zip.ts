@@ -32,8 +32,19 @@ function record(...fields: readonly (readonly [size: 1 | 2 | 4, value: number])[
   return new Uint8Array(bytes.buffer);
 }
 
-/** All files get the same `date`, by default now. */
-export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>, date = new Date()): Promise<Uint8Array<ArrayBuffer>> {
+interface ZipOptions {
+  /** All files get the same one. Default now. */
+  readonly date?: Date;
+  /** Paths of files that Linux and Macs should be able to start. */
+  readonly programs?: readonly string[];
+}
+
+/** An ordinary file, which its owner may write and everybody may read, and one that everybody may start too. */
+const [FILE, PROGRAM] = [0o100644, 0o100755];
+/** The system that a file's rights are for. */
+const UNIX = 3 << 8;
+
+export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>, { date = new Date(), programs = [] }: ZipOptions = {}): Promise<Uint8Array<ArrayBuffer>> {
   // Zips have the time of the place where they were made, in steps of two seconds.
   const time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
   const day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
@@ -64,7 +75,8 @@ export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>, d
       [2, name.length],
       [2, utc.length],
     ] as const;
-    list.push(record([4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]), name, utc);
+    const rights = (programs.includes(path) ? PROGRAM : FILE) * 2 ** 16;
+    list.push(record([4, 0x02014b50], [2, UNIX | 20], ...shared, [2, 0], [2, 0], [2, 0], [4, rights], [4, at]), name, utc);
     add(record([4, 0x04034b50], ...shared), name, utc, body);
   }
   const start = at;

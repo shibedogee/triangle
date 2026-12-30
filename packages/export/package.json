@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "engine": "vite build --config engine.config.ts --logLevel warn"
+    "engine": "vite build --config engine.config.ts --logLevel warn && vite build --config ../native/engine.config.ts --logLevel warn"
   },
   "dependencies": {
     "@triangle/dart": "^0.1.0",

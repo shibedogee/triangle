@@ -25,6 +25,17 @@ export interface Problem {
   readonly place?: { readonly path: string; readonly line: number; readonly column: number };
 }
 
+/** Thrown when a project has errors. The message lists all of them. */
+export class ExportError extends Error {
+  override readonly name = 'ExportError';
+  readonly problems: readonly Problem[];
+
+  constructor(problems: readonly Problem[]) {
+    super(problems.map(({ message }) => message).join('\n'));
+    this.problems = problems;
+  }
+}
+
 /** What is never part of a game: hidden files, what tools keep beside a project, sources of pictures, and shaders that were put away. */
 const LEFT_OUT = /(^|\/)(\.|node_modules\/|dist\/|build\/)|(^|\/)(package(-lock)?|tsconfig)\.json$|\.(d\.ts|map|md|html|psd|xcf|kra|ase|aseprite|archived)$/i;
 /** GLSL that takes the place of what would be made from the WGSL file with the same name before it. */
