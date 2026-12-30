@@ -62,6 +62,8 @@ export interface GameParts {
   readonly state?: Readonly<GameState> | undefined;
   /** Called last, when everything is freed. */
   readonly onEnd?: (() => void) | undefined;
+  /** Told why the game can't go on, after `onError`. */
+  readonly onStop?: ((reason: string) => void) | undefined;
   /** Called when the game ends, to stop listening to the page. */
   readonly disconnect: () => void;
 }
@@ -120,14 +122,18 @@ export class Game {
       this.#frame,
       (error) => {
         audio.pause();
-        onError(new Error('The game has stopped because of an error', { cause: error }));
+        const reason = 'The game has stopped because of an error';
+        onError(new Error(reason, { cause: error }));
+        parts.onStop?.(reason);
       },
       (real) => (play.paused ? 0 : time.takeSpeed(real)),
       project.display.frameRate,
     );
     renderer.onLost = (reason) => {
       this.pause();
-      onError(new Error(`The game has stopped because the browser took the GPU away: ${reason}`));
+      const message = `The game has stopped because it lost the GPU: ${reason}`;
+      onError(new Error(message));
+      parts.onStop?.(message);
     };
     page.onChange = () => this.#pageChanged();
     input.toWorld = (x, y) => scenes.main.camera.toWorld(x, y);

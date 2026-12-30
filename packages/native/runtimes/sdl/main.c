@@ -22,7 +22,7 @@ static SDL_Window *window;
 static TriangleGame *game;
 static SDL_IOStream *log_file;
 static double period = 1000.0 / 60, last_frame, started;
-static bool is_over, is_told;
+static bool is_over, is_told, starts_again;
 
 void write_line(TriangleLevel level, const char *text) {
   static const char *const names[] = {"debug", "info", "warning", "problem", "fatal"};
@@ -32,13 +32,20 @@ void write_line(TriangleLevel level, const char *text) {
   SDL_FlushIO(log_file);
 }
 
-/* The player has to know why the game doesn't go on, once. */
+/* The player has to know why the game doesn't go on, once. One that was already running can start again right away. */
 static void tell(const char *text) {
   if (is_told) return;
   is_told = true;
   write_line(TRIANGLE_FATAL, text);
   SDL_SetWindowFullscreen(window, false);
-  SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, window == NULL ? "Triangle" : SDL_GetWindowTitle(window), text, window);
+  static const SDL_MessageBoxButtonData buttons[] = {
+      {.flags = SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, .buttonID = 1, .text = "Start again"},
+      {.flags = SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, .buttonID = 0, .text = "Close"}};
+  bool can_start = game != NULL;
+  SDL_MessageBoxData box = {.flags = SDL_MESSAGEBOX_ERROR, .window = window, .title = window == NULL ? "Triangle" : SDL_GetWindowTitle(window),
+                            .message = text, .numbuttons = can_start ? 2 : 1, .buttons = can_start ? buttons : buttons + 1};
+  int button = 0;
+  if (SDL_ShowMessageBox(&box, &button)) starts_again = button == 1;
 }
 
 static void on_log(void *user, TriangleLevel level, const char *text) {
@@ -51,7 +58,6 @@ static void on_log(void *user, TriangleLevel level, const char *text) {
   tell(text);
 }
 
-/* As large as the game is made for, or smaller where the screen is. */
 /* A file of the game, which has to be freed, or NULL. */
 static void *read_file(const TriangleFiles *files, const char *path, size_t *size) {
   int64_t length = triangle_read_file(files, path, NULL, 0);
@@ -83,6 +89,7 @@ static void write_notices(const TriangleFiles *files, const char *folder) {
   SDL_free(bytes);
 }
 
+/* As large as the game is made for, or smaller where the screen is. */
 static SDL_Window *make_window(const TriangleGameInfo *info) {
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
   float scale = SDL_GetDisplayContentScale(display);
@@ -268,5 +275,9 @@ int main(int count, char **values) {
   graphics_close();
   SDL_DestroyWindow(window);
   SDL_Quit();
+  if (starts_again) {
+    values[0] = (char *)triangle_program();
+    SDL_DestroyProcess(SDL_CreateProcess((const char *const *)values, false));
+  }
   return is_started && !is_told ? 0 : 1;
 }

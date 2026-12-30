@@ -82,6 +82,8 @@ export interface Platform {
   ) => Promise<Renderer>;
   readonly createPhysicsWorld: (options: PhysicsWorldOptions) => Promise<PhysicsWorld<Node2D>>;
   readonly createAudio: (options: AudioOptions) => Promise<AudioSystem>;
+  /** Told why the game can't go on, after `onError`. */
+  readonly onStop?: (reason: string) => void;
 }
 
 function folderUrl(url: string | URL, pageUrl: string): string {
@@ -199,7 +201,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       onLog: options.onLog ?? logToConsole,
       onError,
       pauseWhenHidden: options.pauseWhenHidden ?? true,
-      ...{ onMessage: options.onMessage, state: options.state, onEnd: options.onEnd },
+      ...{ onMessage: options.onMessage, state: options.state, onEnd: options.onEnd, onStop: platform.onStop },
       disconnect: () => screen.disconnect(),
     });
     // From here on the game frees the rest.

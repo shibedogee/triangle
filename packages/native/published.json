@@ -3,9 +3,9 @@
   "targets": {
     "windows-x64": {
       "title": "Windows",
-      "size": 19447785,
-      "inGame": 24164795,
-      "sha256": "a2acbf7676dc5943e04779c77ffab2641dca92dbb21eaf90907bf0bf8ad2136d",
+      "size": 19447824,
+      "inGame": 24165307,
+      "sha256": "8841c2546fc1d221d1fccb2dff2bc9298a6ab1c8844fb0ee3af1224eb34beb3b",
       "runtime": {
         "format": 1,
         "name": "Triangle",
@@ -30,14 +30,14 @@
         "runtime.json": "4c50f1b3d41481b34c289604c8249899fbbfbcbc2cee3fb479877d1f8a695e7d",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",
         "triangle_native.h": "070d9cf879f044638f4594fab026b423e26a6c3b8f1011d8e6cd590dfd30d5c1",
-        "windows-x64/game.exe": "28b34f9c761d83b308da50915cd85f47e080ae2b994b18ca70579d0d78480f32"
+        "windows-x64/game.exe": "f8fb1b54ba4b8a10262445fe165af587d570b055b58e278b910c6262a1a28f8a"
       }
     },
     "linux-x64": {
       "title": "Linux",
-      "size": 24951548,
+      "size": 24951601,
       "inGame": 30137356,
-      "sha256": "34af6a0ba078b64c3eaabda5e7d48dc556a8a6b995c9903537428b879988e24d",
+      "sha256": "f85db8e3929a27291eba74a0b39e83c9f294d88bd9a43b5221457f6e580e1784",
       "runtime": {
         "format": 1,
         "name": "Triangle",
@@ -62,7 +62,7 @@
         "runtime.json": "9df7c121688b57a504c9d9cf1762db2715becf288a41233e2875fa198990d85a",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",
         "triangle_native.h": "070d9cf879f044638f4594fab026b423e26a6c3b8f1011d8e6cd590dfd30d5c1",
-        "linux-x64/game": "55c8610d664956af73bb6eb391f7bdd1d35d66dcce270001525367058408e126"
+        "linux-x64/game": "53f81cd289e22c48f7f9cefaae716e7d1ba7383e798bc5cd7c3a3cdb7585793b"
       }
     }
   }

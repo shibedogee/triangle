@@ -26,7 +26,7 @@ export class NativeRenderer implements Renderer {
     this.#device.onLost = () => {
       if (this.#state !== 'ready') return;
       this.#state = 'lost';
-      this.onLost?.('The graphics card doesn’t answer any more');
+      this.onLost?.('The graphics card stopped answering');
     };
   }
 
@@ -86,7 +86,7 @@ export class NativeRenderer implements Renderer {
     picture: Picture,
     options: { readonly width?: number; readonly height?: number; readonly transparent?: boolean } = {},
   ): Promise<CapturedPicture> {
-    if (this.#state !== 'ready') throw new Error('Can’t take a picture: the graphics card doesn’t answer any more.');
+    if (this.#state !== 'ready') throw new Error('Can’t take a picture: the graphics card stopped answering.');
     const { transparent = false } = options;
     const max = this.#device.maxTextureSize;
     const shown = picture.area ?? this.canvas;

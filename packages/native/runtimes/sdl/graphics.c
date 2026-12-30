@@ -138,6 +138,25 @@ static void on_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, WGPUS
   g.is_lost = true;
 }
 
+#if !defined(SDL_PLATFORM_WINDOWS)
+/* OpenGL only finds a driver for the window if it knows the connection to the screen from the start. */
+static WGPUNativeDisplayHandle display_of(SDL_Window *window) {
+  SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+  WGPUNativeDisplayHandle display = {.type = WGPUNativeDisplayHandleType_None};
+  void *wayland = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
+  void *x11 = SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
+  if (wayland != NULL) {
+    display.type = WGPUNativeDisplayHandleType_Wayland;
+    display.data.wayland.display = wayland;
+  } else if (x11 != NULL) {
+    display.type = WGPUNativeDisplayHandleType_Xlib;
+    display.data.xlib.display = x11;
+    display.data.xlib.screen = (int)SDL_GetNumberProperty(properties, SDL_PROP_WINDOW_X11_SCREEN_NUMBER, 0);
+  }
+  return display;
+}
+#endif
+
 static WGPUSurface make_surface(WGPUInstance instance, SDL_Window *window) {
   SDL_PropertiesID properties = SDL_GetWindowProperties(window);
   WGPUSurfaceDescriptor surface = {0};
@@ -172,6 +191,9 @@ static void release_card(void) {
 /* `any` also takes a driver that draws without a graphics card, which is slow. */
 static bool open_card(WGPUInstanceBackend backend, bool any) {
   WGPUInstanceExtras extras = {.chain = {.sType = (WGPUSType)WGPUSType_InstanceExtras}, .backends = backend};
+#if !defined(SDL_PLATFORM_WINDOWS)
+  extras.displayHandle = display_of(g.window);
+#endif
   WGPUInstanceDescriptor instance = {.nextInChain = &extras.chain};
   g.instance = wgpuCreateInstance(&instance);
   if (g.instance == NULL) return false;

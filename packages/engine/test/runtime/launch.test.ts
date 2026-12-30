@@ -466,7 +466,7 @@ describe('a running game', () => {
     const lost = await start({ running: true });
     lost.renderer.onLost?.('driver update');
     expect(lost.game.paused).toBe(true);
-    expect(lost.errors[0]?.message).toContain('took the GPU away: driver update');
+    expect(lost.errors[0]?.message).toContain('it lost the GPU: driver update');
 
     const broken = await start({ running: true });
     broken.world.onStep = () => {

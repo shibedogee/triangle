@@ -67,6 +67,7 @@ export async function startNative({ project, ...options }: NativeOptions): Promi
         createRenderer: async (_, __, quality) => new NativeRenderer(canvas, quality),
         createPhysicsWorld: (options) => createPhysicsWorld(options, openPhysics),
         createAudio,
+        onStop: (reason) => nativeLog(FATAL, reason),
       },
     );
   } catch (error) {
