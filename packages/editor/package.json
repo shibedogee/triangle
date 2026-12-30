@@ -25,6 +25,7 @@
     "@triangle/dart": "^0.1.0",
     "@triangle/export": "^0.1.0",
     "@triangle/importers": "^0.1.0",
+    "@triangle/native": "^0.1.0",
     "@triangle/scripts": "^0.1.0",
     "@triangle/shaders": "^0.1.0",
     "coffeescript": "2.7.1",

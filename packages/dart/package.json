@@ -11,6 +11,7 @@
     "./page": "./src/page.ts"
   },
   "dependencies": {
+    "@triangle/downloads": "^0.1.0",
     "@triangle/scripts": "^0.1.0"
   }
 }

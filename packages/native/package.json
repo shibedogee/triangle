@@ -1,0 +1,14 @@
+{
+  "name": "@triangle/native",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT-0",
+  "type": "module",
+  "description": "The library for native games in C, a runtime with it, and where the editor gets that runtime.",
+  "exports": {
+    "./runtime": "./runtime.ts"
+  },
+  "dependencies": {
+    "@triangle/downloads": "^0.1.0"
+  }
+}

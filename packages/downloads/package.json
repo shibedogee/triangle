@@ -1,0 +1,9 @@
+{
+  "name": "@triangle/downloads",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT-0",
+  "type": "module",
+  "description": "What Triangle only downloads when it is needed: once for all copies of it on a computer, and checked with SHA-256.",
+  "exports": "./src/downloads.ts"
+}

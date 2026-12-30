@@ -1,14 +1,17 @@
-/** Files that the editor loads by address: the built engine for exports, types for the script editor, Dart, examples and licenses. */
+/** Files that the editor loads by address: the built engine for exports, types for the script editor, Dart, the runtime of native games, examples and licenses. */
 import { existsSync, globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dartFile, type DartPlace, dartPlace, inclineFiles, install, OWN, PUBLISHED } from '@triangle/dart/files';
+import { installRuntime, isTarget, runtimeFile, runtimeStates } from '@triangle/native/runtime';
 import type { Plugin } from 'vite';
 import { credits } from './credits.ts';
 import { showDownload } from './show-download.ts';
 
 const root = join(import.meta.dirname, '../..');
 const engine = join(root, 'packages/export/dist');
+/** The engine for native games. */
+const nativeEngine = join(root, 'packages/native/dist');
 
 const json = (value: unknown): string => JSON.stringify(value);
 const read = (path: string): string => readFileSync(join(root, path), 'utf8');
@@ -45,12 +48,21 @@ const made: Readonly<Record<string, () => string>> = {
   'credits.json': () => json(credits()),
   'examples/first-playable.json': () => json(example('first-playable')),
   'examples/four-languages.json': () => json(example('four-languages')),
-  'engine/list.json': () => json(engineFiles()),
+  'engine/list.json': () => json(filesIn(engine)),
+  'native/engine/list.json': () => json(filesIn(nativeEngine)),
 };
 
-function engineFiles(): string[] {
-  if (!existsSync(engine)) throw new Error('The engine is not built. Run "npm run engine" first');
-  return globSync('**/*.*', { cwd: engine }).map((path) => path.replaceAll('\\', '/')).filter((path) => path !== 'list.json');
+function filesIn(folder: string): string[] {
+  if (!existsSync(folder)) throw new Error('The engine is not built. Run "npm run engine" first');
+  return globSync('**/*.*', { cwd: folder }).map((path) => path.replaceAll('\\', '/')).filter((path) => path !== 'list.json');
+}
+
+/** A file of one of the two engines. */
+function engineFile(path: string): Buffer | null {
+  for (const [start, folder] of [['engine/', engine], ['native/engine/', nativeEngine]] as const) {
+    if (path.startsWith(start) && existsSync(join(folder, path.slice(start.length)))) return readFileSync(join(folder, path.slice(start.length)));
+  }
+  return null;
 }
 
 const TYPES: Readonly<Record<string, string>> = { json: 'application/json', js: 'text/javascript', wasm: 'application/wasm', txt: 'text/plain' };
@@ -58,15 +70,15 @@ const TYPES: Readonly<Record<string, string>> = { json: 'application/json', js: 
 /** Only the editor itself and programs on this computer may ask for something to be done, and no other page that is open in the browser. */
 const isAllowed = ({ method, headers: { origin, host } }: IncomingMessage): boolean => method === 'POST' && (origin === undefined || origin.endsWith(`://${host}`));
 
-/** Downloads Dart and tells how far it is, one line of JSON after the other: `[bytes, all]`, and in the end `"done"` or `{ "error": … }`. */
-async function installDart(request: IncomingMessage, response: ServerResponse): Promise<void> {
+/** Downloads something and tells how far it is, one line of JSON after the other: `[bytes, all]`, and in the end `"done"` or `{ "error": … }`. */
+async function download(run: typeof install, request: IncomingMessage, response: ServerResponse): Promise<void> {
   if (!isAllowed(request)) return void response.writeHead(403).end();
   const gone = new AbortController();
   response.on('close', () => { if (!response.writableEnded) gone.abort(); });
   response.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' });
   let last = -1;
   try {
-    await install((bytes, all) => {
+    await run((bytes, all) => {
       const percent = Math.floor((bytes / all) * 100);
       if (percent !== last) response.write(`${json([bytes, all])}\n`);
       last = percent;
@@ -95,6 +107,13 @@ async function forDart(path: string): Promise<string | Buffer | null> {
   return path.startsWith('dart/') ? dartFile(path.slice(5)) : null;
 }
 
+/** What a native game needs. */
+async function forNative(path: string): Promise<string | Uint8Array | null> {
+  if (path === 'native/state.json') return json(runtimeStates());
+  const [, target = '', file = ''] = /^native\/runtime\/([^/]+)\/(.+)$/.exec(path) ?? [];
+  return isTarget(target) ? runtimeFile(target, file) : null;
+}
+
 export function staticFiles(): Plugin {
   return {
     name: 'triangle-static-files',
@@ -111,12 +130,13 @@ export function staticFiles(): Plugin {
           if (!isAllowed(request)) return void response.writeHead(403).end();
           return void response.end('The editor ends', () => process.exit());
         }
-        if (path === 'dart/install') return void installDart(request, response);
+        if (path === 'dart/install') return void download(install, request, response);
+        const target = /^native\/install\/(.+)$/.exec(path)?.[1] ?? '';
+        if (isTarget(target)) return void download((...how) => installRuntime(target, ...how), request, response);
         if (path === 'show-download') return void showFile(request, response);
-        const isEngine = path.startsWith('engine/') && existsSync(join(engine, path.slice(7)));
-        let body: string | Buffer | null;
+        let body: string | Uint8Array | null;
         try {
-          body = made[path]?.() ?? (isEngine ? readFileSync(join(engine, path.slice(7))) : await forDart(path));
+          body = made[path]?.() ?? engineFile(path) ?? (await forDart(path)) ?? (await forNative(path));
         } catch (error) {
           // The editor shows it.
           response.statusCode = 502;
@@ -131,9 +151,10 @@ export function staticFiles(): Plugin {
     },
     async generateBundle() {
       for (const [fileName, make] of Object.entries(made)) this.emitFile({ type: 'asset', fileName, source: make() });
-      for (const path of engineFiles()) {
-        this.emitFile({ type: 'asset', fileName: `engine/${path}`, source: readFileSync(join(engine, path)) });
-      }
+      for (const path of filesIn(engine)) this.emitFile({ type: 'asset', fileName: `engine/${path}`, source: engineFile(`engine/${path}`)! });
+      for (const path of filesIn(nativeEngine)) this.emitFile({ type: 'asset', fileName: `native/engine/${path}`, source: engineFile(`native/engine/${path}`)! });
+      // A page can't download the runtime by itself, since GitHub doesn't let other pages read files of a release.
+      this.emitFile({ type: 'asset', fileName: 'native/state.json', source: json(runtimeStates(false)) });
       let place: DartPlace = 'none';
       try {
         await install();

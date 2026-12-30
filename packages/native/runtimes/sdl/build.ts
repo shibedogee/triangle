@@ -1,7 +1,10 @@
 /**
  * Builds the runtime folder that the editor takes for native exports.
  *
- *   node packages/native/runtimes/sdl/build.ts --out <folder> [--cache <folder>] [windows-x64] [linux-x64]
+ *   node packages/native/runtimes/sdl/build.ts --out <folder> [--cache <folder>] [--zips <folder>] [windows-x64] [linux-x64]
+ *
+ * `--zips` also makes a zip for each system, which is a runtime folder of its own, and writes `published.json`. The editor
+ * downloads exactly these files from the release with the version of the runtime.
  *
  * It runs on Linux with git, curl, unzip, cmake, cargo, gcc and mingw-w64, and with the headers that SDL asks for in its
  * docs/README-linux.md. Everything that it downloads is pinned: git checks a commit by its hash, and other files are
@@ -13,6 +16,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { availableParallelism, homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { zip } from '../../../export/src/zip.ts';
 
 const VERSION = '1.0.0';
 const SOURCES = {
@@ -30,7 +34,7 @@ const TARGETS = {
   'windows-x64': {
     ...{ title: 'Windows', rust: 'x86_64-pc-windows-gnu', compiler: 'x86_64-w64-mingw32-gcc', tools: 'x86_64-w64-mingw32-', program: 'game.exe', script: 'ClearScriptV8.win-x64.dll' },
     package: ['win-x64', '798453061d5e868c2c296943e4fcdfce53ae39783fe5459a630b9e82bca2137d'],
-    libraries: ['-static', '-mwindows', ...['setupapi', 'imm32', 'version', 'ole32', 'oleaut32', 'winmm', 'gdi32', 'user32', 'advapi32', 'shell32', 'uuid', 'ws2_32', 'userenv', 'bcrypt', 'ntdll', 'opengl32', 'propsys', 'runtimeobject'].map((name) => `-l${name}`)],
+    libraries: ['-static', '-mwindows', '-Wl,--no-insert-timestamp', ...['setupapi', 'imm32', 'version', 'ole32', 'oleaut32', 'winmm', 'gdi32', 'user32', 'advapi32', 'shell32', 'uuid', 'ws2_32', 'userenv', 'bcrypt', 'ntdll', 'opengl32', 'propsys', 'runtimeobject'].map((name) => `-l${name}`)],
   },
   'linux-x64': {
     ...{ title: 'Linux', rust: 'x86_64-unknown-linux-gnu', compiler: 'gcc', tools: '', program: 'game', script: 'ClearScriptV8.linux-x64.so' },
@@ -52,7 +56,7 @@ const INSIDE_V8 = [
 
 const here = import.meta.dirname;
 const native = join(here, '../..');
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, cache: { type: 'string' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, cache: { type: 'string' }, zips: { type: 'string' } } });
 const cache = resolve(values.cache ?? join(homedir(), '.cache/triangle-native'));
 const out = resolve(values.out ?? 'runtime');
 const targets = (positionals.length > 0 ? positionals : Object.keys(TARGETS)) as Target[];
@@ -217,6 +221,26 @@ function notices(): string {
   return [...texts].map(([text, names]) => `${names.join(', ')}\n\n${text}\n`).join(`\n${'-'.repeat(80)}\n\n`);
 }
 
+/** The files that belong to a release, and what the editor has to know about them. */
+async function publish(folder: string): Promise<void> {
+  mkdirSync(folder, { recursive: true });
+  const published: Record<string, object> = {};
+  for (const id of targets) {
+    const { title, program } = TARGETS[id];
+    const paths = ['THIRD-PARTY-NOTICES.txt', 'triangle_native.h', ...readdirSync(join(`${out}.part`, id)).sort().map((file) => `${id}/${file}`)];
+    const files = new Map([
+      ['runtime.json', new TextEncoder().encode(runtimeWith([id]))],
+      ...paths.map((path) => [path, new Uint8Array(readFileSync(join(`${out}.part`, path)))] as const),
+    ]);
+    const data = await zip(files, { date: new Date(2027, 0, 1), programs: [`${id}/${program}`] });
+    const name = `triangle-runtime-${id}.zip`;
+    writeFileSync(join(folder, name), data);
+    published[id] = { title, size: data.length, sha256: hashOf(data), files: Object.fromEntries([...files].map(([path, bytes]) => [path, hashOf(bytes)])) };
+    console.log(`${join(folder, name)}: ${(data.length / 1e6).toFixed(1)} MB`);
+  }
+  writeFileSync(join(native, 'published.json'), `${JSON.stringify({ version: VERSION, targets: published }, null, 2)}\n`);
+}
+
 if (existsSync(out) && readdirSync(out).length > 0 && !existsSync(join(out, 'runtime.json'))) throw new Error(`${out} has files in it that are no runtime. Choose another folder`);
 mkdirSync(inCache('downloads'), { recursive: true });
 mkdirSync(inCache('packages'), { recursive: true });
@@ -224,15 +248,13 @@ rmSync(`${out}.part`, { recursive: true, force: true });
 for (const target of targets) buildProgram(target, join(`${out}.part`, target));
 cpSync(join(native, 'include/triangle_native.h'), join(`${out}.part`, 'triangle_native.h'));
 writeFileSync(join(`${out}.part`, 'THIRD-PARTY-NOTICES.txt'), notices());
-const runtime = {
-  ...{ format: 1, name: 'Triangle', version: VERSION, api: 1, notices: 'THIRD-PARTY-NOTICES.txt' },
-  targets: targets.map((id) => {
-    const { title, program } = TARGETS[id];
-    const files = readdirSync(join(`${out}.part`, id)).sort();
-    return { id, title, program, files, shaders: ['wgsl'] };
-  }),
+const runtimeWith = (ids: readonly Target[]): string => {
+  const about = { format: 1, name: 'Triangle', version: VERSION, api: 1, notices: 'THIRD-PARTY-NOTICES.txt' };
+  const all = ids.map((id) => ({ id, title: TARGETS[id].title, program: TARGETS[id].program, files: readdirSync(join(`${out}.part`, id)).sort(), shaders: ['wgsl'] }));
+  return `${JSON.stringify({ ...about, targets: all }, null, 2)}\n`;
 };
-writeFileSync(join(`${out}.part`, 'runtime.json'), `${JSON.stringify(runtime, null, 2)}\n`);
+writeFileSync(join(`${out}.part`, 'runtime.json'), runtimeWith(targets));
+if (values.zips !== undefined) await publish(resolve(values.zips));
 if (existsSync(out)) rmSync(out, { recursive: true });
 renameSync(`${out}.part`, out);
 console.log(`The runtime folder is ${out}`);

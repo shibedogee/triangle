@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@triangle/dart": "^0.1.0",
+    "@triangle/native": "^0.1.0",
     "@triangle/scripts": "^0.1.0",
     "@triangle/shaders": "^0.1.0",
     "triangle": "^0.1.0"
