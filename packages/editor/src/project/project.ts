@@ -4,7 +4,7 @@ import { isGenerated } from '@triangle/shaders';
 import { FileError, kindOf, Place, type ProjectFile, readProject } from 'triangle/files';
 import { formatJson } from './format.ts';
 import { readModel, type SceneModel, writeModel } from './nodes.ts';
-import { canName, isQuotedIn, Moves, withoutImports } from './references.ts';
+import { canName, isNamedIn, isNameIn, Moves, withoutImports } from './references.ts';
 import type { Bytes, FileStore, ProjectInfo } from './store.ts';
 
 export const PROJECT_FILE = 'project.triangle';
@@ -367,20 +367,22 @@ export class OpenProject {
   }
 
   /**
-   * Gives a file another path, and writes that into every file that names it, which are `changed`. All
-   * of that is saved at once, and undo keeps the new name. `named` are the scripts whose code still
-   * has the old one.
+   * Gives files other paths, and writes them into every file that names one of them, which are `changed`. What
+   * belongs to a file goes with it. All of it is saved at once, and undo keeps the new names. `named` are the scripts
+   * that find one of the files by its name alone, which is another one now.
    */
-  async rename(from: string, to: string): Promise<{ readonly changed: readonly string[]; readonly named: readonly string[] }> {
-    if (from === to) return { changed: [], named: [] };
+  async move(wanted: ReadonlyMap<string, string>): Promise<{ readonly changed: readonly string[]; readonly named: readonly string[] }> {
     const paths = this.paths.peek();
-    const moved = new Map([[from, to]]);
-    const sheet = from.replace(/\.[^.]+$/, '.sheet');
-    if (kindOf(from) === 'texture' && this.has(sheet)) moved.set(sheet, to.replace(/\.[^.]+$/, '.sheet'));
-    for (const path of this.besideShader(from)) moved.set(path, to + path.slice(from.length));
+    const moved = this.withBelonging(wanted);
+    if (moved.size === 0) return { changed: [], named: [] };
     for (const path of moved.values()) if (this.#files.has(path)) throw new Error(`There is a file ${path} already`);
     const moves = new Moves(moved, paths);
-    const named = paths.filter((path) => path !== from && kindOf(path) === 'script' && isQuotedIn(withoutImports(path, this.text(path)!), from, paths));
+    const renamed = [...moved.keys()].filter((from) => nameOf(from) !== nameOf(moved.get(from)!));
+    const named = renamed.length === 0 ? [] : paths.filter((path) => {
+      if (kindOf(path) !== 'script') return false;
+      const code = withoutImports(path, moves.in(path, this.text(path)!));
+      return renamed.some((from) => from !== path && isNameIn(code, from, paths));
+    });
     const changed: string[] = [];
     const written = new Map<string, Bytes>();
     batch(() => {
@@ -417,6 +419,22 @@ export class OpenProject {
     return { changed, named };
   }
 
+  /** The new paths of files, also of what belongs to them: the parts of an image, and what someone wrote for a shader. */
+  withBelonging(wanted: ReadonlyMap<string, string>): Map<string, string> {
+    const moved = new Map([...wanted].filter(([from, to]) => from !== to));
+    for (const [from, to] of [...moved]) {
+      const sheet = from.replace(/\.[^.]+$/, '.sheet');
+      if (kindOf(from) === 'texture' && this.has(sheet)) moved.set(sheet, to.replace(/\.[^.]+$/, '.sheet'));
+      for (const path of this.besideShader(from)) moved.set(path, to + path.slice(from.length));
+    }
+    return moved;
+  }
+
+  /** Gives one file another path, as `move` does. */
+  rename(from: string, to: string): ReturnType<OpenProject['move']> {
+    return this.move(new Map([[from, to]]));
+  }
+
   /** The text of a file that isn't open after others have moved, or null if it stays the same. */
   #rewritten(path: string, moves: Moves): string | null {
     try {
@@ -429,23 +447,23 @@ export class OpenProject {
     }
   }
 
-  /** The files that name this one. Scripts can put names together as they like, which nobody can find. */
-  usersOf(path: string): string[] {
+  /** The other files that name one of these. Scripts can put names together as they like, which nobody can find. */
+  usersOf(...files: readonly string[]): string[] {
     const paths = this.paths.peek();
-    const moves = new Moves(new Map([[path, `${path}?`]]), paths);
-    const word = nameOf(path).replace(/\.[^.]+$/, '');
+    const moves = new Moves(new Map(files.map((path) => [path, `${path}?`])), paths);
+    const words = files.map((path) => nameOf(path).replace(/\.[^.]+$/, ''));
     return paths.filter((each) => {
-      if (each === path || !canName(each)) return false;
+      if (files.includes(each) || !canName(each)) return false;
       const text = this.text(each)!;
-      if (!text.includes(word)) return false;
-      if (kindOf(each) === 'script' && isQuotedIn(text, path, paths)) return true;
+      if (!words.some((word) => text.includes(word))) return false;
+      if (kindOf(each) === 'script' && files.some((path) => isNamedIn(text, path, paths))) return true;
       try {
         const value = parsed(each, text);
         // The project file lists all sounds, which is no use of them.
         const used = each === PROJECT_FILE ? { ...(value as ProjectFile), audio: {} } : value;
         return moves.in(each, used) !== used;
       } catch {
-        return text.includes(JSON.stringify(path));
+        return files.some((path) => text.includes(JSON.stringify(path)));
       }
     });
   }

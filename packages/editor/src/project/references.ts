@@ -28,6 +28,29 @@ const DART_IMPORTS = /^(\s*(?:import|export|part(?:\s+of)?)\s+)(['"])(?!\w+:)([^
 /** The code of a script without its imports in Dart, which look like any other name of a file. */
 export const withoutImports = (path: string, code: string): string => (path.endsWith('.dart') ? code.replace(DART_IMPORTS, '') : code);
 
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Finds the whole path of a file in the code of a script. One with a folder can't mean anything else, wherever it
+ * stands. A name alone has to be in quotes. `more/sounds/a.wav` and `sounds/a.wav.old` are other files.
+ */
+const wholeIn = (path: string): RegExp => (path.includes('/')
+  ? new RegExp(`(?:(?<=res://)|(?<![\\p{L}\\p{N}_./-]))${escaped(path)}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])`, 'gu')
+  : new RegExp(`(?<=(["'\`])(?:res://)?)${escaped(path)}(?=\\1)`, 'gu'));
+
+/** Whether the code has the name of a file alone between quotes, and only that file has it. */
+export function isNameIn(code: string, path: string, paths: readonly string[]): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  if (!code.includes(name) || paths.some((each) => each !== path && each.endsWith(`/${name}`))) return false;
+  return ['"', "'", '`'].some((quote) => code.includes(quote + name + quote));
+}
+
+/** Whether the code of a script has the path of a file, or its name in quotes if no other file has it. */
+export const isNamedIn = (code: string, path: string, paths: readonly string[]): boolean => (code.includes(path) && wholeIn(path).test(code)) || isNameIn(code, path, paths);
+
+/** Puts something in place of the name of a file wherever that stands alone in quotes. */
+export const withName = (code: string, name: string, next: string): string => code.replace(new RegExp(`(["'\`])${escaped(name)}\\1`, 'g'), (_, quote: string) => quote + next + quote);
+
 /** `import { a } from './b'`, `import './b'`, `export … from './b'` and `import('./b')`. */
 const IMPORTS = /(\b(?:from|import)\s*\(?\s*)(['"])(\.[^'"\n]*)\2/g;
 
@@ -53,8 +76,8 @@ export class Moves {
   in<T>(path: string, value: T): T {
     if (typeof value === 'string') {
       const kind = kindOf(path);
-      if (path.endsWith('.dart')) return value.replace(DART_IMPORTS, (_, before: string, quote: string, name: string) => `${before}${quote}${this.#beside(path, name)}${quote}`) as T;
-      if (kind === 'script') return value.replace(IMPORTS, (_, before: string, quote: string, name: string) => `${before}${quote}${this.#import(path, name)}${quote}`) as T;
+      if (path.endsWith('.dart')) return this.#dart(path, value) as T;
+      if (kind === 'script') return this.#code(value).replace(IMPORTS, (_, before: string, quote: string, name: string) => `${before}${quote}${this.#import(path, name)}${quote}`) as T;
       if (kind === 'bitmapFont') return value.replace(/^(page\b.*\bfile=)(?:"([^"\n]*)"|(\S+))/gm, (_, before: string, quoted: string | undefined, plain: string) => `${before}"${this.#beside(path, quoted ?? plain)}"`) as T;
       return value;
     }
@@ -82,6 +105,24 @@ export class Moves {
     }
     this.#done.set(value, result);
     return result;
+  }
+
+  /** The whole paths in the code of a script. */
+  #code(code: string): string {
+    let next = code;
+    for (const [from, to] of this.#moves) if (next.includes(from)) next = next.replace(wholeIn(from), () => to);
+    return next;
+  }
+
+  /** What a script in Dart imports starts at its own folder, and can look like the whole path of another file. */
+  #dart(path: string, code: string): string {
+    let next = '';
+    let at = 0;
+    for (const { 0: line, 1: before, 2: quote, 3: name, index } of code.matchAll(DART_IMPORTS)) {
+      next += `${this.#code(code.slice(at, index))}${before}${quote}${this.#beside(path, name!)}${quote}`;
+      at = index + line.length;
+    }
+    return next + this.#code(code.slice(at));
   }
 
   /** A path from the project's folder on, with or without `res://`, or a name that only one file has. */
@@ -119,12 +160,4 @@ export class Moves {
     const next = toFile(this.#moves.get(file) ?? file, this.#moves.get(path) ?? path);
     return next === toFile(file, path) ? name : next;
   }
-}
-
-/** Whether the code of a script has the path of a file between quotes, or its name if no other file has it. */
-export function isQuotedIn(code: string, path: string, paths: readonly string[]): boolean {
-  if (code.includes(path)) return true;
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  if (!code.includes(name) || paths.some((each) => each !== path && each.endsWith(`/${name}`))) return false;
-  return ['"', "'", '`'].some((quote) => code.includes(quote + name + quote));
 }

@@ -314,6 +314,7 @@ test('a tempo that puts the changes out of their order takes those out that are 
 test('a renamed file is renamed in the code too', async ({ page }) => {
   await open(page, { 'art/hero.png': HERO, 'hero.ts': "const NAMES = ['hero.png'];\nexport default class Hero extends Node2D {\n  override onReady(): void { Assets.texture(NAMES[0]!); }\n}\n" });
   await sheet(page, 'Assets');
+  await page.getByRole('option', { name: 'Folder art' }).click();
   await page.getByText('hero.png').first().click();
   await way(page, 'Rename or move…').click();
   await page.getByRole('dialog').locator('input').fill('art/knight.png');

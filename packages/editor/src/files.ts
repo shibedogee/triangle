@@ -6,6 +6,7 @@ import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
 import { finishPicture } from './launcher/pictures.ts';
 import { convertFiles, type Left, type Update } from './project/convert.ts';
+import { commonFolder, folderName, folderPath, isFolder, isFolderName, movedWith, parentOf, renamedFolder, withFreeNames } from './project/folders.ts';
 import { formatJson } from './project/format.ts';
 import { decode, encode, folderOf, nameOf, OpenProject, PROJECT_FILE } from './project/project.ts';
 import { useInstead } from './project/instead.ts';
@@ -16,8 +17,8 @@ import { type Language, type NewProject, starterScript, type Template } from './
 import { unzip } from './project/unzip.ts';
 import { toDef } from './project/nodes.ts';
 import {
-  active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, openArchive, openScene, openScript, openShader, project,
-  scenePath, selection, SolvableError, messageOf, toast, workspace,
+  type Action, active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, emptyFolders, fileSearch, openArchive, openedFolder, openScene,
+  openScript, openShader, project, scenePath, selection, showFile, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
@@ -128,6 +129,9 @@ async function show(given: ProjectInfo, store: FileStore, isAgreed = false): Pro
   batch(() => {
     selection.value = [];
     chosenFile.value = null;
+    openedFolder.value = '';
+    emptyFolders.value = [];
+    fileSearch.value = '';
     openShader.value = null;
     openScript.value = scripts[0] ?? null;
     scenePath.value = opened.has(settings.startScene) ? settings.startScene : (scenes[0] ?? null);
@@ -214,6 +218,9 @@ export async function importFiles(files: readonly File[]): Promise<void> {
   }
   await importProject(all, 'Project');
 }
+
+/** Without the letters that some computers or addresses can't have in a path. */
+export const cleaned = (path: string): string => path.replace(/[\\:*?"<>|#%]/g, '_');
 
 const pathsOfDropped = new WeakMap<File, string>();
 /** With the folders that were dropped or chosen with it. */
@@ -309,15 +316,15 @@ export const FOLDERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Adds files to the project, each to the folder of its kind unless another is given. Those of
- * other programs are turned into files that games can read. Returns what can be put into a scene.
+ * Adds files to the project, each to the folder of its kind unless another is given, which also gets the folders that
+ * came with them. Those of other programs are turned into files that games can read. Returns what can be put into a scene.
  */
 export async function addFiles(files: readonly File[], folder?: string): Promise<string[]> {
   const open = project.peek()!;
   if (files.some(({ name }) => isForeign(name))) return importForeign(files, folder);
   const added: string[] = [];
   for (const file of files) {
-    const name = file.name.replace(/[\\:*?"<>|#%]/g, '_');
+    const name = cleaned(folder === undefined ? file.name : pathOfFile(file));
     const path = (folder ?? FOLDERS[kindOf(name)] ?? '') + name;
     if (open.has(path) && !(await confirm(`Replace ${path}?`, 'The project has a file with this name already.', 'Replace'))) continue;
     await open.write(path, await bytesOf(file));
@@ -325,7 +332,8 @@ export async function addFiles(files: readonly File[], folder?: string): Promise
     added.push(path);
   }
   if (added.length > 0) {
-    chosenFile.value = added.at(-1)!;
+    showFile(added.at(-1)!);
+    openedFolder.value = commonFolder(added);
     toast('good', added.length === 1 ? `Added ${nameOf(added[0]!)}` : `Added ${added.length} files`);
   }
   return added;
@@ -372,7 +380,10 @@ export function openFile(path: string): void {
         break;
       default:
         if (path === PROJECT_FILE) workspace.value = 'Settings';
-        else workspace.value = 'Assets';
+        else {
+          workspace.value = 'Assets';
+          showFile(path);
+        }
     }
   });
 }
@@ -393,9 +404,10 @@ const freePath = (folder: string, name: string, ending: string): string => {
   return path;
 };
 
-export async function newScene(): Promise<void> {
-  const path = await createFile('New scene', freePath('scenes/', 'level', 'scene'), formatJson({ format: 1, name: 'Level', nodes: [{ name: 'MainCamera', camera: {} }] }));
+export async function newScene(folder = FOLDERS.scene!): Promise<string | null> {
+  const path = await createFile('New scene', freePath(folder, 'level', 'scene'), formatJson({ format: 1, name: 'Level', nodes: [{ name: 'MainCamera', camera: {} }] }));
   if (path !== null) openScene(path);
+  return path;
 }
 
 /** Adds the scene in which players set the timing of their sound, and what it needs. */
@@ -420,13 +432,13 @@ export async function newTimingTest(): Promise<void> {
 }
 
 /** Makes a script and gives it to the node that is selected, if `attach` is set. */
-export async function newScript(attach = false, language?: Language): Promise<string | null> {
+export async function newScript(attach = false, language?: Language, folder = FOLDERS.script!): Promise<string | null> {
   const open = project.peek()!;
   const used = open.filesOfKind('script')[0]?.split('.').at(-1) as Language | undefined;
   const ending = language ?? (used && ['ts', 'js', 'coffee', 'dart'].includes(used) ? used : 'ts');
   const node = attach ? active.peek() : null;
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath('scripts/', base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
+  const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath(folder, base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
   if (path === null) return null;
   if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart isn’t on this computer yet.', then: 'create script' })) === null) return null;
   await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
@@ -447,14 +459,14 @@ const PLAIN_SHADER = `struct Settings {\n  strength: f32, // = 1 [0, 1]\n}\n@gro
 
 const PLAIN_GLSL = `uniform float strength; // = 1 [0, 1]\n\nvec4 apply(vec4 color, vec2 uv) {\n  float gray = dot(color.rgb, vec3(0.299, 0.587, 0.114));\n  return vec4(mix(color.rgb, vec3(gray), strength), color.a);\n}\n`;
 
-export async function createShader(name = 'effect', text = PLAIN_SHADER, ending: 'wgsl' | 'glsl' = 'wgsl'): Promise<string | null> {
-  const path = await createFile('New shader', freePath('shaders/', name, ending), text);
+export async function createShader(name = 'effect', text = PLAIN_SHADER, ending: 'wgsl' | 'glsl' = 'wgsl', folder = FOLDERS.shader!): Promise<string | null> {
+  const path = await createFile('New shader', freePath(folder, name, ending), text);
   if (path !== null) openFile(path);
   return path;
 }
 
 /** A new shader begins as a graph, which can be turned into text. */
-export const newShader = (): Promise<string | null> => createShader('effect', writeGraph(SAMPLES['Plain']!.graph));
+export const newShader = (folder?: string): Promise<string | null> => createShader('effect', writeGraph(SAMPLES['Plain']!.graph), 'wgsl', folder);
 
 export const newGlsl = (): Promise<string | null> => createShader('effect', PLAIN_GLSL, 'glsl');
 
@@ -472,8 +484,48 @@ export async function saveAsPrefab(): Promise<void> {
   }));
 }
 
-export async function renameFile(path: string): Promise<void> {
+const isInUse = (path: string): boolean => {
   const open = project.peek()!;
+  return open.has(path) || open.besideShader(path).length > 0 || (kindOf(path) === 'texture' && open.has(path.replace(/\.[^.]+$/, '.sheet')));
+};
+
+/** Folders are there as long as a file is in them. The others are remembered until the project is closed. */
+function keepFolders(folders: readonly string[]): void {
+  const paths = project.peek()!.paths.peek();
+  emptyFolders.value = [...new Set([...emptyFolders.peek(), ...folders])].filter((folder) => folder !== '' && !paths.some((path) => path.startsWith(folder)));
+}
+
+/** Gives files other paths, and lets everything that shows one of them go on with it. `folder` is a whole one that they were in, with its new path. */
+async function relocate(moves: ReadonlyMap<string, string>, folder?: readonly [from: string, to: string]): Promise<Awaited<ReturnType<OpenProject['move']>> & { readonly moved: ReadonlyMap<string, string> }> {
+  const open = project.peek()!;
+  const moved = open.withBelonging(moves);
+  const nowIn = (path: string): string => (folder !== undefined && path.startsWith(folder[0]) ? folder[1] + path.slice(folder[0].length) : path);
+  let done: ReturnType<OpenProject['move']>;
+  batch(() => {
+    // Its first part is done at once, so nothing shows a file that is gone.
+    done = open.move(moved);
+    if ([...moved.values()].some((path) => !open.has(path))) return;
+    for (const each of [chosenFile, openScript, openShader, openArchive, scenePath]) each.value = moved.get(each.peek() ?? '') ?? each.peek();
+    openedFolder.value = nowIn(openedFolder.peek());
+    const empty = [...emptyFolders.peek().map(nowIn), ...[...moved.keys()].map((path) => nowIn(folderOf(path)))];
+    emptyFolders.value = [];
+    keepFolders(folder === undefined ? empty : [...empty, parentOf(folder[0]), folder[1]]);
+  });
+  return { ...(await done!), moved };
+}
+
+const listed = (paths: readonly string[], most = 6): string => (paths.length > most ? `${paths.slice(0, most - 1).map(nameOf).join(', ')} and ${paths.length - most + 1} more files` : paths.map(nameOf).join(', '));
+
+/** Says what a move has changed. A script that finds a file by its name alone may mean another one, so that is asked. */
+function tellOfMove(title: string, { changed, named, moved }: Awaited<ReturnType<typeof relocate>>, ...actions: readonly Action[]): void {
+  const text = [changed.length > 0 && `Changed in ${listed(changed)}.`, named.length > 0 && `The code of ${listed(named)} still has the old name.`].filter(Boolean).join(' ');
+  if (named.length === 0) return toast('good', title, text || undefined, ...actions);
+  const change = (): void => { for (const [from, to] of moved) if (nameOf(from) !== nameOf(to)) useInstead(project.peek()!, from, to, ['script']); };
+  toast('warn', title, text, { label: 'Change it there too', run: change }, { label: `Open ${nameOf(named[0]!)}`, run: () => openFile(named[0]!) }, ...actions);
+}
+
+export async function renameFile(path: string): Promise<void> {
+  if (path === PROJECT_FILE) return toast('info', 'The project file has to keep its name and its place', undefined, { label: 'Open the settings', run: () => { workspace.value = 'Settings'; } });
   const ending = /\.[^./]+$/.exec(path)?.[0];
   const to = await askName(`Rename ${nameOf(path)}`, 'Path in the project', path, 'Rename', (text) => {
     if (text.trim() === path) return null;
@@ -481,33 +533,101 @@ export async function renameFile(path: string): Promise<void> {
   });
   if (to === null || to === path) return;
   await attempt('Could not rename the file', async () => {
-    let done: ReturnType<typeof open.rename> | null = null;
-    batch(() => {
-      // Its first part is done at once, so nothing shows a file that is gone.
-      done = open.rename(path, to);
-      if (!open.has(path)) for (const each of [chosenFile, openScript, openShader, scenePath]) if (each.peek() === path) each.value = to;
-    });
-    const { changed, named } = await done!;
-    const text = [changed.length > 0 && `Changed in ${changed.map(nameOf).join(', ')}.`, named.length > 0 && `The code of ${named.map(nameOf).join(', ')} still has the old name.`].filter(Boolean).join(' ');
-    if (named.length === 0) toast('good', `Renamed to ${nameOf(to)}`, text || undefined);
-    else toast('warn', `Renamed to ${nameOf(to)}`, text, { label: 'Change it there too', run: () => useInstead(open, path, to, ['script']) }, { label: `Open ${nameOf(named[0]!)}`, run: () => openFile(named[0]!) });
+    const done = await relocate(new Map([[path, to]]));
+    const isElsewhere = folderOf(to) !== folderOf(path);
+    tellOfMove(nameOf(to) === nameOf(path) ? `Moved ${nameOf(to)} to ${inWords(folderOf(to))}` : `Renamed to ${nameOf(to)}`, done, ...(isElsewhere ? [{ label: 'Show it', run: () => showFile(to) }] : []));
   });
 }
+
+const inWords = (folder: string): string => (folder === '' ? 'the top folder' : folderPath(folder));
+
+/** Puts a file or a folder into another folder. Files of the same name there stay. */
+export async function moveInto(path: string, folder: string): Promise<void> {
+  const open = project.peek()!;
+  const wanted = movedWith(path, folder, open.paths.peek());
+  if (wanted === null) return;
+  const taken = [...wanted.values()].filter(isInUse);
+  if (taken.length > 0) {
+    const answer = await ask({
+      title: taken.length === 1 ? `There is a ${nameOf(taken[0]!)} in ${inWords(folderOf(taken[0]!))} already` : `${taken.length} files are in ${inWords(folder)} already`,
+      text: `Both can stay: ${taken.length === 1 ? 'the one that you move gets' : `${listed(taken)} get`} a number after the name.`,
+      buttons: [{ label: 'Keep both', value: 'both', kind: 'primary' }],
+    });
+    if (answer === null) return;
+  }
+  const isWhole = isFolder(path);
+  await attempt('Could not move it', async () => {
+    const target = isWhole ? `${folder}${folderName(path)}/` : '';
+    const done = await relocate(withFreeNames(wanted, isInUse), ...(isWhole ? [[path, target] as const] : []));
+    const name = isWhole ? folderName(path) : nameOf([...done.moved.values()][0]!);
+    const back = new Map([...done.moved].map(([from, to]) => [to, from]));
+    tellOfMove(`Moved ${name} to ${inWords(folder)}`, done, {
+      label: 'Move it back', run: () => attempt('Could not move it back', async () => { await relocate(back, ...(isWhole ? [[target, path] as const] : [])); }),
+    });
+  });
+}
+
+const checkFolder = (typed: string, from = ''): string | null => {
+  const [name, open] = [typed.trim(), project.peek()!];
+  if (name === '') return 'It needs a name';
+  if (!isFolderName(name)) return 'This is no name that every computer can use';
+  if (from !== '' && `${name}/`.startsWith(from)) return 'A folder can’t be in itself';
+  return open.has(name) || [...open.paths.peek(), ...emptyFolders.peek()].some((path) => path.startsWith(`${name}/`)) ? `There is a ${nameOf(name)} already` : null;
+};
+
+/** Makes a folder in another one. */
+export async function newFolder(folder: string): Promise<void> {
+  const name = await askName('New folder', folder === '' ? 'Name' : `Name, in ${folderPath(folder)}`, '', 'Create', (typed) => (typed.trim() === '' ? 'It needs a name' : checkFolder(folder + typed.trim())));
+  if (name !== null) keepFolders([`${folder}${name}/`]);
+}
+
+export async function renameFolder(folder: string): Promise<void> {
+  const name = await askName(`Rename ${folderName(folder)}`, 'Path in the project', folderPath(folder), 'Rename', (typed) => (typed.trim() === folderPath(folder) ? null : checkFolder(typed, folder)));
+  if (name === null || name === folderPath(folder)) return;
+  const to = `${name}/`;
+  await attempt('Could not rename the folder', async () => {
+    const done = await relocate(renamedFolder(folder, to, project.peek()!.paths.peek()), [folder, to]);
+    const isElsewhere = parentOf(to) !== parentOf(folder);
+    tellOfMove(folderName(to) === folderName(folder) ? `Moved ${folderName(to)} to ${inWords(parentOf(to))}` : `Renamed to ${folderName(to)}`, done, ...(isElsewhere ? [{ label: 'Show it', run: () => { openedFolder.value = to; } }] : []));
+  });
+}
+
+/** Takes files away for good, and stops showing them. */
+async function remove(paths: readonly string[]): Promise<void> {
+  const open = project.peek()!;
+  const gone = new Set(paths);
+  batch(() => {
+    if (gone.has(scenePath.peek() ?? '')) selection.value = [];
+    for (const each of [chosenFile, openScript, openShader, scenePath]) if (gone.has(each.peek() ?? '')) each.value = null;
+  });
+  for (const path of paths) {
+    unlistClip(path);
+    await open.remove(path);
+  }
+  keepFolders(paths.map(folderOf));
+}
+
+const usedBy = (users: readonly string[], it: string): string => (users.length === 0 ? `Nothing in the project names ${it}.` : `${it === 'it' ? 'It is' : 'They are'} used by ${listed(users)}. What uses ${it} will not work until you change that.`);
 
 export async function deleteFile(path: string): Promise<void> {
   const open = project.peek()!;
   if (path === PROJECT_FILE) return toast('info', 'A project can’t be without its project file', undefined, { label: 'Open the settings', run: () => { workspace.value = 'Settings'; } });
-  const users = open.usersOf(path);
   const beside = open.besideShader(path);
-  const text = `${users.length === 0 ? 'Nothing in the project names it.' : `It is used by ${users.map(nameOf).join(', ')}. What uses it will not work until you change that.`}${beside.length === 0 ? '' : `\nWhat you wrote for it in GLSL goes with it: ${beside.map(nameOf).join(', ')}.`}`;
-  if (!(await confirm(`Delete ${nameOf(path)}?`, `${text}\nThis can’t be undone.`, 'Delete file', true))) return;
-  batch(() => {
-    for (const each of [chosenFile, openScript, openShader, scenePath]) if (each.peek() === path) each.value = null;
-    if (kindOf(path) === 'scene' || kindOf(path) === 'prefab') selection.value = [];
-  });
-  await attempt('Could not delete the file', async () => {
-    unlistClip(path);
-    for (const each of [...beside, path]) await open.remove(each);
+  const text = `${usedBy(open.usersOf(path), 'it')}${beside.length === 0 ? '' : `\nWhat you wrote for it in GLSL goes with it: ${beside.map(nameOf).join(', ')}.`}`;
+  if (await confirm(`Delete ${nameOf(path)}?`, `${text}\nThis can’t be undone.`, 'Delete file', true)) await attempt('Could not delete the file', () => remove([...beside, path]));
+}
+
+export async function deleteFolder(folder: string): Promise<void> {
+  const open = project.peek()!;
+  const paths = open.paths.peek().filter((path) => path.startsWith(folder));
+  if (paths.length > 0) {
+    const files = paths.length === 1 ? nameOf(paths[0]!) : `${paths.length} files`;
+    if (!(await confirm(`Delete ${folderName(folder)} and the ${files} in it?`, `${usedBy(open.usersOf(...paths), paths.length === 1 ? 'it' : 'them')}\nThis can’t be undone.`, 'Delete folder', true))) return;
+  }
+  await attempt('Could not delete the folder', async () => {
+    await remove(paths);
+    emptyFolders.value = emptyFolders.peek().filter((each) => !each.startsWith(folder));
+    keepFolders([parentOf(folder)]);
   });
 }
 
@@ -518,10 +638,5 @@ export async function sheetFor(image: string): Promise<string> {
   if (!open.has(path)) await open.write(path, formatJson({ format: 1 }));
   return path;
 }
-
-export const showInDock = (path: string): void => {
-  chosenFile.value = path;
-  dockTab.value = 'Assets';
-};
 
 export type { ProjectFile };

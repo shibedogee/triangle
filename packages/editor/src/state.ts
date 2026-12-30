@@ -7,7 +7,7 @@ import {
   changeNode, childNames, copyNode, type EditNode, findNode, findParent, freeName, fromDef, insertNodes, keepNames, mapDefs, removeNodes,
   type SceneModel, toDef, topmost, walk, withKey,
 } from './project/nodes.ts';
-import { type Doc, nameOf, type OpenProject } from './project/project.ts';
+import { type Doc, folderOf, nameOf, type OpenProject } from './project/project.ts';
 
 export type Workspace = 'Scene' | 'Script' | 'Physics' | 'Audio' | 'Assets' | 'Shaders' | 'Settings' | 'Export';
 export const TABS: readonly Workspace[] = ['Scene', 'Script', 'Physics', 'Audio', 'Assets', 'Shaders'];
@@ -22,6 +22,20 @@ export const selection: Signal<readonly string[]> = signal([]);
 export const dockTab: Signal<string> = signal('Assets');
 /** The file that is chosen in the file browser, and the script and shader that are open. */
 export const chosenFile: Signal<string | null> = signal(null);
+/** The folder that the file browser is in, as in `sounds/`, and those that nothing is in, which no file tells of. */
+export const openedFolder: Signal<string> = signal('');
+export const emptyFolders: Signal<readonly string[]> = signal([]);
+/** What the file browser looks for in all folders. */
+export const fileSearch: Signal<string> = signal('');
+
+/** Chooses a file, and goes to where it is in the file browser. */
+export function showFile(path: string): void {
+  batch(() => {
+    chosenFile.value = path;
+    openedFolder.value = folderOf(path);
+    fileSearch.value = '';
+  });
+}
 export const openScript: Signal<string | null> = signal(null);
 export const openShader: Signal<string | null> = signal(null);
 /** GLSL of that shader that was put away, while someone looks at it. */

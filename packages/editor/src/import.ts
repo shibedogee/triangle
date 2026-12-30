@@ -1,11 +1,11 @@
 /** Takes in files of other programs: they become files of the project, which games can read. */
 import type { Imported, LdtkOptions, Solidity } from '@triangle/importers';
 import type { SceneFile } from 'triangle/files';
-import { addFiles, bytesOf, chooseFiles, FOLDERS, openFile, pathOfFile } from './files.ts';
+import { addFiles, bytesOf, chooseFiles, cleaned, FOLDERS, openFile, pathOfFile } from './files.ts';
 import { formatJson } from './project/format.ts';
-import { nameOf } from './project/project.ts';
+import { folderOf, nameOf } from './project/project.ts';
 import type { Bytes } from './project/store.ts';
-import { ask, attempt, chosenFile, confirm, openScene, project, toast } from './state.ts';
+import { ask, attempt, confirm, openScene, project, showFile, toast } from './state.ts';
 
 /** They are only needed by those who import something. */
 const importers = () => import('@triangle/importers');
@@ -53,7 +53,7 @@ function startWith(scene: string): boolean {
 /** Writes what an importer made. */
 async function take({ files, main, notes, tips = [] }: Imported, from: string): Promise<void> {
   await project.peek()!.writeAll(new Map([...files].map(([path, data]) => [path, data instanceof Uint8Array ? data : formatJson(data)])));
-  chosenFile.value = main;
+  showFile(main);
   const names = [...files.keys()].map(nameOf);
   const made = names.length > 6 ? `Made ${names.length} files.` : `Made ${names.join(', ')}.`;
   toast(notes.length > 0 ? 'warn' : 'good', `Imported ${from}`, [made, ...notes, ...tips].join('\n'), { label: 'Show it', run: () => openFile(main) });
@@ -62,9 +62,10 @@ async function take({ files, main, notes, tips = [] }: Imported, from: string): 
 async function addAseprite(file: File, folder: string | undefined): Promise<string | null> {
   const open = project.peek()!;
   const { importAseprite, safeName } = await importers();
-  const path = `${folder ?? FOLDERS.texture}${safeName(file.name.replace(/\.[^.]+$/, ''))}`;
+  const inside = folder === undefined ? undefined : folder + cleaned(folderOf(pathOfFile(file)));
+  const path = `${inside ?? FOLDERS.texture}${safeName(file.name.replace(/\.[^.]+$/, ''))}`;
   if (open.has(`${path}.png`) && !(await confirm(`Import ${file.name} again?`, `Its picture, its parts and its animations replace those in ${path}.png and ${nameOf(path)}.sheet. Events, and animations that you made here, stay.`, 'Import'))) return null;
-  const imported = await importAseprite(await bytesOf(file), { path, tiles: folder ?? FOLDERS.json!, read: (each) => open.bytes(each) });
+  const imported = await importAseprite(await bytesOf(file), { path, tiles: inside ?? FOLDERS.json!, read: (each) => open.bytes(each) });
   await take(imported, file.name);
   return imported.main;
 }

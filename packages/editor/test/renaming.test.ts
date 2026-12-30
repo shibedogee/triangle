@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { formatJson } from '../src/project/format.ts';
+import { useInstead } from '../src/project/instead.ts';
 import { decode, encode, OpenProject, PROJECT_FILE } from '../src/project/project.ts';
 import type { Bytes, FileStore } from '../src/project/store.ts';
 
@@ -113,6 +114,62 @@ describe('scripts', () => {
     const { changed, named } = await project.rename('sounds/coin.wav', 'sounds/ping.wav');
     expect([changed, named]).toEqual([[PROJECT_FILE], ['scripts/coin.ts']]);
     expect(stored('scripts/coin.ts')).toBe(SCRIPTS['scripts/coin.ts']);
+  });
+
+  test('that have the whole path of a file in their code get the new one', async () => {
+    const { project, stored } = await open({
+      'sounds/coin.wav': 'sound', 'sounds/ring.wav': 'sound', 'hero.png': 'image',
+      'scripts/a.ts': "// Plays sounds/coin.wav.\nAudio.play('sounds/coin.wav');\nAudio.play(`res://sounds/coin.wav`);\nAudio.play('more/sounds/coin.wav');\nAudio.play('sounds/coin.wav.old');\n",
+      'scripts/b.coffee': "Audio.play 'sounds/ring.wav'\n",
+      'scripts/c.dart': "import 'sounds/coin.wav' as other;\nfinal name = 'sounds/coin.wav';\n",
+      'scripts/d.js': "Assets.texture('hero.png'); // A hero.png\n",
+    });
+    const coffee = project.textDoc('scripts/b.coffee');
+    coffee.value.value += '# typed\n';
+    // The new path ends with the old one.
+    const { changed, named } = await project.rename('sounds/coin.wav', 'all/sounds/coin.wav');
+    expect([changed, named]).toEqual([['scripts/a.ts', 'scripts/c.dart', PROJECT_FILE], []]);
+    expect(stored('scripts/a.ts')).toBe("// Plays all/sounds/coin.wav.\nAudio.play('all/sounds/coin.wav');\nAudio.play(`res://all/sounds/coin.wav`);\nAudio.play('more/sounds/coin.wav');\nAudio.play('sounds/coin.wav.old');\n");
+    // What a script in Dart imports starts at its own folder.
+    expect(stored('scripts/c.dart')).toBe("import 'sounds/coin.wav' as other;\nfinal name = 'all/sounds/coin.wav';\n");
+    await project.rename('sounds/ring.wav', 'ring.wav');
+    expect([coffee.value.value, coffee.dirty.value]).toEqual(["Audio.play 'ring.wav'\n# typed\n", true]);
+    // At the top, a name in quotes is the whole path, so nothing is left to ask for, even with a new name.
+    expect(await project.rename('hero.png', 'art/knight.png')).toEqual({ changed: ['scripts/d.js'], named: [] });
+    expect(stored('scripts/d.js')).toBe("Assets.texture('art/knight.png'); // A hero.png\n");
+  });
+
+  test('that name a file without its folder still find it after it has moved', async () => {
+    const { project, stored } = await open(SCRIPTS);
+    expect(await project.rename('sounds/coin.wav', 'sounds/music/coin.wav')).toEqual({ changed: [PROJECT_FILE], named: [] });
+    expect(stored('scripts/coin.ts')).toBe(SCRIPTS['scripts/coin.ts']);
+  });
+});
+
+describe('several files at once', () => {
+  test('keep what they say of each other, and all else follows them', async () => {
+    const { project, stored, json: read } = await open({ ...TILES, 'scripts/a.ts': "Assets.load('tiles/level.tilemap');\n" });
+    const { changed, named } = await project.move(new Map([['tiles/level.tilemap', 'maps/one/level.tilemap'], ['tiles/ground.tileset', 'maps/one/ground.tileset']]));
+    expect([changed, named]).toEqual([['scenes/a.scene', 'scripts/a.ts'], []]);
+    expect(read('maps/one/level.tilemap').tileset).toBe('ground.tileset');
+    expect(read('maps/one/ground.tileset').image).toBe('../../sprites/ground.png');
+    expect(stored('scripts/a.ts')).toBe("Assets.load('maps/one/level.tilemap');\n");
+  });
+
+  test('stay where they are if one of them has no place', async () => {
+    const { project } = await open({ 'a/one.png': '1', 'a/two.png': '2', 'b/two.png': '3' });
+    const before = project.paths.peek();
+    await expect(project.move(new Map([['a/one.png', 'b/one.png'], ['a/two.png', 'b/two.png']]))).rejects.toThrow('There is a file b/two.png already');
+    expect(project.paths.peek()).toEqual(before);
+  });
+});
+
+describe('another file in place of one', () => {
+  test('is named wherever the first one was, also if its path ends the same', async () => {
+    const { project, stored } = await open({ 'scripts/a.ts': "Audio.play('coin.wav');\nAudio.play('sounds/coin.wav');\n", 'all/sounds/coin.wav': 'sound' });
+    useInstead(project, 'sounds/coin.wav', 'all/sounds/coin.wav', ['script']);
+    await project.save();
+    expect(stored('scripts/a.ts')).toBe("Audio.play('coin.wav');\nAudio.play('all/sounds/coin.wav');\n");
   });
 });
 

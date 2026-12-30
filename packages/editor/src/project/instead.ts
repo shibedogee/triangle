@@ -1,9 +1,7 @@
 /** Puts one file in the place of another, wherever it is named. */
 import { kindOf } from 'triangle/files';
 import { nameOf, type OpenProject, PROJECT_FILE } from './project.ts';
-import { isQuotedIn, Moves } from './references.ts';
-
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+import { isNameIn, Moves, withName } from './references.ts';
 
 /** Lets everything that names a file name another one. */
 export function useInstead(open: OpenProject, from: string, to: string, kinds: readonly string[] = ['script', 'scene', 'prefab', 'sheet', 'json']): void {
@@ -20,7 +18,7 @@ export function useInstead(open: OpenProject, from: string, to: string, kinds: r
           const doc = open.textDoc(path);
           const text = doc.value.peek();
           const next = moves.in(path, text);
-          open.history.change(doc, label, isQuotedIn(next, from, paths) ? next.replaceAll(from, to).replaceAll(new RegExp(`(["'\`])${escaped(nameOf(from))}\\1`, 'g'), (_, quote: string) => `${quote}${to}${quote}`) : next);
+          open.history.change(doc, label, isNameIn(next, from, paths) ? withName(next, nameOf(from), to) : next);
         } else if (kind === 'scene' || kind === 'prefab') {
           const doc = open.scene(path);
           open.history.change(doc, label, moves.in(path, doc.value.peek()));

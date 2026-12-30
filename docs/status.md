@@ -131,6 +131,11 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.
 - Physics: the list of bodies, the table of what collides, shapes with handles.
 - Audio: clips, playing through the mixer of the project from any place, with a line that is dragged along the sound or put somewhere with a click, meters, which show the running game too, and the tempo of a clip with its changes, which can be heard along with it; regions, which are marked above the sound wave, with a name, a color and an event, and a note with a fix when one would click or pause as it repeats. Assets: files, slicing, details.
+- Assets, below the scene and as a sheet: one folder at a time, from the project's top folder on, with folders first and the path to go back. Files and
+  folders are dragged onto a folder or a part of the path, new files land in the folder that is open, and a search covers all
+  folders (`src/panels/files.tsx`, sheet 19). `tests/assets.spec.ts` goes through it. A move writes the new path into scenes, prefabs, sheets, the
+  project and scripts. Dragging with a real mouse was tried in Firefox 146.0.1 too. Known gaps: paths that scripts put together aren't
+  changed, an empty folder is gone when the project is opened again, and only one file or folder is dragged at a time.
 - Shaders: the graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
@@ -382,7 +387,7 @@ Known gaps in the engine:
 
 | What | Where |
 |---|---|
-| Design of the editor, 14 sheets, with the shader editor and the icons that the developer approved | a private page |
+| Design of the editor, 19 sheets, with the shader editor and the icons that the developer approved | a private page |
 | Report on JavaScript modules to reuse | a private page |
 | Script editor and language support: findings and working probes | `/mnt/project-files/editor` |
 | Audio check: libraries, measurements, all effects | `/mnt/project-files/audio/js-mixer/README.md` |

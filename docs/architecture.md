@@ -587,7 +587,13 @@ The program of the installers isn't in this repository. This is what the two exp
 - Files name each other in several ways: by the whole path, from their own folder on, with `res://`, by a bare name if only one
   file has it, and in the imports of scripts. `project/references.ts` in the editor knows all of them. Moving a file
   changes the names in all files that have it, and the names in the file itself, which it gives from its folder on. This is saved
-  at once and isn't a step of undo.
+  at once and isn't a step of undo. The message after a move has "Move it back" instead.
+- In scripts, a whole path in quotes is changed with the move, since it can't mean anything else. A bare name (`'hero.png'`) can, so the
+  editor asks. Paths that a script puts together (`'sounds/' + name`) aren't found.
+- Several files move in one step (`OpenProject.move`), so that a script and what it imports, or a whole folder, never point at each other's
+  old places in between. A sheet goes with its image, and GLSL by hand with its shader.
+- Folders are only what the paths of files have before the last `/` (`project/folders.ts`), in the browser, in zips and in exports. An empty
+  one exists only in the open editor (`emptyFolders` in `state.ts`), until a file is in it or the project is closed.
 - Layers, exposed fields and animations are named by scenes and prefabs that aren't open too. `editEverywhere` in `state.ts` changes all of
   them, and `History.together` makes one step of undo of it. Undoing such a step doesn't jump to a file.
 - Scripts in the editor get a `console` of their own from the build, which writes to the browser's console and to the editor's. In an exported game it is
