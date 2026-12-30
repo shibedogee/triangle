@@ -33,7 +33,7 @@ button { font: inherit; color: inherit; }
 .row > .label { color: var(--muted); width: 88px; flex: none; overflow-wrap: anywhere; } .row > .label.changed { color: var(--text); }
 .field { background: var(--well); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font: inherit; height: 22px; padding: 0 6px; min-width: 0; width: 100%; }
 textarea.field { height: auto; min-height: 44px; padding: 4px 6px; resize: vertical; }
-.field:focus { outline: none; border-color: var(--select); } .field.bad { border-color: var(--bad); } .field.mono, .field .mono { font-family: var(--mono); } .field.pressed { text-align: left; cursor: pointer; } .field.chosen { border-color: var(--select); }
+.field:focus { outline: none; border-color: var(--select); } .field.bad { border-color: var(--bad); } .field.mono, .field .mono { font-family: var(--mono); } .field.pressed { text-align: left; cursor: pointer; } .field.chosen { border-color: var(--select); } select.field:disabled { opacity: .45; cursor: default; }
 .field.scrub { cursor: ew-resize; } .field.scrub:focus { cursor: text; }
 .button { background: var(--raised); border: 1px solid var(--border); border-radius: 4px; color: var(--text); height: 26px; padding: 0 10px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; }
 .button:hover { color: #fff; border-color: var(--strong); } .button:disabled { opacity: .45; cursor: default; }

@@ -70,6 +70,8 @@ test('the Export window has what its design sheet shows', async ({ page }) => {
   // From the sheet, in its order.
   for (const heading of ['Output', 'Renderer', 'Page and canvas', 'Optimization']) await expect(page.locator('.exporting main').getByRole('heading', { name: heading, exact: true })).toBeVisible();
   await expect(page.locator('.exporting main .row > .label')).toHaveText(['Make', 'File', 'Page title', 'Start scene', 'No support page', 'Canvas', 'Loading screen', 'Icon', 'Options', 'Scripts', 'Textures', 'Audio', 'Compression', 'Unused assets']);
+  await expect(page.getByLabel('Compression')).toBeDisabled();
+  await expect(page.getByLabel('Compression')).toHaveCSS('opacity', '0.45');
   await expect(page.locator('.presets b')).toHaveText(['Release', 'Debug', 'Kiosk', 'Windows', 'Linux']);
   await expect(page.locator('.presets [role=radio] .mut')).toHaveText(['WebGL2 only · standalone HTML', 'Source maps · no compression', 'WebGL2 only · fixed 640 × 360', /^Triangle [\d.]+ · zip$/, /^Triangle [\d.]+ · zip$/]);
   for (const title of ['All scripts build', 'Start scene exists', 'Every referenced asset is in the project', 'Nothing names 2 files', 'Input actions have bindings', 'Textures fit the size limit']) await expect(check(page, title)).toBeVisible();
@@ -205,6 +207,7 @@ test('a zip has copies for web servers unless they are turned off, and a debug b
   expect(text(brotliDecompressSync(files.get('scripts.js.br')!))).toBe(code);
   expect(text(gunzipSync(files.get('scripts.js.gz')!))).toBe(code);
   expect([...files.keys()].filter((path) => /art|sounds|atlas/.test(path) && /\.(br|gz)$/.test(path))).toEqual([]);
+  await expect(page.getByLabel('Compression')).toHaveCSS('opacity', '1');
   await page.getByLabel('Compression').selectOption('None');
   expect([...(await read()).keys()].filter((path) => /\.(br|gz|map)$/.test(path))).toEqual([]);
   await page.getByLabel('Minify scripts').uncheck();
