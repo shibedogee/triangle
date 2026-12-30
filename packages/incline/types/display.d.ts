@@ -30,6 +30,16 @@ export declare const Display: {
   onVisibleChange(listener: (visible: boolean) => void): Unsubscribe;
 };
 
+/** A file that the player has chosen. */
+export interface PlayerFile {
+  /** Its name with the ending, such as `level.csv`. */
+  readonly name: string;
+  /** What is in it. */
+  readonly bytes: Uint8Array;
+  /** What is in it, as text. */
+  text(): string;
+}
+
 /** The player's browser and device. */
 export declare const Device: {
   /** Whether it has a touch screen. */
@@ -46,4 +56,14 @@ export declare const Device: {
   openUrl(url: string): void;
   /** Puts text on the clipboard. The promise gives whether it worked. */
   copyText(text: string): Promise<boolean>;
+  /**
+   * Lets the player choose a file on their computer, and gives it, or null if they choose none. `endings` are those that it
+   * may have, such as `['.csv', '.txt']`. Browsers allow it only from a click or key press.
+   */
+  openFile(endings?: readonly string[]): Promise<PlayerFile | null>;
+  /**
+   * Gives the player a file. Native games ask where to put it, and browsers put it with the downloads. The promise gives
+   * whether it was saved, as far as the game can know.
+   */
+  saveFile(name: string, data: string | Uint8Array): Promise<boolean>;
 };

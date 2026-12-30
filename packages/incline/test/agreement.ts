@@ -116,6 +116,7 @@ export interface Types {
   NavMeshDef: Check<Same<Engine.NavMeshDef, Defined.NavMeshDef>>;
   NavPoints: Check<Has<Engine.NavPoints, Defined.NavPoints>>;
   Node2D: Check<Has<Engine.Node2D, Defined.Node2D>>;
+  PlayerFile: Check<Has<Engine.PlayerFile, Defined.PlayerFile>>;
   PointId: Check<Same<Engine.PointId, Defined.PointId>>;
   RouteMap: Check<Has<Engine.RouteMap, Defined.RouteMap>>;
   SceneNode: Check<Has<Engine.SceneNode, Defined.SceneNode>>;

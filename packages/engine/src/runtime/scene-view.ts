@@ -108,7 +108,7 @@ const errorOf = (error: unknown): Error => (error instanceof Error ? error : new
 const NO_PAGE: Page = {
   visible: true, fullscreen: false, setFullscreen: async () => false, orientation: 'landscape',
   safeArea: { left: 0, top: 0, right: 0, bottom: 0 }, measure() {}, touch: false, languages: [], reducedMotion: false,
-  online: true, cursor: 'default', vibrate() {}, openUrl() {}, copyText: async () => false,
+  online: true, cursor: 'default', vibrate() {}, openUrl() {}, copyText: async () => false, openFile: async () => null, saveFile: async () => false,
   openField: () => { throw new Error('Nothing can be typed here'); },
   onChange: null, disconnect() {},
 };

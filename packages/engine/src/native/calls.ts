@@ -87,6 +87,11 @@ declare global {
   function nativeOpenUrl(url: string): void;
   function nativeRumble(gamepad: number, low: number, high: number, seconds: number): void;
   function nativeClose(): void;
+  /** These two give 1 if the player is asked, and the answer comes as an event. A library that is older doesn't have them. */
+  var nativeOpenFile: ((endings: string) => number | undefined) | undefined;
+  var nativeSaveFile: ((name: string, bytes: Uint8Array) => number | undefined) | undefined;
+  /** Reads the file of the event that is there right now. */
+  function nativeTakeFile(bytes: Uint8Array): void;
 
   /** `action` is from `soundAction` in `sound.ts`. */
   function nativeSound(action: number, part: number, a?: number, b?: number, x?: number, y?: number, z?: number): number | undefined;
@@ -124,6 +129,7 @@ export type NativeEvent = [
   shift: number,
   command: number,
   text: string,
+  length: number,
 ];
 
 /** `TriangleEventKind` in `triangle_native.h`. */
@@ -139,6 +145,7 @@ export const eventKind = {
   pointerLeave: 9,
   wheel: 10,
   online: 12,
+  file: 13,
 } as const;
 
 export const textureFlag = {

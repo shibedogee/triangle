@@ -5,6 +5,8 @@
 #define FINGERS 16
 /* What browsers scroll by for one notch of a wheel. */
 #define NOTCH 100
+/* Bytes of a file that the player opens. */
+#define LARGEST_FILE (1u << 30)
 
 static SDL_Window *window;
 static bool is_visible = true, ends = false, is_typing = false, has_key = false;
@@ -84,6 +86,68 @@ static void rumble(void *user, int32_t gamepad, float low, float high, float sec
   SDL_RumbleGamepad(pads[gamepad].pad, (Uint16)(SDL_clamp(low, 0, 1) * 65535), (Uint16)(SDL_clamp(high, 0, 1) * 65535), (Uint32)(SDL_clamp(seconds, 0, 60) * 1000));
 }
 
+/* What the player is asked in a dialog. There is one at a time. */
+static struct {
+  bool is_open;
+  /* What to save, or NULL for a file to open. */
+  void *bytes;
+  size_t length;
+  /* "*.csv, *.txt" for the player, and "csv;txt" for SDL. */
+  char title[256];
+  char endings[256];
+  SDL_DialogFileFilter filter;
+  /* The answer. */
+  char *path;
+  char problem[256];
+} question;
+static Uint32 answered;
+
+/* SDL calls this on a thread of its own on some systems, so the answer goes through the loop. */
+static void SDLCALL take_answer(void *user, const char *const *files, int filter) {
+  (void)user, (void)filter;
+  if (files == NULL) SDL_strlcpy(question.problem, SDL_GetError(), sizeof question.problem);
+  else if (files[0] != NULL) question.path = SDL_strdup(files[0]);
+  SDL_PushEvent(&(SDL_Event){.user = {.type = answered}});
+}
+
+/* False if a dialog is open already. */
+static bool begin_question(void) {
+  if (question.is_open) return false;
+  if (answered == 0) answered = SDL_RegisterEvents(1);
+  SDL_memset(&question, 0, sizeof question);
+  question.is_open = true;
+  /* The dialog gets the moment in which the button is let go. */
+  buttons = 0;
+  SDL_CaptureMouse(false);
+  return true;
+}
+
+static bool open_file(void *user, const char *endings) {
+  (void)user;
+  if (!begin_question()) return false;
+  SDL_strlcpy(question.endings, endings, sizeof question.endings);
+  SDL_strlcpy(question.title, "*.", sizeof question.title);
+  for (char *c = question.endings; *c != 0; c++) {
+    char letter[] = {*c, 0};
+    SDL_strlcat(question.title, *c == ',' ? ", *." : letter, sizeof question.title);
+    if (*c == ',') *c = ';';
+  }
+  question.filter = (SDL_DialogFileFilter){.name = question.title, .pattern = question.endings};
+  SDL_ShowOpenFileDialog(take_answer, NULL, window, &question.filter, endings[0] != 0 ? 1 : 0, NULL, false);
+  return true;
+}
+
+static bool save_file(void *user, const char *name, const void *bytes, size_t length) {
+  (void)user;
+  if (!begin_question()) return false;
+  question.bytes = SDL_malloc(length + 1);
+  if (question.bytes == NULL) return question.is_open = false;
+  if (length > 0) SDL_memcpy(question.bytes, bytes, length);
+  question.length = length;
+  SDL_ShowSaveFileDialog(take_answer, NULL, window, NULL, 0, name);
+  return true;
+}
+
 static void end_game(void *user) {
   (void)user;
   ends = true;
@@ -91,7 +155,8 @@ static void end_game(void *user) {
 
 const TriangleWindow *window_open(SDL_Window *of, bool fullscreen_key) {
   static const TriangleWindow table = {.size = sizeof table, .set_title = set_title, .set_fullscreen = set_fullscreen, .set_cursor = set_cursor,
-                                       .set_typing = set_typing, .copy_text = copy_text, .open_url = open_url, .rumble = rumble, .close = end_game};
+                                       .set_typing = set_typing, .copy_text = copy_text, .open_url = open_url, .rumble = rumble, .close = end_game,
+                                       .open_file = open_file, .save_file = save_file};
   window = of;
   has_key = fullscreen_key;
   return &table;
@@ -244,8 +309,41 @@ void window_gamepads(TriangleGame *game) {
   }
 }
 
+/* The name without the folder. */
+static const char *name_of(const char *path) {
+  const char *name = path;
+  for (const char *c = path; *c != 0; c++) {
+    if (*c == '/' || (*c == '\\' && SDL_strcmp(SDL_GetPlatform(), "Windows") == 0)) name = c + 1;
+  }
+  return name;
+}
+
+/* The player has closed a dialog. */
+static void answer(TriangleGame *game, Uint64 at) {
+  TriangleEvent event = {.kind = TRIANGLE_EVENT_FILE};
+  char *path = question.path;
+  void *content = NULL;
+  SDL_PathInfo info;
+  if (path != NULL && question.bytes != NULL) event.on = SDL_SaveFile(path, question.bytes, question.length);
+  else if (path != NULL && SDL_GetPathInfo(path, &info) && info.size > LARGEST_FILE) SDL_SetError("%s is too large", name_of(path));
+  else if (path != NULL) {
+    event.bytes = content = SDL_LoadFile(path, &event.length);
+    event.text = name_of(path);
+    event.on = content != NULL;
+  }
+  if (path != NULL && !event.on) write_line(TRIANGLE_WARNING, SDL_GetError());
+  if (question.problem[0] != 0) write_line(TRIANGLE_WARNING, question.problem);
+  SDL_free(question.bytes);
+  /* The game may ask for another file right away. */
+  question.is_open = false;
+  send(game, event, at);
+  SDL_free(content);
+  SDL_free(path);
+}
+
 bool window_event(TriangleGame *game, const SDL_Event *event) {
   Uint64 at = event->common.timestamp;
+  if (answered != 0 && event->type == answered) return answer(game, at), true;
   switch (event->type) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:

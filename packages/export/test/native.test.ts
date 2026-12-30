@@ -130,7 +130,7 @@ test('says which files a native game can’t read, by what is in them', async ()
 test('says where a script needs a browser, and only for native games', async () => {
   const source = folder({ ...PROJECT, 'one.ts': 'export default class One extends Node2D {\n  onReady() { document.title = "1"; }\n}' });
   const { warnings } = await checkNative({ esbuild, engine, source, runtime: runtimeWith(), target: 'windows-x64' });
-  expect(warnings).toEqual([{ kind: 'warning', about: 'scripts', message: 'one.ts:2: “document” is only there in browsers, and native games run without one', place: { path: 'one.ts', line: 2, column: 15 } }]);
+  expect(warnings).toEqual([{ kind: 'warning', about: 'scripts', message: 'one.ts:2: “document” is only there in browsers, and native games run without one. For files, Device.openFile and Device.saveFile work in both', place: { path: 'one.ts', line: 2, column: 15 } }]);
   // The script may do without it, so the game can be made all the same.
   await expect(make({ source })).resolves.toBeDefined();
   await expect(checkGame({ esbuild, source, engine })).resolves.toMatchObject({ warnings: [] });

@@ -29,6 +29,9 @@ struct TriangleGame {
   size_t pixels_size;
   /* The last text for a result. */
   char *answer;
+  /* The file that the player has opened, while the scripts are told about it. */
+  const void *file;
+  size_t file_size;
 };
 
 static char last_error[1024];
@@ -474,6 +477,31 @@ CALL(call_rumble) {
   window->rumble(window->user, (int32_t)number_at(values, count, 0), (float)number_at(values, count, 1), (float)number_at(values, count, 2), (float)number_at(values, count, 3));
 }
 
+/* Whether the runtime was built with this field and has filled it in. */
+#define CAN(window, function) \
+  (window != NULL && window->size >= offsetof(TriangleWindow, function) + sizeof window->function && window->function != NULL)
+
+/* endings with commas between them. Gives whether the player is asked. */
+CALL(call_open_file) {
+  GAME;
+  const TriangleWindow *window = game->runtime.window;
+  if (CAN(window, open_file)) *result = number_value(window->open_file(window->user, text_at(values, count, 0)));
+}
+
+/* name, bytes. Gives whether the player is asked. */
+CALL(call_save_file) {
+  GAME;
+  const TriangleWindow *window = game->runtime.window;
+  if (CAN(window, save_file)) *result = number_value(window->save_file(window->user, text_at(values, count, 0), bytes_at(values, count, 1, 0), length_at(values, count, 1)));
+}
+
+/* bytes, as many as the event has told */
+CALL(call_take_file) {
+  GAME;
+  void *bytes = bytes_at(values, count, 0, game->file_size);
+  if (bytes != NULL && game->file != NULL) memcpy(bytes, game->file, game->file_size);
+}
+
 CALL(call_close) {
   GAME;
   game->has_ended = true;
@@ -586,6 +614,9 @@ static const struct {
     {"nativeCopy", call_copy},
     {"nativeOpenUrl", call_open_url},
     {"nativeRumble", call_rumble},
+    {"nativeOpenFile", call_open_file},
+    {"nativeSaveFile", call_save_file},
+    {"nativeTakeFile", call_take_file},
     {"nativeClose", call_close},
     {"nativeSound", call_sound},
     {"nativeEffects", call_effects},
@@ -709,14 +740,19 @@ void triangle_event(TriangleGame *game, const TriangleEvent *event) {
     for (int i = 0; i < 4; i++) values[20 + i] = number_value(gamepad->axes[i]);
     scripts->call(game->engine, "triangleGamepad", values, 24, NULL);
   } else {
-    /* kind, time, on, code, x, y, width, height, pixel ratio, pointer, buttons, shift, command, text */
-    TriangleValue values[14] = {
+    bool has_file = event->kind == TRIANGLE_EVENT_FILE && event->bytes != NULL;
+    game->file = has_file ? event->bytes : NULL;
+    game->file_size = has_file ? event->length : 0;
+    /* kind, time, on, code, x, y, width, height, pixel ratio, pointer, buttons, shift, command, text, bytes of a file */
+    TriangleValue values[15] = {
         number_value(event->kind),   number_value(event->time),    number_value(event->on),     number_value(event->code),        number_value(event->x),
         number_value(event->y),      number_value(event->width),   number_value(event->height), number_value(event->pixel_ratio), number_value(event->pointer),
         number_value(event->buttons), number_value(event->shift), number_value(event->command),
     };
     give_text(&values[13], event->text == NULL ? "" : event->text);
-    scripts->call(game->engine, "triangleEvent", values, 14, NULL);
+    values[14] = number_value((double)game->file_size);
+    scripts->call(game->engine, "triangleEvent", values, 15, NULL);
+    game->file = NULL;
   }
   mixer_send(game->mixer);
 }

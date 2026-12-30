@@ -60,7 +60,7 @@ test('the message says what works everywhere, where there is something', async (
   const { warnings } = await buildScripts({ esbuild, scripts: ['a.js'], read: async () => 'localStorage.clear(); document.close();', incline: './incline.js', forNative: true });
   expect(warnings.map(({ message }) => message)).toEqual([
     '“localStorage” is only there in browsers, and native games run without one. Settings and Save work in both',
-    '“document” is only there in browsers, and native games run without one',
+    '“document” is only there in browsers, and native games run without one. For files, Device.openFile and Device.saveFile work in both',
   ]);
 });
 

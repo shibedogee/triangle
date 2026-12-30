@@ -6230,6 +6230,21 @@ extension type DisplayApi._(JSObject _) implements JSObject {
   external JSFunction _onVisibleChange(JSFunction listener);
 }
 
+/// A file that the player has chosen.
+extension type PlayerFile._(JSObject _) implements JSObject {
+  /// Its name with the ending, such as `level.csv`.
+  external String get name;
+
+  /// What is in it.
+  Uint8List get bytes => _bytes.toDart;
+
+  /// What is in it, as text.
+  external String text();
+
+  @JS('bytes')
+  external JSUint8Array get _bytes;
+}
+
 /// The player's browser and device.
 final Device = DeviceApi._(engine['Device'] as JSObject);
 
@@ -6256,10 +6271,25 @@ extension type DeviceApi._(JSObject _) implements JSObject {
   /// Puts text on the clipboard. The promise gives whether it worked.
   Future<bool> copyText(String text) => _copyText(text).toDart.then((it) => it.toDart);
 
+  /// Lets the player choose a file on their computer, and gives it, or null if they choose none. `endings` are those that it
+  /// may have, such as `['.csv', '.txt']`. Browsers allow it only from a click or key press.
+  Future<PlayerFile?> openFile([List<String>? endings]) {
+    if (endings == null) return _openFile().toDart;
+    return _openFile([for (final each in endings) each.toJS].toJS).toDart;
+  }
+
+  /// Gives the player a file. Native games ask where to put it, and browsers put it with the downloads. The promise gives
+  /// whether it was saved, as far as the game can know.
+  Future<bool> saveFile(String name, Object? data) => _saveFile(name, toAny(data)).toDart.then((it) => it.toDart);
+
   @JS('languages')
   external JSArray<JSString> get _languages;
   @JS('copyText')
   external JSPromise<JSBoolean> _copyText(String text);
+  @JS('openFile')
+  external JSPromise<PlayerFile?> _openFile([JSArray<JSString> endings]);
+  @JS('saveFile')
+  external JSPromise<JSBoolean> _saveFile(String name, JSAny? data);
 }
 
 /// What the last frame took. Times are in milliseconds.
