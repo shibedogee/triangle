@@ -203,7 +203,7 @@ function Library({ doc, graph }: { doc: Doc<string>; graph: Graph }) {
           return types.length === 0 ? null : <div key={group}><div class="mut" style="padding: 7px 12px 2px; font-size: 11px; font-weight: 600">{group}</div>{types.map(([type, { name, about, outputs }]) => <button key={type} type="button" title={about} onClick={() => put(type)}><Dot kind={outputs[0]![1] === 'any' ? 'number' : (outputs[0]![1] as Kind)} isFull /><span>{name}</span><span class="grow cut mut" style="font-size: 11px; text-align: left">{about}</span></button>)}</div>;
         })}
       </div>
-      <div class="legend">{(['number', 'vec2', 'color'] as const).map((kind) => <span key={kind}><Dot kind={kind} isFull />{kind}</span>)}</div>
+      <div class="kinds">{(['number', 'vec2', 'color'] as const).map((kind) => <span key={kind}><Dot kind={kind} isFull />{kind}</span>)}</div>
     </>
   );
 }

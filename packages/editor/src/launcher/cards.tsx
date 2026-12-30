@@ -144,7 +144,7 @@ function ChosenBar() {
   const infos = chosen.value;
   const run = (problem: string, what: () => unknown) => (): void => void attempt(problem, async () => { await what(); });
   return (
-    <div class="chosen" role="toolbar" aria-label="Selected projects">
+    <div class="for-all" role="toolbar" aria-label="Selected projects">
       <b>{infos.length} selected</b>
       {infos.length < shown.value.length && <Button flat icon="select-all" onClick={selectAll}>Select all {shown.value.length}</Button>}
       {place.value === 'deleted' ? <>

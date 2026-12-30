@@ -50,7 +50,7 @@ export function TopBar() {
   const isPlaying = state.value !== 'stopped';
   const { enabled } = commands.get('play.start')!;
   const sheet = (name: 'Settings' | 'Export', icon: IconName) => (
-    <button type="button" class={`action ${name === 'Export' ? 'accent' : 'plain'}`} aria-pressed={workspace.value === name} onClick={() => { workspace.value = name; }}><Icon name={icon} />{name}</button>
+    <button type="button" class={`action ${name === 'Export' ? 'accent' : 'calm'}`} aria-pressed={workspace.value === name} onClick={() => { workspace.value = name; }}><Icon name={icon} />{name}</button>
   );
   return (
     <div class="top">

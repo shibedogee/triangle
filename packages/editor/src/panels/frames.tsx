@@ -453,7 +453,7 @@ function Events({ animation, lefts, under, onChange }: { animation: AnimationDef
       {!events.some((each) => (lefts[each.frame] ?? 0) < 58) && <span class="mut">Events</span>}
       {events.map((each, index) => (
         <button
-          key={index} type="button" class={`mono event ${kindOfEvent(each)}`} title={`${wordsOf(each)} at frame ${each.frame}. Double-click to change it, drag it to another frame`} style={`left: ${lefts[Math.min(each.frame, frames.length - 1)]! + 8}px; top: ${places.get(index)! * 20 + 2}px`}
+          key={index} type="button" class={`mono step-event ${kindOfEvent(each)}`} title={`${wordsOf(each)} at frame ${each.frame}. Double-click to change it, drag it to another frame`} style={`left: ${lefts[Math.min(each.frame, frames.length - 1)]! + 8}px; top: ${places.get(index)! * 20 + 2}px`}
           onDblClick={() => edit(index)} onKeyDown={(event) => { const does = { Enter: edit, Delete: remove, Backspace: remove }[event.key]; if (does === undefined) return; event.preventDefault(); event.stopPropagation(); does(index); }}
           onContextMenu={(event) => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, [{ label: 'Change…', icon: 'rename', run: () => edit(index) }, { label: 'Delete', icon: 'delete', key: 'Delete', danger: true, run: () => remove(index) }]); }}
           onPointerDown={(event) => {

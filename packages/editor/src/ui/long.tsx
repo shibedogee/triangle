@@ -15,7 +15,7 @@ export function Long({ text, most }: { text: string; most?: number }) {
   return (
     <span class="long">
       <span ref={shown} class={isWhole ? 'whole' : 'brief'}>{isWhole ? text : short}</span>{' '}
-      <button type="button" class="more" title={`${text.length.toLocaleString('en')} characters`} onClick={(event) => { event.stopPropagation(); setWhole(!isWhole); }}>{isWhole ? 'Show less' : 'Show all'}</button>
+      <button type="button" class="show-all" title={`${text.length.toLocaleString('en')} characters`} onClick={(event) => { event.stopPropagation(); setWhole(!isWhole); }}>{isWhole ? 'Show less' : 'Show all'}</button>
     </span>
   );
 }

@@ -100,7 +100,7 @@ export function LiveTree() {
   const fold = (node: LiveNode): void => { const next = new Set(folded.value); if (!next.delete(node)) next.add(node); folded.value = next; };
   return (
     <>
-      <div class="head"><span class="grow">Live scene tree</span>{running === null ? <span class="mono">{state.value === 'starting' ? 'starting…' : ''}</span> : <span class="mono" style="color: var(--good)">{count === 1 ? '1 node' : `${count} nodes`}</span>}</div>
+      <div class="head"><span class="grow">Live scene tree</span>{running === null ? <span class="mono">{state.value === 'starting' ? 'starting…' : ''}</span> : <span class="mono nodes" style="color: var(--good)">{count === 1 ? '1 node' : `${count} nodes`}</span>}</div>
       <div class="scroll tree live-tree" role="tree" aria-label="Live scene tree">
         {running !== null && <div class="item" title={running.scene.path}><Icon name="scene" /><span class="cut grow">{running.scene.name}</span></div>}
         {rows.map(({ node, depth }, index) => {
