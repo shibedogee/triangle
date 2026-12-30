@@ -215,7 +215,7 @@ Known gaps of Dart:
 - What the script editor marks for misspelled names of nodes, actions and files (`marks.ts`) isn't there for Dart, whose server doesn't know them. That also goes for regions of sounds.
 - Never tried: Safari, and the real copy of the editor on claude.ai. A local copy of claude.ai's viewer refuses
   `dart/sdk.tar` and `dart/dart2js_platform.dill` ("unsupported media type"). Dart then doesn't start, so "Four languages",
-  "Menu", "Pathfinding", "Physics toy" and "Rhythm" can't play. The other templates do.
+  "Menu", "Pathfinding", "Physics toy" and "Rhythm" can't play there. The other templates need neither file.
 
 Known gaps of the Projects page:
 
