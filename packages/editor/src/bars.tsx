@@ -4,7 +4,7 @@ import { useEffect } from 'preact/hooks';
 import { saveProblem, savesItself } from './autosave.ts';
 import { closeProject } from './files.ts';
 import { git } from './git.ts';
-import { failure, frames, game, played, renderer, state } from './play/play.ts';
+import { failure, frames, game, played, renderer, restartWith, state } from './play/play.ts';
 import { API_NAMES, type GraphicsApi, rendererOf } from './project/graphics.ts';
 import { nameOf } from './project/project.ts';
 import { stage } from './scene/stage.ts';
@@ -37,7 +37,7 @@ const askBrowser = async (): Promise<void> => {
 };
 
 /** What the project draws with in this browser if nobody chose anything else in the editor. */
-export const usual = computed((): GraphicsApi | null => {
+const usual = computed((): GraphicsApi | null => {
   const choice = project.value === null ? 'auto' : rendererOf(project.value.settings.value.value);
   return choice === 'auto' ? automatic.value : choice;
 });
@@ -52,6 +52,12 @@ export const backend = computed((): GraphicsApi | null => {
   if (isWebGl2Chosen.value) return 'webgl2';
   return inGame.value && renderer.value !== 'auto' ? renderer.value : usual.value;
 });
+
+/** Changes what draws the game, which has to start again for that. */
+export function drawWith(api: GraphicsApi): void {
+  if (backend.peek() === api && failure.peek() === null) return;
+  void restartWith(usual.peek() === api ? 'auto' : api);
+}
 
 const RUNNING = { starting: 'Starting…', running: 'Running', paused: 'Paused' } as const;
 
