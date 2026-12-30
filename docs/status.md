@@ -131,7 +131,7 @@ doing it again the last ones. In Firefox 146.0.1, eight were looked at on WebGPU
 It runs in the browser without a server of its own. Projects are kept in the browser (IndexedDB), or in a
 folder on the disk where the browser allows that (Chromium). The design is linked below.
 
-All sheets of the design are there, with the icons and the sign of its sheet 14, GLSL by hand as on sheet 16, and the question before Dart is downloaded as on sheet 17. Tried in Chrome:
+All sheets of the design are there, with the icons and the sign of its sheet 14, GLSL by hand as on sheet 16, and the question before Dart is downloaded as on sheet 17. Sheets 21 to 28 were drawn after the editor: 21 the Timeline tab, 22 the Animation tab, onion skin, navigation meshes, the lighting of a scene and the tempo of a clip. Tried in Chrome:
 
 - The top bar and the status bar, menus and messages after sheets 1 and 10 (`src/bars.tsx`, `src/notes.tsx`): what was saved when, mistakes
   and warnings, what the last run of a game was like, what an empty place offers, and files that changed on the disk (`src/disk.ts`).
@@ -163,8 +163,8 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
 - Settings, after sheet 8: what is changed holds once it is saved, with a dot at each section that has changes, undo, and a search that also knows other
   words (`src/settings`, `src/project/draft.ts`). Among them are anti-aliasing, the most sprites per batch, a cap for the frame rate, the languages that new scripts are
-  offered in, and relaxed checks for TypeScript. General, Physics, Audio, Export defaults and Version control are only names on the sheet, so what stands in them follows
-  the look of the others. `tests/settings.spec.ts` goes through it.
+  offered in, and relaxed checks for TypeScript. General, Physics, Audio, Export defaults and Version control are on
+  sheet 23. `tests/settings.spec.ts` goes through it.
 - Git: a project in a folder that has a repository itself shows its branch and what isn't committed in the status bar, the settings and the list of projects (`src/project/git.ts`).
   `packages/editor/test/git.test.ts` compares that with git. Known gaps: a repository in a folder above isn't found, since a page only sees the folder that was chosen, and
   neither are submodules, a global `.gitignore`, and filters such as Git LFS.
@@ -233,11 +233,11 @@ A project from before v1.0, in which elements were a part of other nodes, is con
 large one of someone else. So is one whose draw orders have fractions (`src/project/convert-draw-order.ts`): they are whole
 numbers from -32768 to 32767 now, called "Draw order" in the editor and `z` in scripts (`tests/draw-order.spec.ts`).
 
-The Projects page (`src/launcher`, sheet 7) has the menu on the left, which the credits share, and the form for a new project on the right. It shows
+The Projects page (`src/launcher`, sheets 7, 27 and 28) has the menu on the left, which the credits share, and the form for a new project on the right. It shows
 the eight projects that were edited last, and the others under "See all", with a search and sorting. A new project can go into a folder of this computer in Chrome
 and Edge. It has any resolution: scenes that were laid out for another one are fitted with the zoom of their cameras. A project whose folder is gone
 says so, as soon as the browser lets the page look, and can be found again or taken off the list. A `.triangle` file that is dropped leads to the dialog for its folder. Known gaps: browsers only
-tell the name of a folder, not its path, and changes that aren't in git yet are not counted. "Templates", "Learn" and "Editor preferences" have no sheet and are plain pages.
+tell the name of a folder, not its path, and changes that aren't in git yet are not counted. "Templates", "Learn" and "Editor preferences" are on sheets 24 to 26.
  Several can be chosen to rename them by a pattern, sort them into categories with colors, or delete them. Deleted
 ones can be restored for 30 days. Each project has a picture of its first scene: made at the start, 10 seconds after the last change
 but at most once a minute, once an hour at the latest while there are changes, and before the project is closed. Someone's own
