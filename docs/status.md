@@ -65,11 +65,11 @@ Its program isn't in this repository, only what it reads from here: see "The ins
   the folder, and "Open Triangle" in the same terminal. The installed editor played "Platformer". The window without tabs was tried with Chrome.
 - The newest Triangle from GitHub: an update to the real `main`, a zip with one changed file, and no answer from GitHub, all on Linux. That GitHub gives each of the addresses
   without a sign-in was looked at one by one.
-- Windows: tried on a real PC with Edge as its window and Firefox as the usual browser, up to a running editor. The first version at the release `v1.0` opened the page in both,
-  since Edge often starts itself anew and ends its first process, which looked as if no window came. That was seen under Wine too, with a stand-in for Edge, and is fixed there.
-  Also under Wine: the shortcuts, opening Triangle with its own Node.js, the list of programs, and uninstalling.
-- When Triangle is installed, the installer's own window closes after 10 seconds, and a tab stays open: tried on Linux with Chrome, as an update of 1.0 and as a new
-  install. It was never tried with a real Edge. The same update took over the Dart that 1.0 had downloaded, and uninstalling deleted it.
+- Windows: tried on a real PC with Edge as its window and Firefox as the usual browser, up to a running editor. Edge often starts itself anew and
+  ends its first process, as if no window came. That was only tried under Wine, with a stand-in for Edge that also can't close its page: the installer opens
+  no second page, and ends that Edge. Also under Wine: the shortcuts, opening Triangle with its own Node.js, the list of programs, and uninstalling.
+- When Triangle is installed, the installer's own window closes at once with "Open Triangle", and by itself after 10 seconds. A tab stays open. Tried on Linux with
+  Edge and Chrome. "Open Triangle" wasn't tried with Edge on Windows since it closes the window. Uninstalling also deletes the Dart that all copies share.
 - Mac: only built, and its signature read. Never run. Linux on ARM64: the installer itself ran in an emulator, up to starting Node.js.
 - The warnings of Windows and macOS about programs without a signature are described from what Microsoft and Apple write.
 - Known gaps: uninstalling on Windows leaves a copy of the uninstaller in the folder for temporary files, since a program can't delete itself there. A proxy is only used
