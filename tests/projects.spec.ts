@@ -302,7 +302,7 @@ test('an own picture is cropped, stays when the project changes, and can be take
   await isBlue();
   await choose(card, 'Use the automatic picture');
   // The automatic one has gone on in the meantime.
-  await expect.poll(async () => (await colorOf(card))[0]).toBeGreaterThan(235);
+  await expect(async () => expect((await colorOf(card))[0]).toBeGreaterThan(235)).toPass();
   expect(await card.locator('img').getAttribute('src')).not.toBe(automatic);
 });
 

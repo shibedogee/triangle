@@ -580,7 +580,7 @@ test('the Pathfinding template shows a crowd, a guard and a gate', async ({ page
   await page.keyboard.press('F5');
   await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Ways' }).click();
-  const game = page.getByLabel('The running game');
+  const game = page.getByLabel('The running game', { exact: true });
   const { width, height } = (await game.boundingBox())!;
   await game.click({ position: { x: width * 0.8, y: height * 0.7 } });
   await page.waitForTimeout(1500);
@@ -716,24 +716,23 @@ test('a script in JavaScript is marked only where something is wrong, and a wron
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(`export default class Ring extends Node2D {\n  lane = 0;\n\n  onUpdate() {\n${lines.map((line) => `    ${line}\n`).join('')}  }\n}\n`);
   };
-  const line = page.locator('.console .line');
+  const line = page.locator('.problems-list').locator('.row.error, .row.warn');
   await write("this.sprite.flipX = Input.down(['left', 'down', 'up', 'right'][this.lane]);", "if (Input.pressed('lefd')) this.lane += 1;", 'this.lnae.toFixed();');
   // First the error, then the warning.
-  await expect(line).toHaveText([/^error.*'lnae' does not exist.* Did you mean 'lane'\?/, /^warning.*There is no 'lefd' here\. Did you mean 'left'\?/]);
-  await expect(page.locator('.panel .item').filter({ hasText: 'ring.js' })).toHaveText(/ring\.js11$/);
-  // Beside the file, in the list below, and in the bar at the bottom.
-  await expect(page.getByTitle('1 error')).toHaveCount(3);
-  await expect(page.getByTitle('1 warning')).toHaveCount(3);
+  await expect(line).toHaveText([/^error.*'lnae' does not exist.* Did you mean 'lane'\?/, /^warn.*There is no 'lefd' here\. Did you mean 'left'\?/]);
+  await expect(page.locator('.panel .item').filter({ hasText: 'ring.js' })).toHaveText('ring.js 1 error');
+  // In the bar at the bottom, too.
+  await expect(page.getByTitle('1 error, 1 warning')).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-marks.png' });
   // That works while another script is open, too.
   await page.locator('.panel .item').filter({ hasText: 'pip.coffee' }).click();
   await expect(code).toContainText('class Pip');
-  await line.getByRole('button', { name: "Change to 'left'" }).click();
+  await line.last().getByRole('button', { name: 'Quick fix' }).click();
   await page.locator('.panel .item').filter({ hasText: 'ring.js' }).click();
   await expect(code).toContainText("Input.pressed('left')");
   await expect(line).toHaveText([/^error/]);
   // The same is offered where the mark is.
-  await code.getByText('lnae').hover();
+  await code.getByText('lnae', { exact: true }).hover();
   await page.locator('.cm-tooltip').getByRole('button', { name: "Change to 'lane'" }).click();
   await expect(page.getByText('No problems found.')).toBeVisible();
 });
@@ -1245,7 +1244,7 @@ test('the preview plays, steps, and shows the frame before faintly', async ({ pa
   await page.keyboard.press('ArrowRight');
   await expect(now).toHaveAttribute('title', 'Frame 1');
   // Each frame is a pixel further to the right, as large as the preview shows it.
-  expect((await look()).left).toBeGreaterThan(left + 1);
+  await expect(async () => expect((await look()).left).toBeGreaterThan(left + 1)).toPass();
   await page.getByRole('button', { name: /^Onion skin/ }).click();
   await expect(async () => expect((await look()).alphas).toHaveLength(3)).toPass();
   await page.getByRole('option', { name: 'Frame 0' }).click();

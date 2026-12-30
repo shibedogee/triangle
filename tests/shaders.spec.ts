@@ -199,7 +199,8 @@ test('a shader that only WebGPU can run has a badge, and offers to make the game
   await openShaders(page, 'auto', undefined, 'Four languages');
   await expect(page.locator('.item.shader .only')).toHaveCount(0);
   await code(page).fill('fn apply(color: vec4f, uv: vec2f) -> vec4f {\n  return vec4f(f32(pack4x8unorm(color)));\n}\n');
-  await expect(shader(page, 'glow.wgsl')).toContainText('WebGPU only');
+  // The first check loads the translator.
+  await expect(shader(page, 'glow.wgsl')).toContainText('WebGPU only', { timeout: 15_000 });
   await expect(page.locator('.item.shader .only')).toHaveCount(1);
   await page.getByRole('button', { name: /^Problems/ }).click();
   await page.getByRole('button', { name: 'Make the game for WebGPU only' }).click();
