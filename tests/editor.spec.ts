@@ -1520,7 +1520,7 @@ test('the scene itself is above its nodes in the tree, and the filter has a key'
   await expect(page.locator('.badge', { hasText: 'sel 1.00 × 1.75 m · 1 node' })).toBeVisible();
   await page.keyboard.press('Control+f');
   await page.keyboard.type('coin 3');
-  await expect(page.locator('.tree .item')).toHaveText([/Level01/, /Coin 3\s*Sprite/]);
+  await expect(page.locator('.tree .item')).toHaveText([/Level01/, /Coin 3\s*#coin\s*Sprite/]);
   await top.click();
   await expect(page.getByLabel('Name of the scene')).toBeVisible();
 });
