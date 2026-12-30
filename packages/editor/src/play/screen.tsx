@@ -13,6 +13,7 @@ import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { Long } from '../ui/long.tsx';
 import { ScreenPicker } from '../ui/screens.tsx';
+import { RendererNote, StumbleNote } from '../notes.tsx';
 import { Problem, solving, useWays, Ways } from '../ui/ways.tsx';
 import { round } from '../scene/stage.ts';
 import { exposedOf, type ExposedField } from '../scripts/build.ts';
@@ -63,6 +64,7 @@ export function PlayScreen() {
           <Toggle icon="muted" label="Mute" title="Mute" value={isMuted} onChange={setMuted} />
           <Button small icon="fullscreen" title="Full screen" disabled={!isRunning} onClick={() => void holder.value?.requestFullscreen().catch(() => toast('info', 'The browser doesn’t let this page fill the screen', undefined, { label: 'Fill the window', run: fillWindow }))} />
         </div>
+        <RendererNote /><StumbleNote />
         <Picture />
       </div>
       <Split size={view.right} side="right" />

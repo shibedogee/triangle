@@ -1,16 +1,16 @@
 /** The picture of the scene with its tools. */
-import { batch, effect, signal } from '@preact/signals';
+import { batch, effect, type Signal, signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import { kindOf, type NodeDef, type SheetFile } from 'triangle/files';
-import { addFiles, filesOfDrop, openFile } from '../files.ts';
+import { addFiles, chooseFiles, filesOfDrop, openFile } from '../files.ts';
 import { AUTOMATIC, rendererOf } from '../project/graphics.ts';
 import { switchToAutomatic } from '../shader/switching.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { findNode } from '../project/nodes.ts';
+import { type EditNode, findNode } from '../project/nodes.ts';
 import { brief } from '../brief.ts';
 import type { Trouble } from '../remedies.ts';
-import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, scene, scenePath, sceneProblem, select, selection, view as settings } from '../state.ts';
-import { Button, NumberField, Toggle, useSize } from '../ui/controls.tsx';
+import { type Action, active, addNode, attempt, editDef, messageOf, poser, project, revealed, runCommand, scene, scenePath, sceneProblem, select, selection, view as settings } from '../state.ts';
+import { Button, Empty, NumberField, Toggle, useSize } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import { Long } from '../ui/long.tsx';
 import { forCommand, openMenu, pick } from '../ui/overlays.tsx';
@@ -21,13 +21,13 @@ import { pointIndex } from './path-tool.ts';
 import { link } from './bone-tool.ts';
 import { charactersIn } from './bones.ts';
 import { elementOf } from './prefabs.ts';
-import { type Point, round, stage } from './stage.ts';
+import { type Point, round, stage, unite } from './stage.ts';
 import { animationName, isRecording, isShown, time } from './timeline.ts';
 import { openMap, outlineOfCells, brush } from './tiles.ts';
 import { type BoneMode, boneMode, changeCorner, chooseBones, type Gesture, handleAt, hovered, hoveredCell, press, snapped, type Tool, tool } from './tools.ts';
 
 const TOOLS: readonly (readonly [Tool, string, string])[] = [
-  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'], ['bones', 'Bones', 'T'],
+  ['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Collider', 'C'], ['path', 'Path', 'P'], ['bones', 'Bones', 'N'],
 ];
 const TIPS: Partial<Readonly<Record<Tool, string>>> = {
   scale: 'Alt+drag a side to skew',
@@ -40,18 +40,16 @@ const attempts = signal(0);
 export const DRAG_FILE = 'application/x-triangle-file';
 
 export function Toolbar({ tools = TOOLS }: { tools?: typeof TOOLS }) {
-  const open = scenePath.value;
   return (
     <>
       <div class="tool" role="toolbar" aria-label="Scene tools">
-        <span class="chip" title={open ?? ''} style="cursor: default">{open === null ? 'No scene' : nameOf(open)}</span>
-        {tools.map(([name, label, key]) => <Button key={name} small on={tool.value === name} icon={name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }} />)}
+        {tools.map(([name, label, key]) => <Button key={name} on={tool.value === name} icon={name} title={`${label} (${key})${TIPS[name] === undefined ? '' : `. ${TIPS[name]}`}`} onClick={() => { if (name === 'bones') chooseBones(); else tool.value = name; stage.draw(); }} />)}
         <span class="grow" />
-        <Button small title="Zoom to 100 %" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter ?? 32)) * 100)} %</Button>
-        <Button small flat icon="fit" aria-label="Fit" title="Show the selection, or everything (F)" onClick={() => stage.fit()} />
-        <ScreenPicker title="Shows the frame of the camera and the user interface as on this screen" />
+        <ScreenPicker tool title="Screen: shows the frame of the camera and the user interface as on another one" />
+        <Button class="mono" title="Zoom to 100%" onClick={() => stage.zoom((project.value?.settings.value.value.world?.pixelsPerMeter ?? 32) / stage.scale.value)}>{Math.round((stage.scale.value / (project.value?.settings.value.value.world?.pixelsPerMeter  ?? 32)) * 100)}%</Button>
+        <Button icon="fit" aria-label="Fit" title="Show the selection, or everything (F)" onClick={() => stage.fit()} />
         <Toggle icon="snap" label="Snap" value={settings.snap} title="Snap to a grid (S). Ctrl does the opposite while dragging" />
-        <span style="width: 62px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
+        <span style="width: 52px"><NumberField label="Snap size" value={settings.snapSize.value} unit="m" min={0.01} step={0.05} onChange={(value) => { if (value !== null) settings.snapSize.value = value; }} /></span>
         <Toggle icon="grid" label="Grid" value={settings.grid} title="Grid (G)" />
         <Toggle icon="colliders" label="Colliders" value={settings.colliders} title="Colliders (Alt+C)" />
         <Toggle icon="light" label="Lights" value={settings.lights} title="Shows the scene with its lights" />
@@ -71,7 +69,6 @@ export function Viewport({ open }: { open: OpenProject }) {
   const size = useSize((width, height) => stage.resize(width, height));
   const gesture = useRef<{ from: Point; last: Point; run: Gesture | null; pan: boolean; moved: boolean; button: number } | null>(null);
   const space = useRef(false);
-  const place = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const end = stage.mount(host.current!, open);
@@ -91,7 +88,7 @@ export function Viewport({ open }: { open: OpenProject }) {
 
   const hover = (at: Point, element: HTMLElement): void => {
     const world = stage.toWorld(at);
-    if (place.current) place.current.textContent = `${world.x.toFixed(2)}, ${world.y.toFixed(2)} m`;
+    pointer.value = world;
     if (scene.peek() === null || stage.view.peek() === null) return;
     if (tool.peek() === 'paint') {
       const node = active.peek();
@@ -131,7 +128,7 @@ export function Viewport({ open }: { open: OpenProject }) {
         else current.run?.move(stage.toWorld(at), event, at);
         current.last = at;
         if (current.pan) event.currentTarget.style.cursor = 'grabbing';
-        else if (place.current) { const world = stage.toWorld(at); place.current.textContent = `${world.x.toFixed(2)}, ${world.y.toFixed(2)} m`; }
+        else pointer.value = stage.toWorld(at);
       }}
       onPointerUp={(event) => {
         const { current } = gesture;
@@ -172,13 +169,34 @@ export function Viewport({ open }: { open: OpenProject }) {
       }}
     >
       <div ref={host} style="position: absolute; inset: 0" />
+      <EmptyScene />
       <Problems />
       {isShown.value && <span class="badge" style={`display: flex; gap: 6px; align-items: center; left: 50%; transform: translateX(-50%); top: 10px; ${isRecording.value && !poser.resting.value ? 'border-color: var(--bad); color: var(--bad-text)' : ''}`}>{isRecording.value && !poser.resting.value && <Icon name="record" size={12} />}{poser.resting.value ? 'At rest, without the animation' : `${animationName.value} at ${time.value.toFixed(2)} s`}</span>}
-      <span ref={place} class="badge mono" style="left: 10px; bottom: 10px" />
+      <Place />
+      {scene.value !== null && <span class="badge legend" aria-hidden="true"><span style="color: var(--select)">Selection</span>{settings.colliders.value && <span style="color: var(--good)">Collider</span>}<span style="color: var(--audio)">Camera</span></span>}
       {tool.value === 'paint' && openMap.value === null && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">Select a tile map to paint in it, or add one with Ctrl+Shift+A.</span>}
       {tool.value === 'path' && scene.value !== null && <span class="badge" style="left: 10px; top: 10px">{active.value?.def.path === undefined ? 'Select a path to draw it, or add one with Ctrl+Shift+A.' : 'Click for a new point, drag to bend it. Delete takes the chosen point out.'}</span>}
     </div>
   );
+}
+
+/** Where the mouse is, in meters. */
+const pointer: Signal<Point | null> = signal(null);
+
+/** Where the selected nodes are and how large, or without any where the mouse is. */
+function Place() {
+  void stage.drawn.value;
+  const at = (x: number, y: number): string => `x ${x.toFixed(2)} m  y ${y.toFixed(2)} m`;
+  const node = active.value;
+  if (scene.value === null || (node === null && pointer.value === null)) return null;
+  let text = pointer.value === null ? '' : at(pointer.value.x, pointer.value.y);
+  if (node !== null) {
+    const { x, y } = stage.pivotOf(node);
+    const bounds = selection.value.map((id) => stage.boundsOf(id)).reduce((all, each) => (all === null || each === null ? (all ?? each) : unite(all, each)), null);
+    const count = selection.value.length;
+    text = `${at(x, y)}${bounds === null ? '' : ` · sel ${bounds.width.toFixed(2)} × ${bounds.height.toFixed(2)} m`} · ${count} node${count === 1 ? '' : 's'}`;
+  }
+  return <span class="badge mono" style="left: 10px; bottom: 10px; white-space: pre">{text}</span>;
 }
 
 const STEPS: Readonly<Record<BoneMode, readonly [name: string, title: string, help: string]>> = {
@@ -194,7 +212,7 @@ function BoneSteps() {
   return (
     <div class="steps">
       <div role="group" aria-label="Steps of the Bones tool">
-        {(Object.keys(STEPS) as BoneMode[]).map((each) => <Button key={each} small icon={each} on={mode === each} title={`${STEPS[each][1]} (T goes to the next step)`} onClick={() => chooseBones(each)}>{STEPS[each][0]}</Button>)}
+        {(Object.keys(STEPS) as BoneMode[]).map((each) => <Button key={each} small icon={each} on={mode === each} title={`${STEPS[each][1]} (N goes to the next step)`} onClick={() => chooseBones(each)}>{STEPS[each][0]}</Button>)}
       </div>
       <span>{isEmpty ? 'There is no character here yet. Attach two pictures to each other first.' : STEPS[mode][2]}</span>
     </div>
@@ -215,7 +233,7 @@ function Problems() {
     );
   }
   if (sceneProblem.value !== null) return <Unreadable error={sceneProblem.value} />;
-  if (scene.value === null) return <div class="empty" style="position: absolute; inset: 0; background: var(--well)"><b>No scene is open</b><Button icon="add" onClick={() => void import('../files.ts').then(({ newScene }) => newScene())}>New scene</Button></div>;
+  if (scene.value === null) return <div style="position: absolute; inset: 0; background: var(--well)"><Empty title="No scene is open"><span>Open one from the assets, or start a new one.</span><Button icon="add" kind="primary" onClick={() => runCommand('file.newScene')}>New scene</Button></Empty></div>;
   const problems = [...(stage.view.value?.problems ?? [])].flatMap(([id, parts]) => [...parts].map(([part, error]) => ({ message: messageOf(error), error, about: { node: { file: scenePath.value!, id, part } } })));
   const [first] = problems;
   if (first === undefined) return null;
@@ -226,6 +244,20 @@ function Problems() {
       <button type="button" title={`Show ${nameOfNode(first.about.node.id)}`} onClick={() => showPart(first.about.node.id, first.about.node.part)}>{brief(first.message, 240)}</button>
       <SceneWays {...first} more={problems.length > 1 ? [{ label: `${problems.length - 1} more…`, run: choose }] : []} />
     </div>
+  );
+}
+
+/** What a scene can have and still be empty: a camera shows nothing by itself. */
+const isBare = ({ def, children }: EditNode): boolean => children.length === 0 && Object.keys(def).every((key) => ['name', 'camera', 'position'].includes(key));
+
+function EmptyScene() {
+  const { value: model } = scene;
+  if (model === null || model.kind === 'prefab' || stage.error.value !== null || !model.nodes.every(isBare)) return null;
+  return (
+    <Empty over title="This scene is empty" keys="Ctrl+Shift+A">
+      <span>Drag an image here to make a sprite, or add a node.</span>
+      <div class="buttons"><Button kind="primary" icon="add" onClick={() => runCommand('node.add')}>Add node</Button><Button icon="import" onClick={() => void attempt('Could not add the files', async () => addFiles(await chooseFiles()))}>Import assets…</Button></div>
+    </Empty>
   );
 }
 
@@ -246,7 +278,12 @@ function Unreadable({ error }: { error: Error }) {
 export function openNodeMenu(at: { readonly clientX: number; readonly clientY: number }): void {
   const has = selection.peek().length > 0;
   openMenu({ x: at.clientX, y: at.clientY }, has
-    ? [forCommand('node.add'), forCommand('node.attach'), null, forCommand('edit.copy'), forCommand('edit.paste'), forCommand('edit.duplicate'), null, forCommand('node.rename'), forCommand('node.hide'), forCommand('node.lock'), forCommand('node.prefab'), null, { ...forCommand('edit.delete')!, danger: true }]
+    ? [
+      forCommand('node.add', 'Add child node…'), forCommand('node.component'), forCommand('node.attach'), null,
+      forCommand('node.rename', 'Rename'), forCommand('edit.duplicate'), forCommand('edit.copy'), { ...forCommand('edit.pasteBelow')!, key: 'Ctrl+V' }, null,
+      forCommand('node.prefab'), forCommand('view.fit', 'Focus in viewport'), forCommand('node.hide', active.peek()?.def.visible === false ? 'Show' : 'Hide'), forCommand('node.lock', stage.locked.peek().has(active.peek()?.id ?? '') ? 'Unlock' : 'Lock'), null,
+      { ...forCommand('edit.delete')!, danger: true },
+    ]
     : [forCommand('node.add'), forCommand('edit.paste'), null, forCommand('edit.selectAll'), forCommand('view.fit')]);
 }
 

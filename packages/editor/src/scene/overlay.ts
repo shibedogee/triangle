@@ -1,6 +1,7 @@
 /** The lines over the scene: the grid, colliders, cameras, and the handles of the selected nodes. */
 import { type Affine, apply, cornersOf } from 'triangle/editor';
 import { alwaysShown, type NodeDef } from 'triangle/files';
+import { brief } from '../brief.ts';
 import { typeOf } from '../parts.ts';
 import { rulesOf } from '../project/aspect.ts';
 import { type EditNode, findNode, walk } from '../project/nodes.ts';
@@ -112,7 +113,8 @@ function drawBodies(context: Context, nodes: readonly EditNode[]): void {
   const isEditing = tool.peek() === 'collider' || workspace.peek() === 'Physics';
   for (const { node } of walk(nodes)) {
     const isActive = node === chosen;
-    const { body, mover } = node.def.prefab === undefined ? node.def : expandedDef(node);
+    const { off = [], ...def } = node.def.prefab === undefined ? node.def : expandedDef(node);
+    const [body, mover] = [off.includes('body') ? undefined : def.body, off.includes('mover') ? undefined : def.mover];
     if (!settings.colliders.peek() && !(isActive && isEditing)) continue;
     drawSolidTiles(context, node.id);
     const at = bodyMatrix(stage.matrixOf(node.id));
@@ -346,6 +348,14 @@ function drawBox(context: Context, id: string, color: string, width: number): vo
   context.stroke();
 }
 
+/** The name of the selected node, to the right of it. A camera has its own. */
+function drawName(context: Context, { id, def }: EditNode): void {
+  const box = stage.boxOf(id);
+  if (box === null || def.camera !== undefined) return;
+  const corners = cornersOf(box.rect, box.at).map((each) => stage.toScreen(each));
+  label(context, brief(def.name, 40), Math.max(...corners.map(({ x }) => x)) + 10, Math.min(...corners.map(({ y }) => y)) + 14, SELECT);
+}
+
 function drawHandles(context: Context): void {
   for (const { kind, at, to, on } of [...handlesOf(), ...boneHandles(), ...shapeHandles(), ...pathHandles(), ...meshHandles()]) {
     const { x, y } = stage.toScreen(at);
@@ -404,10 +414,16 @@ export function drawOverlay(context: Context, width: number, height: number): vo
   if (over !== null && !selection.peek().includes(over)) drawBox(context, over, 'rgb(76 201 240 / .55)', 1);
   for (const id of selection.peek()) {
     drawBox(context, id, SELECT, 1.5);
+    if (id === active.peek()?.id) drawName(context, active.peek()!);
     const { tx, ty } = stage.matrixOf(id);
     const { x, y } = stage.toScreen({ x: tx, y: ty });
     const node = findNode(model.nodes, id);
     if (node === null || elementOf(node) !== null) continue;
+    if (tool.peek() === 'select') {
+      context.fillStyle = PIVOT;
+      context.fillRect(x - 4, y - 4, 8, 8);
+      continue;
+    }
     context.strokeStyle = PIVOT;
     context.lineWidth = 1.5;
     context.beginPath();

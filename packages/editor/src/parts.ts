@@ -21,6 +21,10 @@ export interface Field {
   readonly max?: number;
   readonly step?: number;
   readonly choices?: readonly string[];
+  /** The choices are words of the engine, which are shown like others: `nineSlice` as "Nine slice". */
+  readonly named?: boolean;
+  /** Decimals that are always shown. */
+  readonly digits?: number;
   /** For `node`: only nodes with this part. */
   readonly part?: PartName;
   /** For `node`: names as short as they can be from the node itself, as the engine looks near it first. */
@@ -51,7 +55,7 @@ const boolean = (key: string, label: string, fallback: boolean, more: Partial<Fi
   ({ key, label, kind: 'boolean', default: fallback, ...more });
 const color = (key: string, label: string, fallback = '#ffffff'): Field => ({ key, label, kind: 'color', default: fallback });
 const choice = (key: string, label: string, choices: readonly string[], fallback: string, more: Partial<Field> = {}): Field =>
-  ({ key, label, kind: 'choice', choices, default: fallback, ...more });
+  ({ key, label, kind: 'choice', choices, named: true, default: fallback, ...more });
 const file = (key: string, label: string, accept: string, more: Partial<Field> = {}): Field => ({ key, label, kind: 'file', accept: [accept], ...more });
 const ramp = (key: string, label: string, fallback: unknown, more: Partial<Field> = {}): Field =>
   ({ key, label, kind: 'ramp', default: fallback, ...more });
@@ -60,21 +64,20 @@ const alpha = number('alpha', 'Opacity', 1, { min: 0, max: 1, step: 0.05 });
 
 export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   sprite: {
-    label: 'Sprite', group: 'Drawing', about: 'Shows an image or an animation', icon: 'sprite', needs: ['texture'],
+    label: 'Sprite', group: 'Drawing', about: 'Shows a texture or animation', icon: 'sprite', needs: ['texture'],
     create: (texture) => ({ texture }),
     fields: [
-      file('texture', 'Texture', 'texture'),
+      file('texture', 'Texture', 'texture'), color('tint', 'Tint'), boolean('flipX', 'Flip X', false), boolean('flipY', 'Flip Y', false),
       { key: 'frame', label: 'Part of image', kind: 'slice', tip: 'A slice of the .sheet file beside the image' },
       { key: 'size', label: 'Size', kind: 'pair', unit: 'm', min: 0.01, step: 0.1, tip: 'By default from the pixels of the image' },
-      { key: 'anchor', label: 'Anchor', kind: 'pair', default: [0.5, 0.5], min: 0, max: 1, step: 0.05 },
-      color('tint', 'Tint'), alpha, boolean('flipX', 'Flip X', false), boolean('flipY', 'Flip Y', false), blend,
+      { key: 'anchor', label: 'Anchor', kind: 'pair', default: [0.5, 0.5], min: 0, max: 1, step: 0.05 }, alpha, blend,
       choice('fit', 'Fit', ['stretch', 'tile', 'nineSlice', 'nineTile'], 'stretch'),
       { key: 'edges', label: 'Edges', kind: 'edges', unit: 'px', when: ({ fit }) => fit === 'nineSlice' || fit === 'nineTile' },
       file('normalMap', 'Normal map', 'texture', { tip: 'An image laid out like the texture, whose colors say which way the surface faces. Lights use it. Green is up' }),
     ],
   },
   text: {
-    label: 'Text', group: 'Drawing', about: 'Words in the world', icon: 'text', create: () => ({ text: 'Text' }),
+    label: 'Text', group: 'Drawing', about: 'Words in the world, also in a bitmap font', icon: 'text', create: () => ({ text: 'Text' }),
     fields: [
       { key: 'text', label: 'Text', kind: 'multiline' }, { key: 'font', label: 'Font', kind: 'font' },
       number('size', 'Line height', 0.5, { unit: 'm', min: 0.01, step: 0.1 }), color('color', 'Color'),
@@ -147,9 +150,9 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
     label: 'Physics body', group: 'Physics', about: 'Falls, collides and can be pushed', icon: 'body',
     create: () => ({ shapes: [{ kind: 'box', width: 1, height: 1 }] }),
     fields: [
-      choice('type', 'Type', ['dynamic', 'static', 'kinematic'], 'dynamic'), number('gravityScale', 'Gravity scale', 1, { step: 0.1 }),
-      number('linearDamping', 'Damping', 0, { min: 0, step: 0.1 }), number('angularDamping', 'Turn damping', 0, { min: 0, step: 0.1 }),
+      choice('type', 'Type', ['dynamic', 'static', 'kinematic'], 'dynamic'),
       boolean('fixedRotation', 'Fixed rotation', false), boolean('bullet', 'Bullet', false, { tip: 'Extra checks, so that a small fast body can’t pass through a moving one' }), boolean('canSleep', 'Can sleep', true),
+      number('gravityScale', 'Gravity scale', 1, { step: 0.1 }), number('linearDamping', 'Damping', 0, { min: 0, step: 0.1 }), number('angularDamping', 'Turn damping', 0, { min: 0, step: 0.1 }),
     ],
   },
   mover: {
@@ -185,7 +188,7 @@ export const PARTS: Readonly<Record<PartName, PartInfo>> = {
   audio: {
     label: 'Audio emitter', group: 'Sound', about: 'Plays a sound at its place', icon: 'emitter', needs: ['sound'], create: (clip) => ({ clip }),
     fields: [
-      file('clip', 'Clip', 'sound'), { key: 'region', label: 'Region', kind: 'region', tip: 'Plays only this part of the clip. Parts are marked in the Audio sheet' }, { key: 'bus', label: 'Bus', kind: 'bus' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
+      file('clip', 'Clip', 'sound'), { key: 'bus', label: 'Bus', kind: 'bus' }, { key: 'region', label: 'Region', kind: 'region', tip: 'Plays only this part of the clip. Parts are marked in the Audio sheet' }, number('volume', 'Volume', 1, { min: 0, max: 1, step: 0.05 }), number('pitch', 'Pitch', 1, { min: 0.01, step: 0.05 }),
       boolean('loop', 'Loop', false), boolean('autoplay', 'Autoplay', false), boolean('spatial', 'Quieter far away', true),
       number('minDistance', 'Full up to', 2, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }), number('maxDistance', 'Silent from', 20, { unit: 'm', min: 0, when: ({ spatial }) => spatial !== false }),
     ],
@@ -258,6 +261,9 @@ export const ELEMENTS: Readonly<Record<UiType, ElementInfo>> = {
 };
 export const ELEMENT_ORDER = Object.keys(ELEMENTS) as UiType[];
 
+/** `nineSlice` as "Nine slice". */
+export const wordsOf = (name: string): string => name.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`).replace(/^./, (letter) => letter.toUpperCase());
+
 /** Angles are radians in files and degrees in the editor. */
 export const toShown = (value: number, unit?: string): number => (unit === '°' ? (value * 180) / Math.PI : value);
 export const fromShown = (value: number, unit?: string): number => (unit === '°' ? (value * Math.PI) / 180 : value);
@@ -265,19 +271,21 @@ export const fromShown = (value: number, unit?: string): number => (unit === '°
 /** What says most about what a node is for comes first. */
 export const KIND_ORDER: readonly PartName[] = ['camera', 'tilemap', 'particles', 'text', 'parallax', 'light', 'sprite', 'body', 'audio', 'drawing', 'trail', 'navmesh', 'path', 'timeline'];
 
+const SHORT: Partial<Readonly<Record<PartName, string>>> = { body: 'Physics', camera: 'Camera2D', tilemap: 'Tilemap', audio: 'Audio' };
+
 /** What a node is called in the tree. */
 export function typeOf(def: NodeDef): { readonly label: string; readonly icon: IconName } {
   if (def.prefab !== undefined) return { label: 'Prefab', icon: 'prefab' };
   if (isUiType(def.type)) return ELEMENTS[def.type];
   const has = partsOf(def);
   const name = KIND_ORDER.find((each) => has.includes(each));
-  if (name !== undefined) return { label: name === 'body' ? 'Physics' : PARTS[name].label, icon: PARTS[name].icon };
+  if (name !== undefined) return { label: SHORT[name] ?? PARTS[name].label, icon: PARTS[name].icon };
   return def.script === undefined ? { label: 'Node2D', icon: 'node' } : { label: 'Script', icon: 'node-script' };
 }
 
 const COMMON_SHAPE: readonly Field[] = [
   { key: 'offset', label: 'Offset', kind: 'pair', default: [0, 0], unit: 'm', step: 0.05 }, number('angle', 'Angle', 0, { unit: '°' }),
-  number('density', 'Density', 1, { unit: 'kg/m²', min: 0, step: 0.1 }), number('friction', 'Friction', 0.4, { min: 0, step: 0.05 }), number('bounce', 'Bounce', 0, { min: 0, step: 0.05 }),
+  number('density', 'Density', 1, { unit: 'kg/m²', min: 0, step: 0.1 }), number('friction', 'Friction', 0.4, { min: 0, step: 0.05, digits: 2 }), number('bounce', 'Bounce', 0, { min: 0, step: 0.05, digits: 2 }),
   number('rollingResistance', 'Roll resistance', 0, { min: 0, step: 0.05 }), number('surfaceSpeed', 'Belt speed', 0, { unit: 'm/s', step: 0.1 }),
   boolean('trigger', 'Trigger', false, { tip: 'Detects overlap only' }), boolean('oneWay', 'One way', false, { tip: 'Can be jumped through from below' }),
   { key: 'category', label: 'Category', kind: 'category', default: 'Default' }, { key: 'collidesWith', label: 'Collides with', kind: 'categories' },

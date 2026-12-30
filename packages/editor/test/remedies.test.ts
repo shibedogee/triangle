@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { kindOf, LoadError, NameError, Place, readFile, readProject } from 'triangle/files';
 import { formatJson } from '../src/project/format.ts';
 import { mended } from '../src/project/mend.ts';
@@ -39,14 +39,8 @@ const press = async (error: unknown, label: string, about?: About): Promise<void
 const nodesOf = (path = 'scenes/a.scene'): any[] => JSON.parse(project.peek()!.text(path)!).nodes;
 
 test('only what is done goes away by itself, what is left to do stays', () => {
-  vi.useFakeTimers();
-  try {
-    for (const kind of ['good', 'info', 'warn', 'bad'] as const) toast(kind, kind, undefined, { label: 'Go on', run: () => {} });
-    vi.advanceTimersByTime(60_000);
-    expect(toasts.peek().map(({ kind }) => kind)).toEqual(['bad', 'warn']);
-  } finally {
-    vi.useRealTimers();
-  }
+  for (const kind of ['good', 'info', 'warn', 'bad'] as const) toast(kind, kind, undefined, { label: 'Go on', run: () => {} });
+  expect(toasts.peek().filter(({ stays }) => stays === undefined).map(({ kind }) => kind)).toEqual(['bad', 'warn']);
 });
 
 describe('places in files', () => {

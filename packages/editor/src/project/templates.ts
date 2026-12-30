@@ -1,6 +1,5 @@
 /** What a new project starts with. */
-import { INCLINE_NAMES } from '@triangle/scripts';
-import type { NodeType, ProjectFile, SceneFile } from 'triangle/files';
+import type { ProjectFile, SceneFile } from 'triangle/files';
 import { formatJson } from './format.ts';
 import buddyScript from './little-buddy/buddy.ts?raw';
 import { pictures as buddyPictures } from './little-buddy/pictures.ts';
@@ -14,8 +13,6 @@ import { pixelArt } from './pixel-art/index.ts';
 import { encode, PROJECT_FILE } from './project.ts';
 import { rhythm } from './rhythm/index.ts';
 import type { Bytes } from './store.ts';
-
-export type Language = 'ts' | 'js' | 'coffee' | 'dart';
 
 export interface NewProject {
   readonly name: string;
@@ -31,37 +28,6 @@ export interface Template {
   /** Whether it has a script in Dart, which has to be downloaded once. */
   readonly usesDart?: boolean;
   readonly make: (options: NewProject) => Promise<Map<string, Bytes>>;
-}
-
-/** What a new script does, for each kind of node that it can be for. The hook, its argument, and the line in it. */
-const STARTS: Partial<Readonly<Record<NodeType, readonly [hook: string, line: string, argument?: readonly [name: string, type: string]]>>> = {
-  Button: ['onClick', "Debug.log('Clicked');"],
-  Toggle: ['onChange', 'Debug.log(this.checked);'],
-  Slider: ['onChange', 'Debug.log(this.value);'],
-  TextInput: ['onSubmit', 'Debug.log(text);', ['text', 'string']],
-};
-
-/** A new script: the smallest one that does something. `type` is what its nodes are. */
-export function starterScript(language: Language, name: string, type: NodeType = 'Node2D'): string {
-  let Name = name.replace(/(^|[^a-z0-9]+)([a-z0-9])/gi, (_, __, letter: string) => letter.toUpperCase()).replace(/^\d/, '_$&') || 'Script';
-  // A class can't extend one with its own name, and would hide what Incline has under that name.
-  if ((INCLINE_NAMES as readonly string[]).includes(Name)) Name = `${Name}Script`;
-  const isElement = type !== 'Node2D';
-  const [hook, line, [argument, argumentType] = []] = isElement ? (STARTS[type] ?? ['onReady', '']) : ['onUpdate', 'this.rotation += this.speed * dt;', ['dt', 'number'] as const];
-  if (language === 'coffee') {
-    const field = isElement ? '' : "  @exposed: ['speed']\n  speed: 1\n\n  onReady: ->\n\n";
-    const body = line.replaceAll('this.', '@').replace(';', '').replace(/^Debug\.log\((.*)\)$/, 'Debug.log $1');
-    return `export default class ${Name} extends ${type}\n${field}  ${hook}: ${argument ? `(${argument}) ` : ''}->\n${body && `    ${body}\n`}`;
-  }
-  if (language === 'dart') {
-    const field = isElement ? '' : '  @expose\n  double speed = 1;\n\n  @override\n  void onReady() {}\n\n';
-    const given = argument === undefined ? '' : `${argumentType === 'number' ? 'double' : 'String'} ${argument}`;
-    return `class ${Name} extends ${type} {\n${field}  @override\n  void ${hook}(${given}) {${line && `\n    ${line.replaceAll('this.', '')}\n  `}}\n}\n`;
-  }
-  const over = language === 'ts' ? 'override ' : '';
-  const field = isElement ? '' : `  @expose speed = 1;\n\n  ${over}onReady() {}\n\n`;
-  const typed = argument === undefined ? '' : language === 'ts' ? `${argument}: ${argumentType}` : argument;
-  return `export default class ${Name} extends ${type} {\n${field}  ${over}${hook}(${typed}) {${line && `\n    ${line}\n  `}}\n}\n`;
 }
 
 const GO_TO = `/** A button that goes to another scene. */

@@ -266,6 +266,17 @@ In the script editor, `dart-answers.ts` turns the language server's answers into
 and a function that makes it. Any part with a `draw` method is drawn, and any with `step`, `tick`,
 `enter` or `leave` is called at that time, so a new part needs no changes in the loop.
 
+`off` in a scene file lists parts, and `script`, that stay in the file with their settings, but aren't made when the node is. The
+editor's inspector sets it with the box of a part.
+
+### The editor's sheets are its source
+
+Each part of the editor follows a sheet of the design: layout, parts, words and look. The classes in `ui/style.css` stand for the ones of the
+sheets. What a sheet shows and a browser can't do is listed in `status.md`, and isn't replaced by something else.
+
+- Panels are as large as on their sheet until someone changes them, for each sheet on its own (`ROOM` in `state.ts`).
+- What only one sheet can say in the status bar, it puts into `sheetStatus`.
+
 ### An element of the user interface is a node
 
 The developer wanted "UI Elements to be their own objects instead of components assigned under other objects". So

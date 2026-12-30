@@ -8,7 +8,7 @@ import { checkGlsl } from '../shader/gl-check.ts';
 import { startNaga } from '../shader/naga.ts';
 import type { Bytes } from '../project/store.ts';
 import type { OpenProject } from '../project/project.ts';
-import { beforeClose, kept, project, SolvableError, toast } from '../state.ts';
+import { beforeClose, kept, messageOf, project, SolvableError, toast, workspace } from '../state.ts';
 import { startPacker } from './packer.ts';
 import { canBrowse, prepare, writeFolder, writeOne } from './places.ts';
 import { ENDINGS, type ExportPreset, type Make, nameFor, preset, setPreset } from './presets.ts';
@@ -160,6 +160,8 @@ export async function run(isDebug = false): Promise<void> {
     }
     if (!(error instanceof ExportError)) console.error(error);
     set({ error, end: Date.now() });
+    // The Export window says it itself, with all that helps.
+    if (workspace.peek() !== 'Export') toast('bad', 'Export failed', messageOf(error), { label: 'Try again', run: () => run(isDebug) }, { label: 'Open the Export window', run: () => { workspace.value = 'Export'; } });
   } finally {
     packer.end();
   }
@@ -191,6 +193,11 @@ async function showFolder(file: string): Promise<boolean> {
   const response = await fetch(new URL('show-download', document.baseURI), { method: 'POST', body: file }).catch(() => null);
   return response?.ok ?? false;
 }
+/** The game itself is only there until the editor is closed. */
+export const canOpenLast = (): boolean => job.value?.game != null;
+export const openLast = (): Promise<void> => openOrTell(job.peek()!.game!);
+export const showLast = (): Promise<void> => showOrTell(last.peek()!.file);
+
 const showOrTell = async (file: string): Promise<void> => { if (!(await showFolder(file))) throw new Error(`${file} isn’t in the Downloads folder of this computer. The browser may have another folder for downloads`); };
 
 /** How large the last export was in all, or about how large the next one will be. */

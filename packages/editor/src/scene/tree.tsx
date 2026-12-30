@@ -10,9 +10,17 @@ import { DRAG_FILE, openNodeMenu, placeFile } from './viewport.tsx';
 import { stage } from './stage.ts';
 
 const folded = signal<ReadonlySet<string>>(new Set());
+/** The row of the scene itself, above its nodes. */
+const TOP = 'the scene';
 const filter = signal('');
 /** The node whose name is being typed. */
 export const renaming = signal<string | null>(null);
+/** The field of the filter, for Ctrl+F. */
+let filterField: HTMLInputElement | null = null;
+export function focusFilter(): void {
+  filterField?.focus();
+  filterField?.select();
+}
 const target = signal<{ readonly id: string; readonly where: 'before' | 'into' | 'after' } | null>(null);
 let dragged: readonly string[] = [];
 
@@ -45,6 +53,7 @@ export function SceneTree() {
     const last = chosen.at(-1);
     if (last === undefined || model === null) return;
     const hidden = new Set(folded.peek());
+    hidden.delete(TOP);
     for (let parent = findParent(model.nodes, last); parent !== null; parent = findParent(model.nodes, parent.id)) hidden.delete(parent.id);
     if (hidden.size !== folded.peek().size) folded.value = hidden;
     requestAnimationFrame(() => list.current?.querySelector(`[data-id="${last}"]`)?.scrollIntoView({ block: 'nearest' }));
@@ -59,13 +68,15 @@ export function SceneTree() {
       if (search !== '' || !folded.value.has(node.id)) add(children, depth + 1);
     }
   };
-  add(model?.nodes ?? [], 0);
+  // A prefab has one node at the top, which stands for it.
+  const isScene = model?.kind === 'scene';
+  if (search !== '' || !folded.value.has(TOP)) add(model?.nodes ?? [], isScene ? 1 : 0);
   const last = chosen.at(-1);
   return (
     <>
-      <div class="head"><span class="grow">{model?.kind === 'prefab' ? 'Prefab' : 'Scene'}</span>
-        <Button small flat icon="add" title="Add a node (Ctrl+Shift+A)" disabled={model === null} onClick={() => runCommand('node.add')}>Add</Button></div>
-      <div style="padding: 8px 10px 4px"><input class="field" type="search" placeholder="Filter by name, type or #tag" aria-label="Filter nodes" value={filter.value} onInput={(event) => { filter.value = event.currentTarget.value; }} /></div>
+      <div class="head"><span class="grow">Scene tree</span>
+        <Button small icon="add" title="Add a node (Ctrl+Shift+A)" disabled={model === null} onClick={() => runCommand('node.add')}>Node</Button></div>
+      <div style="padding: 8px 12px"><input ref={(field) => { filterField = field; }} class="field" type="search" placeholder="Filter nodes  Ctrl+F" title="By name, type or #tag" aria-label="Filter nodes" value={filter.value} onInput={(event) => { filter.value = event.currentTarget.value; }} /></div>
       <div
         ref={list} class="scroll tree" role="tree" aria-label="Nodes" aria-multiselectable="true" tabIndex={0}
         onPointerDown={(event) => { if (event.target === event.currentTarget) select([]); }}
@@ -92,8 +103,15 @@ export function SceneTree() {
         onDragOver={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); target.value = null; } }}
         onDrop={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); if (dragged.length > 0) moveNodes(dragged, null, Infinity); dragged = []; } }}
       >
+        {isScene && (
+          <div class={`item ${chosen.length === 0 ? 'selected' : ''}`} role="treeitem" aria-level={1} aria-selected={chosen.length === 0} aria-expanded={model.nodes.length > 0 ? !folded.value.has(TOP) : undefined} title={scenePath.value ?? undefined}
+            onPointerDown={(event) => { if (!(event.target as Element).closest('button')) select([]); }}>
+            {model.nodes.length > 0 ? <button type="button" class="caret" tabIndex={-1} aria-label={folded.value.has(TOP) ? 'Unfold' : 'Fold'} onClick={() => { folded.value = toggled(folded.value, TOP); }}><Icon name={folded.value.has(TOP) ? 'fold' : 'unfold'} /></button> : <span class="caret" />}
+            <Icon name="scene" /><span class="cut grow">{model.name}</span>{' '}<span class="kind">Scene</span>
+          </div>
+        )}
         {rows.map(({ node, depth }) => <TreeRow key={node.id} node={node} depth={depth} rows={rows} />)}
-        {model !== null && rows.length === 0 && <div class="row mut">{search === '' ? 'The scene is empty' : 'No node fits'}</div>}
+        {model !== null && rows.length === 0 && search !== '' && <div class="row mut">No node fits</div>}
       </div>
       <Layers />
     </>
@@ -106,8 +124,10 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
   const where = target.value?.id === id ? target.value.where : '';
   const isLocked = stage.locked.value.has(id);
   const isHidden = def.visible === false;
+  const tags = (def.tags ?? []).map((tag) => `#${tag}`).join(' ');
   return (
     <div
+      title={[def.script?.file, tags].filter(Boolean).join('\n') || undefined}
       class={`item ${selection.value.includes(id) ? 'selected' : ''} ${isHidden || def.enabled === false ? 'off' : ''} ${where}`} style={`padding-left: ${10 + depth * 14}px`} data-id={id}
       role="treeitem" aria-level={depth + 1} aria-selected={selection.value.includes(id)} aria-expanded={children.length > 0 ? !folded.value.has(id) : undefined} draggable={renaming.value !== id}
       onPointerDown={(event) => {
@@ -154,14 +174,14 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
       }}
     >
       {children.length > 0 ? <button type="button" class="caret" tabIndex={-1} aria-label={folded.value.has(id) ? 'Unfold' : 'Fold'} onClick={() => { folded.value = toggled(folded.value, id); }}><Icon name={folded.value.has(id) ? 'fold' : 'unfold'} /></button> : <span class="caret" />}
-      <Icon name={icon} label={label} />
+      <Icon name={def.script === undefined ? icon : 'node-script'} />
       {renaming.value === id
         ? <input class="field" style="height: 20px" aria-label="Name" value={def.name} ref={(field) => { if (field && document.activeElement !== field) { field.focus(); field.select(); } }}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter') rename(id, event.currentTarget.value); if (event.key === 'Escape') { event.currentTarget.value = def.name; renaming.value = null; } }} onBlur={(event) => { if (renaming.value === id) rename(id, event.currentTarget.value); }} />
-        : <span class="cut grow">{def.name}{(def.tags ?? []).map((tag) => <span key={tag} class="mut small"> #{tag}</span>)}</span>}
-      {def.script && icon !== 'node-script' && <Icon name="node-script" size={12} label={def.script.file} />}
-      <button type="button" tabIndex={-1} class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock against clicks in the picture'} onClick={() => { stage.locked.value = toggled(stage.locked.value, id); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
-      <button type="button" tabIndex={-1} class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide (also in the game)'} onClick={() => setVisible([id], isHidden)}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button>
+        : <span class="cut grow">{def.name}</span>}
+      {' '}<span class="kind">{label}</span>
+      <span class={`acts ${isLocked || isHidden ? 'set' : ''}`}><button type="button" tabIndex={-1} class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock against clicks in the picture'} onClick={() => { stage.locked.value = toggled(stage.locked.value, id); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
+      <button type="button" tabIndex={-1} class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide (also in the game)'} onClick={() => setVisible([id], isHidden)}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button></span>
     </div>
   );
 }
@@ -172,15 +192,15 @@ function Layers() {
   const counts = new Map<string, number>();
   for (const { node } of walk(written.value?.nodes ?? [])) if (node.def.layer !== undefined) counts.set(node.def.layer, (counts.get(node.def.layer) ?? 0) + 1);
   return (
-    <div style="flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding-bottom: 6px">
-      <div class="head" style="border: 0"><Icon name="layers" /><span class="grow">Layers</span><span class="mut small">only here</span></div>
+    <div style="flex: none; max-height: 34%; overflow: auto; border-top: 1px solid var(--line); padding-bottom: 8px">
+      <div class="head" title="Hiding and locking them is only for the editor"><Icon name="layers" /><span class="grow" style="text-transform: uppercase; letter-spacing: .06em; font-weight: 600">Layers</span></div>
       {layers.toSorted((a, b) => b.z - a.z).map(({ name, z }) => {
         const [isHidden, isLocked] = [stage.hiddenLayers.value.has(name), stage.locked.value.has(`layer ${name}`)];
         return (
-          <div key={name} class={`item ${isHidden ? 'off' : ''}`}>
-            <span class="grow cut">{name}</span><span class="mut mono small" title="How many nodes are on it, and its draw order">{counts.get(name) ?? 0} · order {z}</span>
-            <button type="button" class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock'} onClick={() => { stage.locked.value = toggled(stage.locked.value, `layer ${name}`); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
+          <div key={name} class={`item layer ${isHidden ? 'off' : ''}`} title={`${counts.get(name) ?? 0} nodes are on it`}>
+            <span class="grow cut">{name}</span>{' '}<span class="kind">order {z}</span>
             <button type="button" class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide in the editor'} onClick={() => { stage.hiddenLayers.value = toggled(stage.hiddenLayers.value, name); }}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button>
+            <button type="button" class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock'} onClick={() => { stage.locked.value = toggled(stage.locked.value, `layer ${name}`); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
           </div>
         );
       })}

@@ -484,3 +484,29 @@ test('nodes keep the values that the scene gives them, also over those of a pref
   a!.properties.points[0].x = 9;
   expect(b!.properties).toEqual({ speed: 1, points, label: 'up' });
 });
+
+describe('parts that are turned off', () => {
+  const crate: NodeDef = { name: 'Crate', sprite: { texture: 'crate.png' }, body: { shapes: [{ kind: 'box', width: 1, height: 1 }] }, script: { file: 'logger.ts' } };
+
+  test('are left out of the game, and nothing is loaded for them', async () => {
+    const { game } = await startTestGame({ nodes: [{ ...crate, off: ['body', 'sprite', 'script'] }], });
+    const node = game.scene.find('Crate')!;
+    expect(node).toBeInstanceOf(Node2D);
+    expect([node.has('sprite'), node.has('body')]).toEqual([false, false]);
+  });
+
+  test('come back with their settings, and a prefab can be told which ones to leave out', async () => {
+    const { game } = await startTestGame({
+      nodes: [{ name: 'One', prefab: 'crate.prefab', off: [] }, { name: 'Two', prefab: 'crate.prefab' }],
+      files: { 'crate.prefab': JSON.stringify({ format: 1, node: { ...crate, off: ['body'] } }) },
+      images: { 'crate.png': [32, 32] },
+      scripts: { 'logger.ts': Logger },
+    });
+    expect(game.scene.find('One')!.has('body')).toBe(true);
+    expect(game.scene.find('Two')!.has('body')).toBe(false);
+  });
+
+  test('have to be known', async () => {
+    await expect(startTestGame({ nodes: [{ name: 'Odd', off: ['bodies'] } as unknown as NodeDef] })).rejects.toThrow(/nodes\[0\]\.off\[0\]/);
+  });
+});

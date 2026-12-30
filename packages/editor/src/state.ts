@@ -14,6 +14,8 @@ export const TABS: readonly Workspace[] = ['Scene', 'Script', 'Physics', 'Audio'
 export const SHEET_ICONS: Readonly<Record<Workspace, IconName>> = { Scene: 'scene', Script: 'script', Physics: 'physics', Audio: 'audio', Assets: 'assets', Shaders: 'shaders', Settings: 'settings', Export: 'export' };
 
 export const project: Signal<OpenProject | null> = signal(null);
+/** What each sheet has to say in the bar at the bottom, if anything. */
+export const sheetStatus: Partial<Record<Workspace, () => string | null>> = {};
 /** Things to do before a project is closed, such as stopping the game. */
 export const beforeClose: (() => void)[] = [];
 export const workspace: Signal<Workspace> = signal('Scene');
@@ -58,8 +60,15 @@ export function kept<T>(name: string, first: T): Signal<T> {
   return result;
 }
 
-/** Of the lower part, until someone changes it. */
-export const DOCK_HEIGHT = 220;
+/** How much room the panels on the left, on the right and below have on each sheet, until someone changes that. */
+const ROOM = {
+  Scene: [264, 304, 220], Script: [240, 300, 176], Physics: [264, 304, 132], Audio: [264, 304, 290], Assets: [292, 304, 262], Shaders: [240, 300, 236], Settings: [220, 304, 220], Export: [264, 304, 220], Play: [264, 304, 236],
+} as const satisfies Record<Workspace | 'Play', readonly number[]>;
+export const DOCK_HEIGHT = ROOM.Scene[2];
+const rooms = Object.fromEntries(Object.entries(ROOM).map(([sheet, [left, right, bottom]]) => [sheet, { left: kept(`left.${sheet}`, left), right: kept(`right.${sheet}`, right), bottom: kept(`bottom.${sheet}`, bottom) }])) as Readonly<Record<keyof typeof ROOM, Readonly<Record<'left' | 'right' | 'bottom', Signal<number>>>>>;
+/** Whether the scene shows the running game. */
+export const inGame: Signal<boolean> = signal(false);
+const room = () => rooms[workspace.value === 'Scene' && inGame.value ? 'Play' : workspace.value];
 
 export const view = {
   snap: kept('snap', true),
@@ -71,9 +80,10 @@ export const view = {
   navigation: kept('navigation', true),
   /** The screen that the game is tried on, one of `SCREENS`, or `project` for one of its own shape. */
   screen: kept('screen', 'project'),
-  left: kept('left', 264),
-  right: kept('right', 304),
-  bottom: kept('bottom', DOCK_HEIGHT),
+  /** Those of the sheet that is shown. 0 is folded. */
+  get left() { return room().left; },
+  get right() { return room().right; },
+  get bottom() { return room().bottom; },
 };
 
 // The scene that is being edited
@@ -215,29 +225,36 @@ export function duplicateSelected(): void {
 
 const CLIP = 'triangle-nodes:';
 let clipboard = '';
+/** The nodes that were copied last, and their copies. */
+let copied: readonly string[] | null = null;
 
 export function copySelected(): void {
   const model = scene.peek();
   if (model === null || selection.peek().length === 0) return;
   clipboard = CLIP + JSON.stringify(topmost(model.nodes, selection.peek()).map(toDef));
+  copied = selection.peek();
   // So that it can be pasted in another window too. The editor's own copy is enough if this fails.
   navigator.clipboard?.writeText(clipboard).catch(() => {});
 }
 
-export function paste(text = clipboard): boolean {
+/** `below` puts the copies below the chosen node, and else beside it. Without it, they go below, except right after copying that same node. */
+export function paste(text = clipboard, below?: boolean): boolean {
   const model = scene.peek();
   if (model === null || !text.startsWith(CLIP)) return false;
   const defs = JSON.parse(text.slice(CLIP.length)) as NodeDef[];
   const chosen = selection.peek().at(-1);
   const top = model.kind === 'prefab' ? model.nodes[0]!.id : null;
-  const beside = chosen === undefined ? null : (findParent(model.nodes, chosen)?.id ?? null);
-  const target = defs.reduce((parent, def) => placing.holder(model.nodes, parent, { def }), beside) ?? top;
+  const isBelow = below ?? !(text === clipboard && copied !== null && chosen !== undefined && copied.includes(chosen));
+  const place = chosen === undefined ? null : isBelow ? chosen : (findParent(model.nodes, chosen)?.id ?? null);
+  const target = defs.reduce((parent, def) => placing.holder(model.nodes, parent, { def }), place) ?? top;
   const taken = childNames(model.nodes, target);
   const nodes = defs.map((def) => {
     const name = freeName(def.name, taken);
     taken.push(name);
     return fromDef({ ...def, name });
   });
+  // So that the same again goes beside these, not below them.
+  copied = [...(copied ?? []), ...nodes.map(({ id }) => id)];
   editNodes(`Paste ${nodes.length === 1 ? nodes[0]!.def.name : `${nodes.length} nodes`}`, (all) => insertNodes(all, target, Infinity, nodes));
   select(nodes.map(({ id }) => id));
   return true;
@@ -305,7 +322,7 @@ export class SolvableError extends Error {
 }
 
 /** remedies.ts knows what helps against the errors of the engine, and sets this. */
-export const helping = { remediesOf: (_error: unknown): readonly Remedy[] => [] };
+export const helping = { remediesOf: (_error: unknown, _about?: { readonly place?: { readonly path: string; readonly line: number; readonly column: number } | null }): readonly Remedy[] => [] };
 
 /** Where the user interface should go to, until it has: a part of a node, of the settings, and a line of a file that is shown as text. */
 export const revealed: Signal<{ readonly id: string; readonly part: string } | null> = signal(null);
@@ -326,6 +343,10 @@ export interface Toast {
   readonly title: string;
   readonly text?: string;
   readonly actions: readonly Action[];
+  /** After how many milliseconds it goes away by itself. */
+  readonly stays?: number;
+  /** How much of something is done, from 0 to 1. */
+  readonly done?: number;
 }
 
 export const toasts: Signal<readonly Toast[]> = signal([]);
@@ -335,14 +356,34 @@ export function toast(kind: 'good' | 'info', title: string, text?: string, ...ac
 export function toast(kind: Toast['kind'], title: string, text: string | undefined, ...actions: readonly [Action, ...Action[]]): void;
 export function toast(kind: Toast['kind'], title: string, text?: string, ...actions: readonly Action[]): void {
   const id = (toastCount += 1);
-  const entry: Toast = { id, kind, title, actions, ...(text !== undefined && { text }) };
+  // What still has to be done stays until it is closed.
+  const stays = kind === 'good' || kind === 'info' ? Math.max(5000, (text?.length ?? 0) * 60) : undefined;
+  const entry: Toast = { id, kind, title, actions, ...(text !== undefined && { text }), ...(stays !== undefined && { stays }) };
   // The same again takes the place of the first one, which may be for how things were before.
   toasts.value = [entry, ...toasts.value.filter((each) => each.kind !== kind || each.title !== title || each.text !== text)].slice(0, 6);
-  // What still has to be done stays until it is closed.
-  if (kind === 'good' || kind === 'info') setTimeout(() => dropToast(id), Math.max(5000, (text?.length ?? 0) * 60));
 }
 
 export const dropToast = (id: number): void => void (toasts.value = toasts.value.filter((each) => each.id !== id));
+
+/** Shows how far something is that goes through many things, one after the other. It is gone at the end, also if that is an error. */
+export async function counting<T, R>(title: string, all: readonly T[], nameOfOne: (each: T) => string, run: (each: T, index: number) => Promise<R>): Promise<R[]> {
+  const id = (toastCount += 1);
+  const results: R[] = [];
+  const began = performance.now();
+  try {
+    for (const [index, each] of all.entries()) {
+      // What is done at once needs no words.
+      if (all.length > 1 && performance.now() - began > 150) {
+        const entry: Toast = { id, kind: 'info', title, text: `${index + 1} of ${all.length} · ${nameOfOne(each)}`, actions: [], done: index / all.length };
+        toasts.value = toasts.value.some((other) => other.id === id) ? toasts.value.map((other) => (other.id === id ? entry : other)) : [entry, ...toasts.value];
+      }
+      results.push(await run(each, index));
+    }
+  } finally {
+    dropToast(id);
+  }
+  return results;
+}
 
 export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -369,7 +410,8 @@ export interface DialogOptions {
   readonly picks?: { readonly title: string; readonly options: readonly (readonly [value: string, label: string])[]; readonly items: readonly { readonly label: string; readonly color: string; readonly value: string }[] };
   /** Things that it is about, each kind under a title. One of them can lead away from the dialog. */
   readonly lists?: readonly { readonly title: string; readonly icon: IconName; readonly items: readonly { readonly label: string; readonly about: string; readonly action?: Action }[] }[];
-  readonly buttons: readonly { readonly label: string; readonly value: string; readonly kind?: 'primary' | 'danger' }[];
+  /** Those that do it come after Cancel, and others before it. */
+  readonly buttons: readonly { readonly label: string; readonly value: string; readonly kind?: 'primary' | 'danger'; readonly icon?: IconName }[];
 }
 
 export interface OpenDialog extends DialogOptions {
@@ -393,7 +435,7 @@ export function ask(options: DialogOptions): Promise<{ readonly button: string; 
 }
 
 export async function confirm(title: string, text: string, button: string, danger = false): Promise<boolean> {
-  return (await ask({ title, text, buttons: [{ label: button, value: 'yes', kind: danger ? 'danger' : 'primary' }] })) !== null;
+  return (await ask({ title, text, buttons: [{ label: button, value: 'yes', ...(danger ? { kind: 'danger', icon: 'delete' } : { kind: 'primary' }) }] })) !== null;
 }
 
 export async function askName(title: string, label: string, value: string, button: string, check?: (value: string) => string | null): Promise<string | null> {

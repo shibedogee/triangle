@@ -85,14 +85,14 @@ test('a script gets the node that is chosen in the inspector, and a wrong name a
     'scenes/main.scene': scene({ name: 'Door', position: [1, 0] }, { name: 'House', children: [{ name: 'Door', position: [2, 0] }] }, { name: 'Guard', ...props('Dor', '#FFFFFF') }),
   });
   await choose(page, 'Guard');
-  await expect(page.getByLabel('Color', { exact: true }).first()).toHaveValue(/^#ffffff$/i, { timeout: 20_000 });
+  await expect(page.getByLabel('color', { exact: true }).first()).toHaveValue(/^#ffffff$/i, { timeout: 20_000 });
   await page.keyboard.press('F5');
   await expect(page.locator('.main')).toContainText('names the node "Dor", which isn\'t in the scene');
   await page.locator('.main').getByRole('button', { name: 'Change it to “Door”' }).first().click();
   await expect(page.locator('.console')).toContainText('Guard sees Door at 1 in 16777215');
   await page.locator('.top').getByRole('button', { name: 'Stop' }).click();
   await choose(page, 'Guard');
-  const target = page.getByLabel('Target', { exact: true });
+  const target = page.getByLabel('target', { exact: true });
   await expect(target).toHaveValue('Door');
   await target.fill('House/Door');
   await target.press('Enter');
@@ -236,8 +236,8 @@ test('a project goes over to the window that one works in', async ({ page, conte
   await other.locator('.tree .item', { hasText: 'Hero' }).click();
   await other.getByLabel('Scene view').focus();
   await other.keyboard.press('Shift+ArrowRight');
-  await expect(other.getByText('saved', { exact: true })).toBeVisible();
-  await expect(other.getByLabel('Position X').first()).toHaveValue('1 m');
+  await expect(other.locator('.status').getByText(/^Saved/)).toBeVisible();
+  await expect(other.getByLabel('Position X').first()).toHaveValue('1.00 m');
   onlyAbout();
 });
 
@@ -335,7 +335,7 @@ test('a renamed file is renamed in the code too', async ({ page }) => {
 test('changes that can’t be saved are saved with the next click, or downloaded', async ({ page }) => {
   await open(page, { 'scenes/main.scene': scene({ name: 'Hero' }) });
   await choose(page, 'Hero');
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.evaluate(() => {
     const { transaction } = IDBDatabase.prototype;
     Object.assign(window, { mend: () => { IDBDatabase.prototype.transaction = transaction; } });
@@ -350,7 +350,7 @@ test('changes that can’t be saved are saved with the next click, or downloaded
   expect((await saved).suggestedFilename()).toBe('mistakes.zip');
   await page.evaluate('mend()');
   await page.keyboard.press('Shift+ArrowRight');
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   onlyAbout(/disk is full/);
 });
 

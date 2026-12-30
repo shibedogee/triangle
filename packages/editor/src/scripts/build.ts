@@ -1,12 +1,12 @@
 /** Turns the scripts of the open project into code that runs, in the browser. */
-import { signal, type Signal } from '@preact/signals';
+import { batch, signal, type Signal } from '@preact/signals';
 import { buildScripts, type Esbuild, isScript, ScriptBuildError, type ScriptProblem } from '@triangle/scripts';
 import * as wasm from 'esbuild-wasm';
 import wasmURL from 'esbuild-wasm/esbuild.wasm?url';
 import { exposedOptions, type FieldOptions, incline, typeOfScript } from 'triangle/editor';
 import { LoadError } from 'triangle/files';
 import type { OpenProject } from '../project/project.ts';
-import { beforeClose, project } from '../state.ts';
+import { beforeClose, kept, messageOf, project } from '../state.ts';
 import { playTools } from './dart.ts';
 import { loadModule, Places } from './module.ts';
 
@@ -59,12 +59,29 @@ export const isBuilding = signal(false);
 /** Counts builds that worked, for what shows something out of the scripts. */
 export const buildCount = signal(0);
 
+/** Whether scripts are built when they are saved, and not only before the game plays. */
+export const buildOnSave = kept('buildOnSave', true);
+
+/** One build, for the list of what they did. */
+export interface BuildEntry {
+  readonly at: Date;
+  /** How long it took, in milliseconds. */
+  readonly took: number;
+  readonly scripts: number;
+  /** Letters of the code that it made. Null if it failed. */
+  readonly size: number | null;
+  readonly problems: readonly ScriptProblem[];
+}
+/** The last builds of the open project, the newest one last. */
+export const buildLog: Signal<readonly BuildEntry[]> = signal([]);
+const MOST_ENTRIES = 50;
+
 let latest: { readonly open: OpenProject; readonly version: number; readonly built: Promise<Built> } | null = null;
 let version = 0;
 /** Counts builds, for which one began last. */
 let newest = 0;
 
-beforeClose.push(() => { newest += 1; problems.value = []; isBuilding.value = false; });
+beforeClose.push(() => { newest += 1; problems.value = []; buildLog.value = []; isBuilding.value = false; });
 
 /** Tells the builder that scripts have changed. */
 export const scriptsChanged = (): void => void (version += 1);
@@ -86,20 +103,29 @@ async function run(open: OpenProject): Promise<Built> {
   // An older build can end after a newer one, or after its project was closed. What it found no longer counts.
   const isNewest = (): boolean => own === newest;
   isBuilding.value = true;
+  const start = performance.now();
+  const scripts = open.paths.peek().filter(isScript);
+  const log = (size: number | null, found: readonly ScriptProblem[]): void => { buildLog.value = [...buildLog.peek().slice(1 - MOST_ENTRIES), { at: new Date(), took: performance.now() - start, scripts: scripts.length, size, problems: found }]; };
   try {
     const { code, map, warnings, ignored } = await buildScripts({
-      esbuild: await esbuild(), dart: playTools, scripts: open.paths.peek().filter(isScript), incline: { code: INCLINE }, console: CONSOLE, sourceMap: 'separate',
+      esbuild: await esbuild(), dart: playTools, scripts, incline: { code: INCLINE }, console: CONSOLE, sourceMap: 'separate',
       read: async (path) => open.text(path),
     });
     const places = new Places(map);
     const { loadScript } = (await loadModule(code.replace(/\n\/\/# sourceMappingURL=.*\s*$/, '\n'), map)) as { loadScript: LoadScript };
     if (isNewest()) {
-      problems.value = warnings;
-      buildCount.value += 1;
+      batch(() => {
+        problems.value = warnings;
+        buildCount.value += 1;
+        log(code.length, warnings);
+      });
     }
     return { loadScript, warnings, ignored, places };
   } catch (error) {
-    if (error instanceof ScriptBuildError && isNewest()) problems.value = error.problems;
+    if (isNewest()) batch(() => {
+      if (error instanceof ScriptBuildError) problems.value = error.problems;
+      log(null, error instanceof ScriptBuildError ? error.problems : [{ path: '', line: 0, column: 0, message: messageOf(error), text: '' }]);
+    });
     throw error;
   } finally {
     if (isNewest()) isBuilding.value = false;

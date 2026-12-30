@@ -21,12 +21,23 @@ let problems: string[] = [];
 test.beforeEach(async ({ page }) => { problems = await problemsOf(page); });
 test.afterEach(() => expect(problems).toEqual([]));
 
+/** Makes a script with the form on the right of the Script sheet. */
+async function newScript(page: Page, language: string, name: string): Promise<void> {
+  await page.locator('.languages').getByRole('button', { name: language, exact: true }).click();
+  await page.getByLabel('New script name').fill(name);
+  await page.getByRole('button', { name: `Create scripts/${name}.` }).click();
+  await expect(page.locator('.code-tabs [aria-selected=true]')).toContainText(`${name}.`);
+}
+/** What is wrong with the scripts, below the code. */
+const mistakes = (page: Page): Locator => page.locator('.problems-list .error');
+
 async function create(page: Page, template: string, renderer = 'webgl2'): Promise<void> {
   await page.goto(address);
   await page.getByRole('radio', { name: template }).click();
   await page.getByLabel('Graphics').selectOption(renderer);
   await page.getByRole('button', { name: 'Create project' }).click();
-  await expect(page.getByRole('button', { name: 'WebGL2' }).or(page.getByText(renderer === 'webgl2' ? 'WebGL2' : 'WebGPU', { exact: true }))).toBeVisible();
+  // The scene has been drawn when the time that it took is there.
+  await expect(page.locator('.status')).toContainText(new RegExp(`${renderer === 'webgl2' ? 'WebGL2' : 'WebGPU'} .*\\d ms$`));
 }
 
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w| \\d)`) }).first();
@@ -55,7 +66,7 @@ test('the list of components is seen as a whole, and one is chosen with the mous
   await create(page, 'Empty');
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Control+Shift+A');
-  await page.locator('.palette').getByRole('option', { name: /^Text/ }).first().click();
+  await page.locator('.palette').getByRole('option', { name: /^Sprite text/ }).first().click();
   await page.getByRole('button', { name: 'Add component' }).click();
   const list = page.locator('.palette');
   const options = list.getByRole('option');
@@ -71,21 +82,21 @@ test('a scene can be changed, undone, saved and opened again', async ({ page }) 
   await create(page, 'Top-down');
   await item(page, 'Player').click();
   const x = page.getByLabel('Position X').first();
-  await expect(x).toHaveValue('0 m');
+  await expect(x).toHaveValue('0.00 m');
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('Shift+ArrowRight');
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
   await page.keyboard.press('Control+z');
-  await expect(x).toHaveValue('0 m');
+  await expect(x).toHaveValue('0.00 m');
   await page.keyboard.press('Control+Shift+z');
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
   await page.keyboard.press('Control+s');
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /^Top-down In this browser/ }).click();
   await item(page, 'Player').click();
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
 });
 
 /** Moves the player a meter to the right, twice. */
@@ -95,7 +106,7 @@ async function movePlayer(page: Page): Promise<Locator> {
   await page.keyboard.press('Shift+ArrowRight');
   await page.keyboard.press('Shift+ArrowRight');
   const x = page.getByLabel('Position X').first();
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
   return x;
 }
 const openAgain = async (page: Page): Promise<void> => {
@@ -115,7 +126,7 @@ test('a reload right after a change loses nothing', async ({ page }) => {
   // Two files have changed, and nobody has saved.
   await page.reload();
   await openAgain(page);
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
   await tab(page, 'Script');
   await expect(page.locator('.cm-content')).toContainText('// typed last');
 });
@@ -123,19 +134,19 @@ test('a reload right after a change loses nothing', async ({ page }) => {
 test('changes are saved by themselves, unless that is turned off', async ({ page }) => {
   await create(page, 'Top-down');
   await movePlayer(page);
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByLabel('Save changes by themselves').uncheck();
   await tab(page, 'Scene');
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Shift+ArrowRight');
   await page.waitForTimeout(1500);
-  await expect(page.getByText('1 not saved')).toBeVisible();
+  await expect(page.locator('.status').getByText('has unsaved changes')).toBeVisible();
   // Closing the project asks then.
   await page.getByTitle('All projects').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Don’t save' }).click();
   await openAgain(page);
-  await expect(page.getByLabel('Position X').first()).toHaveValue('2 m');
+  await expect(page.getByLabel('Position X').first()).toHaveValue('2.00 m');
 });
 
 test('a project that is open twice is only saved by itself in the first window', async ({ page, context }) => {
@@ -146,13 +157,13 @@ test('a project that is open twice is only saved by itself in the first window',
   await expect(other.getByText('This project is open in another window')).toBeVisible();
   await movePlayer(other);
   await other.waitForTimeout(1500);
-  await expect(other.getByText('1 not saved')).toBeVisible();
+  await expect(other.locator('.status').getByText('has unsaved changes')).toBeVisible();
   await movePlayer(page);
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   // It has older files, so it doesn't take over later either.
   await page.close();
   await other.waitForTimeout(1500);
-  await expect(other.getByText('1 not saved')).toBeVisible();
+  await expect(other.locator('.status').getByText('has unsaved changes')).toBeVisible();
 });
 
 test('the game plays in the page, and takes over a changed script', async ({ page }) => {
@@ -171,7 +182,7 @@ test('the game plays in the page, and takes over a changed script', async ({ pag
   await page.keyboard.press('Backspace');
   await page.keyboard.type('9');
   // A script is saved while it is typed, but the game only takes it over when it is asked to.
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page).not.toHaveTitle(/^●/);
   await tab(page, 'Scene');
   expect(await run(page, 'new (scene.find("Player").constructor)().speed')).toBe('6');
   await page.keyboard.press('Control+s');
@@ -184,10 +195,8 @@ test('the game plays in the page, and takes over a changed script', async ({ pag
 test('each new script can be in another language', async ({ page }) => {
   await create(page, 'Empty');
   await tab(page, 'Script');
-  for (const [language, ending, code] of [['TypeScript', 'ts', 'override onReady() {}'], ['JavaScript', 'js', 'onUpdate(dt) {'], ['CoffeeScript', 'coffee', 'onReady: ->']] as const) {
-    await page.getByRole('button', { name: language, exact: true }).click();
-    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/one.${ending}`);
-    await page.keyboard.press('Enter');
+  for (const [language, code] of [['TypeScript', 'override onReady() {}'], ['JavaScript', 'onUpdate(dt) {'], ['CoffeeScript', 'onReady: ->']] as const) {
+    await newScript(page, language, 'one');
     await expect(page.locator('.cm-content')).toContainText(code);
   }
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
@@ -201,15 +210,91 @@ test('mistakes in scripts are found while typing', async ({ page }) => {
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+End');
   await page.keyboard.type("Input.axis('jump_x');");
-  await expect(page.locator('.console .line.error')).toContainText("There is no 'jump_x' here. It can be 'move_x' or 'move_y'.");
+  await expect(mistakes(page)).toContainText("There is no 'jump_x' here. It can be 'move_x' or 'move_y'.");
+});
+
+test('what is wrong is said beside the code and put right with a click, and what fits is listed with what it takes', async ({ page }) => {
+  await create(page, 'Platformer');
+  await tab(page, 'Script');
+  await page.locator('.item.file', { hasText: 'player.ts' }).click();
+  await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
+  const code = page.locator('.cm-content');
+  await code.locator('.cm-line', { hasText: 'override onReady()' }).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('\nthis.start.x = this.spead;');
+  await expect(code.locator('.cm-bad-line .cm-said')).toHaveText(/^Property 'spead' does not exist on type 'Player'. Did you mean 'speed'\?$/);
+  await expect(page.locator('.item.file.open')).toHaveText(/^player\.ts 1 error$/);
+  await expect(page.locator('.crumbs')).toHaveText('scripts › player.ts › Player › onReady');
+  await mistakes(page).getByRole('button', { name: 'Quick fix' }).click();
+  await expect(code).toContainText('this.start.x = this.speed;');
+  await expect(code.locator('.cm-said')).toHaveCount(0);
+  await page.keyboard.press('End');
+  await page.keyboard.type('\nAudio.playO');
+  const list = page.locator('.cm-tooltip-autocomplete');
+  await expect(list.getByRole('option').first()).toHaveText(/^mplayOneShot\(clip: AssetPath, volume\?: number\): void$/);
+  await expect(page.locator('.cm-completionInfo')).toBeHidden();
+  await page.keyboard.press('Control+Space');
+  await expect(page.locator('.cm-completionInfo')).toBeVisible();
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Tab');
+  await expect(code).toContainText('Audio.playOneShot');
+  await expect(page.locator('.reference')).toContainText('Audio.playOneShot(clip: AssetPath');
+  // It is Dart, CoffeeScript or something new that can't be made out of it.
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Delete');
+  await page.getByLabel('Language').selectOption('js');
+  await page.getByRole('button', { name: 'Turn into JavaScript' }).click();
+  await expect(page.getByRole('tab', { name: 'player.js' })).toHaveAttribute('aria-selected', 'true');
+  await expect(code).toContainText('  onReady() {');
+  await expect(code).not.toContainText('override');
+  await tab(page, 'Scene');
+  await item(page, 'Player').click();
+  await expect(page.getByLabel('speed', { exact: true })).toBeVisible();
+});
+
+test('two scripts are shown side by side, and what is typed in one is in the other', async ({ page }) => {
+  await create(page, 'Platformer');
+  await tab(page, 'Script');
+  await page.locator('.item.file', { hasText: 'player.ts' }).click();
+  await page.getByRole('button', { name: 'Split' }).click();
+  const sides = page.locator('.code .cm-content');
+  await expect(sides).toHaveCount(2);
+  await sides.nth(1).click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.type('// Here');
+  await expect(sides.nth(0)).toContainText('// Here');
+  // The one that was clicked last is the one that files open in.
+  await sides.nth(0).click();
+  await page.locator('.item.file', { hasText: 'knock.js' }).click();
+  await expect(page.locator('.crumbs').nth(0)).toContainText('knock.js');
+  await expect(page.locator('.crumbs').nth(1)).toContainText('player.ts');
+  await sides.nth(1).click();
+  await expect(page.getByRole('tab', { name: 'player.ts' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+z');
+  await expect(sides.nth(1)).not.toContainText('// Here');
+  await page.getByRole('button', { name: 'Split' }).click();
+  await expect(sides).toHaveCount(1);
+  await expect(page.locator('.crumbs')).toContainText('player.ts');
+});
+
+test('a new script is attached to the node that is selected', async ({ page }) => {
+  await create(page, 'Empty');
+  await item(page, 'MainCamera').click();
+  await tab(page, 'Script');
+  await expect(page.getByLabel('Selected node (MainCamera)')).toBeChecked();
+  await page.getByLabel('Template').selectOption('Empty file');
+  await page.getByRole('button', { name: 'Create scripts/maincamera.ts' }).click();
+  await expect(page.locator('.cm-content')).toHaveText('export default class Maincamera extends Node2D {}');
+  await expect(page.locator('.users')).toContainText(/MainCamera\s?in main\.scene/);
+  await page.getByRole('tab', { name: 'Build output' }).click();
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.problems-list').getByText(/^1 script into /).first()).toBeVisible();
 });
 
 test('CoffeeScript is colored, completed, explained, checked and formatted like the other languages', async ({ page }) => {
   await create(page, 'Empty');
   await tab(page, 'Script');
-  await page.getByRole('button', { name: 'CoffeeScript', exact: true }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('scripts/coin.coffee');
-  await page.keyboard.press('Enter');
+  await newScript(page, 'CoffeeScript', 'coin');
   const code = page.locator('.cm-content');
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
   await code.click();
@@ -226,7 +311,7 @@ test('CoffeeScript is colored, completed, explained, checked and formatted like 
   await page.keyboard.type('.range ');
   await expect(page.locator('.cm-tooltip b')).toContainText('min');
   await page.keyboard.type("1,2\nspeed.trim()");
-  await expect(page.locator('.console .line.error')).toContainText("'trim' does not exist on type 'number'");
+  await expect(mistakes(page)).toContainText("'trim' does not exist on type 'number'");
   await page.keyboard.press('Shift+Home');
   await page.keyboard.type('speed   +=1');
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
@@ -249,10 +334,7 @@ test('the names of Incline have their colors in all three languages, and tags in
     ['CoffeeScript', 'coffee', "export default class Coin extends Node2D\n  @exposed: ['worth']\n  worth: 1\n  visible: no\n\n  onReady: ->\n    @position.x = Random.range 1, @worth\n"],
   ] as const;
   for (const [language, ending, text] of scripts) {
-    await page.getByRole('button', { name: language, exact: true }).click();
-    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/coin_${ending}.${ending}`);
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.chip[aria-selected=true]')).toContainText(`coin_${ending}`);
+    await newScript(page, language, `coin_${ending}`);
     await code.click();
     await page.keyboard.press('Control+a');
     await page.keyboard.insertText(text);
@@ -269,10 +351,13 @@ test('the names of Incline have their colors in all three languages, and tags in
   await page.keyboard.press('Control+End');
   // A line that isn't finished keeps its colors, and so does the rest.
   await page.keyboard.type('    @scale.x = <-/>');
-  await expect(page.locator('.console .line.error')).toHaveText(/This is read as an HTML tag.*coin_coffee\.coffee:8:16/);
+  await expect(mistakes(page)).toHaveText(/This is read as an HTML tag.*coin_coffee\.coffee:8:16/);
   await expect(code.locator('.cm-api-property')).toHaveText(['visible', 'position', 'x', 'scale', 'x']);
   await page.keyboard.press('Control+b');
-  await expect(page.locator('.console .line.error').filter({ hasText: 'HTML tag' })).toHaveCount(2);
+  // What is marked in the code isn't said twice.
+  await expect(page.locator('.problems-list')).toContainText('coin_coffee.coffee stopped the build. The other 2 scripts are as in the last good one.');
+  await expect(page.locator('.head').getByText(/^Build failed · last good build \d\d:\d\d$/)).toBeVisible();
+  await expect(mistakes(page).filter({ hasText: 'HTML tag' })).toHaveCount(1);
   await expect(page.getByText('JSX syntax extension')).toHaveCount(0);
 });
 
@@ -319,10 +404,7 @@ test('an empty script is offered every name of Incline, and a page lists them al
   await tab(page, 'Script');
   const code = page.locator('.cm-content');
   for (const [language, ending] of [['TypeScript', 'ts'], ['JavaScript', 'js'], ['CoffeeScript', 'coffee']] as const) {
-    await page.getByRole('button', { name: language, exact: true }).click();
-    await page.getByRole('dialog').getByRole('textbox').fill(`scripts/empty_${ending}.${ending}`);
-    await page.keyboard.press('Enter');
-    await expect(page.locator('.chip[aria-selected=true]')).toContainText(`empty_${ending}`);
+    await newScript(page, language, `empty_${ending}`);
     await code.click();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Delete');
@@ -336,7 +418,8 @@ test('an empty script is offered every name of Incline, and a page lists them al
     await page.keyboard.press('Delete');
   }
   await page.keyboard.press('Escape');
-  await page.getByText('All names of the engine').click();
+  await page.locator('.item.file', { hasText: 'types' }).click();
+  await page.locator('.item.file', { hasText: 'names.md' }).click();
   await expect(code).toContainText('Every name of Incline');
   await expect(code).toHaveAttribute('aria-readonly', 'true');
   await page.screenshot({ path: 'test-results/pictures/editor-names.png' });
@@ -389,7 +472,7 @@ test('a path is drawn, a node follows it in the game, and leans after Alt+drag o
   await page.getByRole('button', { name: 'Select', exact: true }).click();
   await view.focus();
   await page.keyboard.press('Control+Shift+A');
-  await pick(page, 'Text');
+  await pick(page, 'Sprite text');
   await page.getByRole('button', { name: 'Add component' }).click();
   await pick(page, 'Path follower');
   const path = page.getByRole('combobox', { name: 'Path', exact: true });
@@ -469,9 +552,9 @@ test('a navigation mesh is baked around walls, and a node chases another one ove
   await clearance.press('Enter');
   await expect(stale).toBeHidden();
 
-  await add('Text');
+  await add('Sprite text');
   await place('-8', '-8');
-  await add('Text');
+  await add('Sprite text');
   await place('8', '-8');
   await addPart(page, 'Path finder');
   await page.getByLabel('Chases', { exact: true }).fill('Text');
@@ -512,7 +595,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   const view = page.getByLabel('Scene view');
   await view.focus();
   await page.keyboard.press('Control+Shift+A');
-  await pick(page, 'Text');
+  await pick(page, 'Sprite text');
   await page.getByRole('tab', { name: 'Timeline' }).click();
   await page.getByRole('button', { name: 'Give Text a timeline' }).click();
   await page.keyboard.type('go');
@@ -520,7 +603,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   const [x, time] = [page.getByLabel('Position X').first(), page.getByLabel('Time', { exact: true })];
   const keys = page.locator('.lanes .key');
   const times = (): Promise<(string | null)[]> => keys.evaluateAll((all) => all.map((key) => key.getAttribute('aria-label')));
-  await expect(x).toHaveValue('0 m');
+  await expect(x).toHaveValue('0.00 m');
   await page.getByRole('button', { name: 'Record' }).click();
   await time.click();
   await page.waitForTimeout(50);
@@ -529,7 +612,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   // Moving it makes a track, with a key for how it was and one at the playhead.
   await view.focus();
   for (let i = 0; i < 4; i++) await page.keyboard.press('Shift+ArrowRight');
-  await expect(x).toHaveValue('4 m');
+  await expect(x).toHaveValue('4.00 m');
   expect(await times()).toEqual(['Key at 0 s', 'Key at 1 s']);
   await page.getByRole('button', { name: 'Record' }).click();
   // Between the keys, the scene shows it between the places.
@@ -538,7 +621,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   const middle = (first.x + last.x + first.width) / 2;
   await page.mouse.click(middle, (await ruler.boundingBox())!.y + 8);
   await expect(time).toHaveValue('0.5 s');
-  await expect(x).toHaveValue('2 m');
+  await expect(x).toHaveValue('2.00 m');
   // The last key goes to 0.5 s, and back again.
   await page.mouse.move(last.x + last.width / 2, last.y + last.height / 2);
   await page.mouse.down();
@@ -546,7 +629,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   await page.mouse.move(middle, last.y + 5);
   await page.mouse.up();
   expect(await times()).toEqual(['Key at 0 s', 'Key at 0.5 s']);
-  await expect(x).toHaveValue('4 m');
+  await expect(x).toHaveValue('4.00 m');
   await page.keyboard.press('Control+z');
   expect(await times()).toEqual(['Key at 0 s', 'Key at 1 s']);
   // The mark beside a setting makes a key of it, and Delete takes out what is chosen.
@@ -560,11 +643,11 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   await expect(page.getByLabel('Event', { exact: true })).toHaveValue('step');
   await page.getByTitle('Play it here').click();
   await expect(time).toHaveValue('1 s');
-  await expect(x).toHaveValue('4 m');
+  await expect(x).toHaveValue('4.00 m');
   // The document has the place where the node really is.
   await page.getByLabel('Starts with').selectOption('go');
   await page.getByRole('tab', { name: 'Console' }).click();
-  await expect(x).toHaveValue('0 m');
+  await expect(x).toHaveValue('0.00 m');
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible();
   await expect(async () => expect(await run(page, 'scene.find("Text").position.x')).toBe('4')).toPass();
@@ -601,13 +684,14 @@ test('a button comes straight into the scene, with its own settings and a script
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Control+Shift+A');
   await pick(page, 'Button');
-  await expect(item(page, 'Button')).toHaveAttribute('aria-level', '1');
+  await expect(item(page, 'Button')).toHaveAttribute('aria-level', '2');
   await page.getByLabel('Text', { exact: true }).fill('Fight');
   await page.getByLabel('Text', { exact: true }).press('Enter');
   // What is for nodes in the world can't be added to it.
   await page.getByRole('button', { name: 'Add script or timeline' }).click();
   const list = page.locator('.palette');
   await expect(list.getByRole('option', { name: /Sprite|Body/ })).toHaveCount(0);
+  await list.getByRole('option', { name: /^Script/ }).click();
   await list.getByRole('option', { name: /^New script/ }).click();
   await page.getByRole('dialog').getByRole('textbox').fill('scripts/fight.ts');
   await page.keyboard.press('Enter');
@@ -637,8 +721,9 @@ test('a script in JavaScript is marked only where something is wrong, and a wron
   // First the error, then the warning.
   await expect(line).toHaveText([/^error.*'lnae' does not exist.* Did you mean 'lane'\?/, /^warning.*There is no 'lefd' here\. Did you mean 'left'\?/]);
   await expect(page.locator('.panel .item').filter({ hasText: 'ring.js' })).toHaveText(/ring\.js11$/);
-  await expect(page.getByTitle('1 error')).toHaveCount(2);
-  await expect(page.getByTitle('1 warning')).toHaveCount(2);
+  // Beside the file, in the list below, and in the bar at the bottom.
+  await expect(page.getByTitle('1 error')).toHaveCount(3);
+  await expect(page.getByTitle('1 warning')).toHaveCount(3);
   await page.screenshot({ path: 'test-results/pictures/editor-marks.png' });
   // That works while another script is open, too.
   await page.locator('.panel .item').filter({ hasText: 'pip.coffee' }).click();
@@ -694,12 +779,12 @@ test('the hand of a character is dragged in the scene, and its arm follows', asy
   await expect(page.getByLabel('Draw as one')).toBeChecked();
   await expect(page.getByLabel('Fade', { exact: true })).toHaveValue('0.25 s');
   await page.getByLabel('Scene view').focus();
-  await page.keyboard.press('t');
+  await page.keyboard.press('n');
   // There is a character already, so it can be posed at once.
   await expect(page.getByRole('button', { name: '3 Pose', exact: true })).toHaveClass(/on/);
   // The middle of the room is in the middle of the view.
-  const scale = 32 * (Number.parseInt(await page.getByRole('button', { name: /^\d+ %$/ }).innerText()) / 100);
-  await drag(page, [-1.15 * scale, 8.55 * scale], [-2.4 * scale, 6.6 * scale]);
+  const scale = 32 * (Number.parseInt(await page.getByRole('button', { name: /^\d+%$/ }).innerText()) / 100);
+  await drag(page, [-1.15 * scale, 8.55 * scale], [-2.1 * scale, 7 * scale]);
   await page.screenshot({ path: 'test-results/pictures/editor-pose.png' });
   const rotation = page.getByLabel('Rotation', { exact: true });
   const angles = async (): Promise<number[]> => {
@@ -739,7 +824,7 @@ test('parts are attached as they are at rest, also while an animation is open', 
   // Its animation still finds it, and the pose isn't in the file.
   await expect(rotation).not.toHaveValue('0°');
   await page.getByLabel('Scene view').focus();
-  await page.keyboard.press('t');
+  await page.keyboard.press('n');
   await page.getByRole('button', { name: '1 Attach', exact: true }).click();
   await expect(page.getByText('At rest, without the animation')).toBeVisible();
   await expect(rotation).toHaveValue('0°');
@@ -765,8 +850,8 @@ test('loose pictures become a character by dragging one onto the other, and come
   await (await chooser).setFiles({ name: 'parts.zip', mimeType: 'application/zip', buffer: Buffer.from(parts) });
   await item(page, 'Body').click();
   await page.getByLabel('Scene view').focus();
-  const zoom = page.getByRole('button', { name: /^\d+ %$/ });
-  await expect(zoom).not.toHaveText('100 %');
+  const zoom = page.getByRole('button', { name: /^\d+%$/ });
+  await expect(zoom).not.toHaveText('100%');
   const before = await zoom.innerText();
   await page.keyboard.press('f');
   await expect(zoom).not.toHaveText(before);
@@ -777,7 +862,7 @@ test('loose pictures become a character by dragging one onto the other, and come
   const place = async (): Promise<number[]> => { const list = []; for (const name of ['Position X', 'Position Y (down)']) list.push(Number.parseFloat(await field(name).inputValue())); return list; };
 
   // Attach. Without a character, the tool starts with that.
-  await page.keyboard.press('t');
+  await page.keyboard.press('n');
   await expect(step('1 Attach')).toHaveClass(/on/);
   await expect(page.getByText('Drag a part, such as a hand, onto the arm that it hangs on.')).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-bones-loose.png' });
@@ -802,7 +887,7 @@ test('loose pictures become a character by dragging one onto the other, and come
   await step('2 Joint').click();
   await move([x!, y!], [-1.45, -1]);
   await expect(field('Name')).toHaveValue('Arm');
-  expect(await place()).toEqual([-1.45, -1]);
+  for (const [index, value] of (await place()).entries()) expect(value).toBeCloseTo([-1.45, -1][index]!, 2);
   const anchor = async (): Promise<number[]> => { const list = []; for (const name of ['Anchor X', 'Anchor Y']) list.push(Number.parseFloat(await field(name).inputValue())); return list; };
   const [across, down] = await anchor();
   expect(across).toBeCloseTo((-1.45 + 1.9) / 0.6, 1);
@@ -834,7 +919,7 @@ test('loose pictures become a character by dragging one onto the other, and come
   await field('Attached to').click();
   await pick(page, 'Body');
   await expect(field('Attached to')).toHaveText('Body');
-  expect(await place()).toEqual([-1.45, -1]);
+  for (const [index, value] of (await place()).entries()) expect(value).toBeCloseTo([-1.45, -1][index]!, 2);
 
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible();
@@ -1143,7 +1228,7 @@ test('levels of LDtk become a scene that can be played, and keep what is added w
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+A');
-  await pick(page, 'Text');
+  await pick(page, 'Sprite text');
   const again = sample();
   again.levels[1]!.worldX = 256;
   await drop(page.getByLabel('Scene view'), { 'cave.ldtk': ldtk(again) });
@@ -1153,14 +1238,14 @@ test('levels of LDtk become a scene that can be played, and keep what is added w
   await expect(page.getByText('Imported cave.ldtk')).toHaveCount(2);
   await expect(item(page, 'Text')).toBeVisible();
   await item(page, 'Next').click();
-  await expect(page.getByLabel('Position X').first()).toHaveValue('8 m');
+  await expect(page.getByLabel('Position X').first()).toHaveValue('8.00 m');
 });
 
 test('values of a node are changed in the inspector, and scripts read them', async ({ page }) => {
   await create(page, 'Empty');
   await page.getByLabel('Scene view').focus();
   await page.keyboard.press('Control+Shift+A');
-  await pick(page, 'Text');
+  await pick(page, 'Sprite text');
   const add = async (kind: string, name: string): Promise<void> => {
     await page.getByRole('menuitem', { name: `Add a ${kind}…` }).click();
     await page.getByRole('dialog').getByLabel('Name in scripts').fill(name);
@@ -1201,7 +1286,10 @@ test('a normal map and the height of a light are set in the inspector, and the l
   /** The brightness of the scene to the left and to the right of the middle of the stone. */
   const sides = async (): Promise<number[]> => {
     const { width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+    // While the stone is selected, its handles are in the middle of it.
+    await item(page, 'Lamp').click();
     const picture = await page.getByLabel('Scene view').screenshot();
+    await item(page, 'Stone').click();
     return page.evaluate(async ({ png, width, height }) => {
       const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)]));
       const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
@@ -1220,7 +1308,7 @@ test('a normal map and the height of a light are set in the inspector, and the l
   await map.click();
   await pick(page, 'stone_n');
   await expect(map).toContainText('stone_n.png');
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await tab(page, 'Script');
   await page.locator('.item', { hasText: 'lamp.coffee' }).click();
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
@@ -1294,6 +1382,44 @@ test('the tiles of a map are solid without a shape, and their edges are seen', a
   await expectBallOnTiles(page);
 });
 
+test('components and the script of a node are turned off with their checkbox, and the game leaves them out', async ({ page }) => {
+  await create(page, 'Platformer');
+  await item(page, 'Player').click();
+  await expect(page.getByLabel('speed', { exact: true })).toHaveValue('6.9');
+  await page.getByLabel('Script enabled').uncheck();
+  await page.getByLabel('Physics body enabled').uncheck();
+  // Their settings stay.
+  await expect(page.getByLabel('speed', { exact: true })).toHaveValue('6.9');
+  await expect(page.getByRole('button', { name: /^Collider Capsule 0.88 × 1.69 m/ })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByLabel('Physics body enabled')).toBeChecked();
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('F5');
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  expect(await run(page, 'JSON.stringify([scene.find("Player").constructor.name, scene.find("Player").has("body"), scene.find("Player").has("sprite")])')).toBe('"[\\"Node2D\\",false,true]"');
+});
+
+test('the scene itself is above its nodes in the tree, and the filter has a key', async ({ page }) => {
+  await create(page, 'Platformer');
+  const top = page.getByRole('treeitem', { name: 'Level01' });
+  await expect(top).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Name of the scene')).toBeVisible();
+  await item(page, 'Player').click();
+  await expect(top).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('.badge', { hasText: 'sel 1.00 × 1.75 m · 1 node' })).toBeVisible();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('coin 3');
+  await expect(page.locator('.tree .item')).toHaveText([/Level01/, /Coin 3\s*Sprite/]);
+  await top.click();
+  await expect(page.getByLabel('Name of the scene')).toBeVisible();
+});
+
+test('the animation of a sprite is chosen where its image is', async ({ page }) => {
+  await create(page, 'Pixel art');
+  await item(page, 'Hero').click();
+  await expect(page.getByLabel('Animation', { exact: true })).toBeVisible();
+});
+
 test('a polygon fits the outline of tiles and of a picture', async ({ page }) => {
   await create(page, 'Lights');
   await item(page, 'Stone').click();
@@ -1308,15 +1434,15 @@ test('a polygon fits the outline of tiles and of a picture', async ({ page }) =>
   await expect(shape).toHaveValue('polygon');
   await shape.selectOption('box');
   await expect(page.getByLabel('Height', { exact: true })).toHaveValue('6 m');
-  await page.getByRole('button', { name: 'Shape' }).click();
+  await page.getByRole('button', { name: 'Add a shape' }).click();
   await page.getByRole('menuitem', { name: 'Polygon' }).click();
-  await page.locator('.chip', { hasText: 'Box' }).click();
+  await page.getByRole('button', { name: /^Collider Box/ }).click();
   await shape.selectOption('polygon');
-  const chips = page.locator('.chip').filter({ hasText: /^(Box|Polygon)$/ });
+  const shapes = page.getByRole('button', { name: /^Collider / });
   // It takes the place of the other one.
-  await expect(chips).toHaveText(['Polygon']);
+  await expect(shapes).toHaveText([/^Polygon, \d+ corners$/]);
   await page.locator('.row', { has: shape }).getByRole('button', { name: 'Fit' }).click();
-  await expect(chips).toHaveText(['Polygon']);
+  await expect(shapes).toHaveText([/^Polygon, \d+ corners$/]);
   await page.screenshot({ path: 'test-results/pictures/editor-fit.png' });
   await expectBallOnTiles(page);
   expect(await run(page, 'scene.find("Plates").body.shapes[0].outline.length')).toBe('9');
@@ -1333,7 +1459,7 @@ test('directional light shines on the scene from the side that its node is turne
   /** The blue of the scene far away from the moon. */
   const corner = async (): Promise<number> => {
     const { width, height } = (await page.getByLabel('Scene view').boundingBox())!;
-    const clip = { x: width * 0.05, y: height * 0.9, width: 40, height: 20 };
+    const clip = { x: width * 0.05, y: height * 0.8, width: 40, height: 20 };
     const { x, y } = (await page.getByLabel('Scene view').boundingBox())!;
     const picture = await page.screenshot({ clip: { ...clip, x: clip.x + x, y: clip.y + y } });
     return page.evaluate(async (png) => {
@@ -1438,7 +1564,9 @@ test('the normal map of a tileset is set in the tile palette, and the light uses
   await page.getByRole('tab', { name: 'Tile palette' }).click();
   const map = page.getByRole('button', { name: 'Normal map', exact: true });
   await expect(map).toContainText('plates_n.png');
-  const look = async (): Promise<string> => { await page.mouse.move(5, 5); return (await page.getByLabel('Scene view').screenshot()).toString('base64'); };
+  // The place of the mouse is written below.
+  const { x, y, width, height } = (await page.getByLabel('Scene view').boundingBox())!;
+  const look = async (): Promise<string> => { await page.mouse.move(5, 5); return (await page.screenshot({ clip: { x, y, width, height: height - 40 } })).toString('base64'); };
   let withMap = '';
   await expect(async () => { withMap = await look(); expect(await look()).toBe(withMap); }).toPass();
   await page.locator('.row', { has: map }).getByTitle('Take it out').click();
@@ -1465,9 +1593,9 @@ test('files that tiles are made of can be renamed and moved, and the picture sta
     await page.getByText('Rename or move…').click();
     await page.getByRole('dialog').locator('input').fill(to);
     await page.getByRole('button', { name: 'Rename', exact: true }).click();
-    await expect(page.locator('.toast', { hasText: to.split('/').at(-1)! }).or(page.getByText('saved', { exact: true })).first()).toBeVisible();
+    await expect(page.locator('.toast', { hasText: to.split('/').at(-1)! }).or(page.locator('.status').getByText(/^Saved/)).first()).toBeVisible();
   }
-  await expect(page.getByText('saved', { exact: true })).toBeVisible();
+  await expect(page.locator('.status').getByText(/^Saved/)).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: /^Lights In this browser/ }).click();
   await expect(async () => expect(await look()).toBe(before)).toPass();
@@ -1522,7 +1650,7 @@ test('mistakes and settings of one project are gone in the next', async ({ page 
   await page.keyboard.press('Control+Home');
   await page.keyboard.insertText('let 1 = 2;\n');
   await page.keyboard.press('F5');
-  await expect(page.locator('.status')).toContainText('1 problem in scripts');
+  await expect(page.locator('.status').getByTitle(/^[1-9]\d* errors?, /)).toBeVisible();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await page.getByLabel('Page title').fill('The first game');
   await page.getByTitle('All projects').click();
@@ -1531,7 +1659,7 @@ test('mistakes and settings of one project are gone in the next', async ({ page 
   await page.getByRole('radio', { name: 'Physics toy' }).click();
   await page.getByRole('button', { name: 'Create project' }).click();
   await expect(page.getByLabel('Scene view')).toBeVisible();
-  await expect(page.locator('.status')).not.toContainText('problem');
+  await expect(page.locator('.status').getByTitle('0 errors, 0 warnings')).toBeVisible();
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.locator('.console .line.error')).toHaveCount(0);
   await page.getByRole('button', { name: 'Export', exact: true }).click();

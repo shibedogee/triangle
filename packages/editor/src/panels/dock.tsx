@@ -6,7 +6,7 @@ import { chosen, Profiler } from '../play/screen.tsx';
 import { problems } from '../scripts/build.ts';
 import { goTo } from '../scripts/goto.ts';
 import { DOCK_HEIGHT, dockTab, view } from '../state.ts';
-import { Button } from '../ui/controls.tsx';
+import { Button, Empty } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { Long } from '../ui/long.tsx';
@@ -77,7 +77,9 @@ export function Console() {
       <div ref={list} class="scroll console" role="log" onScroll={(event) => { const { scrollTop, scrollHeight, clientHeight } = event.currentTarget; isAtEnd.current = scrollHeight - scrollTop - clientHeight < 20; }}>
         {problems.value.map((each, index) => <div key={`problem ${index}`} class="line error"><span class="mut">build</span><span class="grow"><Long text={each.message} /></span>{each.path !== '' && <a onClick={() => goTo(each)}>{each.path}:{each.line}</a>}</div>)}
         {shown.map((each) => <LogEntry key={each.id} {...each} />)}
-        {shown.length === 0 && problems.value.length === 0 && <div class="line mut">What scripts write with Debug.log or console.log shows up here, and so do errors.</div>}
+        {shown.length === 0 && problems.value.length === 0 && (logs.value.length === 0
+          ? <Empty title="The console is empty"><span>What scripts write with Debug.log or console.log shows up here, and so do errors.</span></Empty>
+          : <Empty title="Nothing fits"><span>{logs.value.length === 1 ? 'One line is' : `${logs.value.length} lines are`} hidden by the filter.</span><Button onClick={() => batch(() => { words.value = ''; levels.value = new Set(['log', 'warn', 'error']); })}>Show all</Button></Empty>)}
       </div>
       <form style="flex: none; display: flex; border-top: 1px solid var(--line); align-items: center; padding: 0 10px; gap: 6px" onSubmit={(event) => {
         event.preventDefault();

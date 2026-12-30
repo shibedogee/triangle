@@ -26,6 +26,8 @@ class Stage {
   readonly error: Signal<{ readonly message: string; readonly missing: GraphicsApi | null } | null> = signal(null);
   /** Counts pictures, for what shows places and problems. */
   readonly drawn = signal(0);
+  /** Milliseconds that a picture of the scene takes, as a mean of the last ones. */
+  readonly took = signal(0);
   /** Layers and nodes that the mouse doesn't reach, only in the editor. */
   readonly locked: Signal<ReadonlySet<string>> = signal(new Set());
   readonly hiddenLayers: Signal<ReadonlySet<string>> = signal(new Set());
@@ -38,6 +40,7 @@ class Stage {
   #width = 1;
   #height = 1;
   #requested = 0;
+  #took = 0;
   #shownProject = '';
   #stale = new Set<string>();
   /** Which scene was last fitted into the view. */
@@ -73,6 +76,7 @@ class Stage {
       stop();
       this.view.peek()?.destroy();
       this.view.value = null;
+      this.took.value = this.#took = 0;
       this.#fitted = '';
       this.#looks.clear();
       host.replaceChildren();
@@ -176,8 +180,12 @@ class Stage {
     const view = this.view.peek();
     const context = this.#overlay?.getContext('2d');
     if (view === null || !context || this.#canvas === null) return;
+    const before = performance.now();
     view.picture = this.display;
     view.draw(this.#density, this.frame);
+    const took = performance.now() - before;
+    this.#took = this.#took === 0 ? took : this.#took * 0.9 + took * 0.1;
+    this.took.value = Math.max(Math.round(this.#took * 10) / 10, 0.1);
     context.setTransform(this.#density, 0, 0, this.#density, 0, 0);
     context.clearRect(0, 0, this.#width, this.#height);
     drawOverlay(context, this.#width, this.#height);

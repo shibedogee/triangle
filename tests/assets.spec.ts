@@ -107,13 +107,15 @@ test('a sound that is dragged into another folder is still heard, and can be mov
   await entry(page, 'theme.wav').dragTo(folder(page, 'music'));
   await expect(toast(page, 'Moved theme.wav to sounds/music')).toContainText('player.ts');
   expect(await names(page)).toEqual(['Folder music', 'coin.wav']);
+  await toast(page, 'Moved theme.wav').getByRole('button', { name: 'Move it back' }).click();
+  await expect(entry(page, 'theme.wav')).toBeVisible();
+  await entry(page, 'theme.wav').dragTo(folder(page, 'music'));
+  await expect(entry(page, 'theme.wav')).toBeHidden();
   await page.keyboard.press('F5');
   await expect(page.locator('.console')).toContainText('Plays: true');
   await page.keyboard.press('F5');
   await page.locator('.tabs').getByText('Script', { exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText("Audio.play('sounds/music/theme.wav')");
-  await toast(page, 'Moved theme.wav').getByRole('button', { name: 'Move it back' }).click();
-  await expect(page.locator('.cm-content')).toContainText("Audio.play('sounds/theme.wav')");
 });
 
 test('a file is dragged up onto the path, and its folder stays', async ({ page }) => {

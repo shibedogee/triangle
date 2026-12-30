@@ -27,7 +27,7 @@ import { checkCameraTexture, type LiveCamera, liveTexturesIn, planTextures } fro
 import { type BakedMesh, NavMesh, type NavMeshDef } from './nav-mesh.ts';
 import { detach, findNear, Node2D, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
-import { makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
+import { isOff, makePart, type NodeContext, type PartName, partsIn, setPart } from './parts.ts';
 import type { SceneTree } from './scene-tree.ts';
 import { type Area, findAreas } from './silhouette.ts';
 import { shapesOf } from './solid-shapes.ts';
@@ -395,7 +395,7 @@ export class SceneView {
     const state = stateOf(new (isUiType(def.type) ? classOf(def.type) : Node2D)(def.name));
     if (state.ui !== null) this.#makeElement(state.ui, def, problems);
     // There is no body, but a navigation mesh goes around it.
-    state.bodyDef = def.body ?? null;
+    state.bodyDef = isOff(def, 'body') ? null : (def.body ?? null);
     this.#makeParts(state, def, problems);
     return state;
   }

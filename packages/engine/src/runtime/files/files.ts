@@ -2,7 +2,7 @@
 import { NameError } from '../../errors.ts';
 import { soundsOf } from '../animator.ts';
 import { isLiveTexture } from '../live-texture.ts';
-import { filesOf } from '../parts.ts';
+import { filesOf, isOff } from '../parts.ts';
 import { parseJson } from './check.ts';
 import { readFont } from './font-file.ts';
 import { relativePath } from './paths.ts';
@@ -150,8 +150,9 @@ function collectFiles(
     const at = `${path}[${index}]`;
     if (node.prefab !== undefined) add(node.prefab, `${at}.prefab`);
     filesOf(node, (file, key) => add(file, `${at}.${key}`));
-    if (node.script?.file) add(node.script.file, `${at}.script.file`);
-    for (const [key, value] of Object.entries(node.script?.props ?? {})) {
+    const script = isOff(node, 'script') ? undefined : node.script;
+    if (script?.file) add(script.file, `${at}.script.file`);
+    for (const [key, value] of Object.entries(script?.props ?? {})) {
       // A field of a script can hold a file by its path, such as a prefab or an image.
       const kind = typeof value === 'string' && value.includes('.') ? kindOf(value) : 'bytes';
       if (['prefab', 'texture', 'sheet', 'font', 'bitmapFont', 'sound', 'shader', 'json'].includes(kind)) {

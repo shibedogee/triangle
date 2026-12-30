@@ -4,19 +4,19 @@ import { useEffect, useState } from 'preact/hooks';
 import { crossingOf, knotOf } from 'triangle/editor';
 import { type CameraTextureDef, hasSetting, isUiType, type NodeDef, UI_SETTINGS, type UiType } from 'triangle/files';
 import { newScript, openFile } from '../files.ts';
-import { ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
+import { ELEMENT_ORDER, ELEMENT_PLACE, ELEMENTS, type Field, PART_ORDER, type PartName, PARTS, partsOf, SHAPE_FIELDS, toShown, typeOf } from '../parts.ts';
 import { changeNode, childNames, type EditNode, findNode, freeName, fromDef, insertNodes, isEqual, pathOf, walk, withKey } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
 import { changeBase, type Trouble, troublesOf } from '../remedies.ts';
-import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, view } from '../state.ts';
+import { active, addNode, askName, attempt, editDef, editNodes, project, revealed, scene, sceneDoc, scenePath, select, selection, setKey, setPartKey, toast, view, workspace } from '../state.ts';
 import { baseOf, buildCount, type ExposedField, exposedOf, problems } from '../scripts/build.ts';
 import { withDocs } from '../scripts/language.ts';
-import { Button, Check, ColorField, NumberField, OrderField, Row, Select, showBriefly, TextField } from '../ui/controls.tsx';
+import { Button, Check, ColorField, NumberField, OrderField, Row, Select, show, showBriefly, TextField } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
-import { type Choice, openMenu, pick } from '../ui/overlays.tsx';
+import { ADDING, type Choice, openMenu, pick } from '../ui/overlays.tsx';
 import { Problem, Ways } from '../ui/ways.tsx';
-import { chooseFile, fieldOf, FieldRow, FileField } from './fields.tsx';
+import { chooseFile, fieldOf, FieldRow, FileField, sheetOf } from './fields.tsx';
 import { refit, shapesFor, untangled } from './fit.ts';
 import { CameraTexture } from './camera-texture.tsx';
 import { attach, canTakeOff, holderOf, holdersFor, takeOff } from './bone-tool.ts';
@@ -60,41 +60,52 @@ function Everything({ node }: { node: EditNode }) {
   const others = [...(stage.drawn.value >= 0 ? (stage.view.value?.problems.get(id)?.keys() ?? []) : [])].filter((part) => part !== 'script' && !(names as readonly string[]).includes(part) && !(element !== null && ELEMENTS[element].fields.some(({ key }) => key === part)));
   return (
     <>
-      <div class="head"><span class="grow">Inspector</span><span>{count > 1 ? `${count} nodes, showing the last` : typeOf(def).label}</span></div>
+      <div class="head"><span class="grow">Inspector</span><span class="mono">{count > 1 ? `${count} nodes, showing the last` : (whole.type ?? 'Node2D')}</span></div>
       <div class="scroll" style="padding-bottom: 60px" key={id}>
-        <Row label="Name"><TextField label="Name" value={def.name} onChange={(name) => rename(id, name)} /></Row>
+        <div class="row titled" style="margin-top: 8px">
+          <Check label="Enabled" value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title={element === null ? 'Enabled. If it is off, its scripts and body rest' : 'Enabled. If it is off, it is gray and can’t be clicked. Its scripts go on'} />
+          <TextField label="Name" value={def.name} onChange={(name) => rename(id, name)} />
+          {element !== null && <KeyMark id={id} property="enabled" />}
+        </div>
         {def.prefab !== undefined && (
           <Row label="Prefab"><FileField label="Prefab" kinds={['prefab']} value={def.prefab} onChange={(path) => { if (path !== undefined) setKey(id, 'prefab', path); }} />
             <Button small flat title="Make it an ordinary node" onClick={() => unpack(node)}>Unpack</Button></Row>
         )}
         {others.map((part) => <Told key={part} {...troubleOf(id, part)!} />)}
-        {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
         {element === null && <FieldRow field={{ key: 'layer', label: 'Layer', kind: 'layer' }} value={def.layer} first={inherited.layer} onChange={(value) => setKey(id, 'layer', value)} />}
         {element === null && <Holder node={node} />}
-        <Row label="Draw order" title="Nodes with a higher one are drawn over those with a lower one. It counts from that of the parent, or of the node’s own layer. Scripts call it z" changed={def.z !== undefined} mark={<KeyMark id={id} property="z" />}>
+        <Row label="Draw order" title="A whole number. Nodes with a higher one are drawn over those with a lower one. It counts from that of the parent, or of the node’s own layer. Scripts call it z" changed={def.z !== undefined} mark={<KeyMark id={id} property="z" />}>
           <OrderField label="Draw order" value={def.z ?? inherited.z ?? 0} onChange={(value, dragging) => setKey(id, 'z', value === null || value === (inherited.z ?? 0) ? undefined : value, dragging ? 'z' : null)} />
         </Row>
-        <Row label="Opacity" changed={def.opacity !== undefined} mark={<KeyMark id={id} property="opacity" />}>
-          <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
-        </Row>
-        <Row label="Tags"><TextField label="Tags" placeholder="enemy, boss" value={(def.tags ?? inherited.tags ?? []).join(', ')} onChange={(text) => { const tags = text.split(',').map((each) => each.trim()).filter(Boolean); setKey(id, 'tags', tags.length === 0 ? undefined : [...new Set(tags)]); }} /></Row>
-        <div class="row" style="flex-wrap: wrap; padding: 4px 12px 4px 106px">
-          <Check value={(def.visible ?? inherited.visible) !== false} onChange={(value) => setKey(id, 'visible', value ? undefined : false)}>Visible</Check>
-          <KeyMark id={id} property="visible" />
-          <Check value={(def.enabled ?? inherited.enabled) !== false} onChange={(value) => setKey(id, 'enabled', value ? undefined : false)} title={element === null ? 'Off: its scripts and body rest' : 'Off: it is gray and can’t be clicked. Its scripts go on'}>Enabled</Check>
-          {element !== null && <KeyMark id={id} property="enabled" />}
-          <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
-          {element === null && <Check value={(def.drawsAsOne ?? inherited.drawsAsOne) === true} onChange={(value) => setKey(id, 'drawsAsOne', value || (inherited.drawsAsOne === true ? false : undefined))} title="For a character that is made of parts. Nothing else is drawn between it and the nodes below it, and the scene shows its bones">Draw as one</Check>}
-        </div>
+        <Section name="transform" title="Transform" icon="move" aside={<Button small icon="reset" title="Puts it where the node above it is, not turned and in its own size" disabled={PLACE.every((key) => def[key] === undefined)} onClick={() => editDef(id, 'Reset transform', (each) => PLACE.reduce((all, key) => withKey(all, key, undefined), each))}>Reset</Button>}>
+          {element === null ? <Place node={node} inherited={inherited} hasBody={whole.body !== undefined} /> : <ElementPlace node={node} inherited={inherited} />}
+        </Section>
         <Values id={id} own={def.properties} inherited={inherited.properties} />
         {element !== null && <ElementPart node={node} type={element} inherited={inherited} />}
-        <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} element={element} />
-        {names.map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
-        <div style="padding: 14px 12px"><Button icon="add" style="width: 100%" onClick={() => pickPart(node)}>{element === null ? 'Add component' : 'Add script or timeline'}</Button></div>
+        {names.filter((name) => !AFTER_SCRIPT.has(name)).map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
+        <ScriptPart key={`script ${whole.script?.file}`} node={node} script={whole.script} inherited={inherited} element={element} />
+        {names.filter((name) => AFTER_SCRIPT.has(name)).map((name) => <Part key={name} node={node} name={name} inherited={inherited} />)}
+        <Section name="node" title="Node" icon="node">
+          <Row label="Opacity" changed={def.opacity !== undefined} mark={<KeyMark id={id} property="opacity" />}>
+            <NumberField label="Opacity" step={0.05} min={0} max={1} value={def.opacity ?? inherited.opacity ?? 1} onChange={(value, dragging) => setKey(id, 'opacity', value === null || value === 1 ? undefined : value, dragging ? 'opacity' : null)} />
+          </Row>
+          <Row label="Tags"><TextField label="Tags" placeholder="enemy, boss" value={(def.tags ?? inherited.tags ?? []).join(', ')} onChange={(text) => { const tags = text.split(',').map((each) => each.trim()).filter(Boolean); setKey(id, 'tags', tags.length === 0 ? undefined : [...new Set(tags)]); }} /></Row>
+          <Row label="Options"><div class="checks">
+            <span><Check value={(def.visible ?? inherited.visible) !== false} onChange={(value) => setKey(id, 'visible', value ? undefined : false)}>Visible</Check><KeyMark id={id} property="visible" /></span>
+            <Check value={(def.runsWhenPaused ?? inherited.runsWhenPaused) === true} onChange={(value) => setKey(id, 'runsWhenPaused', value || undefined)} title="Goes on when a script pauses the game">Runs in pause</Check>
+            {element === null && <Check value={(def.drawsAsOne ?? inherited.drawsAsOne) === true} onChange={(value) => setKey(id, 'drawsAsOne', value || (inherited.drawsAsOne === true ? false : undefined))} title="For a character that is made of parts. Nothing else is drawn between it and the nodes below it, and the scene shows its bones">Draw as one</Check>}
+          </div></Row>
+        </Section>
+        <div style="padding: 12px"><Button icon="add" style="width: 100%; height: 30px" onClick={() => pickPart(node)}>{element === null ? 'Add component' : 'Add script or timeline'}</Button></div>
       </div>
     </>
   );
 }
+
+/** Everything of the section Transform. */
+const PLACE = ['position', 'rotation', 'scale', 'skew', 'anchor', 'x', 'y', 'width', 'height'] as const;
+/** Components that are shown below the script. The others have to do with how the node looks and moves. */
+const AFTER_SCRIPT: ReadonlySet<PartName> = new Set(['audio', 'pointer', 'path', 'follower', 'navmesh', 'agent', 'timeline']);
 
 /** Which part of the character this one hangs on. */
 function Holder({ node: { id, def } }: { node: EditNode }) {
@@ -105,7 +116,7 @@ function Holder({ node: { id, def } }: { node: EditNode }) {
     pick(`Attach ${def.name} to`, choices, choices.length === 0 ? 'There is no other picture on its layer.' : undefined);
   };
   return (
-    <Row label="Attached to" title="The part that this one hangs on. The Bones tool (T) shows it in the scene, and you can drag from part to part there">
+    <Row label="Attached to" title="The part that this one hangs on. The Bones tool (N) shows it in the scene, and you can drag from part to part there">
       <button type="button" class="field cut" style="text-align: left; cursor: pointer" aria-label="Attached to" onClick={choose}>{holder === null ? <span class="mut">nothing</span> : holder.def.name}</button>
       {canTakeOff(id) && <Button small flat icon="close" title="Take it off the character" onClick={() => takeOff(id)} />}
     </Row>
@@ -181,7 +192,7 @@ function Place({ node: { id, def }, inherited, hasBody }: { node: EditNode; inhe
   const follows = (stage.view.value?.progressAt(id, 0, 0) ?? null) !== null;
   return (
     <>
-      {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)} mark={<KeyMark id={id} property="position" />}><NumberField label="Position X" unit="m" value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" value={y} onChange={move(1)} /></Row>}
+      {follows ? <Row label="Position"><span class="mut">on its path</span></Row> : <Row label="Position" changed={def.position !== undefined} onReset={() => setKey(id, 'position', undefined)} mark={<KeyMark id={id} property="position" />}><NumberField label="Position X" unit="m" digits={2} value={x} onChange={move(0)} /><NumberField label="Position Y (down)" unit="m" digits={2} value={y} onChange={move(1)} /></Row>}
       <Turn node={{ id, def }} inherited={inherited} hasBody={hasBody} />
     </>
   );
@@ -215,7 +226,7 @@ function Turn({ node: { id, def }, inherited, hasBody }: { node: Pick<EditNode, 
       <Row label="Rotation" changed={def.rotation !== undefined} onReset={() => setKey(id, 'rotation', undefined)} mark={<KeyMark id={id} property="rotation" />}><NumberField label="Rotation" unit="°" step={1} value={toShown(angle, '°')} onChange={(value, dragging) => setKey(id, 'rotation', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'rotation' : null)} /></Row>
       {hasBody
         ? def.scale !== undefined && <div class="note bad">Nodes with a body can’t have a scale. <a onClick={() => setKey(id, 'scale', undefined)}>Take it out</a></div>
-        : <Row label="Scale" changed={def.scale !== undefined} onReset={() => setKey(id, 'scale', undefined)} mark={<KeyMark id={id} property="scale" />}><NumberField label="Scale X" value={sx} step={0.05} onChange={scale(0)} /><NumberField label="Scale Y" value={sy} step={0.05} onChange={scale(1)} /></Row>}
+        : <Row label="Scale" changed={def.scale !== undefined} onReset={() => setKey(id, 'scale', undefined)} mark={<KeyMark id={id} property="scale" />}><NumberField label="Scale X" value={sx} digits={1} step={0.05} onChange={scale(0)} /><NumberField label="Scale Y" value={sy} digits={1} step={0.05} onChange={scale(1)} /></Row>}
       {hasBody
         ? def.skew !== undefined && <div class="note bad">Nodes with a body can’t have a skew. <a onClick={() => setKey(id, 'skew', undefined)}>Take it out</a></div>
         : <Row label="Skew" title="Leans it over. In the scene, Alt+drag a side with the Scale tool" changed={def.skew !== undefined} onReset={() => setKey(id, 'skew', undefined)} mark={<KeyMark id={id} property="skew" />}><NumberField label="Skew" unit="°" step={1} min={-89} max={89} value={toShown(skew, '°')} onChange={(value, dragging) => setKey(id, 'skew', value === null || value === 0 ? undefined : round((value * Math.PI) / 180, 6), dragging ? 'skew' : null)} /></Row>}
@@ -225,19 +236,55 @@ function Turn({ node: { id, def }, inherited, hasBody }: { node: Pick<EditNode, 
 
 // Parts
 
-export function Section({ name, title, icon, children, onMenu, problem }: { name: string; title: string; icon?: IconName; children?: preact.ComponentChildren; onMenu?: (button: Element) => void; problem?: Trouble | undefined }) {
+interface SectionProps {
+  readonly name: string;
+  readonly title: string;
+  readonly icon?: IconName;
+  readonly children?: preact.ComponentChildren;
+  readonly onMenu?: (button: Element) => void;
+  readonly problem?: Trouble | undefined;
+  /** If the game has it. Without this, there is no checkbox. */
+  readonly on?: boolean;
+  readonly onToggle?: (on: boolean) => void;
+  /** Leads to where there is more about it. */
+  readonly link?: { readonly label: string; readonly title: string; readonly run: () => void } | undefined;
+  readonly aside?: preact.ComponentChildren;
+}
+
+export function Section({ name, title, icon, children, onMenu, problem, on, onToggle, link, aside }: SectionProps) {
   const isFolded = folded.value.has(name);
+  const fold = (): void => { const next = new Set(folded.value); if (!next.delete(name)) next.add(name); folded.value = next; };
   return (
     <>
-      <div class="section" data-section={name}>
-        <button type="button" class="caret" aria-expanded={!isFolded} aria-label={title} onClick={() => { const next = new Set(folded.value); if (!next.delete(name)) next.add(name); folded.value = next; }}><Icon name={isFolded ? 'fold' : 'unfold'} /></button>
-        {icon && <Icon name={icon} />}<span class="grow">{title}</span>
-        {onMenu && <Button small flat icon="more" title={`More about ${title}`} onClick={(event) => onMenu(event.currentTarget)} />}
+      <div class="section" data-section={name} onContextMenu={(event) => { if (onMenu === undefined) return; event.preventDefault(); onMenu(event.currentTarget.querySelector('.more')!); }}>
+        {on !== undefined && <Check label={`${title} enabled`} value={on} onChange={(value) => onToggle?.(value)} title={on ? 'Leaves it out of the game. Its settings stay' : 'The game leaves it out. Its settings are still here'} />}
+        <button type="button" class="title grow" aria-expanded={!isFolded} aria-label={title} onClick={fold}>{icon && <Icon name={icon} />}<span class="cut">{title}</span><Icon name={isFolded ? 'fold' : 'unfold'} size={12} /></button>
+        {onMenu && <span class="more"><Button small flat icon="more" title={`More about ${title}`} onClick={(event) => onMenu(event.currentTarget)} /></span>}
+        {link && <a href="#" title={link.title} onClick={(event) => { event.preventDefault(); link.run(); }}>{link.label}</a>}
+        {aside}
       </div>
-      {!isFolded && <>{problem !== undefined && <Told {...problem} />}{children}</>}
+      {!isFolded && (on === false ? <div class="left-out">{children}</div> : <>{problem !== undefined && <Told {...problem} />}{children}</>)}
     </>
   );
 }
+
+/** What turns a component of a node on and off, or its script. */
+function switchOf({ id, def }: EditNode, inherited: Partial<NodeDef>, name: PartName | 'script', label: string): Pick<SectionProps, 'on' | 'onToggle'> {
+  const off = def.off ?? inherited.off ?? [];
+  return {
+    on: !off.includes(name),
+    onToggle: (on) => {
+      const next = on ? off.filter((each) => each !== name) : [...off, name];
+      editDef(id, `Turn ${on ? 'on' : 'off'} ${label}`, (each) => withKey(each, 'off', next.length === 0 && inherited.off === undefined ? undefined : next));
+    },
+  };
+}
+
+/** Without a component, and without the note that it is turned off. */
+const withoutPart = (def: NodeDef, name: PartName | 'script'): NodeDef => {
+  const off = def.off?.filter((each) => each !== name);
+  return withKey(withKey(def, name, undefined), 'off', off?.length === 0 ? undefined : off);
+};
 
 /** What is wrong with something of the selected node. */
 const Told = (problem: Trouble) => <div class="note bad"><Problem {...problem} here={active.value?.def.name ?? ''} /></div>;
@@ -265,20 +312,37 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
     else setPartKey(id, name, key, value, drag);
   };
   // A baked mesh fits only the settings that it was made with.
-  const shown = name === 'navmesh' && def.navmesh === undefined ? [] : fields;
+  const shown = name === 'navmesh' && def.navmesh === undefined ? [] : fields.filter(({ when }) => when?.(whole) ?? true);
+  const mark = (key: string) => <KeyMark id={id} property={`${name}.${key}`} />;
+  const row = (field: Field) => <FieldRow key={field.key + (field.when === undefined ? '' : field.max)} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={mark(field.key)} />;
+  /** Several yes or no in one row. */
+  const checks = (title: string, keys: readonly (readonly [key: string, label: string])[]) => (
+    <Row label={title}><div class="checks">
+      {keys.map(([key, words]) => {
+        const field = fields.find((each) => each.key === key)!;
+        const value = (whole[key] ?? field.default) === true;
+        return <span key={key}><Check label={field.label} value={value} title={field.tip} onChange={(next) => set(key, next === (from[key] ?? field.default) ? undefined : next, null)}>{words}</Check>{mark(key)}</span>;
+      })}
+    </div></Row>
+  );
+  const [first, ...rest] = shown;
   return (
-    <Section name={name} title={label} icon={icon} problem={problem} onMenu={(button) => openMenu(button, [
+    <Section name={name} title={label} icon={icon} problem={problem} link={linkOf(name, id)} {...switchOf(node, inherited, name, label)} onMenu={(button) => openMenu(button, [
       { label: 'Copy', icon: 'copy', run: () => { copied = { name, value: whole }; } },
       { label: 'Paste', icon: 'paste', disabled: copied?.name !== name, run: () => editDef(id, `Paste ${label}`, (each) => ({ ...each, [name]: copied!.value })) },
       { label: 'Reset', icon: 'reset', run: () => editDef(id, `Reset ${label}`, (each) => ({ ...each, [name]: PARTS[name].create(own[fields.find(({ kind }) => kind === 'file')?.key ?? ''] as string | undefined) })) },
       null,
-      { label: from === inherited[name] ? 'Go back to the prefab' : 'Remove', icon: 'delete', danger: true, disabled: def[name] === undefined, run: () => editDef(id, `Remove ${label}`, (each) => withKey(each, name, undefined)) },
+      { label: from === inherited[name] ? 'Go back to the prefab' : 'Remove', icon: 'delete', danger: true, disabled: def[name] === undefined, run: () => editDef(id, `Remove ${label}`, (each) => withoutPart(each, name)) },
     ])}>
-      {shown.filter(({ when }) => when?.(whole) ?? true).map((field) => (
-        <FieldRow key={field.key} field={field} value={own[field.key]} first={from[field.key] ?? field.default} sheet={sheet} onChange={(value, key) => set(field.key, value, key && `${name}.${key}`)} mark={<KeyMark id={id} property={`${name}.${field.key}`} />} />
-      ))}
+      {first && row(first)}
+      {name === 'sprite' && <SpriteAnimation node={node} inherited={inherited} texture={whole.texture as string | undefined} />}
+      {name === 'body' && <Colliders node={node} body={whole as unknown as Body} />}
+      {rest.filter(({ key }) => !CHECKS.has(key)).slice(0, name === 'sprite' ? 1 : 0).map(row)}
+      {name === 'sprite' && checks('Flip', [['flipX', 'X'], ['flipY', 'Y']])}
+      {name === 'body' && checks('Options', [['fixedRotation', 'Fixed rotation'], ['bullet', 'Bullet'], ['canSleep', 'Can sleep']])}
+      {rest.filter(({ key }) => !CHECKS.has(key)).slice(name === 'sprite' ? 1 : 0).map(row)}
       {name === 'camera' && <CameraTexture node={node} texture={whole.texture as CameraTextureDef | undefined} isOwn={own.texture !== undefined} />}
-      {name === 'body' && <Shapes node={node} body={whole as unknown as NonNullable<NodeDef['body']>} />}
+      {name === 'body' && <ShapeOf node={node} body={whole as unknown as Body} />}
       {name === 'tilemap' && <MapTools node={node} />}
       {name === 'path' && def.path !== undefined && <PathTools id={id} path={def.path} />}
       {name === 'navmesh' && <MeshTools node={node} />}
@@ -287,6 +351,32 @@ function Part({ node, name, inherited }: { node: EditNode; name: PartName; inher
       {name === 'light' && whole.shadows === true && <NoShade id={id} />}
       {name === 'occluder' && <ShadeOf id={id} />}
     </Section>
+  );
+}
+
+/** Those that share a row. */
+const CHECKS: ReadonlySet<string> = new Set(['flipX', 'flipY', 'fixedRotation', 'bullet', 'canSleep']);
+
+const linkOf = (name: PartName, id: string): SectionProps['link'] =>
+  name === 'body' ? { label: 'Edit shape', title: 'Goes to the Physics sheet', run: () => { select([id]); workspace.value = 'Physics'; } }
+    : name === 'audio' ? { label: 'Mixer', title: 'Goes to the Audio sheet', run: () => { workspace.value = 'Audio'; } }
+      : undefined;
+
+/** Which animation of its image a sprite starts with. The Animator component is what plays it. */
+function SpriteAnimation({ node: { id, def }, inherited, texture }: { node: EditNode; inherited: Partial<NodeDef>; texture: string | undefined }) {
+  const own = def.animator;
+  const known = { ...sheetOf((own ?? inherited.animator)?.source ?? texture).animations, ...inherited.animator?.animations, ...own?.animations };
+  const value = own?.autoplay ?? inherited.animator?.autoplay;
+  const names = Object.entries(known);
+  if (names.length === 0 && value === undefined) return null;
+  const options = [{ value: '', label: 'none' }, ...names.map(([name, { frames }]) => ({ value: name, label: `${name} (${frames.length} frame${frames.length === 1 ? '' : 's'})` }))];
+  return (
+    <Row label="Animation" title="What it starts with">
+      <Select label="Animation" value={value ?? ''} options={options} onChange={(name) => editDef(id, 'Change animation', (each) => {
+        const animator = withKey(each.animator ?? {}, 'autoplay', name === '' ? undefined : name);
+        return withKey(each, 'animator', Object.keys(animator).length === 0 ? undefined : animator);
+      })} />
+    </Row>
   );
 }
 
@@ -332,32 +422,70 @@ function TimelineTools({ id, timeline, isOwn, prefab }: { id: string; timeline: 
 const KINDS: Readonly<Record<Shape['kind'], string>> = { box: 'Box', circle: 'Circle', capsule: 'Capsule', polygon: 'Polygon', chain: 'Chain' };
 export const KIND_LIST = Object.entries(KINDS) as readonly (readonly [Shape['kind'], string])[];
 
-export function Shapes({ node: { id, def }, body }: { node: EditNode; body: NonNullable<NodeDef['body']> }) {
+type Body = NonNullable<NodeDef['body']>;
+
+/** A shape in a few words, such as "Capsule 0.88 × 1.69 m". */
+export function describeShape(shape: Shape): string {
+  const by = (width: number, height: number): string => `${show(width)} × ${show(height)} m`;
+  switch (shape.kind) {
+    case 'box': return `Box ${by(shape.width, shape.height)}`;
+    case 'circle': return `Circle ${by(shape.radius * 2, shape.radius * 2)}`;
+    case 'capsule': return `Capsule ${by(shape.radius * 2, Math.max(shape.height, shape.radius * 2))}`;
+    default: return `${KINDS[shape.kind]}, ${shape.points.length} corners`;
+  }
+}
+
+/** The one of a body's shapes that is being edited. */
+function shapeOf(body: Body): { readonly shapes: readonly Shape[]; readonly index: number; readonly shape: Shape | undefined } {
   const shapes = body.shapes ?? [];
   const index = Math.min(shapeIndex.value, shapes.length - 1);
-  const shape = shapes[index];
-  const set = (next: readonly Shape[], label: string): void => editDef(id, label, (each) => ({ ...each, body: { ...each.body, shapes: next } as NonNullable<NodeDef['body']> }));
+  return { shapes, index, shape: shapes[index] };
+}
+
+const setShapes = (id: string, next: readonly Shape[], label: string): void => editDef(id, label, (each) => ({ ...each, body: { ...each.body, shapes: next } as Body }));
+
+/** Which shapes a body has, and how the chosen one rubs and bounces. */
+export function Colliders({ node: { id, def }, body }: { node: EditNode; body: Body }) {
+  const { shapes, index, shape } = shapeOf(body);
+  const add = (button: Element): void => openMenu(button, KIND_LIST.map(([kind, label]) => ({ label, icon: `shape-${kind}`, run: () => { setShapes(id, [...shapes, ...shapesFor(kind, id)], `Add ${label}`); shapeIndex.value = shapes.length; tool.value = 'collider'; } })));
+  const surface = (key: 'friction' | 'bounce') => {
+    const field = SHAPE_FIELDS.box!.find((each) => each.key === key)!;
+    return <NumberField label={field.label} digits={2} min={0} step={0.05} disabled={def.body === undefined} value={shape![key] ?? (field.default as number)} changed={shape![key] !== undefined && shape![key] !== field.default} onChange={(value, dragging) => editShape(id, index, (each) => withKey(each, key, value ?? undefined), dragging ? `shape.${key}` : null)} />;
+  };
+  return (
+    <>
+      {shapes.map((each, at) => (
+        <Row key={at} label={at === 0 ? 'Collider' : ''}>
+          <button type="button" class={`field mono cut pressed ${at === index && shapes.length > 1 ? 'chosen' : ''}`} aria-label={`Collider ${describeShape(each)}`} aria-pressed={at === index} title="Edit this shape in the scene" onClick={() => { shapeIndex.value = at; tool.value = 'collider'; stage.draw(); }}>{describeShape(each)}</button>
+          {at === 0 && <Button small flat icon="add" title="Add a shape" onClick={(event) => add(event.currentTarget)} />}
+        </Row>
+      ))}
+      {shapes.length === 0 && <Row label="Collider"><Button small icon="add" title="Add a shape" onClick={(event) => add(event.currentTarget)}>Shape</Button></Row>}
+      {shape && <Row label="Friction">{surface('friction')}<span class="label" style="width: auto">Bounce</span>{surface('bounce')}</Row>}
+    </>
+  );
+}
+
+/** The chosen shape of a body in full. */
+export function ShapeOf({ node: { id, def }, body }: { node: EditNode; body: Body }) {
+  const { shapes, index, shape } = shapeOf(body);
   const isLine = shape?.kind === 'polygon' || shape?.kind === 'chain';
   const change = (kind: string, label: string): void => {
     const next = refit(shapes, index, kind, id);
-    set(next, label);
+    setShapes(id, next, label);
     // Others before it can have gone.
     shapeIndex.value = Math.max(next.findIndex((each) => !shapes.includes(each)), 0);
   };
   return (
     <>
-      <div class="row" style="flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px">
-        {shapes.map((each, at) => <button key={at} type="button" class={`chip ${at === index ? 'on' : ''}`} onClick={() => { shapeIndex.value = at; tool.value = 'collider'; stage.draw(); }}><Icon name={`shape-${each.kind}`} />{KINDS[each.kind]}</button>)}
-        <Button small flat icon="add" title="Add a shape" onClick={(event) => openMenu(event.currentTarget, KIND_LIST.map(([kind, label]) => ({ label, icon: `shape-${kind}`, run: () => { set([...shapes, ...shapesFor(kind, id)], `Add ${label}`); shapeIndex.value = shapes.length; tool.value = 'collider'; } })))}>Shape</Button>
-      </div>
       {shape && (
         <>
           <Row label="Shape">
             <Select label="Shape" value={shape.kind} options={KIND_LIST.map(([value, label]) => ({ value, label }))} onChange={(kind) => change(kind, 'Change shape')} />
             <Button small flat title={isLine ? 'Follows the outline of the picture or the tiles. Others with the same settings go' : 'As large as the picture'} onClick={() => change(shape.kind, 'Fit to picture')}>Fit</Button>
-            {shapes.length > 1 && <Button small flat icon="close" title="Take the shape out" onClick={() => { set(shapes.toSpliced(index, 1), 'Remove shape'); shapeIndex.value = 0; }} />}
+            {shapes.length > 1 && <Button small flat icon="close" title="Take the shape out" onClick={() => { setShapes(id, shapes.toSpliced(index, 1), 'Remove shape'); shapeIndex.value = 0; }} />}
           </Row>
-          {def.body !== undefined && SHAPE_FIELDS[shape.kind]!.map((field) => (
+          {def.body !== undefined && SHAPE_FIELDS[shape.kind]!.filter(({ key }) => key !== 'friction' && key !== 'bounce').map((field) => (
             <FieldRow key={field.key} field={field} value={(shape as unknown as Record<string, unknown>)[field.key]} onChange={(value, key) => editShape(id, index, (each) => withKey(each, field.key, value), key && `shape.${key}`)} />
           ))}
           {shape.kind === 'polygon' && crossingOf(shape.points) !== null && <div class="note">Its line crosses itself. The game can’t use it like this. <a onClick={() => editShape(id, index, (each) => (each.kind === 'polygon' ? { ...each, points: untangled(each.points) } : each))}>Untangle it</a></div>}
@@ -461,15 +589,28 @@ export function pickPart(node: EditNode): void {
     if (needs === undefined) put();
     else chooseFile(`${label}: choose a file`, needs, put);
   };
-  const scripts = project.peek()!.filesOfKind('script');
   const choices: Choice[] = [
-    ...offered.filter((name) => !has.has(name) && !(name === 'mover' && has.has('body')) && !(name === 'body' && has.has('mover'))).map((name) => ({ label: PARTS[name].label, icon: PARTS[name].icon, about: PARTS[name].about, group: PARTS[name].group, run: () => add(name) })),
+    ...offered.filter((name) => !has.has(name) && !(name === 'mover' && has.has('body')) && !(name === 'body' && has.has('mover'))).map((name) => ({ label: name === 'text' ? 'Sprite text' : PARTS[name].label, icon: PARTS[name].icon, about: PARTS[name].about, group: PARTS[name].group, run: () => add(name) })),
     ...(node.def.properties === undefined ? addValue(id, []).map(({ label, run }) => ({ label: label.replace('Add a ', 'Value: ').replace('…', ''), about: 'For scripts, as this.properties.name', icon: 'general' as const, group: 'Logic', run })) : []),
-    { label: 'New script…', icon: 'add', about: 'Makes a file and gives it to the node', group: 'Scripts', run: () => void newScript(true) },
-    ...scripts.map((path) => ({ label: nameOf(path), icon: iconOfFile(path), about: path, group: 'Scripts', run: () => editDef(id, 'Attach script', (def) => ({ ...def, script: { file: path } })) })),
+    ...(node.def.script === undefined ? [{ label: 'Script', icon: 'script' as const, about: 'New or existing, in any of 4 languages', group: 'Logic', run: attachScript }] : []),
   ];
-  const groups = ['Drawing', 'Physics', 'Logic', 'Sound', 'Scripts'];
-  pick(`Add to ${node.def.name}`, choices.toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
+  const groups = ['Drawing', 'Physics', 'Logic', 'Sound'];
+  pick(`Add to ${node.def.name}`, choices.toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)), ADDING);
+}
+
+/** Asks for one of the project's scripts, or a new one. */
+export function pickScript(title: string, onChoose: (file: string) => void, onNew: () => unknown): void {
+  pick(title, [
+    { label: 'New script…', icon: 'add', about: 'In TypeScript, JavaScript, CoffeeScript or Dart', run: () => void attempt('Could not make the script', async () => { await onNew(); }) },
+    ...project.peek()!.filesOfKind('script').map((path) => ({ label: nameOf(path), icon: iconOfFile(path), about: path, run: () => onChoose(path) })),
+  ], ADDING);
+}
+
+/** For the node that is chosen. */
+export function attachScript(): void {
+  const node = active.peek();
+  if (node === null) return;
+  pickScript(`Script of ${node.def.name}`, (file) => editDef(node.id, 'Attach script', (def) => ({ ...def, script: { file } })), () => newScript(true));
 }
 
 // The script and what it exposes
@@ -482,7 +623,8 @@ function OtherBase({ file, base, type }: { file: string; base: string; type: str
   );
 }
 
-function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; script: NodeDef['script']; element: UiType | null }) {
+function ScriptPart({ node, script, inherited, element }: { node: EditNode; script: NodeDef['script']; inherited: Partial<NodeDef>; element: UiType | null }) {
+  const { id, def } = node;
   const [fields, setFields] = useState<readonly ExposedField[] | null>(null);
   const [base, setBase] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -510,13 +652,13 @@ function ScriptPart({ node: { id, def }, script, element }: { node: EditNode; sc
   const unknown = fields === null ? [] : Object.keys(props).filter((name) => !fields.some((field) => field.name === name));
   const groups = [...new Set((fields ?? []).map(({ options }) => options.group))];
   return (
-    <Section name="script" title="Script" icon="node-script" problem={error === null ? undefined : troublesOf(error)[0]} onMenu={(button) => openMenu(button, [
+    <Section name="script" title="Script" icon="script" {...switchOf(node, inherited, 'script', 'Script')} link={{ label: 'Open', title: 'Goes to the Script sheet', run: () => openFile(file) }} problem={error === null ? undefined : troublesOf(error)[0]} onMenu={(button) => openMenu(button, [
       { label: 'Edit', icon: 'pen', run: () => openFile(file) },
       { label: 'Choose another…', icon: 'search', run: () => chooseFile('Script', ['script'], (path) => editDef(id, 'Change script', (each) => ({ ...each, script: { ...each.script, file: path } }))) },
       { label: 'Go back to the first values', icon: 'reset', disabled: Object.keys(props).length === 0, run: () => editDef(id, 'Reset script', (each) => ({ ...each, script: { file } })) },
-      null, { label: 'Remove', icon: 'delete', danger: true, disabled: def.script === undefined, run: () => editDef(id, 'Remove script', (each) => withKey(each, 'script', undefined)) },
+      null, { label: 'Remove', icon: 'delete', danger: true, disabled: def.script === undefined, run: () => editDef(id, 'Remove script', (each) => withoutPart(each, 'script')) },
     ])}>
-      <Row label="File"><FileField label="Script" kinds={['script']} value={file} onChange={(path) => editDef(id, 'Change script', (each) => withKey(each, 'script', path === undefined ? undefined : { file: path }))} /></Row>
+      <Row label="File"><FileField whole label="Script" kinds={['script']} value={file} onChange={(path) => editDef(id, 'Change script', (each) => withKey(each, 'script', path === undefined ? undefined : { file: path }))} /></Row>
       {base !== null && base !== type && <OtherBase file={file} base={base} type={type} />}
       {groups.map((group) => (
         <div key={group ?? ''}>

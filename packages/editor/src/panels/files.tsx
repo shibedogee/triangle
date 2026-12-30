@@ -7,7 +7,8 @@ import { addFiles, chooseFiles, deleteFile, deleteFolder, download, filesOfDrop,
 import { folderName, folderPath, insideOf, isFolder, movedWith, nearestFolder, parentOf, stepsTo } from '../project/folders.ts';
 import { folderOf, nameOf, PROJECT_FILE } from '../project/project.ts';
 import { active, attempt, chosenFile, dockTab, editDef, emptyFolders, fileSearch, openedFolder, project, showFile, toast, view, workspace } from '../state.ts';
-import { Button } from '../ui/controls.tsx';
+import { brief } from '../brief.ts';
+import { Button, Empty } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import { openMenu } from '../ui/overlays.tsx';
 import { DRAG_FILE, placeFile } from '../scene/viewport.tsx';
@@ -178,7 +179,9 @@ export function FileBrowser() {
             {isSearch && <span class="where"><Icon name="folder" size={12} /><span class="cut">{folderOf(path) === '' ? 'Project' : folderPath(folderOf(path))}</span></span>}
           </button>
         ))}
-        {folders.length + files.length === 0 && <span class="mut">{isSearch ? 'No file of the project fits.' : 'Nothing is in this folder yet. Drop images, sounds, fonts, and files of Aseprite and LDtk here. It is gone the next time that the project is opened, unless something is in it.'}</span>}
+        {folders.length + files.length === 0 && (isSearch
+          ? <Empty title="Nothing fits"><span>No file of the project has “{brief(fileSearch.value, 40)}” in its path.</span><Button onClick={() => { fileSearch.value = ''; }}>Clear the search</Button></Empty>
+          : <span class="mut">Nothing is in this folder yet. Drop images, sounds, fonts, and files of Aseprite and LDtk here. It is gone the next time that the project is opened, unless something is in it.</span>)}
       </div>
     </div>
   );

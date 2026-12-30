@@ -6,7 +6,7 @@ import { walk } from '../project/nodes.ts';
 import { start } from '../play/play.ts';
 import { categories, FieldRow } from '../scene/fields.tsx';
 import { shapesFor } from '../scene/fit.ts';
-import { Inspector, KIND_LIST, Section, Shapes } from '../scene/inspector.tsx';
+import { Colliders, Inspector, KIND_LIST, Section, ShapeOf } from '../scene/inspector.tsx';
 import { elementOf, expandedDef } from '../scene/prefabs.ts';
 import { stage } from '../scene/stage.ts';
 import { type Shape, shapeIndex, tool } from '../scene/tools.ts';
@@ -133,7 +133,7 @@ export function PhysicsRight() {
               {PARTS.body.fields.map((field) => <FieldRow key={field.key} field={field} value={own[field.key]} onChange={(value, key) => setPartKey(id, 'body', field.key, value, key && `body.${key}`)} />)}
               <Mass shapes={body!.shapes} />
             </Section>
-            <Section name="shapes only" title="Shapes" icon="colliders"><Shapes node={node} body={body!} /></Section>
+            <Section name="shapes only" title="Shapes" icon="colliders"><Colliders node={node} body={body!} /><ShapeOf node={node} body={body!} /></Section>
           </>
         )}
         {mover !== undefined && <Section name="mover only" title="Mover" icon="mover">{PARTS.mover.fields.map((field) => <FieldRow key={field.key} field={field} value={(mover as Record<string, unknown>)[field.key]} onChange={(value, key) => setPartKey(id, 'mover', field.key, value, key && `mover.${key}`)} />)}</Section>}

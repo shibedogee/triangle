@@ -67,7 +67,7 @@ class Shown {
 
 interface Item { readonly label: string; readonly kind?: number; readonly sortText?: string; readonly insertText?: string; readonly filterText?: string; readonly detail?: string; readonly documentation?: { readonly value: string } | string; readonly labelDetails?: { readonly detail?: string }; readonly textEdit?: { readonly newText: string }; readonly additionalTextEdits?: readonly Edit[]; readonly data?: { readonly importUris?: readonly string[] } }
 interface Place { readonly uri: string; readonly range: PlaceRange }
-interface DocumentSymbol { readonly name: string; readonly kind: number; readonly selectionRange: PlaceRange; readonly children?: readonly DocumentSymbol[] }
+interface DocumentSymbol { readonly name: string; readonly kind: number; readonly detail?: string; readonly selectionRange: PlaceRange; readonly children?: readonly DocumentSymbol[] }
 interface Action { readonly title: string; readonly kind?: string; readonly diagnostics?: readonly Diagnostic[]; readonly edit?: { readonly documentChanges?: readonly { readonly textDocument: { readonly uri: string }; readonly edits: readonly Edit[] }[] } }
 
 const KINDS: Readonly<Record<number, string>> = { 2: 'method', 3: 'function', 4: 'class', 5: 'property', 6: 'let', 7: 'class', 8: 'interface', 9: 'module', 10: 'property', 13: 'enum', 14: 'keyword', 20: 'enum member', 21: 'const', 25: 'type' };
@@ -280,9 +280,9 @@ export class DartAnswers {
     const it = await this.#at(path);
     if (it === null) return [];
     const found = await it.server.about<readonly DocumentSymbol[] | null>('documentSymbol', it.file);
-    const list = (symbols: readonly DocumentSymbol[], depth: number): OutlineEntry[] => symbols.flatMap(({ name, kind, selectionRange, children = [] }) => {
+    const list = (symbols: readonly DocumentSymbol[], depth: number): OutlineEntry[] => symbols.flatMap(({ name, kind, detail, selectionRange, children = [] }) => {
       const from = it.script.toScript(selectionRange.start);
-      return [{ name, kind: SYMBOLS[kind] ?? 'let', depth, line: it.script.source.positionOf(from).line + 1, from }, ...(depth < 1 ? list(children, depth + 1) : [])];
+      return [{ name, kind: SYMBOLS[kind] ?? 'let', depth, line: it.script.source.positionOf(from).line + 1, from, ...(detail?.startsWith('(') && { takes: [...detail.matchAll(/([$\w]+)(?: = [^,)]*)?[,)\]}]/g)].map(([, own]) => own!) }) }, ...(depth < 1 ? list(children, depth + 1) : [])];
     });
     return list(found ?? [], 0);
   }

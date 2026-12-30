@@ -44,6 +44,11 @@ export function calculate(text: string): number | null {
 }
 
 export const show = (value: number, digits = 3): string => String(Number(value.toFixed(digits)));
+/** The same with at least so many decimals, as in `4.00`. */
+const showWith = (value: number, least: number): string => {
+  const [whole, part = ''] = show(value).split('.');
+  return least === 0 && part === '' ? whole! : `${whole}.${part.padEnd(least, '0')}`;
+};
 
 interface NumberProps {
   readonly value: number | undefined;
@@ -56,13 +61,15 @@ interface NumberProps {
   readonly max?: number | undefined;
   /** Rounds everything, and has no steps below 1. */
   readonly whole?: boolean | undefined;
+  /** It always shows this many decimals, or more. */
+  readonly digits?: number | undefined;
   readonly placeholder?: string;
   readonly changed?: boolean;
   readonly disabled?: boolean;
 }
 
 /** Drag sideways to change it, with Shift for ten times as much and Alt for a tenth. It also does sums. */
-export function NumberField({ value, onChange, label, unit, step = 0.1, min = -Infinity, max = Infinity, whole = false, placeholder, changed, disabled }: NumberProps) {
+export function NumberField({ value, onChange, label, unit, step = 0.1, min = -Infinity, max = Infinity, whole = false, digits = 0, placeholder, changed, disabled }: NumberProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const drag = useRef<{ x: number; from: number; moved: boolean } | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -73,7 +80,7 @@ export function NumberField({ value, onChange, label, unit, step = 0.1, min = -I
     const result = calculate(text);
     if (result !== null && limit(result) !== value) onChange(limit(result), false);
   };
-  const shown = value === undefined ? '' : show(value) + (unit === undefined ? '' : unit === '°' ? unit : ` ${unit}`);
+  const shown = value === undefined ? '' : showWith(value, digits) + (unit === undefined ? '' : unit === '°' ? unit : ` ${unit}`);
   return (
     <input
       ref={field} class={`field mono scrub ${changed ? 'changed' : ''} ${draft !== null && draft.trim() !== '' && calculate(draft) === null ? 'bad' : ''}`}
@@ -184,8 +191,8 @@ export function ColorField({ value, onChange, label, changed }: { value: string;
   );
 }
 
-export function Check({ value, onChange, children, title, disabled = false }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined; disabled?: boolean }) {
-  return <label class={`check ${disabled ? 'mut' : ''}`} title={title}><input type="checkbox" checked={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
+export function Check({ value, onChange, children, title, label, disabled = false }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined; /** For one without words beside it. */ label?: string | undefined; disabled?: boolean }) {
+  return <label class={`check ${disabled ? 'mut' : ''}`} title={title}><input type="checkbox" aria-label={label} checked={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
 }
 
 export function Row({ label, children, changed, title, onReset, mark }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void; mark?: ComponentChildren }) {
@@ -203,16 +210,16 @@ export function Row({ label, children, changed, title, onReset, mark }: { label?
 interface ButtonProps extends Omit<ButtonHTMLAttributes, 'kind' | 'icon' | 'title'> { readonly icon?: IconName | undefined; readonly title?: string | undefined; readonly on?: boolean; readonly kind?: 'primary' | 'danger' | undefined; readonly small?: boolean; readonly flat?: boolean }
 
 /** A button that is only an icon needs a title: it is the tip, and what screen readers say, up to the first bracket. */
-export function Button({ children, icon, title, on, kind, small, flat, ...rest }: ButtonProps) {
+export function Button({ children, icon, title, on, kind, small, flat, class: more, ...rest }: ButtonProps) {
   const isBare = icon !== undefined && children === undefined;
   return (
-    <button type="button" title={title} class={`button ${on ? 'on' : ''} ${kind ?? ''} ${small ? 'small' : ''} ${flat && !on ? 'flat' : ''} ${isBare ? 'bare' : ''}`} {...(isBare && { 'aria-label': title?.split(' (')[0] })} {...(on !== undefined && { 'aria-pressed': on })} {...rest}>{icon && <Icon name={icon} />}{children}</button>
+    <button type="button" title={title} class={`button ${on ? 'on' : ''} ${kind ?? ''} ${small ? 'small' : ''} ${flat && !on ? 'flat' : ''} ${isBare ? 'bare' : ''} ${more ?? ''}`} {...(isBare && { 'aria-label': title?.split(' (')[0] })} {...(on !== undefined && { 'aria-pressed': on })} {...rest}>{icon && <Icon name={icon} />}{children}</button>
   );
 }
 
 /** Switches something about a view on and off. */
-export const Toggle = ({ icon, label, title, value, onChange = (next) => { value.value = next; } }: { icon: IconName; label: string; title: string; value: { value: boolean }; onChange?: (next: boolean) => void }) => (
-  <Button small icon={icon} aria-label={label} title={title} on={value.value} onClick={() => onChange(!value.value)} />
+export const Toggle = ({ icon, label, title, value, small = false, onChange = (next) => { value.value = next; } }: { small?: boolean; icon: IconName; label: string; title: string; value: { value: boolean }; onChange?: (next: boolean) => void }) => (
+  <Button small={small} icon={icon} aria-label={label} title={title} on={value.value} onClick={() => onChange(!value.value)} />
 );
 
 /** The line between two panels. Drag it to change the size, double-click to fold the panel. */
@@ -253,8 +260,14 @@ export function useSize(run: (width: number, height: number) => void) {
   return ref;
 }
 
-export function Empty({ title, children }: { title: string; children?: ComponentChildren }) {
-  return <div class="empty"><b>{title}</b>{children}</div>;
+/** What stands in the place of something that isn't there yet. `keys` is the shortcut that adds it. */
+export function Empty({ title, keys, over = false, children }: { title: string; keys?: string; /** Lies over something that can still be used. */ over?: boolean; children?: ComponentChildren }) {
+  return (
+    <div class={`empty ${over ? 'over' : ''}`}>
+      <svg width="44" height="44" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2 L16.5 15.5 L1.5 15.5 Z" fill="none" stroke="currentColor" /></svg>
+      <b>{title}</b>{children}{keys && <span class="mono keys">{keys}</span>}
+    </div>
+  );
 }
 
 /** A setting on a page, with its name on the left and words about it below. */

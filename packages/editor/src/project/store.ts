@@ -36,6 +36,8 @@ export interface FileStore {
   /** In the browser, either all of them are written or none. */
   writeAll(files: ReadonlyMap<string, Bytes>): Promise<void>;
   remove(path: string): Promise<void>;
+  /** For files that other programs can change too: those that have since they were read or written here, or null for one that is gone. */
+  changes?(): Promise<Map<string, Bytes | null>>;
 }
 
 /** What is never read from a folder, because it isn't part of the game. */
@@ -197,6 +199,9 @@ export async function askForFolder(folder: FileSystemDirectoryHandle): Promise<v
 
 export async function folderStore(folder: FileSystemDirectoryHandle): Promise<FileStore> {
   await askForFolder(folder);
+  /** What tells that a file is another one than before. */
+  const stamps = new Map<string, string>();
+  const stampOf = ({ lastModified, size }: File): string => `${lastModified} ${size}`;
   const folderOf = async (path: string, create: boolean): Promise<[FileSystemDirectoryHandle, string]> => {
     const parts = path.split('/');
     const name = parts.pop()!;
@@ -204,18 +209,21 @@ export async function folderStore(folder: FileSystemDirectoryHandle): Promise<Fi
     for (const part of parts) at = await at.getDirectoryHandle(part, { create });
     return [at, name];
   };
-  const visit = async (at: FileSystemDirectoryHandle, before: string, found: Map<string, Bytes>): Promise<void> => {
+  const visit = async (at: FileSystemDirectoryHandle, before: string, each: (path: string, file: File) => Promise<void> | void): Promise<void> => {
     for await (const [name, entry] of (at as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) {
       const path = before + name;
       if (isSkipped(path)) continue;
-      if (entry.kind === 'directory') await visit(entry as FileSystemDirectoryHandle, `${path}/`, found);
-      else found.set(path, new Uint8Array(await (await (entry as FileSystemFileHandle).getFile()).arrayBuffer()));
+      if (entry.kind === 'directory') await visit(entry as FileSystemDirectoryHandle, `${path}/`, each);
+      else await each(path, await (entry as FileSystemFileHandle).getFile());
     }
   };
   return {
     async readAll() {
       const found = new Map<string, Bytes>();
-      await visit(folder, '', found);
+      await visit(folder, '', async (path, file) => {
+        stamps.set(path, stampOf(file));
+        found.set(path, new Uint8Array(await file.arrayBuffer()));
+      });
       return found;
     },
     async read(path) {
@@ -230,14 +238,32 @@ export async function folderStore(folder: FileSystemDirectoryHandle): Promise<Fi
     async writeAll(files) {
       for (const [path, data] of files) {
         const [at, name] = await folderOf(path, true);
-        const file = await (await at.getFileHandle(name, { create: true })).createWritable();
+        const handle = await at.getFileHandle(name, { create: true });
+        const file = await handle.createWritable();
         await file.write(data);
         await file.close();
+        stamps.set(path, stampOf(await handle.getFile()));
       }
     },
     async remove(path) {
       const [at, name] = await folderOf(path, false);
       await at.removeEntry(name);
+      stamps.delete(path);
+    },
+    async changes() {
+      const found = new Map<string, Bytes | null>();
+      const gone = new Set(stamps.keys());
+      await visit(folder, '', async (path, file) => {
+        gone.delete(path);
+        if (stamps.get(path) === stampOf(file)) return;
+        found.set(path, new Uint8Array(await file.arrayBuffer()));
+        stamps.set(path, stampOf(file));
+      });
+      for (const path of gone) {
+        found.set(path, null);
+        stamps.delete(path);
+      }
+      return found;
     },
   };
 }

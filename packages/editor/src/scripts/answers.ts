@@ -4,6 +4,7 @@
  */
 import { isScript, NO_TAGS } from '@triangle/scripts';
 import { dartLibrary, type DartLibrary, DartScripts, type Declared, declarationsOf, type ForeignScript } from '@triangle/scripts/dart';
+import CoffeeScript from 'coffeescript';
 import ts from 'typescript-js';
 import { type Cursor, cursorsAt, read, type Reading, rangeInJs, toCoffee, toJs } from './coffee.ts';
 import { formatCoffee } from './coffee-format.ts';
@@ -11,7 +12,7 @@ import { HELPERS } from './coffee-shadow.ts';
 import { dartView } from './dart-view.ts';
 import { headFor, type InclineName, namesIn } from './head.ts';
 import { type Finding, Judge, type Mark } from './marks.ts';
-import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Problem, Range, Signature, TextEdit } from './protocol.ts';
+import type { ApiName, Asked, Completion, Definition, Fix, Found, Hover, OutlineEntry, Part, Problem, Range, Signature, TextEdit } from './protocol.ts';
 
 const ROOT = '/project/';
 const COFFEE = '.coffee';
@@ -449,7 +450,30 @@ function hover(path: string, at: number): Hover | null {
   const place = locate(path, at);
   const info = place && serviceFor(path).getQuickInfoAtPosition(place.name, place.at);
   if (!info) return null;
-  return { ...place!.back(info.textSpan.start, info.textSpan.length), signature: isCoffee(path) ? asCoffee(signatureOf(info.displayParts)) : signatureOf(info.displayParts), docs: docsOf(info.documentation, info.tags) };
+  const signature = isCoffee(path) ? asCoffee(signatureOf(info.displayParts)) : signatureOf(info.displayParts);
+  // Things such as `Audio` have a type without a name, so its members come without one.
+  const [, owner] = /([$\w]+)\.$/.exec(files.get(place!.name)!.text.slice(0, info.textSpan.start)) ?? [];
+  return { ...place!.back(info.textSpan.start, info.textSpan.length), signature: owner !== undefined && incline.has(owner) ? signature.replace(/^(\((?:method|property)\) )(?=[$\w]+[(<:?])/, `$1${owner}.`) : signature, docs: docsOf(info.documentation, info.tags?.filter(({ name }) => name !== 'param')), parts: partsOf(serviceFor(path).getProgram()!, place!.name, place!.at) };
+}
+
+/** What comments say about each thing that a call takes, and about the settings in those that hold several. */
+function partsOf(program: ts.Program, name: string, at: number): readonly Part[] {
+  const checker = program.getTypeChecker();
+  const file = program.getSourceFile(name)!;
+  const deepest = (node: ts.Node): ts.Node => ts.forEachChild(node, (each) => (each.getStart(file) <= at && at <= each.end ? deepest(each) : undefined)) ?? node;
+  const node = deepest(file);
+  const symbol = checker.getSymbolAtLocation(node);
+  if (symbol === undefined) return [];
+  const callee = ts.isPropertyAccessExpression(node.parent) && node.parent.name === node ? node.parent : node;
+  const call = ts.isCallExpression(callee.parent) && callee.parent.expression === callee ? checker.getResolvedSignature(callee.parent) : undefined;
+  const signature = call ?? checker.getTypeOfSymbolAtLocation(symbol, node).getCallSignatures()[0];
+  const docsOfSymbol = (each: ts.Symbol): string => textOf(each.getDocumentationComment(checker));
+  return (signature?.getParameters() ?? []).flatMap((each): Part[] => {
+    const type = checker.getNonNullableType(checker.getTypeOfSymbolAtLocation(each, node));
+    const [made] = type.getSymbol()?.declarations ?? [];
+    const isSettings = made !== undefined && made.getSourceFile().fileName.startsWith('/incline/') && ts.isInterfaceDeclaration(made) && type.getProperties().some(({ flags }) => (flags & ts.SymbolFlags.Optional) !== 0);
+    return [{ name: each.name, docs: docsOfSymbol(each) }, ...(isSettings ? type.getProperties().map((own) => ({ name: `${each.name}.${own.name}`, docs: docsOfSymbol(own) })) : [])];
+  }).filter(({ docs }) => docs !== '');
 }
 
 function toFound(fileName: string, { start: place, length }: ts.TextSpan): Found | null {
@@ -499,6 +523,34 @@ function signature(path: string, at: number): Signature | null {
   };
 }
 
+/** The names of what a function takes, whose own name ends at `at`. */
+function takenAt(text: string, at: number): string[] {
+  const names: string[] = [];
+  let depth = 0;
+  for (const [each] of text.slice(at, at + 2000).matchAll(/\/\*[\s\S]*?\*\/|=>|[([{<>}\])]|,|[$\w]+/g)) {
+    if (each === '=>' || each!.startsWith('/*')) continue;
+    if ('([{<'.includes(each)) { if ((depth += 1) === 1 && each === '(') names.push(''); } else if (')]}>'.includes(each)) { if ((depth -= 1) === 0 && each === ')') break; }
+    else if (depth === 1 && names.length > 0) { if (each === ',') names.push(''); else names[names.length - 1] ||= each; }
+  }
+  return names.filter((each) => each !== '');
+}
+
+/** Stands for a line without anything while TypeScript writes a script anew, since it leaves those out. */
+const EMPTY_LINE = '//#empty';
+
+function inLanguage(path: string, to: 'js' | 'ts'): string | null {
+  showScripts();
+  const name = nameOf(path);
+  const text = coffees.get(path)?.source ?? files.get(name)?.text.slice(headOf(name));
+  if (text === undefined) return null;
+  if (isCoffee(path)) {
+    try { return CoffeeScript.compile(text, { bare: true }); } catch { return null; }
+  }
+  if (to === 'ts') return text;
+  const { outputText, diagnostics } = ts.transpileModule(text.replaceAll(/^[ \t]*$/gm, EMPTY_LINE), { reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true, removeComments: false } });
+  return (diagnostics ?? []).length > 0 ? null : `${outputText.replaceAll(new RegExp(`^[ \\t]*${EMPTY_LINE}$`, 'gm'), '').trimEnd()}\n`;
+}
+
 function outline(path: string): OutlineEntry[] {
   showScripts();
   const name = nameOf(path);
@@ -512,12 +564,12 @@ function outline(path: string): OutlineEntry[] {
       const span = each.nameSpan ?? each.spans[0];
       if (span === undefined || each.kind === 'alias') continue;
       const from = coffee === undefined ? span.start - head : toCoffee(coffee.shadow, span.start - head, span.length)?.from;
-      if (from !== undefined && from >= 0 && !entries.some((other) => other.from === from)) entries.push({ name: each.text, kind: each.kind, depth, line: placeAt(coffee?.source ?? text, from).line + 1, from });
+      if (from !== undefined && from >= 0 && !entries.some((other) => other.from === from)) entries.push({ name: each.text, kind: each.kind, depth, line: placeAt(coffee?.source ?? text, from).line + 1, from, ...(['method', 'function', 'constructor'].includes(each.kind) && { takes: takenAt(text, span.start - head + span.length) }) });
       if (depth < 1 && ['class', 'interface', 'enum'].includes(each.kind)) visit(each, depth + 1);
     }
   };
   visit(serviceFor(path).getNavigationTree(name), 0);
-  return coffee === undefined ? entries : entries.sort((a, b) => a.from - b.from);
+  return entries.sort((a, b) => a.from - b.from);
 }
 
 const style: ts.FormatCodeSettings = { ...ts.getDefaultFormatCodeSettings('\n'), indentSize: 2, tabSize: 2, convertTabsToSpaces: true, semicolons: ts.SemicolonPreference.Ignore, trimTrailingWhitespace: true };
@@ -594,6 +646,6 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
   clear: () => { for (const name of [...files.keys()]) if (name.startsWith(ROOT)) files.delete(name); coffees.clear(); darts.clear(); corrections.clear(); version += 1; return null; },
   startDart: (text) => { library = dartLibrary(text); isDartNew = true; return null; },
   describeForDart,
-  check, complete, details, api, fieldDocs, texts, hover, definition, references, signature, outline, format, fixes,
+  check, complete, details, api, fieldDocs, texts, hover, definition, references, signature, outline, format, fixes, inLanguage,
   typeFile: (name) => files.get(`/${name}`)?.text ?? null,
 };

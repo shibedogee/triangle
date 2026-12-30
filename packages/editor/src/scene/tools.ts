@@ -54,6 +54,8 @@ export interface Handle {
   readonly cursor: string;
   /** The one that was chosen. */
   readonly on?: boolean;
+  /** An arrow that is only taken at its tip, so that the node below it can be too. */
+  readonly tip?: boolean;
   readonly start: (world: Point, event: PointerEvent) => Drag;
 }
 
@@ -181,38 +183,49 @@ export function handlesOf(): Handle[] {
   const center = stage.pivotOf(node);
   const isElement = elementOf(node) !== null;
   const from = stage.toScreen(center);
+  const arrows = (tip: boolean): Handle[] => [
+    { kind: 'x', at: center, to: { x: from.x + 64, y: from.y }, tip, cursor: 'ew-resize', start: (at) => startMoving(at, 'x') },
+    { kind: 'y', at: center, to: { x: from.x, y: from.y - 64 }, tip, cursor: 'ns-resize', start: (at) => startMoving(at, 'y') },
+  ];
   switch (tool.peek()) {
-    case 'move': {
-      return [
-        { kind: 'x', at: center, to: { x: from.x + 64, y: from.y }, cursor: 'ew-resize', start: (at) => startMoving(at, 'x') },
-        { kind: 'y', at: center, to: { x: from.x, y: from.y - 64 }, cursor: 'ns-resize', start: (at) => startMoving(at, 'y') },
-        { kind: 'move', at: center, cursor: 'move', start: (at) => startMoving(at) },
-      ];
-    }
+    // Shapes of bodies have their own handles there.
+    case 'select': return workspace.peek() === 'Physics' ? [] : [...arrows(true), ...(selection.peek().length === 1 ? sidesOf(node).filter(hasRoom) : [])];
+    case 'move': return [...arrows(false), { kind: 'move', at: center, cursor: 'move', start: (at) => startMoving(at) }];
     case 'rotate': {
       const { a, b } = (isElement ? stage.boxOf(node.id)?.at : null) ?? stage.matrixOf(node.id);
       return [{ kind: 'turn', at: center, to: direction(Math.atan2(b, a) - Math.PI / 2, from, 46), cursor: 'grab', start: startTurning }];
     }
-    case 'scale': {
-      const box = stage.boxOf(node.id);
-      if (box === null || (node.def.body !== undefined && node.def.sprite === undefined)) return [];
-      const { rect, at } = box;
-      const [left, top, right, bottom] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
-      const [middleX, middleY] = isElement ? [left + rect.width / 2, top + rect.height / 2] : [Math.min(Math.max(0, left), right), Math.min(Math.max(0, top), bottom)];
-      const places: [Handle['kind'], number, number][] = [
-        ['corner', left, top], ['corner', right, top], ['corner', right, bottom], ['corner', left, bottom],
-        ['edge', middleX, top], ['edge', right, middleY], ['edge', middleX, bottom], ['edge', left, middleY],
-      ];
-      // UI elements hang on their top left corner, so only the other sides make them larger.
-      return places.filter(([, x, y]) => !isElement || ((x === right || x === middleX) && (y === bottom || y === middleY)))
-        .map(([kind, x, y]) => ({
-          kind, at: apply(at, x, y), cursor: kind === 'corner' ? 'nwse-resize' : x === middleX ? 'ns-resize' : 'ew-resize',
-          start: (from) => startScaling(node, { x: kind === 'edge' && x === middleX ? 0 : x, y: kind === 'edge' && y === middleY ? 0 : y }, rect, at, from),
-        }));
-    }
+    case 'scale': return sidesOf(node);
     default: return [];
   }
 }
+
+/** What makes a node larger and smaller, at the corners and sides of its box. */
+function sidesOf(node: EditNode): Handle[] {
+  const box = stage.boxOf(node.id);
+  if (box === null || (node.def.body !== undefined && node.def.sprite === undefined)) return [];
+  const { rect, at } = box;
+  const isElement = elementOf(node) !== null;
+  const [left, top, right, bottom] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
+  const [middleX, middleY] = isElement ? [left + rect.width / 2, top + rect.height / 2] : [Math.min(Math.max(0, left), right), Math.min(Math.max(0, top), bottom)];
+  const places: [Handle['kind'], number, number][] = [
+    ['corner', left, top], ['corner', right, top], ['corner', right, bottom], ['corner', left, bottom],
+    ['edge', middleX, top], ['edge', right, middleY], ['edge', middleX, bottom], ['edge', left, middleY],
+  ];
+  // UI elements hang on their top left corner, so only the other sides make them larger.
+  return places.filter(([, x, y]) => !isElement || ((x === right || x === middleX) && (y === bottom || y === middleY)))
+    .map(([kind, x, y]) => ({
+      kind, at: apply(at, x, y), cursor: kind === 'corner' ? 'nwse-resize' : x === middleX ? 'ns-resize' : 'ew-resize',
+      start: (from) => startScaling(node, { x: kind === 'edge' && x === middleX ? 0 : x, y: kind === 'edge' && y === middleY ? 0 : y }, rect, at, from),
+    }));
+}
+
+/** Leaves out the handles of nodes that are so small on the screen that nothing of them would be left to drag. */
+const hasRoom = (_handle: Handle, _index: number, all: readonly Handle[]): boolean => {
+  const places = all.map(({ at }) => stage.toScreen(at));
+  const across = (pick: (place: Point) => number): number => Math.max(...places.map(pick)) - Math.min(...places.map(pick));
+  return Math.min(across(({ x }) => x), across(({ y }) => y)) >= 30;
+};
 
 // Shapes of bodies
 
@@ -309,7 +322,7 @@ export function handleAt(screen: Point): Handle | null {
     const from = stage.toScreen(handle.at);
     if (handle.to === undefined || handle.kind === 'bend' ? distance(from, screen) < 8 : distance(handle.to, screen) < 11) return handle;
     if (handle.kind === 'turn' && Math.abs(distance(from, screen) - 46) < 6) ring = handle;
-    if ((handle.kind === 'x' || handle.kind === 'y') && distance(from, screen) > 8 && distance(from, screen) + distance(screen, handle.to!) < 65) ring = handle;
+    if ((handle.kind === 'x' || handle.kind === 'y') && !handle.tip && distance(from, screen) > 8 && distance(from, screen) + distance(screen, handle.to!) < 65) ring = handle;
   }
   return ring;
 }

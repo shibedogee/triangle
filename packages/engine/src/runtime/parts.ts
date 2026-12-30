@@ -212,9 +212,12 @@ export function checkOf(name: PartName): Check {
   return name === 'body' ? checkBody : kinds()[name].check;
 }
 
-/** The parts that a description has. An element's `text` are its words, and no part. */
+/** If a part, or the script, is turned off. */
+export const isOff = ({ off }: NodeDef, name: PartName | 'script'): boolean => off?.includes(name) ?? false;
+
+/** The parts that a description has and doesn't turn off. An element's `text` are its words, and no part. */
 export const partsIn = (def: NodeDef): readonly PartName[] =>
-  (isUiType(def.type) ? ELEMENT_PARTS : PART_NAMES).filter((name) => def[name] !== undefined);
+  (isUiType(def.type) ? ELEMENT_PARTS : PART_NAMES).filter((name) => def[name] !== undefined && !isOff(def, name));
 
 /** Calls `add` for each file that a node names, without its script and those below it. */
 export function filesOf(def: NodeDef, add: (path: string, key: string) => void): void {

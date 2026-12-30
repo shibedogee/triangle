@@ -1,4 +1,4 @@
-import { checkOf, ELEMENT_PARTS, PART_NAMES, type PartDefs } from '../parts.ts';
+import { checkOf, ELEMENT_PARTS, PART_NAMES, type PartDefs, type PartName } from '../parts.ts';
 import type { TextDef } from '../text.ts';
 import { checkSetting, isUiSetting, isUiType, UI_TYPES, type UiSettings, type UiType } from '../ui/settings.ts';
 import {
@@ -56,6 +56,8 @@ export interface NodeDef extends Partial<Readonly<Omit<PartDefs, 'text'>>>, Omit
   /** Nothing else is drawn between the node and those below it, as for a character made of parts. */
   readonly drawsAsOne?: boolean;
   readonly enabled?: boolean;
+  /** Parts that the game leaves out, as if they weren't here. Their settings stay for another time. */
+  readonly off?: readonly (PartName | 'script')[];
   readonly runsWhenPaused?: boolean;
   /** Values that say more about the node, for scripts. Anything that JSON can hold. */
   readonly properties?: Readonly<Record<string, unknown>>;
@@ -98,6 +100,8 @@ const ownChecks: Checks<OwnKeys> = {
   opacity: optional(fraction),
   drawsAsOne: optional(boolean),
   enabled: optional(boolean),
+  // Asked for when it is needed, because the parts and this file need each other.
+  off: optional((value, at) => { arrayOf(oneOf(...PART_NAMES, 'script'))(value, at); }),
   runsWhenPaused: optional(boolean),
   properties: optional(record(() => {})),
   script: optional(object<ScriptDef>({ file: text, props: optional(record(() => {})) })),

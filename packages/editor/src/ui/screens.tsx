@@ -4,10 +4,12 @@ import { type AspectRules, fitPicture, type PictureSize } from 'triangle/files';
 import { boxAround, SCREENS } from '../project/aspect.ts';
 import { view } from '../state.ts';
 import { Select } from './controls.tsx';
+import { Icon } from './icon.tsx';
 
-/** Chooses the screen that the scene is shown and the game is played on. */
-export const ScreenPicker = ({ title }: { title: string }) => (
-  <span style="width: 158px" title={title}>
+/** Chooses the screen that the scene is shown and the game is played on. As a tool, it is only an icon. */
+export const ScreenPicker = ({ title, tool = false }: { title: string; tool?: boolean }) => (
+  <span class={tool ? `button bare over ${view.screen.value === 'project' ? '' : 'on'}` : ''} style={tool ? '' : 'width: 158px'} title={title}>
+    {tool && <Icon name="screen" />}
     <Select label="Screen" value={view.screen.value} options={[{ value: 'project', label: 'Screen: own shape' }, ...SCREENS.map(({ id, name }) => ({ value: id, label: name }))]} onChange={(value) => { view.screen.value = value; }} />
   </span>
 );

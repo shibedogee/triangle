@@ -88,6 +88,15 @@ describe.each(PATHS)('in %s', (path) => {
     expect(answers.hover(path, class_.at)?.signature).toMatch(/^class Node2D$/);
   });
 
+  test('what a call takes is told with its settings, and the outline has the names', () => {
+    const { at } = put(path, script('Audio.pl|ay("a.wav")'));
+    const help = answers.hover(path, at)!;
+    expect(help.parts!.map(({ name }) => name)).toEqual(expect.arrayContaining(['options.bus', 'options.volume', 'options.loop']));
+    expect(help.parts!.every(({ docs }) => docs !== '')).toBe(true);
+    put(path, script('1').replaceAll('onReady: ->', 'onUpdate: (dt) ->').replaceAll(/onReady\(\)/g, path.endsWith('.ts') ? 'onUpdate(dt: number, more = [1, 2])' : 'onUpdate(dt, more = [1, 2])'));
+    expect(answers.outline(path).find(({ name }) => name === 'onUpdate')?.takes).toEqual(isCoffee ? ['dt'] : ['dt', 'more']);
+  });
+
   test('its names have their colors', () => {
     const { code } = put(path, script('Random.range(1, 2)'));
     expect(answers.api(path).names.map(({ from, to, kind }) => `${code.slice(from, to)}: ${kind}`)).toEqual(['Node2D: class', ...(isCoffee ? [] : ['expose: function']), 'onReady: function', 'Random: class', 'range: function']);
@@ -136,4 +145,14 @@ test('members of something unknown are not mixed up with the names of Incline', 
 test('a script that is only half written still has them', () => {
   const { at } = put('scripts/a.ts', 'export default class Coin extends Node2D {\n  override onReady() {\n    Random.|');
   expect(answers.complete('scripts/a.ts', at).list.map(({ name }) => name)).toContain('range');
+});
+
+test('a script is written in the other kind of JavaScript', () => {
+  put('scripts/a.ts', '/** A coin. */\nexport default class Coin extends Node2D {\n  /** What it gives. */\n  @expose({ min: 1 }) private worth: number = 1;\n\n  // Goes round\n  override onUpdate(dt: number): void {\n    const how = this.worth as number;\n\n    this.rotation += how * dt;\n  }\n}\n');
+  const js = answers.inLanguage('scripts/a.ts', 'js')!;
+  expect(js.replaceAll(/^ +/gm, '')).toBe('/** A coin. */\nexport default class Coin extends Node2D {\n/** What it gives. */\n@expose({ min: 1 })\nworth = 1;\n\n// Goes round\nonUpdate(dt) {\nconst how = this.worth;\n\nthis.rotation += how * dt;\n}\n}\n');
+  put('scripts/b.coffee', '#** A coin.\nexport default class Coin extends Node2D\n  worth: 1\n');
+  expect(answers.inLanguage('scripts/b.coffee', 'js')).toMatch(/class Coin extends Node2D/);
+  put('scripts/a.ts', 'export default class {{');
+  expect(answers.inLanguage('scripts/a.ts', 'js')).toBe(null);
 });

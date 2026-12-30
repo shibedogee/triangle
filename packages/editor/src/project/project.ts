@@ -199,6 +199,8 @@ export class OpenProject {
   readonly rewritten = signal(0);
   /** Goes up when someone asks to save, which is also when a running game takes over the scripts. */
   readonly asked = signal(0);
+  /** When it was saved last since it was opened, in milliseconds since 1970. */
+  readonly savedAt: Signal<number | null> = signal(null);
   /** What is being written. All of it is done one after the other, so that nothing old comes last. */
   #writing: Promise<void> = Promise.resolve();
   readonly dirty: ReadonlySignal<readonly Doc<unknown>[]>;
@@ -319,6 +321,37 @@ export class OpenProject {
 
   async writeAll(files: ReadonlyMap<string, Bytes | string>): Promise<void> {
     const all = new Map([...files].map(([path, data]) => [path, typeof data === 'string' ? encode(data) : data]));
+    this.#take(all);
+    await this.#queue(() => this.#store.writeAll(all));
+  }
+
+  /** What other programs have changed in the folder of the project since the last look, for files that aren't the same here. */
+  async changesOnDisk(): Promise<Map<string, Bytes | null>> {
+    let found = new Map<string, Bytes | null>();
+    // After what is being written here, which is no change.
+    if (this.#store.changes !== undefined) await this.#queue(async () => { found = await this.#store.changes!(); });
+    return new Map([...found].filter(([path, data]) => {
+      const own = this.#files.get(path);
+      return data === null ? own !== undefined : own === undefined || own.length !== data.length || own.some((value, index) => value !== data[index]);
+    }));
+  }
+
+  /** Goes on with files as they are on the disk now. */
+  takeFromDisk(files: ReadonlyMap<string, Bytes | null>): void {
+    const gone = [...files].filter(([, data]) => data === null).map(([path]) => path);
+    batch(() => {
+      for (const path of gone) {
+        this.#close(path);
+        this.#files.delete(path);
+      }
+      if (gone.length > 0) this.paths.value = [...this.#files.keys()].sort(comparePaths);
+      for (const path of gone) this.#changed(path);
+      this.#take(new Map([...files].filter((each): each is [string, Bytes] => each[1] !== null)));
+    });
+  }
+
+  /** Puts what is in files now in the place of what was in them. */
+  #take(all: ReadonlyMap<string, Bytes>): void {
     batch(() => {
       let isNew = false;
       for (const [path, bytes] of all) {
@@ -339,7 +372,6 @@ export class OpenProject {
       // After all are there, since what listens to one can look for another.
       for (const path of all.keys()) this.#changed(path);
     });
-    await this.#queue(() => this.#store.writeAll(all));
   }
 
   #queue(run: () => Promise<void>): Promise<void> {
@@ -483,6 +515,7 @@ export class OpenProject {
       count = saved.length;
       await this.#store.writeAll(new Map(saved.map(({ doc, bytes }) => [doc.path, bytes])));
       batch(() => {
+        this.savedAt.value = Date.now();
         for (const { doc, value, bytes } of saved) {
           // It may have been deleted or replaced in the meantime.
           if (this.#docs.get(doc.path) !== doc) continue;

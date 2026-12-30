@@ -50,6 +50,8 @@ export interface NodeDef extends Partial<Readonly<Omit<ComponentDefs, 'text'>>>,
   readonly drawsAsOne?: boolean;
   /** Default true. */
   readonly enabled?: boolean;
+  /** Parts that the game leaves out, as if they weren't here. Their settings stay for another time. */
+  readonly off?: readonly (ComponentName | 'script')[];
   /** Default false. */
   readonly runsWhenPaused?: boolean;
   /** Values for `SceneNode.properties`. Anything that JSON can hold. */

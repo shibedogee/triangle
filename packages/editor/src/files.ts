@@ -1,9 +1,10 @@
 /** What can be done with projects and their files. */
 import { batch } from '@preact/signals';
 import { fileNameOf, zip } from '@triangle/export';
-import { kindOf, type ProjectFile, readProject } from 'triangle/files';
+import { kindOf, type NodeType, type ProjectFile, readProject } from 'triangle/files';
 import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
+import { opening } from './launcher/opening.tsx';
 import { finishPicture } from './launcher/pictures.ts';
 import { convertFiles, type Left, type Update } from './project/convert.ts';
 import { commonFolder, folderName, folderPath, isFolder, isFolderName, movedWith, parentOf, renamedFolder, withFreeNames } from './project/folders.ts';
@@ -13,11 +14,12 @@ import { useInstead } from './project/instead.ts';
 import { mended } from './project/mend.ts';
 import { askForFolder, type Bytes, canOpenFolders, type FileStore, folderStore, isSkipped, openDatabase, pickFolder, type ProjectInfo } from './project/store.ts';
 import { timingTest } from './project/rhythm/index.ts';
-import { type Language, type NewProject, starterScript, type Template } from './project/templates.ts';
+import { emptyScript, type Language, SPAWNER, starterScript } from './project/starters.ts';
+import type { NewProject, Template } from './project/templates.ts';
 import { unzip } from './project/unzip.ts';
-import { toDef } from './project/nodes.ts';
+import { type EditNode, toDef } from './project/nodes.ts';
 import {
-  type Action, active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, dockTab, editNodes, emptyFolders, fileSearch, openArchive, openedFolder, openScene,
+  type Action, active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, counting, dockTab, editNodes, emptyFolders, fileSearch, openArchive, openedFolder, openScene,
   openScript, openShader, project, scenePath, selection, showFile, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
@@ -111,12 +113,26 @@ const agreeOnDart = async (paths: Iterable<string>, name: string): Promise<boole
 
 /** `isAgreed` says that someone was asked about Dart before. */
 async function show(given: ProjectInfo, store: FileStore, isAgreed = false): Promise<void> {
+  try {
+    await load(given, store, isAgreed);
+  } finally {
+    opening.value = null;
+  }
+}
+
+async function load(given: ProjectInfo, store: FileStore, isAgreed: boolean): Promise<void> {
+  opening.value = { name: given.name, text: 'Looking for its files', done: 0.1 };
   const database = await openDatabase();
   // The list may be older than what is kept.
   const info = (await database.projects()).find(({ id }) => id === given.id) ?? given;
   const files = await store.readAll();
+  const count = [...files.keys()].filter((path) => kindOf(path) === 'script').length;
+  opening.value = { name: given.name, text: `Reading ${files.size - count} assets and ${count} scripts`, done: 0.6 };
   checkSettings(files, given, store);
-  if (!isAgreed && !(await agreeOnDart(files.keys(), readName(files) ?? info.name))) return;
+  if (!isAgreed && usesDart(files.keys())) {
+    opening.value = null;
+    if (!(await agreeOnDart(files.keys(), readName(files) ?? info.name))) return;
+  }
   const updated = await bringUpToDate(info, store, files);
   const opened = await OpenProject.open(info, store, files);
   const settings = opened.settings.value.peek();
@@ -276,10 +292,11 @@ export async function save(): Promise<void> {
   // Right after the key or the click, since browsers only ask then.
   if (open.info.folder !== undefined) await askForFolder(open.info.folder);
   for (const run of beforeSave) await run().catch(console.warn);
-  const count = await open.save();
+  const changed = open.dirty.peek().map(({ path }) => path);
+  await open.save();
   saveProblem.value = null;
   open.asked.value += 1;
-  if (count > 0) toast('good', count === 1 ? 'Saved' : `Saved ${count} files`);
+  if (changed.length > 0) toast('good', `Saved ${changed.length === 1 ? nameOf(changed[0]!) : `${changed.length} files`}`, 'Just now');
 }
 
 export async function closeProject(): Promise<boolean> {
@@ -287,11 +304,11 @@ export async function closeProject(): Promise<boolean> {
   if (open === null) return true;
   // If that fails, it asks what to do.
   if (savesItself.peek()) await open.save().catch(console.warn);
-  const { length } = open.dirty.peek();
-  if (length > 0) {
+  const changed = open.dirty.peek().map(({ path }) => nameOf(path));
+  if (changed.length > 0) {
     const answer = await ask({
-      title: `Save changes to ${open.settings.value.peek().name}?`, text: `${length === 1 ? 'One file has' : `${length} files have`} unsaved changes. They are lost if you close without saving.`,
-      buttons: [{ label: 'Don’t save', value: 'drop' }, { label: 'Save', value: 'save', kind: 'primary' }],
+      title: `Save changes to ${changed.length === 1 ? changed[0]! : open.settings.value.peek().name}?`, text: `You have unsaved changes${changed.length === 1 ? '' : ` in ${changed.length} files`}. They are lost if you close without saving.`,
+      buttons: [{ label: 'Don’t save', value: 'drop' }, { label: 'Save', value: 'save', kind: 'primary', icon: 'save' }],
     });
     if (answer === null) return false;
     if (answer.button === 'save') await open.save();
@@ -323,14 +340,14 @@ export async function addFiles(files: readonly File[], folder?: string): Promise
   const open = project.peek()!;
   if (files.some(({ name }) => isForeign(name))) return importForeign(files, folder);
   const added: string[] = [];
-  for (const file of files) {
+  await counting(`Importing ${files.length} files`, files, ({ name }) => name, async (file) => {
     const name = cleaned(folder === undefined ? file.name : pathOfFile(file));
     const path = (folder ?? FOLDERS[kindOf(name)] ?? '') + name;
-    if (open.has(path) && !(await confirm(`Replace ${path}?`, 'The project has a file with this name already.', 'Replace'))) continue;
+    if (open.has(path) && !(await confirm(`Replace ${path}?`, 'The project has a file with this name already.', 'Replace'))) return;
     await open.write(path, await bytesOf(file));
     if (kindOf(path) === 'sound') listClip(path);
     added.push(path);
-  }
+  });
   if (added.length > 0) {
     showFile(added.at(-1)!);
     openedFolder.value = commonFolder(added);
@@ -397,7 +414,7 @@ async function createFile(title: string, path: string, text: string): Promise<st
   return name;
 }
 
-const freePath = (folder: string, name: string, ending: string): string => {
+export const freePath = (folder: string, name: string, ending: string): string => {
   const open = project.peek()!;
   let path = `${folder}${name}.${ending}`;
   for (let number = 2; open.has(path); number++) path = `${folder}${name}_${number}.${ending}`;
@@ -431,20 +448,49 @@ export async function newTimingTest(): Promise<void> {
   openScene(scene);
 }
 
+/** The language that the project's scripts are in, or TypeScript. */
+export function usualLanguage(): Language {
+  const used = project.peek()!.filesOfKind('script')[0]?.split('.').at(-1) as Language | undefined;
+  return used !== undefined && ['ts', 'js', 'coffee', 'dart'].includes(used) ? used : 'ts';
+}
+
+/** The script of spawners, which is made with the first one. Null if someone would rather not download Dart. */
+export async function spawnerScript(): Promise<string | null> {
+  const open = project.peek()!;
+  const known = open.filesOfKind('script').find((path) => /(^|\/)spawner\.\w+$/.test(path));
+  if (known !== undefined) return known;
+  const language = usualLanguage();
+  const path = `${FOLDERS.script}spawner.${language}`;
+  if (usesDart([path]) && (await needDart({ title: 'The spawner needs Dart', text: 'Dart', then: 'create script' })) === null) return null;
+  await open.write(path, SPAWNER[language]);
+  return path;
+}
+
 /** Makes a script and gives it to the node that is selected, if `attach` is set. */
 export async function newScript(attach = false, language?: Language, folder = FOLDERS.script!): Promise<string | null> {
-  const open = project.peek()!;
-  const used = open.filesOfKind('script')[0]?.split('.').at(-1) as Language | undefined;
-  const ending = language ?? (used && ['ts', 'js', 'coffee', 'dart'].includes(used) ? used : 'ts');
+  const ending = language ?? usualLanguage();
   const node = attach ? active.peek() : null;
   const base = node === null ? 'script' : node.def.name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
   const path = await askName('New script', 'The ending .ts, .js, .coffee or .dart chooses the language', freePath(folder, base, ending), 'Create', (text) => checkPath(text) ?? (/\.(ts|js|coffee|dart)$/.test(text.trim()) ? null : 'It has to end in .ts, .js, .coffee or .dart'));
-  if (path === null) return null;
-  if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart', then: 'create script' })) === null) return null;
-  await open.write(path, starterScript(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), (node && elementOf(node)) ?? undefined));
+  return path !== null && (await createScript(path, node, (node && elementOf(node)) ?? undefined)) ? path : null;
+}
+
+/** Writes a new script of its own language, gives it to `node`, and opens it. False if someone would rather not download Dart. */
+export async function createScript(path: string, node: EditNode | null, type?: NodeType, isEmpty = false): Promise<boolean> {
+  if (usesDart([path]) && (await needDart({ title: `${nameOf(path)} needs Dart`, text: 'Dart', then: 'create script' })) === null) return false;
+  await project.peek()!.write(path, (isEmpty ? emptyScript : starterScript)(path.split('.').at(-1) as Language, nameOf(path).replace(/\.\w+$/, ''), type));
   if (node !== null) editNodesScript(node.id, path);
   openFile(path);
-  return path;
+  return true;
+}
+
+/** Gives a script the ending of another language, wherever it is named, with the text that it has there. */
+export async function changeLanguage(path: string, ending: Language, text: string): Promise<string> {
+  const to = freePath(folderOf(path), nameOf(path).replace(/\.\w+$/, ''), ending);
+  const done = await relocate(new Map([[path, to]]));
+  project.peek()!.textDoc(to).value.value = text;
+  tellOfMove(`${nameOf(path)} is ${nameOf(to)} now`, done);
+  return to;
 }
 
 function editNodesScript(id: string, file: string): void {

@@ -4,7 +4,7 @@ import { color, parseColor, type Place } from './files/check.ts';
 import type { NodeDef, ScriptDef } from './files/scene-file.ts';
 import { engineClassOf, Node2D, SceneNode, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
-import { makeParts, type NodeContext } from './parts.ts';
+import { isOff, makeParts, type NodeContext } from './parts.ts';
 import { copy, takeFields } from './script-fields.ts';
 import { useSettings } from './ui/element.ts';
 import { classOf } from './ui/elements.ts';
@@ -25,17 +25,18 @@ export function buildNode(def: NodeDef, at: Place, context: NodeContext): SceneN
 const engineClassFor = ({ type }: NodeDef): new () => SceneNode => (isUiType(type) ? classOf(type) : Node2D);
 
 function build(def: NodeDef, at: Place, context: NodeContext): SceneNode {
-  const node = def.script ? buildScript(def, def.script, at.key('script'), context.assets) : new (engineClassFor(def))();
+  const script = isOff(def, 'script') ? undefined : def.script;
+  const node = script ? buildScript(def, script, at.key('script'), context.assets) : new (engineClassFor(def))();
   const state = stateOf(node);
   state.name = def.name;
-  state.script = def.script?.file ?? null;
+  state.script = script?.file ?? null;
   state.origin = String(at);
   if (state.ui !== null) {
     state.ui.context = context;
     useSettings(state.ui, def, at);
   }
   placeNode(state, def, at, context);
-  if (def.body) state.setBodyDef(def.body, at.key('body'));
+  if (def.body && !isOff(def, 'body')) state.setBodyDef(def.body, at.key('body'));
   makeParts(def, state, at, context);
   for (const [index, child] of (def.children ?? []).entries()) {
     node.add(build(child, at.key('children').index(index), context));

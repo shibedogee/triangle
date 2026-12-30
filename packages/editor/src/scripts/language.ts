@@ -18,6 +18,8 @@ const waiting = new Map<number, { readonly resolve: (value: never) => void; read
 
 /** Whether the worker has read the types and can answer. */
 export const isReady = signal(false);
+/** The files with Incline's types, which can be read. */
+export const typeFiles: Signal<readonly string[]> = signal([]);
 export const problemsOf: Signal<ReadonlyMap<string, readonly Problem[]>> = signal(new Map());
 
 export function askWorker<K extends keyof Asked>(what: K, ...input: Asked[K]['input']): Promise<Asked[K]['output']> {
@@ -41,7 +43,9 @@ function start(): Promise<void> {
   started = (async () => {
     const response = await fetch(new URL('types.json', document.baseURI));
     if (!response.ok) throw new Error(`types.json: ${response.status}`);
-    await askWorker('start', (await response.json()) as Record<string, string>);
+    const types = (await response.json()) as Record<string, string>;
+    typeFiles.value = Object.keys(types).filter((name) => name.startsWith('incline/')).sort((a, b) => Number(b.endsWith('.md')) - Number(a.endsWith('.md')) || (a < b ? -1 : 1));
+    await askWorker('start', types);
     void askWorker('warm').catch(console.warn);
   })();
   return started;

@@ -1,25 +1,27 @@
 /** Everything that menus, shortcuts and the command palette can do. */
 import { batch } from '@preact/signals';
-import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab } from './files.ts';
+import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab, spawnerScript } from './files.ts';
 import { ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
+import { nameOf } from './project/project.ts';
 import { liveTexturesOf, newTextureName } from './project/live-textures.ts';
 import { walk } from './project/nodes.ts';
+import { canOpenLast, canShowFolder, last, openLast, showLast } from './exporting/run.ts';
 import { failure, game, restart, start, state, step, stop, togglePause } from './play/play.ts';
 import { fromClipboard } from './scene/clipboard.ts';
 import { chooseFile } from './scene/fields.tsx';
 import { elementOf, holderFor } from './scene/prefabs.ts';
 import { openTimeline, removeChosen } from './scene/timeline.ts';
 import { shapesFor } from './scene/fit.ts';
-import { pickPart } from './scene/inspector.tsx';
+import { attachScript, pickPart, pickScript } from './scene/inspector.tsx';
 import { bakeMeshes, newMesh } from './scene/mesh-tool.ts';
 import { pointIndex, removePoint } from './scene/path-tool.ts';
 import { round, stage } from './scene/stage.ts';
 import { type BoneMode, chooseBones, nextBones, nudge, type Tool, tool } from './scene/tools.ts';
-import { renaming, setVisible, toggled } from './scene/tree.tsx';
+import { focusFilter, renaming, setVisible, toggled } from './scene/tree.tsx';
 import {
-  active, addCommands, addNode, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, SHEET_ICONS, TABS, toast, view, type Workspace, workspace,
+  active, addCommands, addNode, attempt, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, SHEET_ICONS, TABS, toast, view, type Workspace, workspace,
 } from './state.ts';
-import { type Choice, openPalette, pick } from './ui/overlays.tsx';
+import { ADDING, type Choice, openPalette, pick } from './ui/overlays.tsx';
 import type { NodeDef, UiType } from 'triangle/files';
 
 const isOpen = (): boolean => project.value !== null;
@@ -27,9 +29,12 @@ const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Ph
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
 
-const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P'], ['bones', 'Bones of a character', 'T']];
+const TOOLS: readonly (readonly [Tool, string, string])[] = [['select', 'Select', 'V'], ['move', 'Move', 'W'], ['rotate', 'Rotate', 'E'], ['scale', 'Scale', 'R'], ['paint', 'Paint tiles', 'B'], ['collider', 'Edit colliders', 'C'], ['path', 'Draw a path', 'P'], ['bones', 'Bones of a character', 'N']];
 
 const BONES: readonly (readonly [BoneMode, string])[] = [['attach', 'Attach parts to each other'], ['joint', 'Move joints'], ['pose', 'Pose a character']];
+
+/** As in `GoTo` for `scripts/go_to.ts`. */
+const nodeNameOf = (path: string): string => nameOf(path).replace(/\.\w+$/, '').replace(/(^|[_-])([a-z])/g, (_, _line, letter: string) => letter.toUpperCase());
 
 /** Kinds of nodes that are often needed, beside those of each part. */
 export function pickNode(): void {
@@ -62,19 +67,21 @@ export function pickNode(): void {
   const box = { shapes: [{ kind: 'box', width: 1, height: 1 }] } as const;
   const choices: readonly Choice[] = [
     { label: 'Empty node', about: 'A place for others, or for a script', group: 'Basics', icon: 'node', run: () => add({ name: 'Node' }) },
-    { label: 'Sprite', about: 'An image', group: 'Basics', icon: 'sprite', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Sprite', sprite: { texture } })) },
+    { label: 'Sprite', about: PARTS.sprite.about, group: 'Basics', icon: 'sprite', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Sprite', sprite: { texture } })) },
     { label: 'Sprite with a body', about: 'An image that falls and collides', group: 'Basics', icon: 'body', run: withFile('Image of the sprite', ['texture'], (texture) => ({ name: 'Body', sprite: { texture }, body: box })) },
     { label: 'Prefab', about: 'A copy of a prefab file', group: 'Basics', icon: 'prefab', run: withFile('Prefab', ['prefab'], (prefab) => ({ name: 'Prefab', prefab })) },
-    part('text'), part('camera'),
+    { ...part('text'), label: 'Sprite text' }, part('camera'),
     { ...part('camera'), label: 'Camera on a texture', icon: 'camera-texture', about: 'What it sees is a texture, such as a small map or a screen in the game', run: () => add({ name: 'TextureCamera', camera: { texture: { name: newTextureName('Camera', liveTexturesOf(project.peek()!)), width: 256, height: 144 } } }) },
     part('tilemap'), part('particles'), part('light'), part('parallax'),
     { label: 'Wall', about: 'A body that never moves', group: 'Physics', icon: 'wall', run: () => add({ name: 'Wall', body: { type: 'static', ...box } }) },
     { label: 'Trigger area', about: 'Notices what comes in', group: 'Physics', icon: 'trigger', run: () => add({ name: 'Trigger', body: { type: 'static', shapes: [{ ...box.shapes[0], trigger: true }] } }) },
     part('mover'), part('path'), part('navmesh', { name: 'Navigation', navmesh: PARTS.navmesh.create() as NonNullable<NodeDef['navmesh']> }),
+    { label: 'Spawner', about: 'Creates prefab instances', group: 'Logic', icon: 'node-script', run: () => chooseFile('Prefab that it creates', ['prefab'], (prefab) => void attempt('Could not add the spawner', async () => { const file = await spawnerScript(); if (file !== null) add({ name: 'Spawner', script: { file, props: { prefab } } }); })) },
+    { label: 'Script', about: 'New or existing, in any of 4 languages', group: 'Logic', icon: 'script', run: () => pickScript('Script of the node', (file) => add({ name: nodeNameOf(file), script: { file } }), () => { add({ name: 'Node' }); return newScript(true); }) },
     { label: 'Audio emitter', about: PARTS.audio.about, icon: PARTS.audio.icon, group: 'Sound', run: withFile('Sound', ['sound'], (clip) => ({ name: 'Sound', audio: { clip } })) },
     ...ELEMENT_ORDER.map(element),
   ];
-  pick(below === null ? 'Add a node' : `Add below ${below.def.name}`, choices.toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)));
+  pick(below === null ? 'Add a node' : `Add below ${below.def.name}`, choices.toSorted((a, b) => groups.indexOf(a.group!) - groups.indexOf(b.group!)), ADDING);
 }
 const groups = ['Basics', 'Drawing', 'Physics', 'Sound', 'Interface', 'Logic'];
 
@@ -94,12 +101,13 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'edit.redo2', title: 'Edit: Redo (as in Windows)', icon: 'redo', key: 'Ctrl+Y', enabled: () => isOpen() && project.value!.history.canRedo, run: () => { project.peek()!.history.redo(); } },
     { id: 'edit.cut', title: 'Edit: Cut', icon: 'cut', key: 'Ctrl+X', enabled: hasNode, run: () => { copySelected(); deleteSelected(); } },
     { id: 'edit.copy', title: 'Edit: Copy', icon: 'copy', key: 'Ctrl+C', enabled: hasNode, run: copySelected },
-    { id: 'edit.paste', title: 'Edit: Paste', icon: 'paste', key: 'Ctrl+V', enabled: inScene, run: fromClipboard },
+    { id: 'edit.paste', title: 'Edit: Paste', icon: 'paste', key: 'Ctrl+V', enabled: inScene, run: () => fromClipboard() },
+    { id: 'edit.pasteBelow', title: 'Edit: Paste as child', icon: 'paste', enabled: hasNode, run: () => fromClipboard(true) },
     { id: 'edit.duplicate', title: 'Edit: Duplicate', icon: 'duplicate', key: 'Ctrl+D', enabled: hasNode, run: duplicateSelected },
     { id: 'edit.delete', title: 'Edit: Delete', icon: 'delete', key: 'Delete', enabled: hasNode, run: () => { if (!removeChosen() && !removePoint()) deleteSelected(); } },
     { id: 'edit.delete2', title: 'Edit: Delete with Backspace', icon: 'delete', key: 'Backspace', enabled: hasNode, run: () => { if (!removePoint()) deleteSelected(); } },
     { id: 'edit.selectAll', title: 'Edit: Select all', icon: 'select-all', key: 'Ctrl+A', enabled: inScene, run: () => select([...walk(scene.peek()!.nodes)].filter(({ depth }) => depth === 0).map(({ node }) => node.id)) },
-    { id: 'edit.settings', title: 'Edit: Project settings', icon: 'settings', key: 'Ctrl+,', enabled: isOpen, run: go('Settings') },
+    { id: 'edit.settings', title: 'Project: Open project settings', icon: 'settings', key: 'Ctrl+,', enabled: isOpen, run: go('Settings') },
     ...TABS.map((name, index) => ({ id: `view.${name}`, title: `View: ${name}`, icon: SHEET_ICONS[name], key: `Ctrl+${index + 1}`, always: true, enabled: isOpen, run: go(name) })),
     { id: 'view.palette', title: 'View: Command palette', icon: 'commands', key: 'Ctrl+Shift+P', always: true, run: () => openPalette('>') },
     { id: 'view.open', title: 'View: Open file…', icon: 'search', key: 'Ctrl+P', always: true, enabled: isOpen, run: () => openPalette('') },
@@ -107,16 +115,17 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'view.timeline', title: 'View: Timeline', icon: 'timeline', enabled: inScene, run: openTimeline },
     { id: 'view.console', title: 'View: Console', icon: 'console', enabled: isOpen, run: () => batch(() => { dockTab.value = 'Console'; if (view.bottom.value === 0) view.bottom.value = 220; }) },
     { id: 'view.fit', title: 'View: Show the selection, or everything', icon: 'fit', key: 'F', enabled: inScene, run: () => stage.fit() },
-    { id: 'view.grid', title: 'View: Grid', icon: 'grid', key: 'G', enabled: inScene, run: () => { view.grid.value = !view.grid.value; } },
-    { id: 'view.colliders', title: 'View: Colliders', icon: 'colliders', key: 'Alt+C', enabled: inScene, run: () => { view.colliders.value = !view.colliders.value; } },
-    { id: 'view.navigation', title: 'View: Navigation meshes', icon: 'navmesh', key: 'Alt+N', enabled: inScene, run: () => { view.navigation.value = !view.navigation.value; } },
-    { id: 'view.bones', title: 'View: Bones', icon: 'bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
-    { id: 'view.snap', title: 'View: Snap to grid', icon: 'snap', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
+    { id: 'view.grid', title: 'View: Toggle grid', icon: 'grid', key: 'G', enabled: inScene, run: () => { view.grid.value = !view.grid.value; } },
+    { id: 'view.colliders', title: 'View: Toggle colliders', icon: 'colliders', key: 'Alt+C', enabled: inScene, run: () => { view.colliders.value = !view.colliders.value; } },
+    { id: 'view.navigation', title: 'View: Toggle navigation meshes', icon: 'navmesh', key: 'Alt+N', enabled: inScene, run: () => { view.navigation.value = !view.navigation.value; } },
+    { id: 'view.bones', title: 'View: Toggle bones', icon: 'bones', key: 'Alt+B', enabled: inScene, run: () => { view.bones.value = !view.bones.value; } },
+    { id: 'view.snap', title: 'View: Toggle snapping to the grid', icon: 'snap', key: 'S', enabled: inScene, run: () => { view.snap.value = !view.snap.value; } },
     ...TOOLS.map(([name, label, key]) => ({ id: `tool.${name}`, title: `Tool: ${label}`, icon: name, key, enabled: inScene, run: () => { if (name === 'bones') nextBones(); else tool.value = name; } })),
     ...BONES.map(([mode, label]) => ({ id: `bones.${mode}`, title: `Bones: ${label}`, icon: mode, enabled: inScene, run: () => chooseBones(mode) })),
     { id: 'node.add', title: 'Scene: Add node…', icon: 'add', key: 'Ctrl+Shift+A', enabled: inScene, run: pickNode },
+    { id: 'node.filter', title: 'Scene: Filter nodes', icon: 'search', key: 'Ctrl+F', always: true, enabled: () => workspace.value === 'Scene' && inScene(), run: focusFilter },
     { id: 'node.component', title: 'Scene: Add component…', icon: 'add', enabled: hasNode, run: () => pickPart(active.peek()!) },
-    { id: 'node.attach', title: 'Scene: New script for the node…', icon: 'node-script', enabled: hasNode, run: () => newScript(true) },
+    { id: 'node.attach', title: 'Scene: Attach script…', icon: 'script', enabled: hasNode, run: attachScript },
     { id: 'node.rename', title: 'Scene: Rename node', icon: 'rename', key: 'F2', enabled: hasNode, run: () => { renaming.value = active.peek()!.id; } },
     { id: 'node.hide', title: 'Scene: Show or hide', icon: 'shown', key: 'H', enabled: hasNode, run: () => setVisible(selection.peek(), active.peek()!.def.visible === false) },
     { id: 'node.lock', title: 'Scene: Lock or unlock', icon: 'lock', key: 'L', enabled: hasNode, run: () => { stage.locked.value = selection.peek().reduce(toggled, stage.locked.peek()); } },
@@ -131,7 +140,9 @@ export function registerCommands(credits: () => void, shortcuts: () => void): vo
     { id: 'play.step', title: 'Play: One frame', icon: 'step', key: 'F10', always: true, enabled: isRunning, run: step },
     { id: 'play.restart', title: 'Play: Restart', icon: 'restart', enabled: isRunning, run: restart },
     { id: 'play.stop', title: 'Play: Stop', icon: 'stop', key: 'Shift+F5', always: true, enabled: () => state.value !== 'stopped' || isRunning() || failure.value !== null, run: stop },
-    { id: 'build.export', title: 'Build: Export…', icon: 'export', key: 'Ctrl+Shift+E', always: true, enabled: isOpen, run: go('Export') },
+    { id: 'build.export', title: 'Export: Export for the web…', icon: 'export', key: 'Ctrl+Shift+E', always: true, enabled: isOpen, run: go('Export') },
+    { id: 'build.openGame', title: 'Export: Run last export in browser', icon: 'play', enabled: () => isOpen() && canOpenLast(), run: openLast },
+    { id: 'build.showFolder', title: 'Export: Open build folder', icon: 'open-folder', enabled: () => isOpen() && last.value !== null && canShowFolder(), run: showLast },
     { id: 'help.shortcuts', title: 'Help: Shortcuts', icon: 'shortcuts', key: '?', run: shortcuts },
     { id: 'help.credits', title: 'Help: Credits and licenses', icon: 'credits', run: credits },
   );

@@ -126,9 +126,14 @@ folder on the disk where the browser allows that (Chromium). The design is linke
 
 All sheets of the design are there, with the icons and the sign of its sheet 14, GLSL by hand as on sheet 16, and the question before Dart is downloaded as on sheet 17. Tried in Chrome:
 
-- Scene: make a project from a template, look around, select and move nodes, undo, save, open again, the
-  inspector with the fields of scripts, play in the page, look at and change running nodes.
-- Script: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Dart has its own compiler and language server (`tests/dart.spec.ts`). Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
+- The top bar and the status bar, menus and messages after sheets 1 and 10 (`src/bars.tsx`, `src/notes.tsx`): what was saved when, mistakes
+  and warnings, what the last run of a game was like, what an empty place offers, and files that changed on the disk (`src/disk.ts`).
+- Scene, after sheet 1: make a project from a template, look around, select and move nodes, undo, save, open again, the
+  inspector with the fields of scripts, play in the page, look at and change running nodes. The box of a part turns it off without
+  taking it away, which scene files keep as `off`. The arrows and corners of the Select tool move and resize.
+- Script, after sheet 2: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Mistakes stand beside their line, "Quick fix" solves them, and
+  two scripts can be open side by side. "Build output" lists each build. A script in TypeScript or CoffeeScript can be turned into JavaScript, and one in JavaScript into
+  TypeScript, but nothing can be turned into CoffeeScript or Dart. The `types` folder shows what Incline has. Dart has its own compiler and language server (`tests/dart.spec.ts`). Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
   JavaScript and CoffeeScript get warnings for what looks wrong, and errors only for what certainly fails (`src/scripts/marks.ts`).
   The scripts of all templates have no marks, also with their TypeScript turned into JavaScript. What a script gets through
   a parameter that nothing in the project gives, or from a page, isn't known, so nothing is marked there.

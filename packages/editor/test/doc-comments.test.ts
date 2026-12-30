@@ -79,7 +79,8 @@ describe.each(Object.keys(SCRIPTS) as (keyof typeof SCRIPTS)[])('the comments of
     expect(answers.check(user).filter(({ severity }) => severity !== 'info')).toEqual([]);
     const docs = (word: string): string | undefined => answers.hover(user, (word === 'Door' ? code.indexOf(word) : code.lastIndexOf(word)) + 1)?.docs;
     expect(docs('speed')).toBe(SPEED);
-    expect(docs('leap')).toBe(`${LEAP}\npower How high.`);
+    expect(docs('leap')).toBe(LEAP);
+    expect(answers.hover(user, code.lastIndexOf('leap') + 1)?.parts).toEqual([{ name: 'power', docs: 'How high.' }]);
     expect(docs('tell')).toBe('Tells the time.');
     expect(docs('Door')).toBe(DOOR);
     const at = code.indexOf('speed');

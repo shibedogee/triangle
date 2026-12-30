@@ -22,7 +22,7 @@ export function AssetsSheet() {
   useEffect(() => { if (!isText) revealedText.value = null; }, [file]);
   return (
     <div class="body">
-      <div class="panel" style={`width: ${Math.max(view.left.value, 220) + 60}px`}><div class="head">Project files</div><FileBrowser /></div>
+      <div class="panel" style={`width: ${view.left.value || 292}px`}><div class="head">Project files</div><FileBrowser /></div>
       <Split size={view.left} side="left" />
       <div class="main"><div class="panel" style="flex: 1; min-height: 0">
         {file === null ? <Empty title="No file chosen"><span>Choose one on the left, or drop files there to add them.</span></Empty> : image !== null ? <SheetEditor key={image} image={image} tall /> : isText ? <TextLook key={`${file} as text`} path={file} /> : <Look key={file} path={file} />}

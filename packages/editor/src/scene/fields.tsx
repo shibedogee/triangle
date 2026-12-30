@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { isLiveTexture, kindOf, liveTextureName, type SheetFile, type SliceDef } from 'triangle/files';
 import type { FieldOptions } from 'triangle/editor';
 import { openFile } from '../files.ts';
-import { type Field, fromShown, toShown } from '../parts.ts';
+import { type Field, fromShown, toShown, wordsOf } from '../parts.ts';
 import { type LiveTexture, liveTexturesOf, pathOfTexture } from '../project/live-textures.ts';
 import { isEqual, nearName, pathOf, walk } from '../project/nodes.ts';
 import { nameOf } from '../project/project.ts';
@@ -47,18 +47,20 @@ function LiveField({ value, label, onChoose, onRemove }: { value: string; label:
   );
 }
 
-export function FileField({ value, kinds, label, onChange, changed, live = false }: { value: string | undefined; kinds: readonly string[]; label: string; onChange: (value: string | undefined) => void; changed?: boolean; live?: boolean }) {
+export function FileField({ value, kinds, label, onChange, changed, live = false, whole = false }: { value: string | undefined; kinds: readonly string[]; label: string; onChange: (value: string | undefined) => void; changed?: boolean; live?: boolean; /** Shows the path and not only the name. */ whole?: boolean }) {
   const isMissing = value !== undefined && !project.value!.paths.value.includes(value);
   const choose = (): void => chooseFile(label, kinds, onChange, live);
   return (
-    <div style="display: flex; gap: 4px; flex: 1; min-width: 0" onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_FILE)) event.preventDefault(); }}
+    <div class="file-field" onDragOver={(event) => { if (event.dataTransfer?.types.includes(DRAG_FILE)) event.preventDefault(); }}
       onDrop={(event) => { const path = event.dataTransfer?.getData(DRAG_FILE); if (path && kinds.includes(kindOf(path))) { event.preventDefault(); event.stopPropagation(); onChange(path); } }}>
       {live && value !== undefined && isLiveTexture(value) ? <LiveField value={value} label={label} onChoose={choose} onRemove={() => onChange(undefined)} /> : <>
         <button type="button" class={`field cut ${isMissing ? 'bad' : changed ? 'changed' : ''}`} style="text-align: left; cursor: pointer; display: flex; align-items: center; gap: 6px" aria-label={label} title={isMissing ? `There is no file ${value}` : value} onClick={choose}>
-          {value !== undefined && !isMissing && <Thumb path={value} size={16} />}<span class="cut">{value === undefined ? <span class="mut">choose…</span> : nameOf(value)}</span>
+          {value !== undefined && !isMissing && !whole && <Thumb path={value} size={16} />}<span class="cut mono">{value === undefined ? <span class="mut">choose…</span> : whole ? value : nameOf(value)}</span>
         </button>
-        {value !== undefined && !isMissing && <Button small flat icon="go-to" title="Open the file" onClick={() => openFile(value)} />}
-        {value !== undefined && <Button small flat icon="close" title="Take it out" onClick={() => onChange(undefined)} />}
+        {value !== undefined && <span class="file-tools">
+          {!isMissing && <Button small flat icon="go-to" title="Open the file" onClick={() => openFile(value)} />}
+          <Button small flat icon="close" title="Take it out" onClick={() => onChange(undefined)} />
+        </span>}
       </>}
     </div>
   );
@@ -140,7 +142,7 @@ export interface FieldProps {
   readonly mark?: ComponentChildren;
 }
 
-const sheetOf = (path: string | undefined): Partial<SheetFile> => {
+export const sheetOf = (path: string | undefined): Partial<SheetFile> => {
   const open = project.value!;
   const sheet = path?.replace(/\.[^.]+$/, '.sheet');
   if (sheet === undefined || !open.paths.value.includes(sheet)) return {};
@@ -148,18 +150,19 @@ const sheetOf = (path: string | undefined): Partial<SheetFile> => {
 };
 
 export function FieldRow({ field, value, first = field.default, onChange, sheet, mark }: FieldProps) {
-  const { kind, label, unit, min, max, step, choices, key } = field;
+  const { kind, label, unit, min, max, step, key } = field;
+  const choices = field.named === true ? field.choices!.map((each) => ({ value: each, label: wordsOf(each) })) : field.choices;
   const changed = value !== undefined && field.default !== undefined && !isEqual(value, field.default);
   const shown = value ?? first;
   const row = (children: ComponentChildren, wide = false) => (
     <Row label={wide ? undefined! : label} changed={changed} title={field.tip} onReset={() => onChange(undefined, null)} mark={mark}>{children}</Row>
   );
-  const optional = (options: readonly string[], none: string): Option[] => [{ value: '', label: none }, ...options];
+  const optional = (options: readonly Option[], none: string): Option[] => [{ value: '', label: none }, ...options];
   switch (kind) {
     case 'number':
       return row(<>
         {min !== undefined && max !== undefined && <input type="range" class="grow" aria-label={`${label}, slider`} min={toShown(min, unit)} max={toShown(max, unit)} step={step ?? 0.01} value={(shown as number | undefined) ?? min} onInput={(event) => onChange(event.currentTarget.valueAsNumber, key)} />}
-        <span style={min !== undefined && max !== undefined ? 'width: 64px' : 'flex: 1; min-width: 0'}><NumberField label={label} changed={changed} value={shown === undefined ? undefined : toShown(shown as number, unit)} unit={unit} min={min} max={max} step={step ?? (unit === '°' ? 1 : 0.1)} placeholder="auto" onChange={(next, dragging) => onChange(next === null ? undefined : fromShown(next, unit), dragging ? key : null)} /></span>
+        <span style={min !== undefined && max !== undefined ? 'width: 64px' : 'flex: 1; min-width: 0'}><NumberField label={label} changed={changed} value={shown === undefined ? undefined : toShown(shown as number, unit)} unit={unit} min={min} max={max} digits={field.digits} step={step ?? (unit === '°' ? 1 : 0.1)} placeholder="auto" onChange={(next, dragging) => onChange(next === null ? undefined : fromShown(next, unit), dragging ? key : null)} /></span>
       </>);
     case 'order': return row(<OrderField label={label} changed={changed} value={shown as number | undefined} onChange={(next, dragging) => onChange(next ?? undefined, dragging ? key : null)} />);
     case 'pair': return row(<Numbers value={pairOf(value)} first={pairOf(first)} labels={['X', 'Y']} field={field} onChange={onChange} />);
@@ -250,7 +253,7 @@ export function FieldRow({ field, value, first = field.default, onChange, sheet,
 
 /** The field for something that a script exposes. */
 export function fieldOf(name: string, options: FieldOptions, first: unknown): Field {
-  const label = options.label ?? name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/^./, (each) => each.toUpperCase());
+  const label = options.label ?? name;
   const shared = {
     key: name, label, default: first, ...(options.tooltip && { tip: options.tooltip }), ...(options.unit && { unit: options.unit }), ...(options.min !== undefined && { min: options.min }), ...(options.max !== undefined && { max: options.max }), ...(options.step !== undefined && { step: options.step }),
   };

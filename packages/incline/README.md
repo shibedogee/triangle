@@ -1089,7 +1089,7 @@ New:
   The same in all three languages.
 - `Host`: messages between scripts and the page or program that embeds the game. `Game.state` can begin
   with values from there.
-- Nodes in files: `enabled`, `runsWhenPaused`, `skew`, `drawsAsOne`.
+- Nodes in files: `enabled`, `runsWhenPaused`, `skew`, `drawsAsOne`, and `off` for parts that the game leaves out, as `"off": ["body"]`.
 - `node.properties`: values from the scene file, which scripts can change. The same in all three languages.
 - Slices of a sheet can have `edges` and an `anchor`, which sprites use by default.
 - Tile maps from LDtk can have tiles on top of each other. They are only seen. See the notes at `Tilemap`.

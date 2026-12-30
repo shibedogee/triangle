@@ -1,13 +1,15 @@
 /** The text field for code, which knows the language of each file. */
-import { autocompletion, type Completion as Choice, type CompletionContext, type CompletionResult, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
+import { effect } from '@preact/signals';
+import { acceptCompletion, autocompletion, type Completion as Choice, type CompletionContext, type CompletionResult, completionStatus, closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
 import { javascript } from '@codemirror/lang-javascript';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
-import { type Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
+import { type Diagnostic, setDiagnostics } from '@codemirror/lint';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, type Extension, Prec, StateEffect, StateField } from '@codemirror/state';
-import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip } from '@codemirror/view';
+import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, hoverTooltip, keymap, lineNumbers, rectangularSelection, showTooltip, type Tooltip, WidgetType } from '@codemirror/view';
 import { brief, shortNames } from '../brief.ts';
+import { kept } from '../state.ts';
 import { coffeeScript } from './coffeescript.ts';
 import { API_COLORS, colors } from './colors.ts';
 import { askNow } from './language.ts';
@@ -17,12 +19,22 @@ import { glsl, wgsl } from './shading.ts';
 
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--well)', color: 'var(--text)' },
-  '.cm-gutters': { backgroundColor: 'var(--well)', color: 'var(--muted)', border: 'none' },
-  '.cm-activeLine': { backgroundColor: 'rgb(255 255 255 / .035)' }, '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--text)' },
+  '.cm-scroller': { lineHeight: '20px !important' }, '.cm-content': { padding: '6px 0' }, '.cm-line': { padding: '0 14px 0 0' },
+  '.cm-gutters': { backgroundColor: 'var(--well)', color: '#8a92a6', border: 'none' },
+  '.cm-lineNumbers .cm-gutterElement': { minWidth: '44px', padding: '0 14px 0 0' },
+  '.cm-foldGutter': { position: 'absolute', right: '1px', opacity: '0' }, '.cm-gutters:hover .cm-foldGutter': { opacity: '1' },
+  '.cm-activeLine': { backgroundColor: '#1b1f29' }, '.cm-activeLineGutter': { backgroundColor: '#1b1f29', color: 'var(--text)' },
+  '.cm-line.cm-bad-line': { backgroundColor: 'var(--bad-line)' }, '.cm-said': { color: 'var(--bad-text)', paddingLeft: '5ch', whiteSpace: 'pre', userSelect: 'none' },
+  '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--bad)', textDecorationSkipInk: 'none' }, '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--accent)', textDecorationSkipInk: 'none' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#2b4a5a !important' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
   '.cm-tooltip': { backgroundColor: 'var(--raised)', border: '1px solid var(--strong)', borderRadius: '6px', color: 'var(--text)', boxShadow: '0 8px 24px rgb(0 0 0 / .5)' },
+  '.cm-tooltip.cm-tooltip-autocomplete': { overflow: 'visible' }, '.cm-tooltip.cm-tooltip-autocomplete > ul': { width: '420px', maxWidth: '90vw', maxHeight: '240px', fontFamily: 'var(--mono)', fontSize: '12px', borderRadius: '6px 6px 0 0' },
+  '.cm-tooltip-autocomplete > ul > li': { display: 'flex', alignItems: 'center', gap: '8px', height: '24px', padding: '0 8px !important', color: '#fff' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--select-wash)', color: '#fff' },
+  '.cm-tooltip-autocomplete .kind': { width: '14px', flex: 'none', color: 'var(--audio)' }, '.cm-tooltip-autocomplete .takes': { flex: '1 1 0', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--muted)' },
+  '.cm-tooltip-autocomplete .cm-completionLabel': { flex: '0 1 auto', overflow: 'hidden', textOverflow: 'ellipsis' }, '.cm-tooltip-autocomplete .cm-completionMatchedText': { textDecoration: 'none', color: 'var(--accent)' }, '.cm-tooltip-autocomplete .cm-completionDetail': { margin: '0', fontStyle: 'normal', color: 'var(--muted)' },
+  '.cm-tooltip-autocomplete::after': { display: 'block', padding: '5px 8px', borderTop: '1px solid var(--border)', font: '11px Inter, sans-serif', color: 'var(--muted)' },
   '.cm-tooltip.cm-completionInfo': { maxWidth: '420px', padding: '8px 10px', whiteSpace: 'pre-wrap' },
   '.cm-panels': { backgroundColor: 'var(--panel)', color: 'var(--text)', borderColor: 'var(--line)' },
   '.cm-textfield': { backgroundColor: 'var(--well)', border: '1px solid var(--border)', borderRadius: '4px', color: 'var(--text)' },
@@ -62,6 +74,45 @@ function hint(signature: string, docs: string): HTMLElement {
   return element;
 }
 
+/** Whether the list of what fits shows more about the one that is chosen. */
+const withInfo = kept('completionDocs', false);
+effect(() => { document.documentElement.toggleAttribute('data-docs', withInfo.value); });
+
+/** `player.ts` is in TypeScript. */
+export const languageName = (path: string): string => ({ ts: 'TypeScript', js: 'JavaScript', mjs: 'JavaScript', coffee: 'CoffeeScript', dart: 'Dart', json: 'JSON', md: 'Markdown' })[path.split('.').at(-1)!] ?? '';
+
+/** What comes after the name in what is said about it, such as `(clip: string): Voice`. */
+function afterName(signature: string, name: string): string {
+  const line = signature.replace(/\s*\n\s*/g, ' ');
+  const at = [...line.matchAll(/[$\w]+/g)].find(([each]) => each === name)?.index;
+  return at === undefined ? '' : line.slice(at + name.length).replace(/^\??:\s*/, '');
+}
+
+/** What is asked about the names in the list, one after the other, so that typing doesn't wait for them. */
+const signaturesOf = new WeakMap<Choice, string>();
+const askers = new WeakMap<Choice, () => Promise<string>>();
+const withSignature = (ask: () => Promise<string>, choice: Choice): Choice => { askers.set(choice, ask); return choice; };
+let asking: Promise<void> = Promise.resolve();
+const takes = (choice: Choice): Node => {
+  const element = document.createElement('span');
+  element.className = 'takes';
+  const known = signaturesOf.get(choice);
+  if (known !== undefined) element.textContent = known;
+  else asking = asking.then(() => new Promise((resolve) => { setTimeout(resolve, 0); })).then(async () => {
+    if (!element.isConnected) return;
+    const text = (await askers.get(choice)?.().catch(() => '')) ?? '';
+    signaturesOf.set(choice, text);
+    element.textContent = text;
+  });
+  return element;
+};
+const kindOfChoice = ({ type = '' }: Choice): Node => {
+  const element = document.createElement('span');
+  element.className = 'kind';
+  element.textContent = { text: '', namespace: 'n' }[type] ?? type[0] ?? '';
+  return element;
+};
+
 const completeFor = (path: string) => async (context: CompletionContext): Promise<CompletionResult | null> => {
   const word = context.matchBefore(/[\w$]*/)!;
   const before = context.state.sliceDoc(Math.max(word.from - 1, 0), word.from);
@@ -71,9 +122,10 @@ const completeFor = (path: string) => async (context: CompletionContext): Promis
   if (list.length === 0 || context.aborted) return null;
   const inText = quoted !== null && list.every(({ kind }) => kind === 'string' || kind === 'directory' || kind === 'script');
   const from = inText ? quoted.from + 1 : word.from;
-  const options = list.map(({ name, kind, sort, insert, source, data }): Choice => ({
+  const about = (name: string, source?: string, data?: unknown) => askNow('details', path, context.pos, name, source, data);
+  const options = list.map(({ name, kind, sort, insert, source, data }): Choice => withSignature(async () => (inText ? '' : afterName((await about(name, source, data))?.signature ?? '', name)), {
     label: name, type: KINDS[kind] ?? 'variable', boost: isMember || inText ? 0 : sort <= '11' ? 2 : sort <= '15' ? 0 : -10, ...(source !== undefined && { detail: source }),
-    info: async () => { const found = await askNow('details', path, context.pos, name, source, data); return found === null ? null : hint(found.signature, found.docs); },
+    info: async () => { const found = await about(name, source, data); return found === null ? null : hint(found.signature, found.docs); },
     apply: (view, _choice, start, end) => {
       const indent = /^\s*/.exec(view.state.doc.lineAt(start).text)![0];
       const text = (insert ?? name).replaceAll('\n', `\n${indent}`);
@@ -91,6 +143,19 @@ const completeFor = (path: string) => async (context: CompletionContext): Promis
   // Dart only answers with what fits the letters that are there.
   return { from, options, ...(!path.endsWith('.dart') && { validFor: inText ? /^[^"'`\n]*$/ : /^[\w$]*$/ }) };
 };
+
+/** What the list says at its foot, for each language. */
+const feet = new Map<string, Extension>();
+function footOf(path: string): Extension {
+  const name = languageName(path);
+  let foot = feet.get(name);
+  if (foot === undefined) feet.set(name, foot = EditorView.theme({ '.cm-tooltip-autocomplete::after': { content: JSON.stringify(name === '' ? 'Tab to accept' : `Tab to accept · Ctrl+Space for docs · from ${name} language support`) } }));
+  return foot;
+}
+const completionKeys = Prec.highest(keymap.of([
+  { key: 'Tab', run: acceptCompletion },
+  { key: 'Ctrl-Space', run: (view) => { if (completionStatus(view.state) !== 'active') return startCompletion(view); withInfo.value = !withInfo.peek(); return true; } },
+]));
 
 const setSignature = StateEffect.define<{ readonly at: number; readonly value: Signature } | null>();
 const signatureField = StateField.define<Tooltip | null>({
@@ -167,10 +232,37 @@ export function showNames(view: EditorView, doc: EditorState['doc'], names: Name
   if (view.state.doc.eq(doc)) view.dispatch({ effects: setNames.of(names) });
 }
 
+/** What is wrong, said beside the code. */
+class Said extends WidgetType {
+  readonly text: string;
+  constructor(text: string) { super(); this.text = text; }
+  override eq(other: Said): boolean { return other.text === this.text; }
+  override toDOM(): HTMLElement { const element = document.createElement('span'); element.className = 'cm-said'; element.textContent = this.text; return element; }
+  override ignoreEvent(): boolean { return false; }
+}
+const setSaid = StateEffect.define<readonly Problem[]>();
+const saidField = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, { changes, effects, state: { doc } }) {
+    const found = effects.find((each) => each.is(setSaid))?.value as readonly Problem[] | undefined;
+    if (found === undefined) return marks.map(changes);
+    const lines = new Map<number, string>();
+    for (const { from, message, severity } of found) {
+      const line = doc.lineAt(Math.min(from, doc.length));
+      if (severity === 'error' && !lines.has(line.number)) lines.set(line.number, brief(message, 160).split('\n')[0]!);
+    }
+    return Decoration.set([...lines].flatMap(([number, text]) => {
+      const { from, to } = doc.line(number);
+      return [Decoration.line({ class: 'cm-bad-line' }).range(from), Decoration.widget({ widget: new Said(text), side: 1 }).range(to)];
+    }), true);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 const base: Extension = [
-  lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentOnInput(), bracketMatching(), closeBrackets(), rectangularSelection(), highlightActiveLine(), highlightSelectionMatches(),
-  lintGutter(), indentUnit.of('  '), EditorState.tabSize.of(2), syntaxHighlighting(colors), theme,
-  keymap.of([...closeBracketsKeymap, { key: 'Mod-/', run: toggleComment }, ...defaultKeymap.filter(({ key }) => key !== 'Mod-/'), ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, { key: 'Ctrl-Space', run: startCompletion }, indentWithTab]),
+  lineNumbers(), foldGutter(), highlightActiveLineGutter(), highlightSpecialChars(), history(), drawSelection(), EditorState.allowMultipleSelections.of(true), indentOnInput(), bracketMatching(), closeBrackets(), rectangularSelection(), highlightActiveLine(), highlightSelectionMatches(),
+  saidField, completionKeys, indentUnit.of('  '), EditorState.tabSize.of(2), syntaxHighlighting(colors), theme,
+  keymap.of([...closeBracketsKeymap, { key: 'Mod-/', run: toggleComment }, ...defaultKeymap.filter(({ key }) => key !== 'Mod-/'), ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
 ];
 
 export interface CodeOptions {
@@ -192,10 +284,10 @@ export function codeState({ path, text, onChange, onCursor, extensions = [], rea
     extensions: [
       extensions, base, languageOf(path), EditorState.readOnly.of(readOnly),
       isScript ? [
-        autocompletion({ override: [completeFor(path)], activateOnTyping: true, maxRenderedOptions: 80 }),
+        autocompletion({ override: [completeFor(path)], activateOnTyping: true, maxRenderedOptions: 80, icons: false, addToOptions: [{ render: kindOfChoice, position: 20 }, { render: takes, position: 90 }] }),
         hoverTooltip(async (_view, at) => { const found = await askNow('hover', path, at); return found === null ? null : { pos: found.from, end: found.to, above: true, create: () => ({ dom: hint(found.signature, found.docs) }) }; }, { hoverTime: 350 }),
         signatures(path), nameField,
-      ] : isShader ? autocompletion() : [],
+      ] : isShader ? autocompletion({ icons: false, addToOptions: [{ render: kindOfChoice, position: 20 }] }) : [], footOf(path),
       EditorView.updateListener.of(({ state, docChanged, selectionSet }) => {
         if (docChanged) onChange?.(state.doc.toString());
         if (docChanged || selectionSet) onCursor?.(state.selection.main.head);
@@ -210,6 +302,7 @@ export const codeName = (code: Problem['code']): string => (typeof code === 'num
 /** What can be put right with a click has a button for that where the problem is described. */
 export function showProblems(view: EditorView, problems: readonly Problem[], onFix?: (problem: Problem) => void): void {
   const { length } = view.state.doc;
+  view.dispatch({ effects: setSaid.of(problems) });
   view.dispatch(setDiagnostics(view.state, problems.map((problem): Diagnostic => {
     const { from, to, message, severity, code, fix } = problem;
     return { from: Math.min(from, length), to: Math.min(Math.max(to, from + 1), length), message: brief(message), severity, ...(code !== 0 && { source: codeName(code) }), ...(fix !== undefined && onFix !== undefined && { actions: [{ name: shortNames(fix), apply: () => onFix(problem) }] }) };

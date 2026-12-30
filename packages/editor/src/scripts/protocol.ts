@@ -13,11 +13,13 @@ export interface Problem extends Range {
   readonly fix?: string;
 }
 export interface Completion { readonly name: string; readonly kind: string; readonly sort: string; readonly insert?: string; readonly source?: string; readonly data?: unknown }
-export interface Hover extends Range { readonly signature: string; readonly docs: string }
+/** What one thing that a call takes is for. */
+export interface Part { readonly name: string; readonly docs: string }
+export interface Hover extends Range { readonly signature: string; readonly docs: string; readonly parts?: readonly Part[] }
 export interface Found extends Range { readonly path: string; readonly line: number; readonly text: string }
 export type Definition = Found;
 export interface Signature { readonly before: string; readonly parameters: readonly string[]; readonly after: string; readonly active: number; readonly docs: string }
-export interface OutlineEntry { readonly name: string; readonly kind: string; readonly depth: number; readonly line: number; readonly from: number }
+export interface OutlineEntry { readonly name: string; readonly kind: string; readonly depth: number; readonly line: number; readonly from: number; /** The names of what a method takes. */ readonly takes?: readonly string[] }
 export interface Fix { readonly title: string; readonly edits: readonly TextEdit[] }
 
 /** A name in a script that belongs to Incline. */
@@ -48,6 +50,8 @@ export interface Asked {
   outline: { input: [path: string]; output: readonly OutlineEntry[] };
   /** Null if a mistake keeps the script from being read. */
   format: { input: [path: string]; output: readonly TextEdit[] | null };
+  /** The script in JavaScript or TypeScript, from the other one or from CoffeeScript. Null if a mistake keeps it from being read. */
+  inLanguage: { input: [path: string, to: 'js' | 'ts']; output: string | null };
   fixes: { input: [path: string, from: number, to: number, code: number | string]; output: readonly Fix[] };
   /** The texts that TypeScript would offer in a call, such as the names of nodes in `this.find("")`. */
   texts: { input: [call: { readonly code: string; readonly at: number }]; output: readonly Completion[] };

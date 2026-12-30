@@ -3,14 +3,14 @@ import { batch, effect, signal, type Signal } from '@preact/signals';
 import { kindOf } from 'triangle/files';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
 import { apisOf, type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
-import type { OpenProject } from '../project/project.ts';
-import { type Action, beforeClose, dockTab, kept, messageOf, project, scenePath, type Workspace, workspace } from '../state.ts';
+import { nameOf, type OpenProject } from '../project/project.ts';
+import { type Action, beforeClose, dockTab, helping, inGame, kept, messageOf, project, scenePath, toast, toasts, type Workspace, workspace } from '../state.ts';
 import { troublesOf } from '../remedies.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
 import { archivesOf, drawsNothing, mistakeIn, shaderFile } from '../shader/by-hand.ts';
 import { startNaga } from '../shader/naga.ts';
 import { switchToAutomatic } from '../shader/switching.ts';
-import { build, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
+import { build, buildOnSave, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
 
 export interface LogLine {
   readonly id: number;
@@ -32,6 +32,9 @@ export const state: Signal<PlayState> = signal('stopped');
 export const game: Signal<Game | null> = signal(null);
 /** Why the last start failed. `missing` is the graphics API that the browser doesn't have. */
 export const failure: Signal<{ readonly error: unknown; readonly place: Place | null; readonly missing: GraphicsApi | null } | null> = signal(null);
+effect(() => { inGame.value = state.value !== 'stopped' || failure.value !== null; });
+/** The first error of a script in the running game, until it is closed or solved. */
+export const stumbled: Signal<{ readonly error: unknown; readonly text: string; readonly place: Place | null } | null> = signal(null);
 export const progress = signal(0);
 export const logs: Signal<readonly LogLine[]> = signal([]);
 export const renderer: Signal<RendererPreference> = kept('playRenderer', 'auto');
@@ -42,6 +45,8 @@ export const showNavigation = signal(false);
 export const showStats = kept('stats', false);
 /** Changes about ten times a second while the game runs, for what shows its state. */
 export const tick = signal(0);
+/** Seconds that the game has run, without pauses. */
+export const played = signal(0);
 /** The last 240 frames in milliseconds, the newest last. */
 export const frames: { readonly total: number; readonly scripts: number; readonly physics: number; readonly render: number }[] = [];
 /** The place in the page that the game's canvas goes into. */
@@ -111,13 +116,31 @@ function reportError(error: unknown): void {
   console.error(error);
   const place = places.ofError(error);
   const isScript = error instanceof ScriptError;
-  log('error', isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}  (${error.hook} of "${error.node}")` : messageOf(error), place, { error });
+  const text = isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}` : messageOf(error);
+  log('error', isScript ? `${text}  (${error.hook} of "${error.node}")` : text, place, { error });
+  if (stumbled.peek() === null && !hasStumbled) stumbled.value = { error, text, place };
+  hasStumbled = true;
 }
+/** Told once for each start and each reload, however many errors follow. */
+let hasStumbled = false;
 
 /** Why something can't be heard. If a script asked for it just now, its place is known. */
 function reportWarning(warning: Error): void {
   console.warn(warning.message);
-  log('warn', warning.message, places.ofError(new Error()), { error: warning });
+  const place = places.ofError(new Error());
+  log('warn', warning.message, place, { error: warning });
+  if (warned.has(warning.message)) return;
+  const [first, ...others] = helping.remediesOf(warning, { place });
+  warned.add(warning.message);
+  if (first !== undefined) toast('warn', warning.message, place === null ? undefined : `${nameOf(place.path)}:${place.line}`, first, ...others);
+}
+/** The messages about the running game, which are gone when it starts again. */
+const warned = new Set<string>();
+function forgetWarnings(): void {
+  toasts.value = toasts.peek().filter(({ kind, title }) => kind !== 'warn' || !warned.has(title));
+  warned.clear();
+  stumbled.value = null;
+  hasStumbled = false;
 }
 
 // Starting and stopping
@@ -146,6 +169,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
   stop();
   lastStart = [fromScene, physics];
   told.clear();
+  forgetWarnings();
   backTo = physics ? 'Physics' : null;
   const own = (run += 1);
   batch(() => {
@@ -237,16 +261,21 @@ const holderReady = (): Promise<HTMLElement> => new Promise((resolve) => {
 /** Takes samples of how long the frames took. */
 function watch(own: Game, id: number): void {
   let last = 0;
+  let before: number | null = null;
+  let ran = 0;
+  played.value = 0;
   const step = (time: number): void => {
     if (id !== run || game.peek() !== own) return;
     requestAnimationFrame(step);
-    if (state.peek() !== 'running') return;
+    if (state.peek() !== 'running') { before = null; return; }
+    if (before !== null) ran += time - before;
+    before = time;
     const { frameMs: total, scriptsMs: scripts, physicsMs: physics, renderMs: render } = own.stats;
     frames.push({ total, scripts, physics, render });
     if (frames.length > 240) frames.shift();
     if (time - last < 100) return;
     last = time;
-    tick.value += 1;
+    batch(() => { played.value = ran / 1000; tick.value += 1; });
   };
   requestAnimationFrame(step);
 }
@@ -309,15 +338,18 @@ export function setNavigation(value: boolean): void {
 }
 
 /** Puts changed scripts into the running game. */
-export async function reload(): Promise<Built | null> {
+export async function reload(changed: readonly string[] = []): Promise<Built | null> {
   const running = game.peek();
+  const began = performance.now();
   const built = await build().catch(() => null);
   if (built === null || running === null || game.peek() !== running) return built;
   ({ places } = built);
+  forgetWarnings();
   try {
     await running.reloadScripts(built.loadScript);
     log('log', 'Reloaded the scripts');
     logIgnored(built);
+    toast('info', `Hot reload${changed.length === 0 ? '' : `: ${changed.length === 1 ? nameOf(changed[0]!) : `${changed.length} scripts`}`}`, `Swapped in ${Math.round(performance.now() - began)} ms`);
   } catch (error) {
     reportError(error);
   }
@@ -352,7 +384,8 @@ export function evaluate(code: string, selected: unknown): void {
 
 /** Follows the project: scripts that change are built anew, and the running game gets them when someone asks to save, not each time that they are saved by themselves. */
 export function followProject(open: OpenProject): () => void {
-  let needsReload = false;
+  /** The scripts and data that have changed since the last build. */
+  const changed = new Set<string>();
   // What scripts put off, such as with setTimeout, runs outside of their hooks, and its errors reach only the page.
   const showStray = (error: unknown): void => {
     const place = game.peek() === null ? null : places.ofError(error);
@@ -366,13 +399,14 @@ export function followProject(open: OpenProject): () => void {
     open.onChange((path) => {
       if (kindOf(path) !== 'script' && !path.endsWith('.json')) return;
       scriptsChanged();
-      needsReload = true;
+      changed.add(path);
     }),
     effect(() => {
-      if (open.asked.value === 0 || !needsReload) return;
-      needsReload = false;
-      if (game.peek() !== null && hotReload.peek()) void reload();
-      else void build().catch(() => {});
+      if (open.asked.value === 0 || changed.size === 0) return;
+      const paths = [...changed];
+      changed.clear();
+      if (game.peek() !== null && hotReload.peek()) void reload(paths);
+      else if (buildOnSave.peek()) void build().catch(() => {});
     }),
     effect(() => { void open.paths.value; scriptsChanged(); }),
     () => { removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); },

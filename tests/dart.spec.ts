@@ -39,7 +39,7 @@ const node = (name: string, file: string, props: object = {}): object => ({ name
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w| \\d)`) }).first();
 const tab = (page: Page, name: string) => page.locator('.tabs').getByText(name, { exact: true }).click();
 const file = (page: Page, name: string) => page.locator('.item').filter({ hasText: name }).first().click();
-const lines = (page: Page, text: string) => page.locator('.console .line').filter({ hasText: text });
+const lines = (page: Page, text: string) => page.locator('.console .line, .problems-list .row').filter({ hasText: text });
 
 async function play(page: Page): Promise<void> {
   await page.keyboard.press('F5');
@@ -177,7 +177,8 @@ test('mistakes in Dart are shown at their place, before and while the game runs'
   await cursorAfter(page, 'void onReady() {\n    ', 'positon.x = 3');
   const problem = lines(page, "Undefined name 'positon'");
   await expect(problem).toContainText('right.dart:4:5', { timeout: 20_000 });
-  await problem.getByRole('button', { name: "Change to 'position'" }).click();
+  await expect(problem.getByRole('button', { name: 'Quick fix' })).toHaveAttribute('title', "Change to 'position'");
+  await problem.getByRole('button', { name: 'Quick fix' }).click();
   await expect(problem).toBeHidden();
   expect(await code(page)).toContain('    position.x = 3;');
 
@@ -207,6 +208,7 @@ test('the script editor knows Dart', async ({ page }) => {
   await cursorAfter(page, 'void onReady() {', '\n    ');
   await page.keyboard.type('drawing.cir');
   await expect(list.getByRole('option').first()).toHaveText(/circle/);
+  await page.keyboard.press('Control+Space');
   await expect(page.locator('.cm-completionInfo')).toContainText('A circle.');
   await page.screenshot({ path: 'test-results/pictures/editor-dart.png' });
   await page.waitForTimeout(150);
@@ -290,12 +292,12 @@ test('a new script in Dart is there with a click, and follows its files', async 
   await page.getByRole('radio', { name: 'Empty' }).click();
   await page.getByRole('button', { name: 'Create project' }).click();
   await tab(page, 'Script');
-  await page.getByRole('button', { name: 'Dart', exact: true }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('scripts/ship.dart');
+  await page.locator('.languages').getByRole('button', { name: 'Dart', exact: true }).click();
+  await page.getByLabel('New script name').fill('ship');
   await page.keyboard.press('Enter');
-  await expect.poll(() => code(page)).toContain('class Ship extends Node2D {\n  @expose\n  double speed = 1;');
-  await page.getByRole('button', { name: 'Dart', exact: true }).click();
-  await page.getByRole('dialog').getByRole('textbox').fill('scripts/fast.dart');
+  await expect.poll(() => code(page)).toContain('class Ship extends Node2D {\n  /// Radians per second.\n  @expose\n  double speed = 1;');
+  await page.locator('.languages').getByRole('button', { name: 'Dart', exact: true }).click();
+  await page.getByLabel('New script name').fill('fast');
   await page.keyboard.press('Enter');
   await expect.poll(() => code(page)).toContain('class Fast ');
   await expect(page.locator('.cm-api-class').first()).toBeVisible({ timeout: 20_000 });
@@ -332,7 +334,7 @@ test('while Dart is loaded, mistakes in the other languages are marked as always
   await expect(lines(page, "'sped' does not exist")).toBeHidden();
   // Its own marks come when it is there.
   arrive();
-  await expect(page.locator('.item').filter({ hasText: 'orbit.dart' }).first()).toHaveText(/orbit\.dart\d+$/, { timeout: 25_000 });
+  await expect(page.locator('.item').filter({ hasText: 'orbit.dart' }).first()).toHaveText(/orbit\.dart \d+ errors?$/, { timeout: 25_000 });
 });
 
 test('a download of Dart that fails can be tried again with a click', async ({ page }) => {
@@ -398,8 +400,8 @@ test('the first script in Dart asks before Dart is downloaded, and isn’t made 
   await open(page, { 'plain.js': 'export default class Plain extends Node2D {}\n' }, [node('Plain', 'plain.js')]);
   await tab(page, 'Script');
   const make = async (): Promise<void> => {
-    await page.locator('.panel').getByRole('button', { name: 'Dart', exact: true }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
+    await page.locator('.languages').getByRole('button', { name: 'Dart', exact: true }).click();
+    await page.getByRole('button', { name: /^Create scripts\// }).click();
   };
   const scripts = page.locator('.item').filter({ hasText: '.dart' });
   await make();

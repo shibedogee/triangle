@@ -7,7 +7,7 @@ import { brief, shortNames } from '../brief.ts';
 import { nameOf } from '../project/project.ts';
 import { openFile } from '../files.ts';
 import { attempt, commands, dialog, dropToast, type OpenDialog, project, runCommand, toasts } from '../state.ts';
-import { Button } from './controls.tsx';
+import { Button, Empty } from './controls.tsx';
 import { Icon, iconOfFile } from './icon.tsx';
 import type { IconName } from './icons.ts';
 import { Long } from './long.tsx';
@@ -16,6 +16,9 @@ import { Ways } from './ways.tsx';
 export type MenuEntry =
   | { readonly label: string; readonly icon?: IconName | undefined; /** A dot before it. */ readonly color?: string; readonly key?: string | undefined; readonly run: () => void; readonly danger?: boolean; readonly disabled?: boolean; readonly checked?: boolean }
   | null;
+
+/** As it is written on keyboards. */
+export const keyName = (key: string | undefined): string | undefined => key?.replace(/\bDelete$/, 'Del').replace(/\bArrow(?=\w+$)/, '');
 
 const menu = signal<{ readonly x: number; readonly y: number; readonly entries: readonly MenuEntry[]; readonly from: Element | null } | null>(null);
 export const closeMenu = (): void => void (menu.value = null);
@@ -76,7 +79,7 @@ export function Menu() {
         <button key={index} type="button" {...(entry.checked === undefined ? { role: 'menuitem' } : { role: 'menuitemcheckbox', 'aria-checked': entry.checked })} class={entry.danger ? 'danger' : ''} disabled={entry.disabled} onClick={() => { closeMenu(); entry.run(); }}>
           {hasChecks && <span class="spot">{entry.checked && <Icon name="check" />}</span>}
           {hasIcons && <span class="spot">{entry.icon ? <Icon name={entry.icon} /> : entry.color && <span class="dot round" style={`background: ${entry.color}`} />}</span>}
-          <span class="grow">{shortNames(entry.label)}</span><span class="mono mut">{entry.key}</span>
+          <span class="grow">{shortNames(entry.label)}</span><span class="mono mut">{keyName(entry.key)}</span>
         </button>
       ))}
     </div>
@@ -95,9 +98,10 @@ function DialogBox({ open }: { open: OpenDialog }) {
   const [value, setValue] = useState(input?.value ?? choices?.[0]?.value ?? '');
   const problem = input?.check?.(value) ?? null;
   const main = buttons.find(({ kind }) => kind === 'primary');
+  const show = (each: typeof buttons[number]) => <Button key={each.value} kind={each.kind} icon={each.icon} disabled={problem !== null} onClick={() => answer(each.value, value)}>{shortNames(each.label)}</Button>;
   return (
     <Modal title={shortNames(title)} onClose={() => answer(null, value)} onSubmit={() => { if (main && problem === null) answer(main.value, value); }}
-      buttons={buttons.map((each) => <Button key={each.value} kind={each.kind} disabled={problem !== null} onClick={() => answer(each.value, value)}>{shortNames(each.label)}</Button>)}>
+      others={buttons.filter(({ kind }) => kind === undefined).map(show)} buttons={buttons.filter(({ kind }) => kind !== undefined).map(show)}>
       {text && <span class="mut" style="white-space: pre-line"><Long text={text} /></span>}
       {lists?.filter(({ items }) => items.length > 0).map((list) => (
         <div key={list.title} role="group" aria-label={list.title} style="display: grid; gap: 6px"><b class="row" style="padding: 0; gap: 6px"><Icon name={list.icon} />{list.title}</b>
@@ -120,9 +124,9 @@ function DialogBox({ open }: { open: OpenDialog }) {
   );
 }
 
-/** What every dialog has: a title, buttons with Cancel before them, and the keys. */
-export function Modal({ title, buttons, onClose, onSubmit, focus = 'input', width, children }: {
-  title: string; buttons: ComponentChildren; onClose: () => void; onSubmit: () => void;
+/** What every dialog has: a title, buttons with Cancel before them, and the keys. `others` are ways out of it, before Cancel. */
+export function Modal({ title, others, buttons, onClose, onSubmit, focus = 'input', width, children }: {
+  title: string; others?: ComponentChildren; buttons: ComponentChildren; onClose: () => void; onSubmit: () => void;
   /** Which field to begin with. Without it, Cancel. */
   focus?: string; width?: number; children: ComponentChildren;
 }) {
@@ -148,18 +152,24 @@ export function Modal({ title, buttons, onClose, onSubmit, focus = 'input', widt
       <form ref={box} class="dialog" noValidate {...{ role: 'dialog' as 'form' }} aria-modal="true" aria-label={title} style={width === undefined ? undefined : `width: min(${width}px, 92vw)`} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
         <b>{title}</b>
         {children}
-        <div class="buttons"><Button class="button cancel" onClick={onClose}>Cancel</Button>{buttons}</div>
+        <div class="buttons">{others}<Button class="button cancel" onClick={onClose}>Cancel</Button>{buttons}</div>
       </form>
     </div>
   );
 }
 
+export const Progress = ({ label, done }: { label: string; done: number }) => (
+  <div class="bar-of" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(done * 100)}><i style={`width: ${done * 100}%`} /></div>
+);
+
 export function Toasts() {
   const icons = { good: 'saved', info: 'info', warn: 'warning', bad: 'error' } as const;
   return (
     <div class="toasts" role="status">
-      {toasts.value.map(({ id, kind, title, text, actions }) => (
-        <div key={id} class="toast">
+      {toasts.value.map(({ id, kind, title, text, actions, stays, done }) => done !== undefined ? (
+        <div key={id} class="toast"><div class="grow" style="display: grid; gap: 6px"><span><b>{title}</b> <span class="mut">· {text}</span></span><Progress label={title} done={done} /></div></div>
+      ) : (
+        <div key={id} class={`toast ${stays === undefined ? '' : 'passing'}`} style={stays === undefined ? undefined : `--stays: ${stays}ms`} onAnimationEnd={() => dropToast(id)}>
           <Icon name={icons[kind]} />
           <span class="grow"><b>{shortNames(title)}</b>{text && <><br /><span class="mut"><Long text={text} most={240} /></span></>}
             {actions.length > 0 && <span class="ways">{actions.map(({ label, run }) => <button key={label} type="button" onClick={() => { dropToast(id); void attempt(`“${label}” didn’t work`, async () => run()); }}>{shortNames(label)}</button>)}</span>}</span>
@@ -181,7 +191,10 @@ export interface Choice {
   readonly run: () => void;
 }
 
-const picker = signal<{ readonly title: string; readonly foot: string; readonly start: string; readonly list: (text: string) => readonly Choice[] } | null>(null);
+const picker = signal<{ readonly title: string; readonly foot: string; /** While files are looked for. */ readonly otherFoot?: string; readonly start: string; readonly list: (text: string) => readonly Choice[] } | null>(null);
+
+/** Below a list of things that can be added. */
+export const ADDING = '↑↓ move · Enter add · Esc close';
 
 export function pick(title: string, choices: readonly Choice[], foot = '↑↓ move · Enter choose · Esc close'): void {
   picker.value = { title, foot, start: '', list: (text) => choices.filter((each) => matches(text, `${each.label} ${each.about ?? ''}`)) };
@@ -189,10 +202,18 @@ export function pick(title: string, choices: readonly Choice[], foot = '↑↓ m
 
 const matches = (text: string, inside: string): boolean => text.toLowerCase().split(/\s+/).every((word) => inside.toLowerCase().includes(word));
 
+/** Which one was meant: one with that name, before others that only say those words. */
+const bestOf = (found: readonly Choice[], text: string): number => {
+  const typed = text.replace(/^>/, '').trim().toLowerCase();
+  if (typed === '') return 0;
+  const names = found.map(({ label }) => label.toLowerCase());
+  return Math.max([names.indexOf(typed), names.findIndex((name) => name.startsWith(typed)), names.findIndex((name) => matches(typed, name))].find((index) => index >= 0) ?? 0, 0);
+};
+
 /** Shows commands after `>`, and files without it. */
 export function openPalette(start: string): void {
   picker.value = {
-    title: 'Command palette', start, foot: 'Type ">" for commands, or a file name to open a file.',
+    title: 'Command palette', start, foot: 'Type a file name without ">" to open a file instead.', otherFoot: 'Type ">" before a word to look for a command instead.',
     list: (text) => {
       if (text.startsWith('>')) {
         return [...commands.values()].filter(({ title, enabled }) => matches(text.slice(1).trim(), title) && (enabled?.() ?? true)).map(({ id, title, icon, key }) => ({ label: title, icon, key, run: () => runCommand(id) }));
@@ -208,7 +229,7 @@ export function Picker() {
   return open === null ? null : <PickerBox key={open.title + open.start} {...open} />;
 }
 
-function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value>) {
+function PickerBox({ title, start, foot, otherFoot = foot, list }: NonNullable<typeof picker.value>) {
   const [text, setText] = useState(start);
   const [at, setAt] = useState(0);
   const field = useRef<HTMLInputElement>(null);
@@ -234,19 +255,19 @@ function PickerBox({ title, start, foot, list }: NonNullable<typeof picker.value
         else return;
         event.preventDefault();
       }}>
-        <div style="padding: 8px"><input ref={field} class="field" aria-label={title} placeholder={title} value={text} onInput={(event) => { setText(event.currentTarget.value); setAt(0); }} /></div>
+        <div style="padding: 8px"><input ref={field} class="field" aria-label={title} placeholder={title} value={text} onInput={(event) => { setText(event.currentTarget.value); setAt(bestOf(list(event.currentTarget.value), event.currentTarget.value)); }} /></div>
         <div class="scroll" ref={rows} role="listbox">
           {found.map((each, index) => (
             <div key={index}>
               {each.group !== undefined && each.group !== found[index - 1]?.group && <div class="group">{each.group}</div>}
               <div class={`choice ${index === at ? 'selected' : ''}`} role="option" aria-selected={index === at} onPointerMove={() => setAt(index)} onClick={() => choose(each)}>
-                {hasIcons && <span class="spot">{each.icon && <Icon name={each.icon} />}</span>}<span>{shortNames(each.label)}</span><span class="grow mut cut">{each.about && brief(each.about, 240)}</span><span class="mono mut">{each.key}</span>
+                {hasIcons && <span class="spot">{each.icon && <Icon name={each.icon} />}</span>}<span>{shortNames(each.label)}</span><span class="grow mut cut">{each.about && brief(each.about, 240)}</span><span class="mono mut">{keyName(each.key)}</span>
               </div>
             </div>
           ))}
-          {found.length === 0 && <div class="choice mut">Nothing fits</div>}
+          {found.length === 0 && <div style="height: 180px"><Empty title="Nothing fits"><span>There is nothing with “{brief(text.replace(/^>\s*/, ''), 40)}” in its name.</span></Empty></div>}
         </div>
-        <div class="foot">{foot}</div>
+        <div class="foot">{text.startsWith('>') ? foot : otherFoot}</div>
       </div>
     </div>
   );
