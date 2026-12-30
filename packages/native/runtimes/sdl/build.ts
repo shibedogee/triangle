@@ -240,6 +240,8 @@ async function publish(folder: string): Promise<void> {
     published[id] = { title, size: data.length, inGame, sha256: hashOf(data), runtime: JSON.parse(runtime) as object, files: Object.fromEntries([...files].map(([path, bytes]) => [path, hashOf(bytes)])) };
     console.log(`${join(folder, name)}: ${(data.length / 1e6).toFixed(1)} MB`);
   }
+  // For the credits in the editor.
+  cpSync(join(`${out}.part`, 'THIRD-PARTY-NOTICES.txt'), join(native, 'NOTICES.txt'));
   writeFileSync(join(native, 'published.json'), `${JSON.stringify({ version: VERSION, targets: published }, null, 2)}\n`);
 }
 

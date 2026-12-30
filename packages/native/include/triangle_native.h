@@ -80,7 +80,7 @@ typedef void (*TriangleFunction)(void *user, const TriangleValue *values, uint32
 typedef void (*TriangleReport)(void *user, const char *message, const char *stack);
 
 /*
- * An engine for JavaScript. The library `triangle` comes with two: `triangle_v8` and `triangle_quickjs`.
+ * An engine for JavaScript. The library `triangle` comes with V8, which `triangle_v8` gives. Any other can take its place.
  * It needs what ECMAScript 2024 has. With WebAssembly, physics is the same as on the web to the last digit.
  */
 typedef struct TriangleScripts {
@@ -566,9 +566,6 @@ TRIANGLE_API void triangle_event(TriangleGame *game, const TriangleEvent *event)
  * version, and `triangle_error` says so. It runs games at the speed of a browser.
  */
 TRIANGLE_API const TriangleScripts *triangle_v8(const char *path);
-
-/* QuickJS, if the library was built with it, or else NULL. It is small, and slow in games with many scripts. */
-TRIANGLE_API const TriangleScripts *triangle_quickjs(void);
 
 /*
  * Files as they are on a computer: the game's at `game`, from the byte `offset` on, and saved ones in the folder

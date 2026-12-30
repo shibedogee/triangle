@@ -720,7 +720,3 @@ void triangle_event(TriangleGame *game, const TriangleEvent *event) {
   }
   mixer_send(game->mixer);
 }
-
-#ifndef TRIANGLE_QUICKJS
-const TriangleScripts *triangle_quickjs(void) { return NULL; }
-#endif

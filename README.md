@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">A 2D game engine with a visual editor that runs in your browser. The games that you make are web pages.</p>
+<p align="center">A 2D game engine with a visual editor that runs in your browser. The games that you make are web pages, or programs for Windows and Linux.</p>
 
 ![The editor with a scene that has a lamp, moonlight and shadows](docs/images/editor.webp)
 
@@ -58,6 +58,7 @@ start puts right what has to change. To update, extract the new version into a f
 1. Choose a template on the Projects page, such as "Platformer", and click "Create project".
 2. Press **Play**. Then change something in the scene or in a script, and play again.
 3. **Export** makes one HTML file that runs by itself: open it in a browser, or give it to somebody else. A zip is for web servers, and for sites that host games.
+   With "Windows" or "Linux" as the preset, it makes a program that needs no browser. That takes a download of about 25 MB, once.
 
 ## What it has
 

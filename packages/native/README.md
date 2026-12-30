@@ -1,7 +1,8 @@
 # Native exports
 
-Runs a Triangle game as a program of its own, without a browser. The editor has no native exporter built in:
-it takes a **runtime folder**, puts the game into it, and the result is a program to give to players.
+Runs a Triangle game as a program of its own, without a browser. The exporter takes a **runtime folder**, puts the
+game into its program, and the result is what players get. There is a runtime that comes with Triangle, and
+everyone can make another.
 
 A runtime can be written in any language, for any graphics API and with any library for windows, input and
 sound. `include/triangle_native.h` is the contract: C17, no other headers. `runtimes/sdl` is the runtime that
@@ -9,8 +10,12 @@ comes with Triangle, and a template for others.
 
 ## Make a native game
 
+In the editor, choose "Windows" or "Linux" in the Export window. The first time, it offers to download Triangle's runtime.
+"Own runtime…" there takes the folder of another one. The command line does the same:
+
 ```
-npm run export -- <project folder> --native <runtime folder> --target windows-x64 --out game.zip
+npm run export -- <project folder> --target windows-x64 --out game.zip
+npm run export -- <project folder> --target windows-x64 --native <runtime folder> --out game.zip
 ```
 
 The result is one program with the name of the game, and `THIRD-PARTY-NOTICES.txt` with the licenses of the engine and
@@ -19,8 +24,7 @@ of the runtime. That file has to stay with the game wherever it is given to some
 Pictures have to be PNG, JPEG, GIF or BMP, sounds Ogg Vorbis, MP3, FLAC or WAV, and fonts TTF, OTF or bitmap fonts.
 The exporter names files that aren't.
 
-Triangle's own runtime isn't in the repository, since its libraries are large. `node packages/native/runtimes/sdl/build.ts --out runtime`
-builds it on Linux, for Windows and Linux. The comment at its start says what has to be installed.
+Letters are drawn without shaping, so Arabic and the scripts of India come out wrong, and emoji have no colors.
 
 What the runtime writes is in the folder that the system has for programs, under the id of the game:
 `%APPDATA%` on Windows and `~/.local/share` on Linux. `saves` has the saved games and settings, and `log.txt` what went
@@ -28,8 +32,23 @@ wrong. `--graphics opengl` starts a game without Vulkan.
 
 V8 is inside of the program, but systems only load libraries from files. So the first start writes it to
 `%LOCALAPPDATA%\Triangle` or `~/.cache/triangle`, about 41 MB on Windows and 70 MB on Linux. Games with the same runtime
-share it, and whoever deletes it gets it again at the next start. Programs that aren't signed and do this can look
-suspicious to a virus scanner. Signing works as for any program, after the export.
+share it, and whoever deletes it gets it again at the next start. Those of older runtimes stay until somebody deletes them.
+
+Programs that aren't signed and unpack something can look suspicious to a virus scanner, and Windows asks before it
+starts one that comes from the internet. Signing works as for any program, after the export.
+
+If the game can't go on, such as after a crash of the graphics driver, the player reads why and can start it again
+right there.
+
+## Triangle's own runtime
+
+It isn't in the repository, since its libraries are large. It belongs to each release as `triangle-runtime-windows-x64.zip`
+and `triangle-runtime-linux-x64.zip`, and `published.json` has the version, sizes and SHA-256 of both. The editor and the command line
+download it once for all copies of Triangle, into `Triangle/runtime` in the system's folder for caches.
+
+`node packages/native/runtimes/sdl/build.ts --out runtime --zips release` builds it on Linux, for Windows and Linux. The comment at
+its start says what has to be installed. `--zips` also makes the files for a release and writes `published.json` and `NOTICES.txt`, which the
+credits in the editor show. The files at the release have to be exactly these, or the editor refuses them.
 
 ## The runtime folder
 
@@ -48,6 +67,8 @@ suspicious to a virus scanner. Signing works as for any program, after the expor
 }
 ```
 
+- The `id` of a target begins with its system, such as `windows` in `windows-x64`, or `linux`, `macos` and so on. The editor
+  goes by that when it looks for the program of a preset.
 - `api` is `TRIANGLE_NATIVE_VERSION` of the header that the runtime was built with.
 - `notices` is a file with the licenses of what is in the programs. It becomes a part of the one beside each game.
 - `reads` has the endings of formats that the runtime's own `TriangleDecoders` and `TriangleText` read, such as `webp`.
@@ -67,12 +88,16 @@ node packages/native/bundle.ts game.exe ClearScriptV8.win-x64.dll icudtl.dat
 
 The program gets them back with `triangle_unpack`, as files in a folder of your choice. `runtimes/sdl/main.c` does both.
 
+Besides the game's own files, the exporter puts two into it that a runtime can read with `triangle_read_file`:
+`triangle/icon.png`, and `triangle/THIRD-PARTY-NOTICES.txt` if there is only the program. An `.exe` that has an icon gets
+that of the game painted over it, in each size.
+
 ## Who does what
 
 | Layer | In a browser | In a native game | Can be replaced |
 |---|---|---|---|
 | Game, scenes, scripts, user interface | Triangle in JavaScript | the same code | no |
-| JavaScript | the browser's | V8, or QuickJS | `TriangleScripts` |
+| JavaScript | the browser's | V8 | `TriangleScripts` |
 | Graphics | PixiJS on WebGPU or WebGL2 | the same batches and shaders as draw calls | `TriangleGraphics` |
 | Window, cursor, clipboard, rumble | the page | the runtime | `TriangleWindow` |
 | Keys, pointers, gamepads | events of the page | the runtime sends events | `triangle_event` |
@@ -89,7 +114,7 @@ The program gets them back with `triangle_unpack`, as files in a folder of your 
 2. Open a window and the graphics card, and fill in `TriangleGraphics`. It has functions for textures
    and programs, one `draw` for a whole frame, and one that reads a texture back for screenshots.
 3. Fill in `TriangleWindow`. What is missing there, the game does without.
-4. Take a JavaScript engine: `triangle_v8("ClearScriptV8.win-x64.dll")`, `triangle_quickjs()` or one of your own.
+4. Take a JavaScript engine: `triangle_v8("ClearScriptV8.win-x64.dll")` or one of your own.
 5. `triangle_open` with all of that in a `TriangleRuntime`.
 6. In the loop: send what happened with `triangle_event`, then call `triangle_frame`. When it gives false, stop.
 7. In the callback of the sound: `triangle_mix`. It is made for another thread.
@@ -111,12 +136,13 @@ Dawn as it is, and naga and Tint make SPIR-V, HLSL and Metal from it.
 ## JavaScript
 
 `TriangleScripts` has five functions: open, provide a C function, run a script, call one, close. Scripts and
-C only exchange numbers, texts and bytes.
+C only exchange numbers, texts and bytes. The library has them for V8. QuickJS was only measured, for those who want to
+make very small programs with it:
 
 | | Speed | Size on Windows, Linux |
 |---|---|---|
 | V8, through ClearScript's library | that of Chrome | 30 MB, 59 MB, and 11 MB for its data about languages |
-| QuickJS | 30 to 60 times slower | 1.4 MB, part of the library |
+| QuickJS | 10 to 60 times slower | 1.4 MB |
 
 Milliseconds of scripts and engine in a frame, with Triangle itself on a cloud server, without drawing and physics:
 
@@ -127,5 +153,4 @@ Milliseconds of scripts and engine in a frame, with Triangle itself on a cloud s
 | 3,000, 1,000 | 0.8 | 44 |
 | 10,000, 1,000 | 1.8 | 109 |
 
-A frame has 16.7 ms at 60 frames per second. So V8 is the default, and QuickJS is for small games that have to
-be small files.
+A frame has 16.7 ms at 60 frames per second.

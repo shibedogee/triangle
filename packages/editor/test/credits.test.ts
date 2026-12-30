@@ -1,8 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { licensesOf } from '../../export/src/notices.ts';
 import { authorIn, credits } from '../credits.ts';
 
-const [game, editor] = credits();
+const [game, native, editor] = credits();
 const row = (name: string) => [...game!.rows, ...editor!.rows].find((each) => each.name === name);
 
 test('the credits name everything that is in games and in the editor', () => {
@@ -21,6 +22,18 @@ test('each has an author, a license, a use and a text', () => {
     expect(by, name).not.toMatch(/@\w+\.|https?:/);
     expect(license, name).toMatch(/^(MIT|ISC|BSL-1\.0|BSD-3-Clause|Apache-2\.0|OFL-1\.1)$/);
     expect(use, name).toMatch(/\S/);
+    expect(text.length, name).toBeGreaterThan(500);
+  }
+});
+
+test('those of native games have the whole notice of the runtime, each part once', () => {
+  const notices = readFileSync(new URL('../../native/NOTICES.txt', import.meta.url), 'utf8');
+  const line = '-'.repeat(80);
+  const parts = notices.split(`\n${line}\n\n`).map((part) => part.trim());
+  expect(native!.rows.flatMap(({ text }) => text.split(`\n\n${line}\n\n`)).sort()).toEqual(parts.sort());
+  expect(native!.rows.map(({ name }) => name)).toEqual(['V8', 'ICU', 'ClearScript', 'SDL', 'wgpu', 'stb', 'dr_libs', 'Packages in V8, SDL and wgpu']);
+  for (const { name, by, use, license, text } of native!.rows) {
+    expect([by, use, license].every((each) => /\S/.test(each)), name).toBe(true);
     expect(text.length, name).toBeGreaterThan(500);
   }
 });

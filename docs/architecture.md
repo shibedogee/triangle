@@ -29,11 +29,12 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
 | `packages/codecs` | Encoders for Ogg Vorbis, WebP and Brotli as WebAssembly. The editor hands them to the export. | nothing |
 | `packages/importers` | Turns files of Aseprite and LDtk into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
+| `packages/native` | Runs an exported game without a browser: a library in C, the header for runtimes, and a runtime with SDL and wgpu. | nothing of the engine. The other half is `packages/engine/src/native` |
 | `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
 | `games/*` | Example games. | `triangle/player` or nothing |
 
 The engine has these entrances: `triangle/player` starts a game, `triangle/page` is the ready-made
-page of an exported game, `triangle/embed` puts a game into an element of any page, `triangle/files` reads game files without a browser, `triangle/incline` is what
+page of an exported game, `triangle/native` starts a game in a native runtime, `triangle/embed` puts a game into an element of any page, `triangle/files` reads game files without a browser, `triangle/incline` is what
 `incline` passes on, and `triangle/editor` has what only the editor needs, such as the scene view.
 
 `render/types.ts`, `physics/types.ts` and `audio/types.ts` are the contracts between the parts.
@@ -717,11 +718,34 @@ with its place before the game is published. `THIRD-PARTY-NOTICES.txt` is always
 - The files in a zip have the date of the export. They all had 1 January 2000 at first, so that the same game gave the same
   bytes, but nothing needed that, and people saw a wrong date on their server.
 
+### Native games keep the engine, and replace the browser
+
+A native game runs the same engine and scripts in V8. What the browser did, a program does. Two other ways were left out:
+a hidden web view would still be a browser, and no compiler turns a whole engine in JavaScript into machine code yet.
+
+- `Platform` in `runtime/launch.ts` lists all that the engine needs of a browser. `packages/engine/src/native` fills it in with about 40
+  functions in C, which only take numbers, texts and bytes. So any JavaScript engine can take V8's place.
+- `include/triangle_native.h` is the contract with runtimes, and has only plain C. The developer wanted a runtime to be possible in any
+  language, for any graphics API and any library for windows and sound. What a runtime can't replace is what would make games play or
+  sound differently: physics, the mixer, and the plan of a frame.
+- A frame arrives as one list of draw calls with the shaders of the web, instead of one call for each step. V8 calls C once a frame that
+  way, and a runtime never has to know what was set before.
+- The renderer doesn't use PixiJS, which needs a page. It plans the same batches, and `packages/native/tests/games.ts` compares the pictures with Chrome's.
+  The mixer is compared with Chrome's too (`tests/sounds.ts`), effect by effect.
+- V8 comes from the native library of ClearScript, which is driven from C (`src/scripts_v8.c`), so nobody has to build V8, whose own
+  API is only C++. Those functions aren't documented, so `triangle_v8` only takes the version that it knows.
+- The game goes into the program: `TriangleInside` is a mark that the exporter finds, and it writes there how far from the start the game is. V8
+  is in the program as well. Systems only load libraries from files, so the first start unpacks it into the folder for caches.
+- The exporter runs in the browser and never compiles anything: it puts files together, paints the icon over the one in the program and renames it.
+- Triangle's own runtime isn't in the repository, but belongs to a release, with its SHA-256 in `published.json`. `@triangle/downloads` gets it, like
+  Dart. An own runtime stays where it is: the browser keeps the folder's handle, and the project only says that it uses one.
+- An engine or a script that stops the game, or a lost graphics card, reaches the player as a message with "Start again" (`Platform.onStop`).
+
 ### Other programs run the page of the game
 
 The developer wanted the engine to run under any other language or engine. `docs/embedding.md` says how to use
-it. The game always stays an exported page, so it draws and sounds the same everywhere, and the engine
-has no second version to keep up.
+it. The game always stays an exported page, so it draws and sounds the same everywhere. Native exports are
+a way of their own, for games that stand alone.
 
 - `host/session.ts` in the engine is the only code that a program talks to. A native window and a WebSocket
   are two ways to bring it the same messages (`host/channel.ts`).

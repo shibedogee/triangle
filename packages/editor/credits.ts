@@ -49,6 +49,25 @@ const USES: readonly (readonly [packages: RegExp, name: string, use: string, by?
 /** What `packages/codecs` is built from, which npm doesn't know. */
 const ENCODERS = [['Ogg', '1.3.6', 'BSD-3-Clause', 'ogg'], ['Vorbis', '1.3.7', 'BSD-3-Clause', 'vorbis'], ['libwebp', '1.6.0', 'BSD-3-Clause', 'libwebp'], ['Brotli', '1.2.0', 'MIT', 'brotli']] as const;
 
+/** What is in Triangle's runtime for native games. `NOTICES.txt` names the parts of each above their license. */
+const NATIVE: readonly (readonly [parts: RegExp, name: string, by: string, license: string, use: string])[] = [
+  [/^V8$/, 'V8', 'The V8 project authors', 'BSD-3-Clause', 'Runs the scripts and the engine'],
+  [/^ICU /, 'ICU', 'Unicode, Inc.', 'Unicode-3.0', 'What V8 knows about languages'],
+  [/^ClearScript$/, 'ClearScript', 'Microsoft', 'MIT', 'V8 as a library'],
+  [/^SDL$/, 'SDL', 'Sam Lantinga', 'Zlib', 'Window, input and sound'],
+  [/^wgpu/, 'wgpu', 'The gfx-rs developers', 'MIT', 'Drawing on Vulkan and OpenGL'],
+  [/^stb_/, 'stb', 'Sean Barrett', 'MIT', 'Read pictures, fonts and sounds'],
+  [/^dr_/, 'dr_libs', 'David Reid', 'MIT-0', 'Read sounds'],
+];
+
+function nativeRows(): readonly Credit[] {
+  const line = '-'.repeat(80);
+  const parts = read('packages/native/NOTICES.txt').split(`\n${line}\n\n`).map((text) => ({ text, kind: NATIVE.findIndex(([pattern]) => pattern.test(text.split('\n', 1)[0]!)) }));
+  const textOf = (wanted: number): string => parts.filter(({ kind }) => kind === wanted).map(({ text }) => text.trim()).join(`\n\n${line}\n\n`);
+  const rows = NATIVE.map(([, name, by, license, use], kind) => ({ name, by, license, use, text: textOf(kind) }));
+  return [...rows, { name: 'Packages in V8, SDL and wgpu', by: 'Their authors, each named in the text', license: 'Several', use: 'Used by the ones above', text: textOf(-1) }];
+}
+
 /** The first copyright line of a license, without addresses. */
 export function authorIn(text: string): string | null {
   const line = text.split('\n').find((each) => /^\W*(copyright|\(c\)).*\d{4}/i.test(each));
@@ -88,5 +107,9 @@ export function credits(): readonly CreditGroup[] {
     { name: 'Dart', version: VERSION, license: 'BSD-3-Clause', text: read('packages/dart/NOTICES-DART.txt') },
   ];
   const fonts = { name: 'Inter, JetBrains Mono, Space Grotesk', by: 'Their project authors', license: 'OFL-1.1', use: 'Editor fonts', text: read('packages/editor/FONTS-LICENSE.txt') };
-  return [{ title: 'In the engine and in every exported game', rows: rowsOf(game) }, { title: 'Only in the editor', rows: [...rowsOf(editor), fonts] }];
+  return [
+    { title: 'In the engine and in every exported game', rows: rowsOf(game) },
+    { title: 'Also in native games with Triangle’s runtime', rows: nativeRows() },
+    { title: 'Only in the editor', rows: [...rowsOf(editor), fonts] },
+  ];
 }

@@ -141,7 +141,6 @@ int main(int count, char **arguments) {
     if (v8 == NULL) printf("%s\n", triangle_error()), failures++;
     else test(v8);
   }
-  if (triangle_quickjs() != NULL) test(triangle_quickjs());
   printf(failures == 0 ? "ok\n" : "%d failures\n", failures);
   return failures != 0;
 }

@@ -14,7 +14,8 @@ its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, a
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
-| `packages/export` | Exports a game as one HTML file, a zip or a folder: `npm run export -- <project folder> --out <path>`, and with `--preset <name>` like the Export window. Checks all files first. |
+| `packages/export` | Exports a game as one HTML file, a zip or a folder: `npm run export -- <project folder> --out <path>`, and with `--preset <name>` like the Export window. With `--target windows-x64` or `linux-x64` it makes a program. Checks all files first. |
+| `packages/native` | Native games: `include/triangle_native.h` for runtimes, the library behind it in C, and Triangle's own runtime with SDL3, wgpu and V8, as one program each for Windows and Linux on x86-64. See its README. |
 | `packages/codecs` | Encoders for Ogg Vorbis, lossless WebP and Brotli as WebAssembly, for the Export window. `build.sh` makes them, and the built files are committed. No game has them in it. |
 | `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
 | `games/four-languages` | A small example with one script in each language, which import each other. |
@@ -112,7 +113,13 @@ Its program isn't in this repository, only what it reads from here: see "The ins
   exports as HTML and as ZIP. `tests/failures.spec.ts` plays a sound that isn't listed, one from the wrong folder and one that can't be read:
   the editor's console says why nothing is heard, and solves the first two with a click.
 
-Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
+- Native games: the first playable game ran on the developer's own Windows computer with a real graphics card. Everything else ran only on
+  drivers without one, on Linux and under Wine: `tests/games.ts` compares pictures with Chrome's (the same in "Platformer" and the first playable game, 0.26 % of the
+  pixels in "Menu", which are edges of letters), and `tests/sounds.ts` the mixer and each effect. Vulkan and OpenGL, windows of X11 and Wayland, a gamepad with
+  rumble and a screen with two fingers (both made up by a program), a text field, saved games after a restart, and a graphics card that is lost were tried by hand.
+  `tests/native-export.spec.ts` does the Export window with a made-up runtime.
+
+Never tested: native games on Linux with a real graphics card, with real gamepads and touch screens, and what Windows says about a downloaded one; `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
 For version 1.0, the 11 templates of that time were made, changed, undone, saved, opened again, played, exported and run on WebGL2, and
@@ -431,12 +438,16 @@ Known gaps in the engine:
 - When a node gets another name in the editor, cameras, paths and the like that name it follow, but not fields of scripts. The
   game then doesn't start and says so, with a button that solves it.
 - The hosted game is the first version. It wasn't published again after the engine grew.
+- Native games have no program for macOS or ARM64. Their letters aren't shaped, which Arabic and the scripts of India need, and emoji have no colors.
+  They can't read WebP, AVIF, AAC, Opus and WOFF. The editor makes others of the pictures and sounds, but fonts have to be TTF or OTF.
+  Sounds that a web game streams are read as a whole. Older versions of V8 stay in the folder for caches.
+- Triangle's runtime can only be downloaded once its two files are at the release that `packages/native/published.json` names.
 
 ## Found elsewhere
 
 | What | Where |
 |---|---|
-| Design of the editor, 19 sheets, with the shader editor and the icons that the developer approved | a private page |
+| Design of the editor, 20 sheets, with the shader editor and the icons that the developer approved | a private page |
 | Report on JavaScript modules to reuse | a private page |
 | Script editor and language support: findings and working probes | `/mnt/project-files/editor` |
 | Audio check: libraries, measurements, all effects | `/mnt/project-files/audio/js-mixer/README.md` |
