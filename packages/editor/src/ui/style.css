@@ -44,7 +44,7 @@ textarea.field { height: auto; min-height: 44px; padding: 4px 6px; resize: verti
 .button.small, .head .button { height: 22px; font-size: 12px; } .button.flat { background: none; border-color: transparent; }
 label.check { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; cursor: pointer; } input[type=checkbox], input[type=radio] { margin: 0; }
 .tool { height: 36px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: var(--panel); overflow-x: auto; scrollbar-width: none; } .tool > :not(.grow) { flex: none; }
-.tool[role=toolbar] { height: auto; min-height: 36px; padding: 5px 10px; flex-wrap: wrap; }
+.tool[role=toolbar] { height: auto; min-height: 36px; padding: 5px 10px; flex-wrap: wrap; } .tool.play { gap: 5px; } .tool > .switches { margin-left: auto; display: flex; gap: 2px; }
 /* An icon has its own colors. Where only the color of the text can be seen well, --tint gives it that one. */
 .icon { flex: none; fill: none; stroke-linecap: round; stroke-linejoin: round; } .spot, .named { flex: none; display: inline-flex; } .spot { width: 16px; height: 16px; }
 .button.on, .button.primary, .button.danger, .chip.on, .tabs button[aria-selected=true], .menu .danger, .menu button:disabled { --tint: currentColor; }
@@ -100,7 +100,7 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .console-tools { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line); font-size: 11px; } .console-tools .button { font-size: 12px; }
 .command { height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-top: 1px solid var(--line); } .command .field { border: 0; background: none; }
 /* The running game, and what is beside it. */
-.playing { background: #0c0d11; overflow: auto; display: grid; } .playing > .place { margin: auto; padding: 14px; } .game { position: relative; border: 2px solid var(--good); border-radius: 2px; } .game.paused { border-color: var(--accent); } .game canvas { outline: none; } .viewport { width: 150px; } .viewport select { font-family: var(--mono); }
+.playing { background: #0c0d11; overflow: auto; display: grid; } .playing > .place { margin: auto; padding: 14px; } .game { position: relative; border: 2px solid var(--good); border-radius: 2px; } .game.paused { border-color: var(--accent); } .game.no-outline { border-color: transparent; } .game.no-outline:fullscreen { border: 0; } .game canvas { outline: none; } .viewport { width: 150px; } .viewport select { font-family: var(--mono); }
 .main > .split.h { margin: -1px 0; } .badge.stats { right: 24px; bottom: 24px; padding: 6px 9px; background: rgb(18 20 26 / .9); line-height: 1.6; color: var(--text); }
 .live-tree { padding-top: 6px; } .live-tree .item { padding: 0 10px 0 12px; } .live-tree .caret { position: absolute; opacity: 0; } .live-tree:hover .caret, .live-tree .caret.folded, .live-tree .caret:focus-visible { opacity: 1; }
 .watches { flex: none; max-height: 45%; display: flex; flex-direction: column; } .watches > .list { padding: 6px 0 10px; overflow: auto; } .watched { position: relative; } .watched > button:first-child { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; } .watched > .cut:nth-child(2) { max-width: 60%; } .watched > .remove { position: absolute; right: 0; height: 26px; padding: 0 1px; border: 0; background: none; color: var(--muted); cursor: pointer; display: flex; align-items: center; } .watched:hover { background: var(--raised); }

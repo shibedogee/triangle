@@ -183,6 +183,38 @@ test('levels of the console are hidden and shown, and the frame says whether the
   expect(await time.textContent()).toBe(before);
 });
 
+test('the outline around the game is hidden and shown, which moves nothing and is remembered', async ({ page }) => {
+  await start(page);
+  const frame = page.locator('.game');
+  const outline = page.getByRole('button', { name: 'Outline', exact: true });
+  const place = () => page.locator('.game canvas').boundingBox();
+  const [GREEN, AMBER, NONE] = ['rgb(91, 214, 138)', 'rgb(255, 178, 36)', 'rgba(0, 0, 0, 0)'];
+  await expect(outline).toHaveAttribute('aria-pressed', 'true');
+  await expect(frame).toHaveCSS('border-top-color', GREEN);
+  // All tools are in one row at the width of the design sheet.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect((await page.getByRole('toolbar', { name: 'Play tools' }).boundingBox())!.height).toBeLessThan(40);
+  const before = await place();
+  await outline.click();
+  await expect(outline).toHaveAttribute('aria-pressed', 'false');
+  await expect(frame).toHaveCSS('border-top-color', NONE);
+  expect(await place()).toEqual(before);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.locator('.game.paused')).toHaveCSS('border-top-color', NONE);
+  // Without an outline, the game fills the whole screen.
+  await page.evaluate(() => document.querySelector('.game')!.requestFullscreen());
+  await expect(frame).toHaveCSS('border-top-width', '0px');
+  await page.evaluate(() => document.exitFullscreen());
+  await page.keyboard.press('Shift+F5');
+  await expect(frame).toHaveCount(0);
+  await page.keyboard.press('F5');
+  await expect(page.locator('.game.running')).toHaveCSS('border-top-color', NONE);
+  await outline.click();
+  await expect(frame).toHaveCSS('border-top-color', GREEN);
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(frame).toHaveCSS('border-top-color', AMBER);
+});
+
 test('the game opens in a tab of its own, as it is in the editor', async ({ page, context }) => {
   await start(page);
   const [tab] = await Promise.all([context.waitForEvent('page'), page.getByRole('button', { name: 'Open in tab' }).click()]);
