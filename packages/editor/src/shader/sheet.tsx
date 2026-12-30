@@ -36,7 +36,7 @@ const swept = signal<string | null>(null);
 /** Which one is shown, in a project that is for both. */
 const look = kept<GraphicsApi | 'both'>('shader.look', 'both');
 const pictureOf = kept('shader.picture', '');
-const isChecked = kept('shader.checker', false);
+const isChecked = kept('shader.checks', false);
 const codeTab = kept<'both' | 'wgsl' | 'glsl' | 'problems'>('shader.code', 'both');
 
 /** What came of building the shader that is open. */

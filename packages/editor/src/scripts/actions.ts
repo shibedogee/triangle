@@ -42,7 +42,7 @@ export function split(): void {
 export const LOWER = ['Problems', 'Console', 'Build output', 'Find in files'] as const;
 export const lower: Signal<(typeof LOWER)[number]> = signal('Problems');
 export const found: Signal<{ readonly title: string; readonly list: readonly Found[] } | null> = signal(null);
-export const formatOnSave = kept('formatOnSave', true);
+export const formatOnSave = kept('format', true);
 
 const inScripts = (): boolean => project.value !== null && workspace.value === 'Script' && openScript.value !== null;
 
