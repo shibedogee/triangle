@@ -69,7 +69,7 @@ Its program isn't in this repository, only what it reads from here: see "The ins
   ends its first process, as if no window came. That was only tried under Wine, with a stand-in for Edge that also can't close its page: the installer opens
   no second page, and ends that Edge. Also under Wine: the shortcuts, opening Triangle with its own Node.js, the list of programs, and uninstalling.
 - When Triangle is installed, the installer's own window closes at once with "Open Triangle", and by itself after 10 seconds. A tab stays open. Tried on Linux with
-  Edge and Chrome. "Open Triangle" wasn't tried with Edge on Windows since it closes the window. Uninstalling also deletes the Dart that all copies share.
+  Edge and Chrome. "Open Triangle" wasn't tried with Edge on Windows since it closes the window. Uninstalling also deletes the Dart and the runtimes of native games that all copies share.
 - Mac: only built, and its signature read. Never run. Linux on ARM64: the installer itself ran in an emulator, up to starting Node.js.
 - The warnings of Windows and macOS about programs without a signature are described from what Microsoft and Apple write.
 - Known gaps: uninstalling on Windows leaves a copy of the uninstaller in the folder for temporary files, since a program can't delete itself there. A proxy is only used
@@ -113,13 +113,13 @@ Its program isn't in this repository, only what it reads from here: see "The ins
   exports as HTML and as ZIP. `tests/failures.spec.ts` plays a sound that isn't listed, one from the wrong folder and one that can't be read:
   the editor's console says why nothing is heard, and solves the first two with a click.
 
-- Native games: the first playable game ran on the developer's own Windows computer with a real graphics card. Everything else ran only on
-  drivers without one, on Linux and under Wine: `tests/games.ts` compares pictures with Chrome's (the same in "Platformer" and the first playable game, 0.26 % of the
+- Native games: the first playable game and "Platformer", with a gamepad too, ran on the developer's own Windows computer with a real graphics card. Everything else
+  ran only on drivers without one, on Linux and under Wine: `tests/games.ts` compares pictures with Chrome's (the same in "Platformer" and the first playable game, 0.26 % of the
   pixels in "Menu", which are edges of letters), and `tests/sounds.ts` the mixer and each effect. Vulkan and OpenGL, windows of X11 and Wayland, a gamepad with
   rumble and a screen with two fingers (both made up by a program), a text field, saved games after a restart, and a graphics card that is lost were tried by hand.
   `tests/native-export.spec.ts` does the Export window with a made-up runtime.
 
-Never tested: native games on Linux with a real graphics card, with real gamepads and touch screens, and what Windows says about a downloaded one; `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
+Never tested: native games on Linux with a real graphics card or a real gamepad, on touch screens, and what Windows says about a downloaded one; `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
 
 For version 1.0, the 11 templates of that time were made, changed, undone, saved, opened again, played, exported and run on WebGL2, and

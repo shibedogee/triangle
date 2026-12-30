@@ -630,7 +630,7 @@ The program of the installers isn't in this repository. This is what the two exp
 - `installer.json` says which Node.js this Triangle needs, with the sums and sizes from `https://nodejs.org/dist/v<version>/SHASUMS256.txt`. The installers put it beside
   Triangle, and nobody else uses it. A Node.js that is there already could be too old, be changed by another program later, or only be found in a terminal.
 - They run `start.mjs --install`, which gets the packages and builds the engine, with the npm of that Node.js. The files are in `app`, and `installed.json` beside it names each of them.
-  Updating and uninstalling only touch these and what Triangle itself makes, so nothing of anyone is lost that was put into the folder. Uninstalling also deletes Dart from the folder for caches.
+  Updating and uninstalling only touch these and what Triangle itself makes, so nothing of anyone is lost that was put into the folder. Uninstalling also deletes Dart and the runtimes of native games from the folder for caches.
 - An editor that runs would keep files open on Windows. It ends itself on a POST to `stop`, which other pages can't send. Then the window of `Start Triangle.cmd` closes too,
   which would wait for a key if the editor was ended from outside.
 

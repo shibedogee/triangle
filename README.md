@@ -117,7 +117,8 @@ class Spin extends Node2D {
 }
 ```
 
-Triangle was tried in Chrome and Firefox on a computer. Safari and phones were never tested.
+Triangle was tried in Chrome and Firefox on a computer. Safari and phones were never tested. The programs that it exports were tried on Windows, and on
+Linux without a real graphics card.
 
 ## Read more
 
