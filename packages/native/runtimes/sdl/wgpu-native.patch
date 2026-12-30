@@ -1,0 +1,69 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index e725738..af6e097 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2809,21 +2809,30 @@ pub unsafe extern "C" fn wgpuInstanceCreateSurface(
+         CreateSurfaceParams::Raw((rdh, rwh)) => {
+             match context.instance_create_surface(Some(rdh), rwh, None) {
+                 Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
++                Err(cause) => {
++                    log::error!("wgpuInstanceCreateSurface: {}", format_error(&cause));
++                    return std::ptr::null();
++                }
+             }
+         }
+         #[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "metal"))]
+         CreateSurfaceParams::Metal(layer) => {
+             match context.instance_create_surface_metal(layer, None) {
+                 Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
++                Err(cause) => {
++                    log::error!("wgpuInstanceCreateSurface: {}", format_error(&cause));
++                    return std::ptr::null();
++                }
+             }
+         }
+         #[cfg(all(target_os = "windows", feature = "dx12"))]
+         CreateSurfaceParams::SwapChainPanel(panel) => {
+             match context.instance_create_surface_from_swap_chain_panel(panel, None) {
+                 Ok(surface_id) => surface_id,
+-                Err(cause) => handle_error_fatal(cause, "wgpuInstanceCreateSurface"),
++                Err(cause) => {
++                    log::error!("wgpuInstanceCreateSurface: {}", format_error(&cause));
++                    return std::ptr::null();
++                }
+             }
+         }
+     };
+@@ -3091,7 +3100,7 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
+         .collect::<SmallVec<[_; 4]>>();
+ 
+     if let Err(cause) = context.queue_submit(queue_id, &command_buffers) {
+-        handle_error_fatal(cause.1, "wgpuQueueSubmit");
++        handle_error(&(*queue).error_sink, cause.1, None, "wgpuQueueSubmit");
+     }
+ }
+ 
+@@ -4055,7 +4064,7 @@ pub unsafe extern "C" fn wgpuSurfaceConfigure(
+     ));
+ 
+     match context.surface_configure(surface.id, device.id, &surface_config) {
+-        Some(cause) => handle_error_fatal(cause, "wgpuSurfaceConfigure"),
++        Some(cause) => handle_error(&device.error_sink, cause, None, "wgpuSurfaceConfigure"),
+         None => {
+             let mut surface_data_guard = surface.data.lock();
+             *surface_data_guard = Some(SurfaceData {
+@@ -4212,7 +4221,11 @@ pub unsafe extern "C" fn wgpuSurfaceGetCurrentTexture(
+                 None => std::ptr::null_mut(),
+             };
+         }
+-        Err(cause) => handle_error_fatal(cause, "wgpuSurfaceGetCurrentTexture"),
++        Err(cause) => {
++            log::error!("wgpuSurfaceGetCurrentTexture: {}", format_error(&cause));
++            surface_texture.status = native::WGPUSurfaceGetCurrentTextureStatus_Error;
++            surface_texture.texture = std::ptr::null_mut();
++        }
+     };
+ }
+ 
