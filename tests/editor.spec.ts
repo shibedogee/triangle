@@ -2042,6 +2042,8 @@ test('regions stay on what they mark when a sound is trimmed, and nodes that pla
   const wave = page.getByRole('img', { name: 'The sound wave of song.wav' });
   const { x, y, width } = (await wave.boundingBox())!;
   const mark = async (from: number, to: number): Promise<void> => {
+    // The line comes with the sound, and nothing can be marked before that.
+    await expect(page.locator('.wave .playhead')).toBeVisible();
     await page.mouse.move(x + (from / 8) * width, y + 90);
     await page.mouse.down();
     await page.mouse.move(x + (to / 8) * width, y + 90, { steps: 4 });
@@ -2049,6 +2051,8 @@ test('regions stay on what they mark when a sound is trimmed, and nodes that pla
   };
   await mark(3, 4);
   await page.keyboard.press('m');
+  // It gets the focus a frame later.
+  await expect(page.getByLabel('Name of the region')).toBeFocused();
   await page.keyboard.type('verse');
   await page.keyboard.press('Enter');
 

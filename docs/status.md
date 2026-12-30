@@ -213,7 +213,9 @@ Known gaps of Dart:
 - Other languages don't see functions, values, classes that aren't nodes, and named parameters of scripts in Dart.
 - A class in Dart can't extend one in JavaScript, TypeScript or CoffeeScript that itself extends one in Dart.
 - What the script editor marks for misspelled names of nodes, actions and files (`marks.ts`) isn't there for Dart, whose server doesn't know them. That also goes for regions of sounds.
-- Never tried: Safari, and the copy of the editor on claude.ai.
+- Never tried: Safari, and the real copy of the editor on claude.ai. A local copy of claude.ai's viewer refuses
+  `dart/sdk.tar` and `dart/dart2js_platform.dill` ("unsupported media type"). Dart then doesn't start, so "Four languages",
+  "Menu", "Pathfinding", "Physics toy" and "Rhythm" can't play. The other templates do.
 
 Known gaps of the Projects page:
 
