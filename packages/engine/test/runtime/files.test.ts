@@ -105,6 +105,20 @@ describe('scene files', () => {
     expect(readShape(shape)).toThrow(`${FILE}: nodes[0].body.shapes[0]${message}`);
   });
 
+  test.each([
+    [{ kind: 'gear' }, '.kind must be one of "revolute", "distance", "prismatic", "weld", "wheel", "mouse"'],
+    [{ kind: 'weld', a: 'B' }, ' has an unknown key "a"'],
+    [{ kind: 'weld', b: 3 }, '.b must be a text'],
+    [{ kind: 'revolute', limits: [1, -1] }, '.limits must go from the smaller to the larger number, but they are 1 and -1'],
+    [{ kind: 'revolute', motor: { speed: 1 } }, '.motor.maxTorque is missing'],
+    [{ kind: 'distance' }, ' needs "b", the name of the other node, or "anchorB"'],
+    [{ kind: 'prismatic' }, '.axis is missing'],
+    [{ kind: 'prismatic', axis: [0, 0] }, '.axis must have a direction, but is [0, 0]'],
+    [{ kind: 'mouse', b: 'B' }, '.b must be left out'],
+  ])('joint %o', (joint, message) => {
+    expect(readNodes({ name: 'A', body: { shapes: [{ kind: 'circle', radius: 1 }], joints: [joint] } })).toThrow(`${FILE}: nodes[0].body.joints[0]${message}`);
+  });
+
   test('the file itself has a format and known keys', () => {
     expect(() => readScene({ ...sceneFile([]), format: 2 }, FILE)).toThrow(`${FILE}: format must be 1`);
     expect(() => readScene({ ...sceneFile([]), node: [] }, FILE)).toThrow(`${FILE}: has an unknown key "node"`);

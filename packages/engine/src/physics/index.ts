@@ -11,10 +11,16 @@ export async function createPhysicsWorld<T>(
   options: PhysicsWorldOptions = {},
   load: () => Promise<Box2D> = loadBox2D,
 ): Promise<PhysicsWorld<T>> {
+  return (await loadPhysics<T>(load))(options);
+}
+
+/** Makes worlds without waiting, once Box2D is loaded. */
+export async function loadPhysics<T>(load: () => Promise<Box2D> = loadBox2D): Promise<(options: PhysicsWorldOptions) => PhysicsWorld<T>> {
   box2d ??= load().catch((error: unknown) => {
     // Let the next call try again.
     box2d = undefined;
     throw error;
   });
-  return new World<T>(await box2d, options);
+  const loaded = await box2d;
+  return (options) => new World<T>(loaded, options);
 }

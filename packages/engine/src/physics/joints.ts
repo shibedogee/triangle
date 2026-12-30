@@ -44,14 +44,14 @@ export class JointStore<T> {
     box2d.api.createJoint(world, slot, jointKind[def.kind], slotA, slotB);
 
     const bodies = b === null ? [a] : [a, b];
-    const joint = new WorldJoint(this.#bodies, def, bodies, slot, (isGone) => {
+    const joint = new WorldJoint(this.#bodies, def, bodies, endsOf(settings, b !== null), slot, (isGone) => {
       if (!isGone) box2d.api.destroyJoint(world, slot);
-      for (const body of bodies) body.joints.delete(joint);
+      for (const body of bodies) body.jointSet.delete(joint);
       this.#joints[slot] = undefined;
       this.#freeSlots.push(slot);
     });
     this.#joints[slot] = joint;
-    for (const body of bodies) body.joints.add(joint);
+    for (const body of bodies) body.jointSet.add(joint);
     return joint;
   }
 
@@ -84,6 +84,8 @@ export class WorldJoint<T> implements Joint<T> {
   readonly #b: PhysicsBody<T> | null;
   readonly #store: BodyStore<T>;
   readonly #slot: number;
+  /** Relative to `a` and `b`, or to the world without `b`. */
+  readonly #ends: [Vec2, Vec2];
   readonly #end: (isGone: boolean) => void;
   #motorSpeed: number | null;
   #limits: Limits | null;
@@ -95,6 +97,7 @@ export class WorldJoint<T> implements Joint<T> {
     store: BodyStore<T>,
     def: JointDef<PhysicsBody<T>>,
     [a, b = null]: readonly (PhysicsBody<T> | null)[],
+    ends: [Vec2, Vec2],
     slot: number,
     end: (isGone: boolean) => void,
   ) {
@@ -102,6 +105,7 @@ export class WorldJoint<T> implements Joint<T> {
     this.#store = store;
     this.#a = a!;
     this.#b = b;
+    this.#ends = ends;
     this.#slot = slot;
     this.#end = end;
     this.#motorSpeed = ('motor' in def ? def.motor?.speed : undefined) ?? null;
@@ -129,6 +133,11 @@ export class WorldJoint<T> implements Joint<T> {
   get force(): number {
     const { box2d, world } = this.#store;
     return this.#alive ? box2d.api.getJointForce(world, this.#slot) : 0;
+  }
+
+  get ends(): readonly [Vec2, Vec2] {
+    const [a, b] = this.#ends;
+    return [toWorld(this.#a, a), toWorld(this.#b, b)];
   }
 
   get motorSpeed(): number {
@@ -175,7 +184,9 @@ export class WorldJoint<T> implements Joint<T> {
     finite(x, 'target x');
     finite(y, 'target y');
     const { box2d, world } = this.#store;
-    if (this.#alive) box2d.api.setTarget(world, this.#slot, x, y);
+    if (!this.#alive) return;
+    this.#ends[1] = { x, y };
+    box2d.api.setTarget(world, this.#slot, x, y);
   }
 
   onBreak(listener: () => void): () => void {
@@ -264,6 +275,13 @@ function settingsOf<T>(
     settings.length = notNegative(def.length ?? Math.hypot(end.x - place.x, end.y - place.y), 'length');
   }
   return settings;
+}
+
+/** The places that the joint holds, that of `a` first. Without `b`, Box2D has them the other way round. */
+function endsOf(settings: Settings, hasB: boolean): [Vec2, Vec2] {
+  const one = { x: settings.anchorAX!, y: settings.anchorAY! };
+  const other = { x: settings.anchorBX!, y: settings.anchorBY! };
+  return hasB ? [one, other] : [other, one];
 }
 
 function checkLimits(limits: Limits, kind: Kind): void {

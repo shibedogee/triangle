@@ -1,6 +1,6 @@
 /** The parts that a node can have, such as a sprite or a body, and how each is made from its description. */
 import type { Rect } from '../math.ts';
-import type { Body, BodyDef } from '../physics/types.ts';
+import type { Body } from '../physics/types.ts';
 import { Agent, type AgentDef, checkAgent, makeAgent } from './agent.ts';
 import type { Affine } from './affine.ts';
 import { AudioEmitter, type AudioEmitterDef, checkEmitter, makeEmitter } from './audio-emitter.ts';
@@ -28,7 +28,7 @@ import { checkText, makeText, Text, type TextDef } from './text.ts';
 import { checkTimeline, makeTimeline, Timeline, type TimelineDef } from './timeline.ts';
 import { checkTilemap, makeTilemap, Tilemap, type TilemapDef } from './tilemap.ts';
 import { checkTrail, makeTrail, Trail, type TrailDef } from './trail.ts';
-import { checkBody } from './files/body-file.ts';
+import { type BodyDef, checkBody } from './files/body-file.ts';
 import { isUiType } from './ui/settings.ts';
 
 /** What the parts of a node's description can refer to. */

@@ -123,6 +123,7 @@ Only types, for TypeScript and for comments:
 - `RayHit`: Where a ray or a moved shape hit something.
 - `Spring`: A spring in a joint.
 - `JointDef`: A connection between two bodies.
+- `BodyJointDef`: A joint in a scene or prefab, at the body that it holds.
 - `Joint`: A joint in the running game.
 - `ExplosionDef`: How an explosion pushes bodies.
 - `PhysicsWorld`: The physics of one scene.

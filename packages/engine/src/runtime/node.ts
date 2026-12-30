@@ -1,6 +1,7 @@
 import { NameError } from '../errors.ts';
 import type { Vec2 } from '../math.ts';
 import { compose, poseToLocal } from './affine.ts';
+import { makeJoints } from './body-joints.ts';
 import { asDrawOrder } from './draw-order.ts';
 import { EffectList } from './effects.ts';
 import type { Exposed } from './expose.ts';
@@ -382,6 +383,7 @@ export abstract class SceneNode {
       if (state.body === null) {
         throw new Error(`"${this.name}" isn't in a scene yet, so its body can't be used. Add it first`);
       }
+      makeJoints(state.tree!.world, state);
     } else {
       const { context } = current('node.addComponent').scenes;
       makePart(component as Exclude<PartName, 'body'>, def ?? {}, state, at, context);

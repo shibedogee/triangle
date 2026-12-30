@@ -1438,7 +1438,8 @@ final class BodyDef extends PartDef<Body> {
   /// - [linearDamping]: Slows down movement, as air does. Default 0.
   /// - [angularDamping]: Slows down turning. Default 0.
   /// - [canSleep]: Lets a body that rests stop being computed until something touches it. Default true.
-  BodyDef({BodyType? type, required List<ShapeDef> shapes, bool? fixedRotation, bool? bullet, num? gravityScale, num? linearDamping, num? angularDamping, bool? canSleep}) : super(ComponentName.body, JSObject()) {
+  /// - [joints]: What holds it, as `Physics.join` does.
+  BodyDef({BodyType? type, required List<ShapeDef> shapes, bool? fixedRotation, bool? bullet, num? gravityScale, num? linearDamping, num? angularDamping, bool? canSleep, List<BodyJointDef>? joints}) : super(ComponentName.body, JSObject()) {
     final it = js;
     if (type != null) it['type'] = type.name.toJS;
     it['shapes'] = shapes.toJS;
@@ -1448,6 +1449,7 @@ final class BodyDef extends PartDef<Body> {
     if (linearDamping != null) it['linearDamping'] = linearDamping.toJS;
     if (angularDamping != null) it['angularDamping'] = angularDamping.toJS;
     if (canSleep != null) it['canSleep'] = canSleep.toJS;
+    if (joints != null) it['joints'] = joints.toJS;
   }
 }
 
@@ -1564,6 +1566,9 @@ extension type Body._(JSObject _) implements JSObject {
   /// Adds a shape.
   external Shape addShape(ShapeDef def);
 
+  /// Those that hold it: first the ones of its definition, in their order.
+  List<Joint> get joints => _joints.toDart;
+
   /// Center in the world. Setting `x` or `y` teleports the body.
   external Vec2 get position;
 
@@ -1675,6 +1680,8 @@ extension type Body._(JSObject _) implements JSObject {
   external set _type(String value);
   @JS('shapes')
   external JSArray<Shape> get _shapes;
+  @JS('joints')
+  external JSArray<Joint> get _joints;
   @JS('touching')
   external JSArray<JSObject> get _touching;
   @JS('onContact')
@@ -1930,6 +1937,130 @@ extension type JointDef._(JSObject _) implements JSObject {
   }
 }
 
+/// A joint in a scene or prefab, at the body that it holds. It is what `Physics.join` takes, with the
+/// name of a node for `b`. `body.joints` has it in the running game.
+extension type BodyJointDef._(JSObject _) implements JSObject {
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  factory BodyJointDef.revolute({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, (num, num)? limits, Motor? motor, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'revolute'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    if (limits != null) it['limits'] = toPair(limits);
+    if (motor != null) it['motor'] = motor;
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  /// - [length]: Default the distance at the start.
+  /// - [limits]: A rope is `[0, length]`.
+  factory BodyJointDef.distance({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, num? length, (num, num)? limits, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'distance'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    if (length != null) it['length'] = length.toJS;
+    if (limits != null) it['limits'] = toPair(limits);
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  /// - [axis]: Direction of the line, as seen from the node.
+  factory BodyJointDef.prismatic({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, required (num, num) axis, (num, num)? limits, Motor? motor, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'prismatic'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    it['axis'] = toPair(axis);
+    if (limits != null) it['limits'] = toPair(limits);
+    if (motor != null) it['motor'] = motor;
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  factory BodyJointDef.weld({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'weld'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  /// - [axis]: Direction of the suspension, as seen from the node. Default straight up.
+  factory BodyJointDef.wheel({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, (num, num)? axis, (num, num)? limits, Motor? motor, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'wheel'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    if (axis != null) it['axis'] = toPair(axis);
+    if (limits != null) it['limits'] = toPair(limits);
+    if (motor != null) it['motor'] = motor;
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+
+  /// - [b]: The name of the other node with a body, looked for from this one on. Without it, the world holds the node.
+  /// - [anchorA]: Where the joint holds this node, in meters from it. Default its center.
+  /// - [anchorB]: Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`, and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters from where this node starts, which a `distance` joint has to give.
+  /// - [collide]: Whether the two bodies collide with each other. Default false.
+  /// - [breakForce]: The joint breaks when it has to hold more than this many newtons. Default never.
+  /// - [target]: Where to pull it, in meters from where the node starts. Default there.
+  /// - [maxForce]: The strongest pull in newtons. Default 100 times the weight of the body.
+  factory BodyJointDef.mouse({String? b, (num, num)? anchorA, (num, num)? anchorB, bool? collide, num? breakForce, (num, num)? target, num? maxForce, Spring? spring}) {
+    final it = JSObject();
+    it['kind'] = 'mouse'.toJS;
+    if (b != null) it['b'] = b.toJS;
+    if (anchorA != null) it['anchorA'] = toPair(anchorA);
+    if (anchorB != null) it['anchorB'] = toPair(anchorB);
+    if (collide != null) it['collide'] = collide.toJS;
+    if (breakForce != null) it['breakForce'] = breakForce.toJS;
+    if (target != null) it['target'] = toPair(target);
+    if (maxForce != null) it['maxForce'] = maxForce.toJS;
+    if (spring != null) it['spring'] = spring;
+    return BodyJointDef._(it);
+  }
+}
+
 /// A joint in the running game.
 extension type Joint._(JSObject _) implements JSObject {
   /// What kind of joint it is.
@@ -1951,6 +2082,9 @@ extension type Joint._(JSObject _) implements JSObject {
 
   /// Newtons that it had to hold in the last step.
   external double get force;
+
+  /// Where it holds `a` and `b` now, in the world, such as to draw a rope between them.
+  (double, double) get ends => fromPair(_ends);
 
   /// The speed of the motor. Setting it on a joint without a motor throws an error.
   external double get motorSpeed;
@@ -1979,6 +2113,8 @@ extension type Joint._(JSObject _) implements JSObject {
   external JSObject get _a;
   @JS('b')
   external JSObject? get _b;
+  @JS('ends')
+  external JSArray<JSNumber> get _ends;
   @JS('limits')
   external JSArray<JSNumber>? get _limits;
   @JS('limits')

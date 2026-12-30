@@ -153,6 +153,7 @@ export class FakeBody<T> implements Body<T> {
   linearDamping = 0;
   angularDamping = 0;
   readonly shapes: readonly Shape<T>[] = [];
+  readonly joints: readonly Joint<T>[] = [];
   readonly touching: readonly T[] = [];
   teleports = 0;
 

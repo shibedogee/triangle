@@ -1,5 +1,6 @@
 import type { Body, PhysicsWorld } from '../physics/types.ts';
 import { angleToWorld } from './affine.ts';
+import { makeJoints } from './body-joints.ts';
 import { FileError, Place } from './files/check.ts';
 import { detach, findNear, Node2D, SceneNode, stateOf } from './node.ts';
 import { Author } from './running.ts';
@@ -177,6 +178,7 @@ export class SceneTree {
         linkFields(state);
         this.createBody(state);
       }
+      for (const state of entering) makeJoints(this.world, state);
     } catch (error) {
       for (const state of entering) {
         state.body?.destroy();

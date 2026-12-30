@@ -61,7 +61,7 @@ const NAMED: Readonly<Record<string, string>> = {
   'Pointer.kind': 'PointerKind', 'NoiseOptions.kind': 'NoiseKind', 'ParticlesDef.space': 'ParticleSpace', 'TilemapDef.shape': 'TileShape', 'Tilemap.shape': 'TileShape', 'Display.orientation': 'ScreenOrientation',
   'Transition.kind': 'TransitionKind', 'Shape.kind': 'ShapeKind', 'Joint.kind': 'JointKind', 'ExposeOptions.type': 'ExposeType',
   // Objects without a name.
-  'PlayOptions.vary': 'Vary', 'TextDef.outline': 'TextOutlineDef', 'Text.outline': 'TextOutline', 'JointDef.motor': 'Motor',
+  'PlayOptions.vary': 'Vary', 'TextDef.outline': 'TextOutlineDef', 'Text.outline': 'TextOutline', 'JointDef.motor': 'Motor', 'BodyJointDef.motor': 'Motor',
 };
 
 /** What `types` calls by a name of its own, and Dart by another. */
@@ -86,7 +86,7 @@ const SETTINGS = new Set(['options', 'settings', 'style', 'filter', 'def', 'plac
 const HOOKS = new Set(['onReady', 'onUpdate', 'onFixedUpdate', 'onDestroy', 'onHotReload', 'onClick', 'onChange', 'onSubmit']);
 const RENAMED: Readonly<Record<string, string>> = { 'RandomSource.int': 'whole', 'Debug.assert': 'check' };
 /** Types that aren't there in Dart, or only written by hand. */
-const LEFT_OUT = new Set(['ProjectNames', 'ProjectNodes', 'Components', 'ComponentDefs', 'NodeFilter', 'GameEvents', 'GameState', 'JointBase', 'Drawn', 'NumberKey', 'ExposeOptions', 'AxisBindings', 'RegionEvent']);
+const LEFT_OUT = new Set(['ProjectNames', 'ProjectNodes', 'Components', 'ComponentDefs', 'NodeFilter', 'GameEvents', 'GameState', 'JointBase', 'BodyJointBase', 'Drawn', 'NumberKey', 'ExposeOptions', 'AxisBindings', 'RegionEvent']);
 
 const dir = here('types/');
 const files = readdirSync(dir).map((name) => dir + name);

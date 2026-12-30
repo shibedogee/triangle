@@ -1,10 +1,13 @@
 /** What the visual editor needs of the engine beside `triangle/player` and `triangle/files`, as `triangle/editor`. */
 import { createRenderer } from './render/index.ts';
+import { loadPhysics as load } from './physics/index.ts';
+import type { PhysicsWorld, PhysicsWorldOptions } from './physics/types.ts';
 import type { RendererPreference } from './render/types.ts';
 import { Place } from './runtime/files/check.ts';
 import { resolvePrefab as resolve } from './runtime/files/prefab-file.ts';
 import type { ProjectFile } from './runtime/files/project-file.ts';
 import type { NodeDef } from './runtime/files/scene-file.ts';
+import type { Node2D } from './runtime/node.ts';
 import { SceneView } from './runtime/scene-view.ts';
 
 export { crossingOf, cutHoles, type Outline } from './outline.ts';
@@ -51,6 +54,9 @@ export interface EditorViewOptions {
   readonly fetch: (path: string) => Promise<Response>;
   readonly renderer?: RendererPreference;
 }
+
+/** What `SceneView.usePhysics` takes, once Box2D is loaded. */
+export const loadPhysics = (): Promise<(options: PhysicsWorldOptions) => PhysicsWorld<Node2D>> => load<Node2D>();
 
 /** Shows scenes while they are edited. */
 export async function createSceneView({ canvas, project, fetch, renderer = 'auto' }: EditorViewOptions): Promise<SceneView> {

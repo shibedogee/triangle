@@ -27,7 +27,7 @@ export class PhysicsBody<T> implements Body<T> {
   readonly hitListeners = new Listeners<[other: T, hit: Hit<T>]>();
   /** How many pairs of shapes touch, by the other body. */
   readonly touched = new Map<PhysicsBody<T>, number>();
-  readonly joints = new Set<WorldJoint<T>>();
+  readonly jointSet = new Set<WorldJoint<T>>();
   /** The world that the body is in. */
   store: BodyStore<T>;
   slot = -1;
@@ -110,6 +110,10 @@ export class PhysicsBody<T> implements Body<T> {
     shape.detach(this.store);
     this.#shapes = this.#shapes.filter((other) => other !== shape);
     this.updateMass();
+  }
+
+  get joints(): readonly WorldJoint<T>[] {
+    return [...this.jointSet];
   }
 
   /** The index into `shapes` of what events and queries report, or -1 if it is gone. */
@@ -386,7 +390,7 @@ export class PhysicsBody<T> implements Body<T> {
 
   /** Called by the store when Box2D is about to forget the body. */
   detach(): void {
-    for (const joint of [...this.joints]) joint.lose();
+    for (const joint of this.joints) joint.lose();
     const start = this.#stateIndex();
     this.#lastState = this.store.box2d.floats.slice(start, start + bodyState.size);
     this.touched.clear();

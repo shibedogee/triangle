@@ -1,21 +1,25 @@
 /**
- * Shows a scene that is being edited. Nothing runs: there are no scripts, no physics and no time.
+ * Shows a scene that is being edited. Nothing runs: there are no scripts and no time, and physics only as a
+ * preview that the editor steps through.
  * What can't be shown is left out and listed as a problem, because a scene is often half done.
  */
 import { Rect, Vec2 } from '../math.ts';
+import type { PhysicsWorld } from '../physics/types.ts';
 import { NameError } from '../errors.ts';
 import type { CapturedPicture, DrawItem, Picture, Renderer, RendererBackend, View } from '../render/types.ts';
 import { type Affine, apply, IDENTITY } from './affine.ts';
 import type { PictureSize } from './aspect.ts';
 import type { AnimatorDef } from './animator.ts';
 import { Assets, type AssetSources } from './assets.ts';
+import { findHeld, placeOfJoints } from './body-joints.ts';
+import { BodyPreview, type KeptBodies, type PreviewStats, type ShownBody, type Touch } from './body-preview.ts';
 import { pictureOf } from './bounds.ts';
 import { placeNode } from './build-node.ts';
 import { gridOf } from './camera.ts';
 import { DisplayState, type Page } from './display.ts';
 import { DrawList } from './draw-list.ts';
 import { type DrawPlace, drawPlaceOf, isInFront } from './draw-order.ts';
-import { parseColor, Place } from './files/check.ts';
+import { FileError, parseColor, Place } from './files/check.ts';
 import { kindOf, usesOf } from './files/files.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
 import type { NodeDef } from './files/scene-file.ts';
@@ -92,6 +96,13 @@ const strip = ({ def, children }: ViewNode): NodeDef => {
   return { ...rest, children: children.map(strip) };
 };
 
+/** A body that the physics world refuses. */
+class BodyError extends Error {
+  constructor(cause: Error) {
+    super(cause.message, { cause });
+  }
+}
+
 const errorOf = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
 
 const NO_PAGE: Page = {
@@ -128,6 +139,12 @@ export class SceneView {
   /** What is known of the textures that cameras draw on, to see when one gets another name or size. */
   #elements!: NodeContext;
   #liveKey = '';
+  /** Makes the world of the physics preview. Null while there is none. */
+  #createWorld: (() => PhysicsWorld<Node2D>) | null = null;
+  #bodies: BodyPreview | null = null;
+  /** How the bodies moved until the scene was changed. */
+  #kept: KeptBodies | null = null;
+  #steps = 0;
   /** What is behind that which cameras draw on textures, whatever color the editor has behind the scene. */
   #gameBackground = 0;
   readonly #liveLists: DrawList[] = [];
@@ -198,6 +215,7 @@ export class SceneView {
   }
 
   clear(): void {
+    this.#endBodies();
     for (const { state } of this.#shown.values()) detach(state);
     this.#shown.clear();
     for (const child of [...this.#root.children]) detach(child);
@@ -270,6 +288,7 @@ export class SceneView {
   }
 
   #reconcile(): void {
+    this.#endBodies();
     this.#makeLiveTextures();
     this.#staleMeshes.clear();
     const seen = new Set<string>();
@@ -280,6 +299,114 @@ export class SceneView {
       this.#shown.delete(id);
     }
     this.#follow();
+    this.#checkJoints();
+    this.#makeBodies();
+  }
+
+  // Physics
+
+  /**
+   * Gives the scene bodies that can be simulated, in worlds that `createWorld` makes, or takes them away with
+   * null. The nodes then are where the scene has them.
+   */
+  usePhysics(createWorld: (() => PhysicsWorld<Node2D>) | null): void {
+    this.#endBodies();
+    this.#createWorld = createWorld;
+    if (createWorld === null) this.resetPhysics();
+    else this.#makeBodies();
+  }
+
+  /** How many steps of a sixtieth of a second were simulated. */
+  get physicsSteps(): number {
+    return this.#steps;
+  }
+
+  /** Simulates that much of the scene. Changes to the scene don't start it over. */
+  stepPhysics(count = 1): void {
+    if (this.#bodies === null) return;
+    for (let step = 0; step < count; step++) this.#bodies.step();
+    this.#steps += count;
+  }
+
+  /** Puts everything back to where the scene has it. */
+  resetPhysics(): void {
+    this.#endBodies();
+    this.#kept = null;
+    this.#steps = 0;
+    this.#makeBodies();
+  }
+
+  get physicsStats(): PreviewStats | null {
+    return this.#bodies?.stats ?? null;
+  }
+
+  /** The bodies as they are now, with the ids of their nodes. What a prefab puts below a node counts as that node. */
+  get bodies(): readonly (ShownBody & { readonly id: string; readonly inside: boolean })[] {
+    const ids = this.#idsByState();
+    return (this.#bodies?.bodies ?? []).flatMap((body) => { const owner = ids.get(body.state); return owner === undefined ? [] : [{ ...body, ...owner }]; });
+  }
+
+  /** Where bodies touch, with the ids of their nodes. */
+  get touches(): readonly (Touch & { readonly ids: readonly [string, string] })[] {
+    const ids = this.#idsByState();
+    return (this.#bodies?.touches ?? []).map((touch) => ({ ...touch, ids: [ids.get(touch.one)?.id ?? '', ids.get(touch.other)?.id ?? ''] }));
+  }
+
+  #idsByState(): Map<NodeState, { readonly id: string; readonly inside: boolean }> {
+    const ids = new Map<NodeState, { readonly id: string; readonly inside: boolean }>();
+    const visit = (state: NodeState, id: string): void => {
+      for (const child of state.children) if (!ids.has(child)) { ids.set(child, { id, inside: true }); visit(child, id); }
+    };
+    for (const [id, { state }] of this.#shown) ids.set(state, { id, inside: false });
+    for (const [id, { state, source }] of this.#shown) if (source.def.prefab !== undefined) visit(state, id);
+    return ids;
+  }
+
+  #makeBodies(): void {
+    if (this.#createWorld === null) return;
+    const kept = this.#kept;
+    this.#kept = null;
+    const ids = this.#idsByState();
+    this.#bodies = new BodyPreview(this.#createWorld(), this.#all(), (state, error) => {
+      const shown = this.#shown.get(ids.get(state)?.id ?? '');
+      if (shown !== undefined && !shown.problems.has('body')) shown.problems.set('body', new BodyError(errorOf(error)));
+    });
+    if (kept !== null && this.#steps > 0) this.#bodies.goOn(kept, this.#nameBodies());
+  }
+
+  /** Takes the bodies away, and remembers how they moved for those that come next. */
+  #endBodies(): void {
+    if (this.#bodies === null) return;
+    this.#kept = this.#steps > 0 ? this.#bodies.keep(this.#nameBodies()) : null;
+    this.#bodies.end();
+    this.#bodies = null;
+    for (const { problems } of this.#shown.values()) if (problems.get('body') instanceof BodyError) problems.delete('body');
+  }
+
+  /** Names that nodes keep when they are made anew. */
+  #nameBodies(): (state: NodeState) => string | undefined {
+    const names = new Map<NodeState, string>();
+    const visit = (state: NodeState, name: string): void => {
+      state.children.forEach((child, index) => { if (!names.has(child)) names.set(child, `${name}/${index} ${child.name}`); visit(child, names.get(child)!); });
+    };
+    for (const [id, { state }] of this.#shown) names.set(state, id);
+    for (const { state, source } of this.#shown.values()) if (source.def.prefab !== undefined) visit(state, names.get(state)!);
+    return (state) => names.get(state);
+  }
+
+  /** Joints name other nodes, which can be missing. */
+  #checkJoints(): void {
+    for (const { state, problems } of this.#shown.values()) {
+      if (problems.get('body') instanceof FileError) problems.delete('body');
+      state.bodyDef?.joints?.forEach(({ b }, index) => {
+        if (b === undefined || problems.has('body')) return;
+        try {
+          findHeld(state, b, placeOfJoints(state).index(index).key('b'));
+        } catch (error) {
+          problems.set('body', errorOf(error));
+        }
+      });
+    }
   }
 
   /** Puts the nodes that follow a path where they start on it. */
@@ -761,6 +888,7 @@ export class SceneView {
 
   destroy(): void {
     this.clear();
+    this.#kept = null;
     this.#assets.destroy();
     this.#renderer.destroy();
   }

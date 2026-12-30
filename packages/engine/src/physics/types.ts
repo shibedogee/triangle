@@ -128,6 +128,8 @@ export interface Body<T> {
   /** In the order of the definition. */
   readonly shapes: readonly Shape<T>[];
   addShape(def: ShapeDef): Shape<T>;
+  /** Those that hold it, in the order in which they were made. */
+  readonly joints: readonly Joint<T>[];
 
   /** Center in the world. Setting `x` or `y` teleports the body. */
   readonly position: Vec2;
@@ -294,6 +296,8 @@ export interface Joint<T> {
   readonly value: number;
   /** Newtons that it had to hold in the last step. */
   readonly force: number;
+  /** Where it holds `a` and `b` now, in the world. Without `b`, the second one stays where it is. */
+  readonly ends: readonly [a: Readonly<Vec2>, b: Readonly<Vec2>];
   motorSpeed: number;
   limits: Limits | null;
   length: number;

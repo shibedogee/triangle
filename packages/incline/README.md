@@ -302,6 +302,12 @@ For a character that goes limp, give its parts bodies whose `enabled` is false, 
 play as if there were none. With `enabled = true` physics takes over from there. This and `fade` are the
 same in all languages.
 
+### Joints of a scene
+
+What is held together when a scene starts has its joints in the scene file, at the body of one of the two nodes, and the
+Physics sheet makes them. They are what `Physics.join` takes, with the name of a node for `b`, which is looked for as `find` does.
+Without `b` the world holds the node, and `anchorB` and `target` are meters from where the node starts.
+
 ### Regions of a sound
 
 A region is a part of a sound with a name, such as the chorus of a song. The Audio sheet marks it: drag over the sound wave, or in the
@@ -1119,6 +1125,9 @@ Added with pixel art and camera textures, the same in all three languages:
 - `CameraDef.texture` and `CameraDef.layers` in files. `Camera.texture`, `textureFps`, `transparent` and `refreshTexture()`.
 - `Graphics.createCameraTexture(width, height)`, and the names `camera:…` for `Assets.texture` and wherever a file is named.
 - The project settings `rendering.pixelArt`, `rendering.snapToPixels` and `display.wholeScale`.
+
+Added with joints in scene files, the same in all four languages: `joints` of a `BodyDef` (`BodyJointDef`), `body.joints` and `joint.ends`,
+the two places that a joint holds in the world.
 
 Added with the pan of buses, the same in all four languages: `Bus.pan`. In the project file, a bus has `pan` and `output`, and a clip has `fadeIn`,
 `fadeOut`, `stream` and `encode`.

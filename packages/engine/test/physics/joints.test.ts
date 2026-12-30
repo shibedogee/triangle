@@ -126,7 +126,9 @@ describePhysics('a joint', (createWorld) => {
     const body = world.createBody({ shapes: [box] }, 'box');
     const joint = world.join({ kind: 'mouse', a: body, b: null, anchorA: [0, -0.5], target: [0, -0.5] });
     joint.setTarget(3, -2);
+    expect(joint.ends).toEqual([{ x: 0, y: -0.5 }, { x: 3, y: -2 }]);
     run(world, 60);
+    expect(joint.ends[0].x).toBeCloseTo(3, 1);
     const { x, y } = body.position;
     expect(x + 0.5 * Math.sin(body.rotation)).toBeCloseTo(3, 1);
     expect(y - 0.5 * Math.cos(body.rotation)).toBeCloseTo(-2, 1);
@@ -136,6 +138,21 @@ describePhysics('a joint', (createWorld) => {
     joint.destroy();
     run(world, 30);
     expect(body.position.y).toBeGreaterThan(-1);
+  });
+
+  it('knows where it holds its bodies, and they know it', () => {
+    const world = createWorld({ gravity: [0, 0] });
+    const a = world.createBody({ shapes: [box] }, 'a', { x: 2, y: 1, rotation: Math.PI / 2 });
+    const b = world.createBody({ shapes: [small] }, 'b', { x: 5, y: 1 });
+    const rod = world.join({ kind: 'distance', a, b, anchorA: [0.5, 0], anchorB: [0, 0.1] });
+    const hinge = world.join({ kind: 'revolute', a: b, b: null, anchorA: [0.1, 0] });
+    expect(rod.ends).toEqual([{ x: expect.closeTo(2, 5), y: expect.closeTo(1.5, 5) }, { x: 5, y: 1.1 }]);
+    expect(hinge.ends).toEqual([{ x: 5.1, y: 1 }, { x: 5.1, y: 1 }]);
+    expect([a.joints, b.joints]).toEqual([[rod], [rod, hinge]]);
+    a.teleport(3, 1, 0);
+    expect(rod.ends[0]).toEqual({ x: 3.5, y: 1 });
+    rod.destroy();
+    expect([a.joints, b.joints]).toEqual([[], [hinge]]);
   });
 
   it('breaks', () => {

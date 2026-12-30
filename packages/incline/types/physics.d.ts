@@ -74,6 +74,8 @@ export interface BodyDef {
   readonly angularDamping?: number;
   /** Lets a body that rests stop being computed until something touches it. Default true. */
   readonly canSleep?: boolean;
+  /** What holds it, as `Physics.join` does. */
+  readonly joints?: readonly BodyJointDef[];
 }
 
 /** One shape of a body in the running game. Changes count from the next physics step on. */
@@ -153,6 +155,8 @@ export interface Body {
   readonly shapes: readonly Shape[];
   /** Adds a shape. */
   addShape(def: ShapeDef): Shape;
+  /** Those that hold it: first the ones of its definition, in their order. */
+  readonly joints: readonly Joint[];
 
   /** Center in the world. Setting `x` or `y` teleports the body. */
   readonly position: Vec2;
@@ -386,6 +390,71 @@ export type JointDef = JointBase &
       }
   );
 
+/** What all joints of a `BodyDef` have. */
+interface BodyJointBase {
+  /** The name of the other node with a body, looked for from this one on. Without it, the world holds the node. */
+  readonly b?: string;
+  /** Where the joint holds this node, in meters from it. Default its center. */
+  readonly anchorA?: readonly [x: number, y: number];
+  /**
+   * Where the joint holds `b`, in meters from it. Default the same place in the world as `anchorA`,
+   * and for a `distance` joint the center of `b`. Without `b` it is a place in the world, in meters
+   * from where this node starts, which a `distance` joint has to give.
+   */
+  readonly anchorB?: readonly [x: number, y: number];
+  /** Whether the two bodies collide with each other. Default false. */
+  readonly collide?: boolean;
+  /** The joint breaks when it has to hold more than this many newtons. Default never. */
+  readonly breakForce?: number;
+}
+
+/**
+ * A joint in a scene or prefab, at the body that it holds. It is what `Physics.join` takes, with the
+ * name of a node for `b`. `body.joints` has it in the running game.
+ */
+export type BodyJointDef = BodyJointBase &
+  (
+    | {
+        readonly kind: 'revolute';
+        readonly limits?: readonly [min: number, max: number];
+        readonly motor?: { readonly speed: number; readonly maxTorque: number };
+        readonly spring?: Spring;
+      }
+    | {
+        readonly kind: 'distance';
+        /** Default the distance at the start. */
+        readonly length?: number;
+        /** A rope is `[0, length]`. */
+        readonly limits?: readonly [min: number, max: number];
+        readonly spring?: Spring;
+      }
+    | {
+        readonly kind: 'prismatic';
+        /** Direction of the line, as seen from the node. */
+        readonly axis: readonly [x: number, y: number];
+        readonly limits?: readonly [min: number, max: number];
+        readonly motor?: { readonly speed: number; readonly maxForce: number };
+        readonly spring?: Spring;
+      }
+    | { readonly kind: 'weld'; readonly spring?: Spring }
+    | {
+        readonly kind: 'wheel';
+        /** Direction of the suspension, as seen from the node. Default straight up. */
+        readonly axis?: readonly [x: number, y: number];
+        readonly limits?: readonly [min: number, max: number];
+        readonly motor?: { readonly speed: number; readonly maxTorque: number };
+        readonly spring?: Spring;
+      }
+    | {
+        readonly kind: 'mouse';
+        /** Where to pull it, in meters from where the node starts. Default there. */
+        readonly target?: readonly [x: number, y: number];
+        /** The strongest pull in newtons. Default 100 times the weight of the body. */
+        readonly maxForce?: number;
+        readonly spring?: Spring;
+      }
+  );
+
 /** A joint in the running game. */
 export interface Joint {
   /** What kind of joint it is. */
@@ -406,6 +475,8 @@ export interface Joint {
   readonly value: number;
   /** Newtons that it had to hold in the last step. */
   readonly force: number;
+  /** Where it holds `a` and `b` now, in the world, such as to draw a rope between them. */
+  readonly ends: readonly [a: Readonly<Vec2>, b: Readonly<Vec2>];
   /** The speed of the motor. Setting it on a joint without a motor throws an error. */
   motorSpeed: number;
   /** The smallest and largest `value`, or null. */

@@ -719,6 +719,15 @@ export class Tilemap implements Visual, PartHooks {
     this.#collide();
   }
 
+  /** Gives all solid tiles to the body that the node has now, in place of an earlier one. */
+  collideAnew(): void {
+    for (const chunk of this.#chunks.values()) {
+      chunk.shapes = [];
+      this.#outdated.add(chunk);
+    }
+    this.#collide();
+  }
+
   // Pictures
 
   tick(dt: number): void {

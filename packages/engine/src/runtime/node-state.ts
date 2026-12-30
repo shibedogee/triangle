@@ -1,6 +1,6 @@
-import type { Body, BodyDef } from '../physics/types.ts';
+import type { Body } from '../physics/types.ts';
 import { type Affine, createAffine, type Placement } from './affine.ts';
-import { checkBody } from './files/body-file.ts';
+import { type BodyDef, checkBody } from './files/body-file.ts';
 import type { Place } from './files/check.ts';
 import type { EffectList } from './effects.ts';
 import type { LayerState } from './graphics.ts';

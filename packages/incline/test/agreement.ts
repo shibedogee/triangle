@@ -61,6 +61,7 @@ export interface Types {
   BlendMode: Check<Same<Engine.BlendMode, Defined.BlendMode>>;
   Body: Check<Has<Engine.Body, Defined.Body, 'interpolate'>>;
   BodyDef: Check<Same<Engine.BodyDef, Defined.BodyDef>>;
+  BodyJointDef: Check<Same<Engine.BodyJointDef, Defined.BodyJointDef>>;
   BodyType: Check<Same<Engine.BodyType, Defined.BodyType>>;
   Bus: Check<Has<Engine.Bus, Defined.Bus>>;
   Camera: Check<Has<Engine.Camera, Defined.Camera, 'cover' | 'drewTexture' | 'fills' | 'followName' | 'isDue' | 'lookAt' | 'lookFrom' | 'pixelsPerMeter' | 'update'>>;
@@ -185,7 +186,7 @@ export interface Types {
   Texture: Check<Has<Engine.Texture, Defined.Texture, 'destroy'>>;
   Tile: Check<Has<Engine.Tile, Defined.Tile>>;
   TilePlacement: Check<Same<Engine.TilePlacement, Defined.TilePlacement>>;
-  Tilemap: Check<Has<Engine.Tilemap, Defined.Tilemap, 'category' | 'collectEdges' | 'load' | 'owns' | 'solidOutlines' | 'toGrid'>>;
+  Tilemap: Check<Has<Engine.Tilemap, Defined.Tilemap, 'category' | 'collectEdges' | 'collideAnew' | 'load' | 'owns' | 'solidOutlines' | 'toGrid'>>;
   TilemapDef: Check<Same<Engine.TilemapDef, Defined.TilemapDef>>;
   PlayTimelineOptions: Check<Same<Engine.PlayTimelineOptions, Defined.PlayTimelineOptions>>;
   Timeline: Check<Has<Engine.Timeline, Defined.Timeline>>;
