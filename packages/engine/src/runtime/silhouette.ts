@@ -1,6 +1,6 @@
 /** Finds the lines around what can be seen of a picture, for shapes in the editor and for shadows. */
 import { crossingOf, isCrossing, type Outline, signedArea } from '../outline.ts';
-import type { DrawItem, MeshDraw, SpriteDraw, Texture, TextureSource } from '../render/types.ts';
+import type { DrawItem, MeshDraw, SpriteDraw, Texture, PixelSource, TextureSource } from '../render/types.ts';
 import type { TextCanvas } from './text-block.ts';
 
 /** How solid the pixels of an image are, which may be made smaller for this. */
@@ -32,11 +32,17 @@ const LARGEST_MASK = 1024;
 /** From 0 to 255. Less than this can hardly be seen. */
 const SOLID = 25;
 
-/** Looks at the pixels of an image. Null if all of them can be seen, or if they are only numbers. */
+/** Looks at the pixels of an image. Null if all of them can be seen. */
 export function readMask(image: TextureSource, createCanvas: () => TextCanvas): Mask | null {
-  if ('data' in image) return null;
   const share = Math.min(1, LARGEST_MASK / Math.max(image.width, image.height));
   const [width, height] = [image.width, image.height].map((size) => Math.max(Math.round(size * share), 1)) as [number, number];
+  const alpha = 'data' in image ? shrinkAlpha(image, width, height) : drawAlpha(image, width, height, createCanvas);
+  if (alpha === null) return null;
+  const isSolid = alpha.map((value) => (value >= SOLID ? 1 : 0));
+  return isSolid.includes(0) ? { width, height, isSolid } : null;
+}
+
+function drawAlpha(image: ImageBitmap, width: number, height: number, createCanvas: () => TextCanvas): Uint8Array | null {
   const canvas = createCanvas();
   canvas.width = width;
   canvas.height = height;
@@ -44,8 +50,23 @@ export function readMask(image: TextureSource, createCanvas: () => TextCanvas): 
   if (context === null) return null;
   context.drawImage(image, 0, 0, width, height);
   const { data } = context.getImageData(0, 0, width, height);
-  const isSolid = Uint8Array.from({ length: width * height }, (_, index) => (data[index * 4 + 3]! >= SOLID ? 1 : 0));
-  return isSolid.includes(0) ? { width, height, isSolid } : null;
+  return Uint8Array.from({ length: width * height }, (_, index) => data[index * 4 + 3]!);
+}
+
+/** The same for an image that is there as numbers: each pixel is the average of those that it stands for. */
+function shrinkAlpha({ width: wide, height: high, data }: PixelSource, width: number, height: number): Uint8Array {
+  const alpha = new Uint8Array(width * height);
+  const edge = (index: number, from: number, to: number): number => Math.floor((index * from) / to);
+  for (let y = 0; y < height; y++) {
+    const [top, bottom] = [edge(y, high, height), edge(y + 1, high, height)];
+    for (let x = 0; x < width; x++) {
+      const [left, right] = [edge(x, wide, width), edge(x + 1, wide, width)];
+      let sum = 0;
+      for (let row = top; row < bottom; row++) for (let column = left; column < right; column++) sum += data[(row * wide + column) * 4 + 3]!;
+      alpha[y * width + x] = Math.round(sum / ((bottom - top) * (right - left)));
+    }
+  }
+  return alpha;
 }
 
 /** A part of an image as it is drawn: the unit square goes to `(x, y) + s * (a, b) + t * (c, d)`. */

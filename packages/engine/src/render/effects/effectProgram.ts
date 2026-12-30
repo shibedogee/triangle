@@ -13,7 +13,6 @@ import type { EffectSource, PaintProgram, PassPlace } from '../paintDevice.ts';
 import type { Texture } from '../types.ts';
 import { FRAGMENT_ENTRY, GL_VERTEX, PASS_SIZE, passNumbers, VERTEX_ENTRY } from './module.ts';
 
-
 const GL_BLOCK = /uniform (\w+) \{ \w+ _group_(\d)_binding_(\d+)_fs; \};/g;
 const GL_TEXTURE = /uniform (?:highp )?sampler2D (_group_(\d)_binding_(\d+)_fs);/g;
 

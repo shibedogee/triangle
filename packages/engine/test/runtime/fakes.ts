@@ -19,6 +19,7 @@ import type { NodeDef, SceneFile } from '../../src/runtime/files/scene-file.ts';
 import type { Game } from '../../src/runtime/game.ts';
 import type { Clock } from '../../src/runtime/game-loop.ts';
 import type { GamepadState } from '../../src/runtime/input/gamepad.ts';
+import { connectBrowser } from '../../src/runtime/browser-screen.ts';
 import { type GameOptions, launchGame, type Platform } from '../../src/runtime/launch.ts';
 import type { Node2D } from '../../src/runtime/node.ts';
 import { MemorySaves, MemorySettings } from '../../src/runtime/save.ts';
@@ -561,7 +562,7 @@ export function createPlatform(setup: TestSetup) {
     ...setup.files,
   };
   const platform: Platform = {
-    window,
+    connectScreen: connectBrowser(window),
     clock,
     pageUrl: 'http://game.test/play/index.html',
     fetch: async (url) => {

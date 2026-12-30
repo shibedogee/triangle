@@ -26,7 +26,7 @@ export const VERTEX_ENTRY = 'triangle_vertex';
 export const FRAGMENT_ENTRY = 'triangle_fragment';
 
 /** `GL_VERTEX` is the same for WebGL2. The first struct is what PixiJS gives to every shader. */
-const HEAD = `
+export const HEAD = `
 struct GlobalUniforms {
   uProjectionMatrix: mat3x3<f32>,
   uWorldTransformMatrix: mat3x3<f32>,
@@ -65,9 +65,8 @@ fn direction(color: vec2f) -> vec2f {
 
 const slots = Array.from({ length: SURFACE_SLOTS }, (_, slot) => slot);
 
-export const LIGHTING = {
-  surface: `${HEAD}
-${slots.map((slot) => `@group(1) @binding(${2 * slot}) var texture${slot}: texture_2d<f32>;
+/** Reads the texture in a slot. */
+export const READ = `${slots.map((slot) => `@group(1) @binding(${2 * slot}) var texture${slot}: texture_2d<f32>;
 @group(1) @binding(${2 * slot + 1}) var sampler${slot}: sampler;`).join('\n')}
 
 fn read(slot: u32, uv: vec2f) -> vec4f {
@@ -78,7 +77,11 @@ ${slots.map((slot) => `    ${slot === SURFACE_SLOTS - 1 ? 'default' : `case ${sl
   return color;
 }
 
-@fragment
+`;
+
+export const LIGHTING = {
+  surface: `${HEAD}
+${READ}@fragment
 fn ${FRAGMENT_ENTRY}(corner: Corner) -> @location(0) vec4f {
   let uv = clamp(corner.uv, corner.frame.xy, corner.frame.zw);
   let slot = corner.more.x & 255u;

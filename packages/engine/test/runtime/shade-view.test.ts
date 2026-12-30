@@ -17,7 +17,7 @@ async function open(...defs: NodeDef[]) {
   const renderer = new FakeRenderer({ width: 640, height: 480 } as HTMLCanvasElement, 'auto');
   const view = new SceneView(renderer, {
     fetch: async (path) => (path in FILES ? Response.json(FILES[path]) : new Response('')),
-    decodeImage: async () => ({ width: 32, height: 32, data: new Uint8Array(0) }),
+    decodeImage: async () => ({ width: 32, height: 32, data: new Uint8Array(32 * 32 * 4).fill(255) }),
     loadFont: async () => { throw new Error('No fonts here'); },
     createCanvas: () => { throw new Error('No canvas here'); },
   } as ConstructorParameters<typeof SceneView>[1], projectFile({ files: Object.keys(FILES) }));

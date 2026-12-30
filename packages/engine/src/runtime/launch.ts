@@ -4,9 +4,6 @@ import type { Renderer, Quality, RendererPreference, TextureSource } from '../re
 import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
 import { kindOf } from './files/files.ts';
 import type { FittedPicture } from './aspect.ts';
-import { createPage } from './browser-page.ts';
-import { followCanvasSize, type SizeWindow } from './canvas-size.ts';
-import { connectInput, type InputWindow } from './input/dom-input.ts';
 import type { LogTarget } from './debug.ts';
 import type { MessageListener } from './host.ts';
 import { type ProjectFile, readProject } from './files/project-file.ts';
@@ -15,6 +12,7 @@ import type { Clock } from './game-loop.ts';
 import { InputState } from './input/input.ts';
 import type { Node2D } from './node.ts';
 import type { GameState } from './play-state.ts';
+import type { ConnectScreen } from './screen.ts';
 import { type SaveStore, type SettingStore, Storage } from './save.ts';
 
 export interface GameOptions {
@@ -63,9 +61,9 @@ export interface GameOptions {
   readonly onEnd?: () => void;
 }
 
-/** What the game needs of the browser and of the other parts of the engine. */
+/** What the game needs of the browser, or of a native runtime, and of the other parts of the engine. */
 export interface Platform {
-  readonly window: InputWindow & SizeWindow;
+  readonly connectScreen: ConnectScreen;
   readonly clock: Clock;
   /** The address of the page. */
   readonly pageUrl: string;
@@ -101,7 +99,7 @@ const logToConsole: LogTarget = (level, values) => console[level](...values);
 /** Loads a game and starts it. If anything fails, everything made until then is freed. */
 export async function launchGame(options: GameOptions, platform: Platform): Promise<Game> {
   const { canvas, loadScript, onError = reportToConsole } = options;
-  const { window, clock, pageUrl, decodeImage } = platform;
+  const { clock, pageUrl, decodeImage } = platform;
   const fetch = options.fetch ?? platform.fetch;
 
   const fromFile = typeof options.project === 'string' || options.project instanceof URL;
@@ -170,13 +168,13 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     const { width, height } = project.display;
     /** Everything that needs the size of the picture has this one object. */
     const picture: { -readonly [K in keyof FittedPicture]: FittedPicture[K] } = { width, height };
-    const connection = connectInput(input, window, { canvas, keys: options.keys ?? 'page', size: picture });
-    cleanup.push(() => connection.disconnect());
-    const page = createPage(canvas, window, picture);
+    const screen = platform.connectScreen({ canvas, picture, rules: project.display, input, keys: options.keys ?? 'page' });
+    const { page } = screen;
     cleanup.push(() => page.disconnect());
+    cleanup.push(() => screen.disconnect());
     let running: Game | null = null;
     let buffer: readonly [width: number, height: number] = [canvas.width, canvas.height];
-    const stopFollowing = followCanvasSize(canvas, project.display, window, (width, height, size) => {
+    screen.follow((width, height, size) => {
       if (running !== null) return running.resize(width, height, size);
       // Before the game begins, so that its scripts know the size of the picture from the start.
       buffer = [width, height];
@@ -184,7 +182,6 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       Object.assign(picture, { fill: undefined }, size);
       page.measure();
     });
-    cleanup.push(stopFollowing);
     const game = new Game({
       project,
       renderer,
@@ -193,7 +190,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       audio: audioResult.value,
       assets,
       input,
-      pollInput: () => connection.poll(),
+      pollInput: () => screen.poll(),
       page,
       picture,
       storage,
@@ -203,10 +200,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       onError,
       pauseWhenHidden: options.pauseWhenHidden ?? true,
       ...{ onMessage: options.onMessage, state: options.state, onEnd: options.onEnd },
-      disconnect: () => {
-        connection.disconnect();
-        stopFollowing();
-      },
+      disconnect: () => screen.disconnect(),
     });
     // From here on the game frees the rest.
     cleanup.length = 0;

@@ -6,11 +6,12 @@ export type * from './types.ts';
 
 let box2d: Promise<Box2D> | undefined;
 
-/** The first call loads Box2D. All worlds share that one copy. */
+/** The first call loads Box2D, with `load` where it isn't beside the engine on a web server. All worlds share that one copy. */
 export async function createPhysicsWorld<T>(
   options: PhysicsWorldOptions = {},
+  load: () => Promise<Box2D> = loadBox2D,
 ): Promise<PhysicsWorld<T>> {
-  box2d ??= loadBox2D().catch((error: unknown) => {
+  box2d ??= load().catch((error: unknown) => {
     // Let the next call try again.
     box2d = undefined;
     throw error;
