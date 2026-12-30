@@ -111,7 +111,7 @@ test('a file that isn’t the right one is refused, and the next try starts anew
   await vi.waitFor(() => expect(server).toHaveBeenCalledTimes(1));
   send(new Uint8Array(100));
   end();
-  await expect(first).rejects.toThrow('Tool couldn’t be downloaded from example.com. Is there an internet connection? (the file isn’t the one that it should be)');
+  await expect(first).rejects.toThrow('Tool couldn’t be downloaded from example.com: the file isn’t the one that it should be');
   server.mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') }));
   await expect(tool.install()).rejects.toThrow('Is there an internet connection? (getaddrinfo ENOTFOUND)');
   server.mockResolvedValueOnce(new Response(published));

@@ -113,14 +113,16 @@ export class Download {
       await Promise.race([done, left]);
     } catch (error) {
       if (signal?.aborted) throw error;
-      const reason = error instanceof Error ? ((error.cause as Error | undefined)?.message ?? error.message) : String(error);
-      throw new Error(`${this.wanted.name} couldn’t be downloaded from ${new URL(this.wanted.address).hostname}. Is there an internet connection? (${reason})`);
+      const failed = `${this.wanted.name} couldn’t be downloaded from ${new URL(this.wanted.address).hostname}`;
+      // What `fetch` throws says no more than that it failed.
+      const cause = error instanceof Error ? (error.cause as Error | undefined) : undefined;
+      throw new Error(cause === undefined ? `${failed}: ${error instanceof Error ? error.message : String(error)}` : `${failed}. Is there an internet connection? (${cause.message})`);
     }
   }
 
   async #download(onProgress: OnProgress, signal: AbortSignal): Promise<void> {
     const { name, version, address, size, sha256, inZip = '', files: hashes } = this.wanted;
-    console.log(`Getting ${name} ${version}, ${Math.round(size / 1e6)} MB. All copies of Triangle on this computer use it.`);
+    console.log(`${name} ${version} is being downloaded from ${address}, ${Math.round(size / 1e6)} MB. All copies of Triangle on this computer use it.`);
     const response = await fetch(address, { signal });
     if (!response.ok) throw new Error(`the server answered ${response.status}`);
     const all = Number(response.headers.get('Content-Length')) || size;
