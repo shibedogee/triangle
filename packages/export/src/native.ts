@@ -21,7 +21,6 @@ interface NativeOptions {
   readonly projectFile: string;
   /** What is in the project file of the export. */
   readonly project: object;
-  readonly info: NativeInfo;
   /** More settings for `startNative`, as code. */
   readonly settings?: string;
   readonly minify: boolean;
@@ -113,16 +112,15 @@ export function packFiles(info: NativeInfo, files: ReadonlyMap<string, Uint8Arra
   return bytes;
 }
 
-/** The whole game as one file. */
-export async function makeNative(options: NativeOptions): Promise<Uint8Array<ArrayBuffer>> {
-  const { engine, game, projectFile, project, info } = options;
+/** All files of the game with the engine, for `packFiles`. */
+export async function makeNative(options: NativeOptions): Promise<Map<string, Uint8Array>> {
+  const { engine, game, projectFile, project } = options;
   const physics = await engine.read('box2d.wasm');
   if (physics === null) throw new Error('The engine is not built. Run "npm run engine" first');
-  const files = new Map<string, Uint8Array>([
+  return new Map<string, Uint8Array>([
+    ...game.files,
     ['game.js', await bundle(options)],
     ['triangle/box2d.wasm', physics],
     [projectFile, encoder.encode(JSON.stringify(project))],
   ]);
-  for (const [path, data] of game.files) files.set(path, data);
-  return packFiles(info, files);
 }

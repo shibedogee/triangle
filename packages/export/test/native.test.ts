@@ -1,6 +1,7 @@
 import * as esbuild from 'esbuild';
 import { expect, test } from 'vitest';
 import { exportNative, type FileSource, readRuntime, zip } from '../src/index.ts';
+import { packParts, putInside } from '../src/inside.ts';
 import { packFiles } from '../src/native.ts';
 
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
@@ -57,6 +58,27 @@ test('a native game has the program under its own name, what belongs to it, the 
   // It runs as a script that isn't a module.
   const started = new Function(`${inside.get('game.js')}; return globalThis.started;`)() as { project: string; loadScript: (path: string) => unknown };
   expect(started.project).toBe('project.triangle');
+});
+
+test('the game goes into a program that has a place for it, beside what is inside already', async () => {
+  const program = encode(`windows triangle inside${'\0'.repeat(17)} end`);
+  const [game, parts] = [24, 32];
+  const withParts = putInside(program, 'parts', await packParts(new Map([['v8.dll', encode('v8 '.repeat(50))]])));
+  const runtime: FileSource = { ...runtimeWith(), read: async (path) => (path.endsWith('run.exe') ? withParts : runtimeWith().read(path)) };
+  const { files, program: name } = await make({ runtime });
+  expect([...files.keys()].sort()).toEqual(['Größe 2.exe', 'THIRD-PARTY-NOTICES.txt', 'lib/v8.dll']);
+  const whole = files.get(name)!;
+  const placeAt = (at: number): number => Number(new DataView(whole.buffer).getBigUint64(at, true));
+  expect(new TextDecoder().decode(whole.subarray(0, 23))).toBe('windows triangle inside');
+  const inside = unpack(whole.slice(placeAt(game)));
+  expect([...inside.keys()]).toEqual(['a.scene', 'game.js', 'project.triangle', 'triangle/THIRD-PARTY-NOTICES.txt', 'triangle/box2d.wasm']);
+  expect(inside.get('triangle/THIRD-PARTY-NOTICES.txt')).toContain('V8 is by others');
+  const own = whole.slice(placeAt(parts), placeAt(game));
+  expect(textAt(own, 40)).toMatch(/^[0-9a-f]{32}$/);
+
+  expect(() => putInside(whole, 'game', new Uint8Array(1))).toThrow('has a game inside already');
+  expect(() => putInside(encode('windows'), 'parts', new Uint8Array(1))).toThrow('this one has 0');
+  expect(() => putInside(new Uint8Array([...program, ...program]), 'parts', new Uint8Array(1))).toThrow('this one has 2');
 });
 
 test('programs without an ending get a name without spaces, and zips let them run', async () => {

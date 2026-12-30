@@ -56,6 +56,11 @@ void folder_list(const char *path, void (*each)(void *user, const char *name), v
 /* Everything in a file with a zero byte after it, or NULL. */
 void *file_read(const char *path, size_t *length);
 
+/* The path of the running program, to be freed, or NULL. */
+char *program_path(void);
+/* A number that no other running program has. */
+uint32_t program_number(void);
+
 void *library_open(const char *path);
 void *library_symbol(void *library, const char *name);
 

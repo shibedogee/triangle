@@ -1,7 +1,8 @@
 /** Makes native games: programs that run without a browser. A runtime folder brings the programs. */
 import { fileNameOf } from './preset.ts';
 import { ExportError, type FileSource, type GameFiles, type Problem, readGame } from './project.ts';
-import { makeNative, type NativeInfo } from './native.ts';
+import { canHaveInside, putInside } from './inside.ts';
+import { makeNative, type NativeInfo, packFiles } from './native.ts';
 import { type OnSteps, readInSteps, Steps } from './steps.ts';
 import { counted, withNotice } from './texts.ts';
 import type { ExportOptions } from './index.ts';
@@ -111,7 +112,7 @@ function programName(title: string, { program }: NativeTarget): string {
   return `${name === '' || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name) ? 'Game' : name}${ending}`;
 }
 
-/** Under this the system keeps saved games, so it comes from the project's name and not from the title. */
+/** The folder where the system keeps saved games, from the id of the project, which is its name unless it has one. */
 function idOf(name: string): string {
   const file = fileNameOf(name);
   const plain = file.normalize('NFKD').replaceAll(/[^a-z0-9-]/g, '');
@@ -163,10 +164,10 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
   };
   const program = programName(title, target);
   for (const path of target.files) files.set(path === target.program ? program : path, await read(`${target.id}/${path}`));
-  const info: NativeInfo = { id: idOf(project.name), title, version: '', width: project.display.width, height: project.display.height };
+  const info: NativeInfo = { id: idOf(project.id), title, version: project.version, width: project.display.width, height: project.display.height };
   // The game finds files by their name alone only if it knows all of them.
   const listed = [...game.files.keys()].filter((path) => !game.made.has(path));
-  files.set(PACK, await makeNative({ esbuild, engine, game, projectFile, minify, info, project: { ...game.json, files: listed }, settings: debug ? ', debug: true' : '' }));
+  const inGame = await makeNative({ esbuild, engine, game, projectFile, minify, project: { ...game.json, files: listed }, settings: debug ? ', debug: true' : '' });
 
   await steps.run('licenses', async () => {
     let notices = await engine.read(NOTICES);
@@ -175,6 +176,11 @@ export async function exportNative(options: NativeExportOptions): Promise<Native
     if (scripts.files.some((path) => path.endsWith('.dart'))) notices = withNotice(notices, 'Dart', (await options.dart!()).license);
     files.set(NOTICES, notices);
   });
+  if (canHaveInside(files.get(program)!)) {
+    // The program often goes around alone then, so it has the licenses in it too.
+    inGame.set(`triangle/${NOTICES}`, files.get(NOTICES)!);
+    files.set(program, putInside(files.get(program)!, 'game', packFiles(info, inGame)));
+  } else files.set(PACK, packFiles(info, inGame));
   const done: NativeGame = {
     ...{ files, program, unused: game.unused, warnings: game.problems },
     notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),

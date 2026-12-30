@@ -52,14 +52,14 @@ export async function packCode(entry: string, { files = new Map(), modules = {},
 }
 
 /** Runs a pack until it ends, and gives what it saved by name. `program` is a runtime, as a command with its arguments. */
-export async function runPack(pack: Uint8Array, program: readonly string[], seconds = 60): Promise<Map<string, Buffer>> {
+export async function runPack(pack: Uint8Array, program: readonly string[], seconds = 60, env: Readonly<Record<string, string>> = {}): Promise<Map<string, Buffer>> {
   const home = mkdtempSync(join(tmpdir(), 'triangle-'));
   const path = join(home, 'test.pack');
   writeFileSync(path, pack);
   const [command, ...args] = program;
   let output = '';
   const code = await new Promise<number | string>((done) => {
-    const child = spawn(command!, [...args, '--game', path], { env: { ...process.env, HOME: home, XDG_DATA_HOME: home } });
+    const child = spawn(command!, [...args, '--game', path], { env: { ...process.env, HOME: home, XDG_DATA_HOME: home, ...env } });
     const timer = setTimeout(() => child.kill('SIGKILL'), seconds * 1000);
     for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => (output += data));
     child.on('exit', (code, signal) => (clearTimeout(timer), done(code ?? signal ?? '')));

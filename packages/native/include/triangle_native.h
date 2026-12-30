@@ -558,6 +558,40 @@ TRIANGLE_API const TriangleScripts *triangle_quickjs(void);
 TRIANGLE_API const TriangleFiles *triangle_disk_files(const char *game, uint64_t offset, const char *saves);
 TRIANGLE_API void triangle_free_files(const TriangleFiles *files);
 
+/* -------------------------------------------------------------------------------- everything in one program */
+
+/*
+ * A program can have everything inside of itself, so that players get a single file. For that it has this mark once,
+ * as something that the compiler doesn't work out by itself. The exporter then puts the game at the end of the program
+ * and writes into the mark where it begins. Without a mark, the game is the file game.pack beside the program.
+ *
+ * Whoever builds the runtime can put its own files in there too, such as a library or a font:
+ * `node packages/native/bundle.ts game.exe v8.dll icudtl.dat`. The program takes them out with `triangle_unpack`.
+ *
+ *   static const volatile TriangleInside inside = TRIANGLE_INSIDE;
+ *
+ *   parts = triangle_disk_files(triangle_program(), inside.parts, "");
+ *   folder = triangle_unpack(parts, "where programs keep what they can make again");
+ *   files = triangle_disk_files(triangle_program(), inside.game, saves);
+ */
+typedef struct TriangleInside {
+  char mark[16];
+  /* The bytes of the program where the game and the runtime's own files begin, or 0 for what isn't there. */
+  uint64_t game;
+  uint64_t parts;
+} TriangleInside;
+#define TRIANGLE_INSIDE {"triangle inside", 0, 0}
+
+/* The path of the running program, or "" if the system doesn't tell. */
+TRIANGLE_API const char *triangle_program(void);
+
+/*
+ * Systems load libraries only from files of their own, so this writes the runtime's files into a folder below
+ * `cache`, and gives that folder. They stay there for the next start, and games with the same runtime share them. NULL
+ * if that fails, and `triangle_error` says why. The text is good until the next call.
+ */
+TRIANGLE_API const char *triangle_unpack(const TriangleFiles *parts, const char *cache);
+
 #ifdef __cplusplus
 }
 #endif

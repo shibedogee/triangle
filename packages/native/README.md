@@ -13,9 +13,8 @@ comes with Triangle, and a template for others.
 npm run export -- <project folder> --native <runtime folder> --target windows-x64 --out game.zip
 ```
 
-The result has the program with the name of the game, the libraries that belong to it, `game.pack` with everything
-that is in the game, and `THIRD-PARTY-NOTICES.txt` with the licenses of the engine and of the runtime, which has to
-stay beside the game wherever it is given to somebody.
+The result is one program with the name of the game, and `THIRD-PARTY-NOTICES.txt` with the licenses of the engine and
+of the runtime. That file has to stay with the game wherever it is given to somebody. The program has a copy of it too.
 
 Pictures have to be PNG, JPEG, GIF or BMP, sounds Ogg Vorbis, MP3, FLAC or WAV, and fonts TTF, OTF or bitmap fonts.
 The exporter names files that aren't.
@@ -26,6 +25,11 @@ builds it on Linux, for Windows and Linux. The comment at its start says what ha
 What the runtime writes is in the folder that the system has for programs, under the id of the game:
 `%APPDATA%` on Windows and `~/.local/share` on Linux. `saves` has the saved games and settings, and `log.txt` what went
 wrong. `--graphics opengl` starts a game without Vulkan.
+
+V8 is inside of the program, but systems only load libraries from files. So the first start writes it to
+`%LOCALAPPDATA%\Triangle` or `~/.cache/triangle`, about 41 MB on Windows and 70 MB on Linux. Games with the same runtime
+share it, and whoever deletes it gets it again at the next start. Programs that aren't signed and do this can look
+suspicious to a virus scanner. Signing works as for any program, after the export.
 
 ## The runtime folder
 
@@ -39,7 +43,7 @@ wrong. `--graphics opengl` starts a game without Vulkan.
   "notices": "THIRD-PARTY-NOTICES.txt",
   "reads": [],
   "targets": [
-    { "id": "windows-x64", "title": "Windows", "program": "game.exe", "files": ["game.exe", "ClearScriptV8.win-x64.dll", "icudtl.dat"], "shaders": ["wgsl"] }
+    { "id": "windows-x64", "title": "Windows", "program": "game.exe", "files": ["game.exe"], "shaders": ["wgsl"] }
   ]
 }
 ```
@@ -47,8 +51,21 @@ wrong. `--graphics opengl` starts a game without Vulkan.
 - `api` is `TRIANGLE_NATIVE_VERSION` of the header that the runtime was built with.
 - `notices` is a file with the licenses of what is in the programs. It becomes a part of the one beside each game.
 - `reads` has the endings of formats that the runtime's own `TriangleDecoders` and `TriangleText` read, such as `webp`.
-- `program` is one of `files`. It gets the name of the game, and finds `game.pack` beside it.
+- `files` go to the players. `program` is one of them and gets the name of the game.
 - `shaders` are the languages that its graphics take: `wgsl`, `glsl` or both.
+
+## One file or several
+
+The exporter puts the game into the program if that has a place for it: a `TriangleInside` with the mark
+`TRIANGLE_INSIDE`, once. Otherwise the game is `game.pack` beside the program, and nothing else changes.
+
+A runtime can put its own files in there too, when it is built. Name the program and the files:
+
+```
+node packages/native/bundle.ts game.exe ClearScriptV8.win-x64.dll icudtl.dat
+```
+
+The program gets them back with `triangle_unpack`, as files in a folder of your choice. `runtimes/sdl/main.c` does both.
 
 ## Who does what
 
@@ -68,7 +85,7 @@ wrong. `--graphics opengl` starts a game without Vulkan.
 
 ## A runtime in eight steps
 
-1. Open the game's file: `triangle_disk_files`, and `triangle_read_info` for the title and size of the window.
+1. Open the game's file, inside of the program or beside it: `triangle_disk_files`, and `triangle_read_info` for the title and size of the window.
 2. Open a window and the graphics card, and fill in `TriangleGraphics`. It has functions for textures
    and programs, one `draw` for a whole frame, and one that reads a texture back for screenshots.
 3. Fill in `TriangleWindow`. What is missing there, the game does without.

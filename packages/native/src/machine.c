@@ -122,6 +122,21 @@ void folder_list(const char *path, void (*each)(void *user, const char *name), v
   } while (FindNextFileW(search, &found));
   FindClose(search);
 }
+char *program_path(void) {
+  /* The longest that Windows has, in characters. */
+  DWORD room = 32768;
+  wchar_t *name = malloc(room * sizeof(wchar_t));
+  char *path = NULL;
+  if (name != NULL) {
+    DWORD length = GetModuleFileNameW(NULL, name, room);
+    int size = length > 0 && length < room ? WideCharToMultiByte(CP_UTF8, 0, name, -1, NULL, 0, NULL, NULL) : 0;
+    path = size > 0 ? malloc((size_t)size) : NULL;
+    if (path != NULL) WideCharToMultiByte(CP_UTF8, 0, name, -1, path, size, NULL, NULL);
+  }
+  free(name);
+  return path;
+}
+uint32_t program_number(void) { return GetCurrentProcessId(); }
 void *library_open(const char *path) {
   wchar_t *name = wide(path);
   if (name == NULL) return NULL;
@@ -148,6 +163,9 @@ double triangle_now(void) {
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 void lock_open(Lock *lock) { pthread_mutex_init(lock, NULL); }
 void lock_close(Lock *lock) { pthread_mutex_destroy(lock); }
@@ -216,6 +234,18 @@ void folder_list(const char *path, void (*each)(void *user, const char *name), v
   for (struct dirent *entry; (entry = readdir(folder)) != NULL;) each(user, entry->d_name);
   closedir(folder);
 }
+char *program_path(void) {
+#ifdef __APPLE__
+  uint32_t size = 0;
+  _NSGetExecutablePath(NULL, &size);
+  char *path = malloc(size);
+  if (path != NULL) _NSGetExecutablePath(path, &size);
+  return path;
+#else
+  return realpath("/proc/self/exe", NULL);
+#endif
+}
+uint32_t program_number(void) { return (uint32_t)getpid(); }
 void *library_open(const char *path) { return dlopen(path, RTLD_NOW | RTLD_LOCAL); }
 void *library_symbol(void *library, const char *name) { return dlsym(library, name); }
 

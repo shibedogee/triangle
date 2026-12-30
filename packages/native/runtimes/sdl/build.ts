@@ -152,6 +152,10 @@ function buildProgram(target: Target, to: string): void {
   const languages = data.subarray(LANGUAGES.place, LANGUAGES.place + LANGUAGES.size);
   if (hashOf(languages) !== LANGUAGES.hash) throw new Error('The data about languages is somewhere else in its library');
   writeFileSync(join(to, 'icudtl.dat'), languages);
+  // Players get one file, so these two go into the program.
+  const parts = [script, 'icudtl.dat'].map((file) => join(to, file));
+  run(process.execPath, [join(native, 'bundle.ts'), join(to, program), ...parts]);
+  for (const part of parts) rmSync(part);
 }
 
 interface Crate {
@@ -218,7 +222,11 @@ cpSync(join(native, 'include/triangle_native.h'), join(`${out}.part`, 'triangle_
 writeFileSync(join(`${out}.part`, 'THIRD-PARTY-NOTICES.txt'), notices());
 const runtime = {
   ...{ format: 1, name: 'Triangle', version: VERSION, api: 1, notices: 'THIRD-PARTY-NOTICES.txt' },
-  targets: targets.map((id) => ({ id, title: TARGETS[id].title, program: TARGETS[id].program, files: readdirSync(join(`${out}.part`, id)).sort(), shaders: ['wgsl'] })),
+  targets: targets.map((id) => {
+    const { title, program } = TARGETS[id];
+    const files = readdirSync(join(`${out}.part`, id)).sort();
+    return { id, title, program, files, shaders: ['wgsl'] };
+  }),
 };
 writeFileSync(join(`${out}.part`, 'runtime.json'), `${JSON.stringify(runtime, null, 2)}\n`);
 if (existsSync(out)) rmSync(out, { recursive: true });

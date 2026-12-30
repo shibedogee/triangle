@@ -19,7 +19,7 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/*/src", "packages/*/test", "games", "tests", "tools", "*.config.ts"],
+  "include": ["packages/*/src", "packages/*/test", "packages/native/tests", "packages/native/runtimes", "games", "tests", "tools", "*.config.ts"],
   // The scripts of games have the names of Incline without importing them, which only Triangle's own check knows:
   // packages/editor/test/shipped.test.ts
   "exclude": [

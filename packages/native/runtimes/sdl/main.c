@@ -1,6 +1,6 @@
 /*
  * The runtime that comes with Triangle: a window, input and sound with SDL3, graphics with wgpu, and JavaScript with
- * V8. The game is the file `game.pack` beside the program.
+ * V8. The game is inside of the program, or the file `game.pack` beside it, and so is V8.
  *
  *   program [--game file] [--graphics vulkan|opengl]
  *
@@ -17,17 +17,18 @@
 #define V8_LIBRARY "ClearScriptV8.linux-x64.so"
 #endif
 
+static const volatile TriangleInside inside = TRIANGLE_INSIDE;
 static SDL_Window *window;
 static TriangleGame *game;
 static FILE *log_file;
-static double period = 1000.0 / 60, last_frame;
+static double period = 1000.0 / 60, last_frame, started;
 static bool is_over, is_told;
 
 void write_line(TriangleLevel level, const char *text) {
   static const char *const names[] = {"debug", "info", "warning", "problem", "fatal"};
   fprintf(level >= TRIANGLE_WARNING ? stderr : stdout, "%s\n", text);
   if (log_file == NULL) return;
-  fprintf(log_file, "%10.3f  %-7s  %s\n", triangle_now() / 1000, names[level], text);
+  fprintf(log_file, "%10.3f  %-7s  %s\n", (triangle_now() - started) / 1000, names[level], text);
   fflush(log_file);
 }
 
@@ -141,28 +142,52 @@ static const char *option(int count, char **values, const char *name) {
   return NULL;
 }
 
+/* Where V8's library is, which only loads from a file of its own. */
+static bool find_library(const char *saves, char *path, size_t size) {
+  if (inside.parts == 0) return SDL_snprintf(path, size, "%s%s", SDL_GetBasePath(), V8_LIBRARY), true;
+  char cache[2048];
+#if defined(SDL_PLATFORM_WINDOWS)
+  const char *place = SDL_getenv("LOCALAPPDATA");
+  SDL_snprintf(cache, sizeof cache, "%s/Triangle", place != NULL ? place : "");
+#else
+  const char *place = SDL_getenv("XDG_CACHE_HOME"), *home = SDL_getenv("HOME");
+  if (place != NULL && place[0] == '/') SDL_snprintf(cache, sizeof cache, "%s/triangle", place);
+  else SDL_snprintf(cache, sizeof cache, "%s/.cache/triangle", home != NULL ? home : "");
+  place = home;
+#endif
+  const TriangleFiles *parts = triangle_disk_files(triangle_program(), inside.parts, "");
+  if (parts == NULL) return false;
+  const char *folder = place == NULL ? NULL : triangle_unpack(parts, cache);
+  /* The folder for saved games is one that this program can write too. */
+  if (folder == NULL) folder = triangle_unpack(parts, saves);
+  triangle_free_files(parts);
+  if (folder != NULL) SDL_snprintf(path, size, "%s/%s", folder, V8_LIBRARY);
+  return folder != NULL;
+}
+
 /* False after the player was told what is wrong. */
 static bool start(int count, char **values) {
-  const char *folder = SDL_GetBasePath();
   char path[2048], library[2048], saves[2048] = "", languages[256];
   const char *wanted = option(count, values, "--game");
-  SDL_snprintf(path, sizeof path, "%s%s", wanted != NULL ? "" : folder, wanted != NULL ? wanted : "game.pack");
-  SDL_snprintf(library, sizeof library, "%s%s", folder, V8_LIBRARY);
+  uint64_t place = wanted == NULL ? inside.game : 0;
+  if (wanted != NULL) SDL_strlcpy(path, wanted, sizeof path);
+  else if (place != 0) SDL_strlcpy(path, triangle_program(), sizeof path);
+  else SDL_snprintf(path, sizeof path, "%sgame.pack", SDL_GetBasePath());
 
   TriangleGameInfo info = {.size = sizeof info};
-  const TriangleFiles *files = triangle_disk_files(path, 0, "");
+  const TriangleFiles *files = triangle_disk_files(path, place, "");
   if (files == NULL || !triangle_read_info(files, &info)) return tell(triangle_error()), false;
   triangle_free_files(files);
-  char *place = SDL_GetPrefPath(NULL, info.id[0] != 0 ? info.id : "triangle-game");
-  if (place == NULL) return tell(SDL_GetError()), false;
-  SDL_strlcpy(saves, place, sizeof saves);
-  SDL_free(place);
+  char *folder = SDL_GetPrefPath(NULL, info.id[0] != 0 ? info.id : "triangle-game");
+  if (folder == NULL) return tell(SDL_GetError()), false;
+  SDL_strlcpy(saves, folder, sizeof saves);
+  SDL_free(folder);
   char log_path[2048];
   SDL_snprintf(log_path, sizeof log_path, "%slog.txt", saves);
   log_file = SDL_strlen(log_path) < 260 ? fopen(log_path, "w") : NULL;
   SDL_strlcat(saves, "saves", sizeof saves);
-  files = triangle_disk_files(path, 0, saves);
-  if (files == NULL) return tell(triangle_error()), false;
+  files = triangle_disk_files(path, place, saves);
+  if (files == NULL || !find_library(saves, library, sizeof library)) return tell(triangle_error()), false;
 
   window = make_window(&info);
   if (window == NULL) return tell(SDL_GetError()), false;
@@ -188,6 +213,7 @@ static bool start(int count, char **values) {
 }
 
 int main(int count, char **values) {
+  started = triangle_now();
   SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
   SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {

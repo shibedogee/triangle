@@ -128,5 +128,11 @@ int64_t pack_size(const Pack *pack, const char *path, size_t length) {
 
 bool pack_read(const Pack *pack, const char *path, size_t length, void *bytes, size_t size) {
   const Entry *entry = find(pack, path, length);
-  return entry != NULL && entry->size == size && pack->files->read_game(pack->files->user, entry->offset, bytes, size);
+  return entry != NULL && size <= entry->size && pack->files->read_game(pack->files->user, entry->offset, bytes, size);
+}
+
+const char *pack_path(const Pack *pack, uint32_t index, size_t *length) {
+  if (index >= pack->count) return NULL;
+  *length = pack->entries[index].length;
+  return pack->entries[index].path;
 }

@@ -92,7 +92,7 @@ async function run(): Promise<void> {
   console.log(`${out}: ${files.size} files, ${(size / 1e6).toFixed(1)} MB`);
 }
 
-async function runNative(root: string, runtimeFolder: string, values: { readonly [name in 'out' | 'title' | 'target']?: string } & { readonly debug?: boolean; readonly 'only-used'?: boolean }): Promise<void> {
+async function runNative(root: string, runtimeFolder: string, values: { readonly [name in 'out' | 'title' | 'target']?: string } & { readonly [name in 'debug' | 'only-used']?: boolean }): Promise<void> {
   const runtime = openFolder(runtimeFolder);
   const { targets } = await readRuntime(runtime);
   const target = values.target ?? (targets.length === 1 ? targets[0]!.id : undefined);
@@ -112,7 +112,7 @@ async function runNative(root: string, runtimeFolder: string, values: { readonly
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, data);
   } else {
-    await emptyFolder(out, ['game.pack']);
+    await emptyFolder(out, ['THIRD-PARTY-NOTICES.txt', program]);
     size = await writeFolder(out, files);
     await chmod(join(out, program), 0o755);
   }

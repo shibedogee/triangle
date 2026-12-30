@@ -324,3 +324,7 @@ bool decoder_take(Decoder *decoder, uint32_t number, Decoded *result) {
   lock_give(&decoder->lock);
   return is_done;
 }
+
+bool unpack_bytes(const void *packed, size_t length, void *bytes, size_t size) {
+  return length <= INT32_MAX && size <= INT32_MAX && stbi_zlib_decode_buffer(bytes, (int)size, packed, (int)length) == (int)size;
+}

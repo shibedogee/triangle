@@ -25,7 +25,10 @@ Pack *pack_open(const TriangleFiles *files, TriangleGameInfo *info);
 void pack_close(Pack *pack);
 /* Bytes of a file in it, or -1. */
 int64_t pack_size(const Pack *pack, const char *path, size_t length);
+/* The first `size` bytes of a file. */
 bool pack_read(const Pack *pack, const char *path, size_t length, void *bytes, size_t size);
+/* The path of the file with this number, which has no zero at its end. NULL after the last one. */
+const char *pack_path(const Pack *pack, uint32_t index, size_t *length);
 
 /* ----------------------------------------------------------------------------- images and sounds: decode.c */
 
@@ -57,6 +60,9 @@ typedef struct Decoded {
 
 /* False while it isn't done. Afterwards the job is gone, and what it made belongs to the caller. */
 bool decoder_take(Decoder *decoder, uint32_t job, Decoded *result);
+
+/* Unpacks what zlib has packed, if it is `size` bytes then. */
+bool unpack_bytes(const void *packed, size_t length, void *bytes, size_t size);
 
 /* ------------------------------------------------------------------------------------------------ text.c */
 
