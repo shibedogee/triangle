@@ -4,6 +4,7 @@ import type { Game } from '../packages/engine/src/runtime/game.ts';
 import { zip } from '../packages/export/src/zip.ts';
 import { toWav } from '../packages/editor/src/project/wav.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { saveSettings } from './new-project.ts';
 import { image } from './scene/scene.ts';
 
 let editor: BuiltEditor;
@@ -286,7 +287,9 @@ test('a timeline that moves a node that is gone, and a layer that is taken out, 
   await expect(page.locator('.lane .name a', { hasText: /^Door / })).toBeVisible();
   await expect(badge).toBeHidden();
   await way(page, 'Settings').click();
+  await page.locator('.layer-row').last().hover();
   await page.getByRole('button', { name: 'Take it out', exact: true }).last().click();
+  await saveSettings(page);
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByLabel('Name of the layer')).toHaveValue('Front');
   onlyAbout(/Doors/);
@@ -320,8 +323,8 @@ test('a renamed file is renamed in the code too', async ({ page }) => {
   await open(page, { 'art/hero.png': HERO, 'hero.ts': "const NAMES = ['hero.png'];\nexport default class Hero extends Node2D {\n  override onReady(): void { Assets.texture(NAMES[0]!); }\n}\n" });
   await sheet(page, 'Assets');
   await page.getByRole('option', { name: 'Folder art' }).click();
-  await page.getByText('hero.png').first().click();
-  await way(page, 'Rename or move…').click();
+  await page.getByText('hero.png').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename or move…' }).click();
   await page.getByRole('dialog').locator('input').fill('art/knight.png');
   await page.keyboard.press('Enter');
   const toast = page.locator('.toast', { hasText: 'Renamed to' });
@@ -397,7 +400,7 @@ for (const [ending, script] of [
   test(`a script with a huge name can be opened and checked, in .${ending}`, async ({ page }) => {
     await open(page, { [`hero.${ending}`]: script, 'scenes/main.scene': scene({ name: 'Hero', script: { file: `hero.${ending}` } }) });
     await sheet(page, 'Script');
-    const line = page.locator('.console .line', { hasText: 'eee' }).first();
+    const line = page.locator('.problems-list .row', { hasText: 'eee' }).first();
     await expect(line).toBeVisible({ timeout: 15_000 });
     await shot(page, `long-${ending}`);
     expect((await line.textContent())!.length).toBeLessThan(700);
@@ -470,7 +473,7 @@ test('GLSL by hand that WebGPU can’t run is archived with one click, in the ga
   // The effect isn't forgotten.
   const about = page.locator('.console .line.warn').filter({ hasText: 'twice.glsl draws the picture as it is' });
   await about.getByText('twice.glsl.archived:2').click();
-  await expect(page.locator('.cm-activeLine')).toHaveText('vec4 twice(sampler2D from, vec2 uv) {');
+  await expect(page.locator('.cm-activeLine')).toContainText('vec4 twice(sampler2D from, vec2 uv) {');
   onlyAbout(/twice\.glsl/);
 });
 

@@ -95,6 +95,7 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
   let isBusy = false;
   let again = false;
   let knowsDart = false;
+  let wasRelaxed = false;
   sendNow = async () => {
     if (!knowsDart && open.paths.peek().some(isDart)) {
       const { files } = await inclineForDart();
@@ -106,9 +107,11 @@ export async function followScripts(open: OpenProject, signalEnd: AbortSignal): 
     for (const path of open.paths.peek()) if (isScript(path) || path.endsWith('.d.ts') || (path.endsWith('.json') && path.startsWith('scripts/'))) now.set(path, open.text(path) ?? '');
     for (const [path, text] of now) if (sent.get(path) !== text) changed[path] = text;
     for (const path of sent.keys()) if (!now.has(path)) changed[path] = null;
-    if (Object.keys(changed).length === 0) return;
+    const isRelaxed = open.settings.value.peek().scripting?.strict === false;
+    if (Object.keys(changed).length === 0 && isRelaxed === wasRelaxed) return;
+    wasRelaxed = isRelaxed;
     for (const [path, text] of Object.entries(changed)) text === null ? sent.delete(path) : sent.set(path, text);
-    await askWorker('update', changed);
+    await askWorker('update', changed, isRelaxed);
   };
   dart = new DartAnswers(open, askWorker, () => sendNow());
   isSendable();

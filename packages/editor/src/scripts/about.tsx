@@ -1,7 +1,7 @@
 /** What is beside the code: what the name at the cursor is, what the script lets the inspector change, and a new script. */
 import { useEffect, useState } from 'preact/hooks';
 import { isScript } from '@triangle/scripts';
-import { createScript, FOLDERS, freePath, usualLanguage } from '../files.ts';
+import { createScript, FOLDERS, freePath, languagesInUse, usualLanguage } from '../files.ts';
 import { hotReload } from '../play/play.ts';
 import { type Language, LANGUAGES, startOf } from '../project/starters.ts';
 import { elementOf } from '../scene/prefabs.ts';
@@ -137,7 +137,7 @@ function NewScript() {
     <>
       <div class="section">New script</div>
       <Row label="Name"><input id={NAME} class={`field mono ${problem === null ? '' : 'bad'}`} aria-label="New script name" title={problem ?? undefined} value={typed} placeholder={suggested} onInput={(event) => setTyped(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === 'Enter' && problem === null) void create(); }} /></Row>
-      <div class="languages">{LANGUAGES.map(([ending, title]) => <Button key={ending} icon={iconOfFile(`.${ending}`)} on={ending === language} onClick={() => { setLanguage(ending); setTyped(typed.replace(ENDING, '')); }}>{title}</Button>)}</div>
+      <div class="languages">{LANGUAGES.filter(([ending]) => ending === language || languagesInUse().includes(ending)).map(([ending, title]) => <Button key={ending} icon={iconOfFile(`.${ending}`)} on={ending === language} onClick={() => { setLanguage(ending); setTyped(typed.replace(ENDING, '')); }}>{title}</Button>)}</div>
       <Row label="Start from"><Select label="Template" value={isEmpty ? 'empty' : 'node'} options={[{ value: 'node', label: startOf(isAttached ? type : undefined) }, { value: 'empty', label: 'Empty file' }]} onChange={(value) => setEmpty(value === 'empty')} /></Row>
       <Row label="Attach to"><Check value={isAttached} disabled={node === null} onChange={setAttach} title={node?.def.script === undefined ? undefined : `In place of ${nameOf(node.def.script.file)}`}>Selected node ({node === null ? 'none' : node.def.name})</Check></Row>
       <div style="padding: 6px 12px 12px"><Button icon="add" on disabled={problem !== null} style="width: 100%" onClick={() => void create()}><span class="cut">Create {path}</span></Button></div>

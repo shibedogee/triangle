@@ -74,7 +74,7 @@ test('pixel art is one switch with three parts', async ({ page }) => {
   await create(page, 'Empty', 'webgl2');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const all = page.getByLabel('Draw the game as pixel art');
-  const [places, scaling, filter] = [page.getByLabel('Draw everything on whole pixels'), page.getByLabel(/^Only by whole numbers/), page.getByLabel('Texture filter')];
+  const [places, scaling, filter] = [page.getByLabel('Snap sprites to whole pixels'), page.getByLabel('Only by whole numbers'), page.getByLabel('Default texture filter')];
   await expect(places).not.toBeChecked();
   await filter.selectOption('linear');
   await all.check();
@@ -82,6 +82,7 @@ test('pixel art is one switch with three parts', async ({ page }) => {
   await expect(scaling).toBeChecked();
   await expect(filter).toHaveValue('nearest');
   await expect(page.getByText(/Pixel art looks best with a small resolution/)).toBeVisible();
+  await page.getByText('On other screens', { exact: true }).click();
   await expect(page.getByRole('img', { name: 'Tablet 4:3: 1×, black all around' })).toBeVisible();
   await scaling.uncheck();
   await expect(all).toBeChecked();

@@ -96,7 +96,7 @@ function Card({ info, isLast, onTick }: { info: ProjectInfo; /** The one that wa
         <span class="shot">{picture === undefined ? <Blank /> : <img src={picture} alt="" draggable={false} decoding="async" />}</span>
         <span class="title"><b class="cut">{name}</b><span class="api">{API(info.renderer)}</span></span>
         <span class="mono mut cut">{folder === undefined ? 'in this browser' : `…/${folder.name}`}</span>
-        <span class="mut">{isGone ? `Deleted ${ago(time!)} · ${daysLeft(info)} day${daysLeft(info) === 1 ? '' : 's'} left` : `Opened ${ago(opened)}`}</span>
+        <span class="mut">{isGone ? `Deleted ${ago(time!)} · ${daysLeft(info)} day${daysLeft(info) === 1 ? '' : 's'} left` : `Opened ${ago(opened)}${info.uncommitted ? ` · ${info.uncommitted} uncommitted change${info.uncommitted === 1 ? '' : 's'}` : ''}`}</span>
         {(category || isLost) && <span class="labels">{isLost && <span class="label lost">Folder not found</span>}{category && <span class="label"><Dot color={category.color} /><span class="cut">{category.name}</span></span>}</span>}
       </button>
       {isLost && !isGone && <div class="ways"><Button small icon="open-folder" onClick={() => void attempt('Could not use the folder', () => locate(info))}>Locate</Button><Button small onClick={() => void attempt('Could not remove it', () => remove([info]))}>Remove from list</Button></div>}

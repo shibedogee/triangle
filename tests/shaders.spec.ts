@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
-import { newProject } from './new-project.ts';
+import { newProject, saveSettings } from './new-project.ts';
 
 let editor: BuiltEditor;
 test.beforeAll(async () => { editor = await serveEditor(); });
@@ -40,6 +40,7 @@ const shader = (page: Page, name: string) => page.locator('.panel .item').filter
 const setGraphics = async (page: Page, name: string): Promise<void> => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('radio', { name: new RegExp(`^${name}`) }).click();
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
 };
 const toShaders = (page: Page): Promise<void> => page.locator('.tabs').getByText('Shaders', { exact: true }).click();
 async function newGlsl(page: Page, name: string, text?: string): Promise<void> {
@@ -105,6 +106,7 @@ test.describe('the preview of a shader has the graphics API of the project', () 
     await isPainted(page, ON_GL);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('radio', { name: /^WebGL2 only/ }).click();
+    await saveSettings(page);
     await page.locator('.tabs').getByText('Shaders', { exact: true }).click();
     await isPainted(page, ON_GL);
     await expect(page.locator(ON_GPU)).toHaveCount(0);
@@ -193,6 +195,18 @@ test.describe('GLSL is written by hand in a project for WebGL2 only', () => {
   });
 });
 
+test('a shader that only WebGPU can run has a badge, and offers to make the game for that', async ({ page }) => {
+  await openShaders(page, 'auto', undefined, 'Four languages');
+  await expect(page.locator('.item.shader .only')).toHaveCount(0);
+  await code(page).fill('fn apply(color: vec4f, uv: vec2f) -> vec4f {\n  return vec4f(f32(pack4x8unorm(color)));\n}\n');
+  await expect(shader(page, 'glow.wgsl')).toContainText('WebGPU only');
+  await expect(page.locator('.item.shader .only')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Problems/ }).click();
+  await page.getByRole('button', { name: 'Make the game for WebGPU only' }).click();
+  await expect(page.getByText('No problems. The shader builds for WebGPU.')).toBeVisible();
+  await expect(page.locator('.item.shader .only')).toHaveCount(0);
+});
+
 test.describe('when a project with GLSL by hand is no longer for WebGL2 only', () => {
   test('what WebGPU can run is kept, and the rest is put away and comes back', async ({ page }) => {
     await openShaders(page, 'webgl2', 'Dissolve');
@@ -210,9 +224,10 @@ test.describe('when a project with GLSL by hand is no longer for WebGL2 only', (
     await expect(gone).toHaveText([/^dissolve\.wgsl.*made from its WGSL/s, /^twice\.glsl.*without the effect/s]);
     // Nothing happens without a yes.
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByRole('radio', { name: /^WebGL2 only/ })).toBeChecked();
-    await page.getByRole('radio', { name: /^Automatic/ }).click();
+    await expect(page.getByText('1 unsaved change: Renderer target')).toBeVisible();
+    await page.getByRole('button', { name: 'Save settings', exact: true }).click();
     await dialog.getByRole('button', { name: 'Switch and archive 2' }).click();
+    await expect(page.getByText('No unsaved changes')).toBeVisible();
     await expect(page.getByRole('radio', { name: /^Automatic/ })).toBeChecked();
 
     await toShaders(page);

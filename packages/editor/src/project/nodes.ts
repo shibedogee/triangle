@@ -139,13 +139,12 @@ function mapNames(def: NodeDef, change: (name: string, near: boolean) => string)
   return result;
 }
 
-/** The same node after a layer got another name, or was taken out: on it, and as a camera that shows it. */
-export function withLayer(def: NodeDef, from: string, to: string | undefined): NodeDef {
-  let result = def.layer === from ? withKey(def, 'layer', to) : def;
+/** After layers got other names, or none if they are gone. */
+export function withLayers(def: NodeDef, names: ReadonlyMap<string, string | undefined>): NodeDef {
+  let result = def.layer !== undefined && names.has(def.layer) ? withKey(def, 'layer', names.get(def.layer)) : def;
   const { camera } = def;
-  if (camera?.layers?.includes(from)) {
-    const layers = to === undefined ? camera.layers.filter((name) => name !== from) : camera.layers.map((name) => (name === from ? to : name));
-    result = { ...result, camera: { ...camera, layers } };
+  if (camera?.layers?.some((name) => names.has(name))) {
+    result = { ...result, camera: { ...camera, layers: camera.layers.flatMap((name) => (names.has(name) ? (names.get(name) ?? []) : name)) } };
   }
   return result;
 }

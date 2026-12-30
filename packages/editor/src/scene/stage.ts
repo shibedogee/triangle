@@ -59,7 +59,7 @@ class Stage {
     let stop = (): void => {};
     const show = async (): Promise<void> => {
       const file = open.runnable();
-      const view = await createSceneView({ canvas, project: file, fetch: open.fetch, renderer: rendererOf(file) });
+      const view = await createSceneView({ canvas, project: file, fetch: open.fetch, renderer: settings.graphics.peek() === 'webgl2' ? 'webgl2' : rendererOf(file) });
       if (isOver) return view.destroy();
       this.#shownProject = relevant(file);
       this.view.value = view;

@@ -70,6 +70,7 @@ export function Viewport({ open }: { open: OpenProject }) {
   const gesture = useRef<{ from: Point; last: Point; run: Gesture | null; pan: boolean; moved: boolean; button: number } | null>(null);
   const space = useRef(false);
 
+  const { rendering } = open.settings.value.value;
   useEffect(() => {
     const end = stage.mount(host.current!, open);
     const key = (event: KeyboardEvent): void => {
@@ -83,7 +84,7 @@ export function Viewport({ open }: { open: OpenProject }) {
       removeEventListener('keydown', key);
       removeEventListener('keyup', key);
     };
-  }, [open, rendererOf(open.settings.value.value), attempts.value]);
+  }, [open, settings.graphics.value === 'webgl2' ? 'webgl2' : rendererOf(open.settings.value.value), rendering?.antialias, rendering?.spritesPerBatch, attempts.value]);
   useEffect(() => effect(() => { void [tool.value, hovered.value, hoveredCell.value, pointIndex.value, boneMode.value, link.value]; stage.draw(); }), []);
 
   const hover = (at: Point, element: HTMLElement): void => {

@@ -12,16 +12,12 @@ import { CHOICES, type GraphicsChoice, rendererOf } from '../project/graphics.ts
 import { nameOf } from '../project/project.ts';
 import { canOpenFolders } from '../project/store.ts';
 import { type Trouble, troublesOf } from '../remedies.ts';
-import { attempt, project, type Remedy, showSetting, type Workspace, workspace } from '../state.ts';
+import { attempt, backToTab, project, type Remedy, showSetting } from '../state.ts';
 import { Button, Check, type Option, Select, TextField } from '../ui/controls.tsx';
 import { Icon, iconOfFile } from '../ui/icon.tsx';
 import type { IconName } from '../ui/icons.ts';
 import { openMenu, pick } from '../ui/overlays.tsx';
 import { Problem, Ways } from '../ui/ways.tsx';
-
-/** Where “Close” goes to. */
-let before: Workspace = 'Scene';
-workspace.subscribe((now) => { if (now !== 'Export') before = now; });
 
 const show = (bytes: number): string => (bytes < 1_048_576 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1_048_576).toFixed(1)} MB`);
 
@@ -330,7 +326,7 @@ function Foot() {
   return (
     <div class="export-foot">
       <span class="grow mut cut">{done === null ? 'Not exported yet' : `Last export: ${dayOf(done.at)} · ${show(done.size)} · ${done.file}`}</span>
-      <Button onClick={() => { workspace.value = before; }}>Close</Button>
+      <Button onClick={backToTab}>Close</Button>
       <Button icon="export" disabled={isExporting.value} title="The same with source maps, readable scripts and Debug, for finding mistakes" onClick={() => start(true)}>Export debug build</Button>
       <Button kind="primary" icon="export" disabled={isExporting.value} onClick={() => start(false)}>Export</Button>
     </div>

@@ -5,11 +5,11 @@ import { PARTICLES_GLSL } from '../particles/module.glsl.ts';
 import { commonOptions, type PixiBackend } from '../pixiBackend.ts';
 import { type GraphicsFeature, RendererUnavailableError } from '../types.ts';
 
-export async function createWebGl2Backend(canvas: HTMLCanvasElement): Promise<PixiBackend> {
+export async function createWebGl2Backend(canvas: HTMLCanvasElement, antialias: boolean): Promise<PixiBackend> {
   // PixiJS would fall back to WebGL1, so it gets a context instead of making one.
   const context = canvas.getContext('webgl2', {
     alpha: false,
-    antialias: false,
+    antialias,
     // PixiJS draws masks with it.
     stencil: true,
   });
@@ -21,7 +21,7 @@ export async function createWebGl2Backend(canvas: HTMLCanvasElement): Promise<Pi
     );
   }
   const renderer = new WebGLRenderer();
-  await renderer.init({ ...commonOptions(canvas), context });
+  await renderer.init({ ...commonOptions(canvas, antialias), context });
   // PixiJS takes the state of a new context for granted, and an earlier renderer may have used it.
   renderer.resetState();
   return new WebGl2Backend(renderer, context);
@@ -31,6 +31,7 @@ class WebGl2Backend implements PixiBackend {
   readonly name = 'webgl2';
   readonly renderer: WebGLRenderer;
   readonly maxTextureSize: number;
+  readonly targetFormat = 'bgra8unorm';
   readonly libraryGlsl = LIBRARY_GLSL;
   readonly lightingGlsl = LIGHTING_GLSL;
   readonly particlesGlsl = PARTICLES_GLSL;

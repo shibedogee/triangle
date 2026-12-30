@@ -1,7 +1,7 @@
 /** What can be done with projects and their files. */
 import { batch } from '@preact/signals';
 import { fileNameOf, zip } from '@triangle/export';
-import { kindOf, type NodeType, type ProjectFile, readProject } from 'triangle/files';
+import { kindOf, LANGUAGES, type NodeType, type ProjectFile, readProject } from 'triangle/files';
 import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
 import { opening } from './launcher/opening.tsx';
@@ -21,7 +21,7 @@ import { unzip } from './project/unzip.ts';
 import { type EditNode, pathOf, toDef, walk } from './project/nodes.ts';
 import {
   type Action, active, ask, askName, attempt, beforeClose, checkPath, chosenFile, confirm, counting, dockTab, editNodes, emptyFolders, fileSearch, openArchive, openedFolder, openScene,
-  openScript, openShader, project, scenePath, select, selection, showFile, SolvableError, messageOf, toast, workspace,
+  mayClose, openScript, openShader, project, scenePath, select, selection, showFile, SolvableError, messageOf, toast, workspace,
 } from './state.ts';
 import { log } from './play/play.ts';
 import { elementOf } from './scene/prefabs.ts';
@@ -303,6 +303,7 @@ export async function save(): Promise<void> {
 export async function closeProject(): Promise<boolean> {
   const open = project.peek();
   if (open === null) return true;
+  for (const may of mayClose) if (!(await may())) return false;
   // If that fails, it asks what to do.
   if (savesItself.peek()) await open.save().catch(console.warn);
   const changed = open.dirty.peek().map(({ path }) => nameOf(path));
@@ -450,6 +451,9 @@ export async function newTimingTest(): Promise<void> {
 }
 
 /** The language that the project's settings say, or else that its scripts are in, or TypeScript. */
+/** Those that are offered for new scripts. */
+export const languagesInUse = (): readonly Language[] => project.peek()!.settings.value.peek().scripting?.languages ?? LANGUAGES;
+
 export function usualLanguage(): Language {
   const chosen = project.peek()!.settings.value.peek().scripting?.language;
   if (chosen !== undefined) return chosen;

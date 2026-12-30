@@ -62,6 +62,20 @@ test('a folder has the page, the engine, the scripts and the files of the game',
   expect(decode(files.get('game/glow.wgsl.glsl'))).toContain('#version 300 es');
 });
 
+test('a game for one graphics API leaves out what only the other one needs', async () => {
+  const whole = sourceOf({
+    'page.js': 'export const runPage = () => import("./webGpuBackend-1.js").catch(() => import("./webGl2Backend-2.js"));',
+    ...{ 'incline.js': '', 'THIRD-PARTY-NOTICES.txt': 'Licenses', 'webGpuBackend-1.js': 'console.log("draws with WebGPU")', 'webGl2Backend-2.js': 'console.log("draws with WebGL2")' },
+  });
+  for (const [renderer, inFolder, inPage] of [['auto', 2, ['WebGPU', 'WebGL2']], ['webgpu', 1, ['WebGPU']], ['webgl2', 1, ['WebGL2']]] as const) {
+    const files = { 'project.triangle': project({ rendering: { renderer } }), 'main.scene': scene() };
+    const folder = await run(files, { engine: whole });
+    expect([...folder.files.keys()].filter((path) => path.includes('Backend'))).toHaveLength(inFolder);
+    const page = decode((await run(files, { engine: whole, shape: 'html' })).files.get('index.html'));
+    expect(['WebGPU', 'WebGL2'].filter((name) => page.includes(`draws with ${name}`))).toEqual(inPage);
+  }
+});
+
 test('files that nothing names can be left out', async () => {
   const { files } = await run(
     { 'main.scene': scene(), 'old.png': '', 'secret.json': '{}' },

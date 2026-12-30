@@ -55,7 +55,7 @@ export interface EditorViewOptions {
 /** Shows scenes while they are edited. */
 export async function createSceneView({ canvas, project, fetch, renderer = 'auto' }: EditorViewOptions): Promise<SceneView> {
   return new SceneView(
-    await createRenderer(canvas, renderer),
+    await createRenderer(canvas, renderer, project.rendering),
     {
       fetch,
       decodeImage: (blob) => createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),

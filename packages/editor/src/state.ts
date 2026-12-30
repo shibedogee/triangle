@@ -18,7 +18,13 @@ export const project: Signal<OpenProject | null> = signal(null);
 export const sheetStatus: Partial<Record<Workspace, () => string | null>> = {};
 /** Things to do before a project is closed, such as stopping the game. */
 export const beforeClose: (() => void)[] = [];
+/** Asked before that. One that says false keeps the project open. */
+export const mayClose: (() => Promise<boolean>)[] = [];
 export const workspace: Signal<Workspace> = signal('Scene');
+/** The sheet that was shown last, for windows such as the settings that lie over it. */
+let lastTab: Workspace = 'Scene';
+workspace.subscribe((now) => { if (TABS.includes(now)) lastTab = now; });
+export const backToTab = (): void => { workspace.value = lastTab; };
 export const scenePath: Signal<string | null> = signal(null);
 export const selection: Signal<readonly string[]> = signal([]);
 export const dockTab: Signal<string> = signal('Assets');
@@ -82,6 +88,8 @@ export const view = {
   bones: kept('bones', true),
   lights: kept('lights', true),
   navigation: kept('navigation', true),
+  /** What draws the scene: the graphics API of the project, or always WebGL2. */
+  graphics: kept<'project' | 'webgl2'>('graphics', 'project'),
   /** The screen that the game is tried on, one of `SCREENS`, or `project` for one of its own shape. */
   screen: kept('screen', 'project'),
   /** Those of the sheet that is shown. 0 is folded. */

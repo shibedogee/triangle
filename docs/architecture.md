@@ -66,6 +66,8 @@ the engine only sees `render/types.ts`, so another renderer could still replace 
   list of sprites. Our shader keeps the neighboring frames of a sprite sheet from bleeding in.
 - PixiJS throws away what wasn't drawn for a minute, and makes it again from what it was made of. The engine doesn't keep the pixels of
   its textures, so that must never happen to them: `SpriteTexture` and `CanvasTexture` turn it off, and nothing else makes textures.
+- The project can ask for smoothed edges (`rendering.antialias`), which draws each point four times. In WebGL2 a texture with that needs a format with a fixed size, and
+  PixiJS only has one for `bgra8unorm`. Its picture is only complete after `finishRenderPass`.
 - The PixiJS version is pinned, because the custom batcher uses its internals.
 
 ### Upstream Box2D, built here
@@ -283,6 +285,23 @@ sheets. What a sheet shows and a browser can't do is listed in `status.md`, and 
 - What only one sheet can say in the status bar, it puts into `sheetStatus`.
 - The pages without a project have one frame with the menu (`launcher/frame.tsx`). It lies over a project that is open when its Help menu leads there.
 - What the project file keeps for the editor alone is in `export` and `scripting`. An export leaves both out.
+
+### The project settings hold once they are saved
+
+All other parts of the editor write into the open project at once, and save by themselves. The sheet for the settings has "Save settings" and
+"Cancel", since a change there can reach far: another graphics API can put shaders away, and a layer that is gone moves nodes in all scenes.
+
+- `Draft` keeps only what is different from the project, by its place (`project.display.width`). So what else changes in the project
+  meanwhile isn't lost, and a value that goes back to how it was is no change any more. It has its own steps for undo.
+- `SETTINGS` lists each setting once: its section, its name, other words for the search, its place, and what holds if the file says nothing. The
+  dots, the text at the bottom, the search and "Reset section to defaults" all come from it.
+- The names of layers are followed through several changes, so that nodes stay on their layer when it is saved.
+- Settings that aren't the project's, such as what happens after an export, are kept in the browser, but are saved with the others.
+
+### Git is only read
+
+The editor shows the branch and what isn't committed, without a button to commit. It reads the files in `.git` itself: the head, the index, and the
+objects that the last commit needs, also out of packs. There is no git in a browser, and the libraries for it bring the whole of it along.
 
 ### An element of the user interface is a node
 
@@ -669,6 +688,7 @@ with its place before the game is published. `THIRD-PARTY-NOTICES.txt` is always
 - One HTML file holds everything and opens without a server, so it is what the editor makes unless something else is chosen.
   The files of the game are in it as JSON in an element of their own, not in the code, so that the source map of a debug
   export doesn't have them a second time.
+- A game for only one graphics API leaves the files of the other one out. That saves 120 KB for WebGPU and 60 KB for WebGL2, before they are compressed.
 - Files that nothing names are listed, but stay in the export, since a script can put the name of a file together. Up to
   version 1.0 the editor left them out by default, and such a game waited for its files forever. Now that is a choice, with a warning.
 - Pictures and sounds that an export makes smaller keep their names in the game: `packed` in its project file says which file has

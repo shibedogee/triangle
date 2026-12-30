@@ -10,19 +10,21 @@ import { type LightingPrograms, makeLightingPrograms } from './lighting/programs
 import { ParticleBuffers } from './particles/particleBuffers.ts';
 import { ParticleNode } from './particles/particleNode.ts';
 import type { PixiBackend } from './pixiBackend.ts';
-import type { PairProgram } from './spriteBatcher.ts';
+import { type PairProgram, SpriteBatcher } from './spriteBatcher.ts';
 import { SpriteTexture } from './spriteTexture.ts';
 import { type CanvasTexture, type TargetTexture, TexturePool } from './texturePool.ts';
-import type {
-  DrawItem,
-  EffectDraw,
-  GroupDraw,
-  LightDraw,
-  Picture,
-  RenderStats,
-  ShaderSource,
-  TextureView,
-  View,
+import {
+  type DrawItem,
+  type EffectDraw,
+  type GroupDraw,
+  type LightDraw,
+  type Picture,
+  type Quality,
+  type RenderStats,
+  type ShaderSource,
+  type TextureView,
+  type View,
+  SPRITES_PER_BATCH,
 } from './types.ts';
 
 type Rgba = [red: number, green: number, blue: number, alpha: number];
@@ -109,9 +111,13 @@ export class Painter {
   readonly #library = new Map<LibraryName, EffectProgram>();
   readonly #shaders = new Map<ShaderSource, EffectProgram>();
   #time = 0;
+  readonly #antialias: boolean;
+  readonly #spritesPerBatch: number;
 
   /** `textures` are the ones that sprites and meshes may use. */
-  constructor(backend: PixiBackend, textures: Set<unknown>) {
+  constructor(backend: PixiBackend, textures: Set<unknown>, { antialias = false, spritesPerBatch = SPRITES_PER_BATCH }: Quality) {
+    this.#antialias = antialias;
+    this.#spritesPerBatch = spritesPerBatch;
     this.#backend = backend;
     this.#renderer = backend.renderer;
     this.#particles = new ParticleBuffers(backend.renderer);
@@ -119,13 +125,14 @@ export class Painter {
     const data = new Uint8Array([255, 255, 255, 255]);
     this.#white = new SpriteTexture({ width: 1, height: 1, data }, { filter: 'linear' }, backend, () => {});
     textures.add(this.#white);
-    this.#pool = new TexturePool(textures, backend.maxTextureSize);
+    this.#pool = new TexturePool(textures, backend.maxTextureSize, { format: backend.targetFormat, antialias });
   }
 
   /** `target` has the size of `canvas`, and null is the canvas itself. */
   paint(picture: Picture, canvas: PixelSize, target: RenderTexture | null, transparent: boolean): void {
     this.stats.drawCalls = 0;
     this.stats.sprites = 0;
+    SpriteBatcher.most = this.#spritesPerBatch;
     this.#time = picture.time ?? 0;
     const background: Rgba = transparent ? NOTHING : [...channels(picture.background), 1];
     for (const each of picture.textures ?? []) this.#paintTexture(each);
@@ -534,6 +541,8 @@ export class Painter {
       ...(target && { target }),
     };
     this.#renderer.render(options);
+    // WebGL2 keeps the samples of a texture until it is told that nothing more comes.
+    if (target && this.#antialias && this.#backend.name === 'webgl2') this.#renderer.renderTarget.finishRenderPass();
   }
 }
 

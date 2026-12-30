@@ -4,6 +4,7 @@ import { Component, type ComponentChildren, type FunctionComponent } from 'preac
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { followSaving } from './autosave.ts';
 import { followDisk } from './disk.ts';
+import { followGit } from './git.ts';
 import { StatusBar, TopBar } from './bars.tsx';
 import { registerCommands } from './commands.ts';
 import { LauncherDialogs } from './launcher/dialogs.tsx';
@@ -71,6 +72,7 @@ function Editor() {
   useEffect(() => followProject(open), [open]);
   useEffect(() => followSaving(open), [open]);
   useEffect(() => followDisk(open), [open]);
+  useEffect(() => followGit(open), [open]);
   useEffect(follow, [open]);
   useEffect(() => keepInList(open), [open]);
   const Sheet: FunctionComponent | undefined = sheets[workspace.value];
@@ -84,8 +86,8 @@ function Editor() {
         {!inGame.value && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
         {Sheet !== undefined && (workspace.value !== 'Physics' || inGame.value) && <Sheet />}
       </Boundary>
-      {/* The Export window has a bar of its own there. */}
-      {workspace.value !== 'Export' && <StatusBar />}
+      {/* The settings and the Export window have a bar of their own there. */}
+      {workspace.value !== 'Export' && workspace.value !== 'Settings' && <StatusBar />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import type { AudioOptions, AudioSystem } from '../audio/types.ts';
 import type { PhysicsWorld, PhysicsWorldOptions } from '../physics/types.ts';
-import type { Renderer, RendererPreference, TextureSource } from '../render/types.ts';
+import type { Renderer, Quality, RendererPreference, TextureSource } from '../render/types.ts';
 import { Assets, type AssetSources, fetchFile, fetchJson, type LoadScript, urlOf } from './assets.ts';
 import { kindOf } from './files/files.ts';
 import type { FittedPicture } from './aspect.ts';
@@ -80,6 +80,7 @@ export interface Platform {
   readonly createRenderer: (
     canvas: HTMLCanvasElement,
     preference: RendererPreference,
+    quality: Quality,
   ) => Promise<Renderer>;
   readonly createPhysicsWorld: (options: PhysicsWorldOptions) => Promise<PhysicsWorld<Node2D>>;
   readonly createAudio: (options: AudioOptions) => Promise<AudioSystem>;
@@ -129,6 +130,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     const renderer = await platform.createRenderer(
       canvas,
       options.renderer ?? project.rendering.renderer,
+      project.rendering,
     );
     cleanup.push(() => renderer.destroy());
     const assets = new Assets(

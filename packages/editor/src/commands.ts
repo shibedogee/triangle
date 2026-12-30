@@ -3,7 +3,7 @@ import { batch } from '@preact/signals';
 import { openPage } from './launcher/page.ts';
 import { closeProject, downloadProject, newScene, newScript, newShader, newTimingTest, openFolder, save, saveAsPrefab, spawnerScript } from './files.ts';
 import { ELEMENT_ORDER, ELEMENTS, PARTS, type PartName, partsOf } from './parts.ts';
-import { nameOf } from './project/project.ts';
+import { type History, nameOf } from './project/project.ts';
 import { liveTexturesOf, newTextureName } from './project/live-textures.ts';
 import { walk } from './project/nodes.ts';
 import { canOpenLast, canShowFolder, last, openLast, showLast } from './exporting/run.ts';
@@ -22,10 +22,13 @@ import { focusFilter, renaming, setVisible, toggled } from './scene/tree.tsx';
 import {
   active, addCommands, addNode, attempt, copySelected, deleteSelected, dockTab, duplicateSelected, editDef, project, scene, scenePath, select, selection, SHEET_ICONS, TABS, toast, view, type Workspace, workspace,
 } from './state.ts';
+import { draft, saveSettings } from './settings/unsaved.ts';
 import { ADDING, type Choice, openPalette, pick } from './ui/overlays.tsx';
 import type { NodeDef, UiType } from 'triangle/files';
 
 const isOpen = (): boolean => project.value !== null;
+/** Changes of the settings that aren't saved have steps of their own. */
+const historyNow = (): History => (workspace.value === 'Settings' && (draft.history.canUndo || draft.history.canRedo) ? draft.history : project.value!.history);
 const inScene = (): boolean => isOpen() && scene.value !== null && ['Scene', 'Physics'].includes(workspace.value) && game.value === null;
 const hasNode = (): boolean => inScene() && active.value !== null;
 const isRunning = (): boolean => game.value !== null;
@@ -89,7 +92,7 @@ const groups = ['Basics', 'Drawing', 'Physics', 'Sound', 'Interface', 'Logic'];
 export function registerCommands(): void {
   const go = (name: Workspace) => (): void => void (workspace.value = name);
   addCommands(
-    { id: 'file.save', title: 'File: Save', icon: 'save', key: 'Ctrl+S', always: true, enabled: isOpen, run: save },
+    { id: 'file.save', title: 'File: Save', icon: 'save', key: 'Ctrl+S', always: true, enabled: isOpen, run: async () => { if (workspace.peek() !== 'Settings' || (await saveSettings())) await save(); } },
     { id: 'file.newScene', title: 'File: New scene…', icon: 'file-scene', enabled: isOpen, run: newScene },
     { id: 'file.newScript', title: 'File: New script…', icon: 'script', enabled: isOpen, run: () => newScript() },
     { id: 'file.newShader', title: 'File: New shader…', icon: 'file-shader', enabled: isOpen, run: newShader },
@@ -97,9 +100,9 @@ export function registerCommands(): void {
     { id: 'file.openFolder', title: 'File: Open folder…', icon: 'open-folder', run: async () => { if (await closeProject()) await openFolder(); } },
     { id: 'file.download', title: 'File: Download project as zip', icon: 'download', enabled: isOpen, run: downloadProject },
     { id: 'file.close', title: 'File: Close project', icon: 'close', enabled: isOpen, run: closeProject },
-    { id: 'edit.undo', title: 'Edit: Undo', icon: 'undo', key: 'Ctrl+Z', enabled: () => isOpen() && project.value!.history.canUndo, run: () => { project.peek()!.history.undo(); } },
-    { id: 'edit.redo', title: 'Edit: Redo', icon: 'redo', key: 'Ctrl+Shift+Z', enabled: () => isOpen() && project.value!.history.canRedo, run: () => { project.peek()!.history.redo(); } },
-    { id: 'edit.redo2', title: 'Edit: Redo (as in Windows)', icon: 'redo', key: 'Ctrl+Y', enabled: () => isOpen() && project.value!.history.canRedo, run: () => { project.peek()!.history.redo(); } },
+    { id: 'edit.undo', title: 'Edit: Undo', icon: 'undo', key: 'Ctrl+Z', enabled: () => isOpen() && historyNow().canUndo, run: () => { historyNow().undo(); } },
+    { id: 'edit.redo', title: 'Edit: Redo', icon: 'redo', key: 'Ctrl+Shift+Z', enabled: () => isOpen() && historyNow().canRedo, run: () => { historyNow().redo(); } },
+    { id: 'edit.redo2', title: 'Edit: Redo (as in Windows)', icon: 'redo', key: 'Ctrl+Y', enabled: () => isOpen() && historyNow().canRedo, run: () => { historyNow().redo(); } },
     { id: 'edit.cut', title: 'Edit: Cut', icon: 'cut', key: 'Ctrl+X', enabled: hasNode, run: () => { copySelected(); deleteSelected(); } },
     { id: 'edit.copy', title: 'Edit: Copy', icon: 'copy', key: 'Ctrl+C', enabled: hasNode, run: copySelected },
     { id: 'edit.paste', title: 'Edit: Paste', icon: 'paste', key: 'Ctrl+V', enabled: inScene, run: () => fromClipboard() },

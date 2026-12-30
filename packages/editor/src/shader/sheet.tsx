@@ -19,7 +19,7 @@ import { Ways } from '../ui/ways.tsx';
 import { codeState, EditorView, showProblems } from '../scripts/code.ts';
 import { goTo, wanted } from '../scripts/goto.ts';
 import { add, arrange, change, codeOf, connect, disconnect, type Graph, type GraphNode, hasPicture, HEAD_HEIGHT, heightOf, isForScreen, isProperty, type Kind, kindOf, labelOf, nodeOf, readGraph, refuse, refuseName, remove, rename, ROW_HEIGHT, SAMPLES, setForScreen, SHOWN, TYPES, typeOf, warningsOf, widthOf, wireInto, writeCode, writeGraph } from './graph.ts';
-import { archive, archivesOf, byHandOf, drawsNothing, glslPathOf, type Mistake, mistakeIn, mistakeOf, putBack } from './by-hand.ts';
+import { archive, archivesOf, byHandOf, drawsNothing, glslPathOf, isOnlyForWebGpu, type Mistake, mistakeIn, mistakeOf, putBack } from './by-hand.ts';
 import { startNaga } from './naga.ts';
 import { explain, forWebGl2Only, switchGraphics, switchToAutomatic } from './switching.ts';
 import { load, useLevel } from './level.ts';
@@ -67,6 +67,7 @@ async function buildWgsl(path: string, wgsl: string, apis: readonly GraphicsApi[
     const glsl = apis.includes('webgl2') ? shaderToGlsl(wgsl) : null;
     return { ...NOTHING, source: readShader(path, wgsl, glsl), made: glsl ?? '' };
   } catch (error) {
+    if (apis.length === 2 && isOnlyForWebGpu(wgsl)) return { ...NOTHING, error: { ...mistakeOf(error), api: 'webgl2' }, source: readShader(path, wgsl, null) };
     return { ...NOTHING, error: mistakeOf(error) };
   }
 }
@@ -107,13 +108,24 @@ export function ShaderSheet() {
     return () => { isOver = true; clearTimeout(timer); };
   }, [path, file, isGlsl, code, apis]);
   useEffect(() => { lastBuilt.value = { built, apis }; }, [built, apis]);
+  /** Those that WebGL2 can't run, in a project that is for both. */
+  const [lone, setLone] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!apis.includes('webgl2')) { setLone(new Set()); return; }
+    let isOver = false;
+    const timer = setTimeout(() => void startNaga().then(() => {
+      if (isOver) return;
+      setLone(new Set(shaders.filter((each) => byHandOf(open, each) === null && isOnlyForWebGpu(codeIn(open.text(each) ?? '')))));
+    }).catch(() => {}), 200);
+    return () => { isOver = true; clearTimeout(timer); };
+  }, [open, apis, shaders.join('\n'), code]);
   useEffect(() => { batch(() => { chosen.value = null; note.value = null; swept.value = null; }); }, [path]);
   return (
     <div class="body">
       <div class="panel" style={`width: ${view.left.value || 240}px`}>
         <div class="head"><span class="grow">Shaders</span><Button small icon="add" onClick={(event) => newMenu(event.currentTarget)}>New</Button></div>
         <div style={`padding: 4px 0; overflow: auto; ${graph === null ? 'flex: 1; min-height: 0' : 'flex: none; max-height: 34%'}`}>
-          {shaders.map((each) => <div key={each} class={`item shader ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => choose(each)} onKeyDown={(event) => { if (event.key === 'Enter') choose(each); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span><span class="mono mut">{wayOf(open, each)}</span></div>)}
+          {shaders.map((each) => <div key={each} class={`item shader ${each === path ? 'selected' : ''}`} role="button" tabIndex={0} title={each} onClick={() => choose(each)} onKeyDown={(event) => { if (event.key === 'Enter') choose(each); }} onContextMenu={(event) => { event.preventDefault(); fileMenu({ x: event.clientX, y: event.clientY }, each); }}><Icon name="file-shader" /><span class="grow cut">{nameOf(each)}</span>{lone.has(each) ? <span class="mono only" title="WebGL2 can’t run it">WebGPU only</span> : <span class="mono mut">{wayOf(open, each)}</span>}</div>)}
         </div>
         {graph !== null && doc !== null && <Library doc={doc} graph={graph} />}
       </div>
@@ -137,6 +149,8 @@ export function ShaderSheet() {
 }
 
 const choose = (path: string): void => batch(() => { openShader.value = path; openArchive.value = null; });
+
+const codeIn = (text: string): string => { const graph = readGraph(text); return graph === null ? text : codeOf(graph); };
 
 /** How it is written, and what it is for if that isn't a sprite. */
 function wayOf(open: OpenProject, path: string): string {
@@ -544,7 +558,7 @@ function Code({ path, file, graph, code, built, apis, isGlsl }: { path: string; 
       </div>
       {tab === 'problems' ? (
         <div class="scroll problems-list" style="background: var(--well); font-family: Inter, sans-serif">
-          {error !== null && <div class="row error"><span class="mono what">error</span><span class="grow"><Long text={messageIn(error)} /></span>{error.line > 0 && <Button small onClick={() => showMistake(error)}>{graph === null ? `Open line ${error.line}` : 'Show the node'}</Button>}</div>}
+          {error !== null && <div class="row error"><span class="mono what">error</span><span class="grow"><Long text={messageIn(error)} /></span>{error.line > 0 && <Button small onClick={() => showMistake(error)}>{graph === null ? `Open line ${error.line}` : 'Show the node'}</Button>}{error.api === 'webgl2' && apis.length === 2 && <Button small title="Players whose browser has no WebGPU can’t play it then" onClick={() => void attempt('Could not switch', () => switchGraphics(project.peek()!, 'webgpu'))}>Make the game for WebGPU only</Button>}</div>}
           {warnings.map(({ id, message }) => <div key={id} class="row warn"><span class="mono what">warn</span><span class="grow"><Long text={message} /></span><Button small onClick={() => { chosen.value = id; }}>Show {labelOf(graph!.nodes.find((node) => node.id === id)!)}</Button></div>)}
           {count === 0 && <div class="row mut">No problems. The shader builds for {apis.map((each) => API_NAMES[each]).join(' and ')}.</div>}
           {error === null && limit !== null && <div class="row mut"><span class="mono what">note</span><span class="grow"><Long text={`WebGPU couldn’t run it, so it would be archived if the project were for that too. ${messageIn({ ...limit, api: null })}`} /></span>{limit.line > 0 && <Button small onClick={() => showMistake(limit)}>Open line {limit.line}</Button>}</div>}
@@ -617,7 +631,7 @@ function About({ path, main, doc, graph, built, apis }: { path: string; main: Do
     if (previews === null || source === null) return;
     let isOver = false;
     setFailed(null);
-    void Promise.allSettled([previews.webgl2?.use(source), source.wgsl === null ? undefined : previews.webgpu?.use(source)]).then((all) => {
+    void Promise.allSettled([source.glsl === null ? undefined : previews.webgl2?.use(source), source.wgsl === null ? undefined : previews.webgpu?.use(source)]).then((all) => {
       if (isOver) return;
       const bad = all.find((each) => each.status === 'rejected');
       if (bad !== undefined) setFailed(messageOf(bad.reason));
@@ -678,7 +692,7 @@ function About({ path, main, doc, graph, built, apis }: { path: string; main: Do
     <div class="scroll">
       <div class="head"><span class="grow">Preview</span><Button small icon={isMoving.value ? 'pause' : 'play'} on={isMoving.value} onClick={() => { isMoving.value = !isMoving.value; }}>{isMoving.value ? 'Pause' : 'Animate'}</Button></div>
       <div class={`stage-preview ${isLevel || isWhole ? '' : 'checker'}`} style={isLevel && level !== null ? `background-image: url("${level}")` : isLevel || isWhole ? `background-color: ${settings.display?.background ?? '#000'}` : ''}>
-        {shownLooks.map((each) => { const isMissing = previews !== null && previews[each] === null; const cannot = each === 'webgpu' && built.source !== null && built.source.wgsl === null; return (
+        {shownLooks.map((each) => { const isMissing = previews !== null && previews[each] === null; const cannot = built.source !== null && (each === 'webgpu' ? built.source.wgsl === null : built.error?.api === 'webgl2' && built.source.glsl === null); return (
           <div key={each} class={isWhole ? 'whole' : ''}><span class="mono api">{API_NAMES[each]}</span>{isMissing || cannot ? <span class="mut" style="padding: 0 8px; text-align: center">{isMissing ? 'not in this browser' : 'can’t run it'}</span>
             : <canvas ref={(element) => { if (element === null) targets.delete(each); else targets.set(each, element); }} width={Math.max(Math.round(width * 2), 1)} height={Math.max(Math.round((width / wide) * 2), 1)} role="img" aria-label={`Preview on ${API_NAMES[each]}`} style={`width: ${width}px; height: ${width / wide}px; ${isSmooth ? '' : 'image-rendering: pixelated'}`} />}</div>
         ); })}

@@ -36,6 +36,19 @@ describe('the loop', () => {
     }
   });
 
+  test.each([[60, 60, 60], [144, 60, 60], [240, 30, 30], [30, 60, 30], [75, 60, 60]])('a screen with %i pictures per second and a limit of %i has %i', (rate, most, expected) => {
+    const clock = new FakeClock();
+    let count = 0;
+    let seconds = 0;
+    const loop = new GameLoop(clock, ({ dt }) => { count += 1; seconds += dt; }, () => {}, () => 1, most);
+    loop.start();
+    clock.tick(0);
+    // No screen is exactly on time.
+    for (let frame = 0; frame < rate * 4; frame++) clock.tick(1000 / rate + (frame % 2 === 0 ? 0.3 : -0.3));
+    expect(Math.abs(count - 1 - expected * 4)).toBeLessThanOrEqual(2);
+    expect(seconds).toBeCloseTo(4, 0);
+  });
+
   test('alpha is how much of a step is left over', () => {
     const { loop, frames } = createLoop();
     loop.advance(STEP * 1.25);

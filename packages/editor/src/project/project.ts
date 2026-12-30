@@ -506,11 +506,11 @@ export class OpenProject {
     return this.paths.peek().filter((path) => path.startsWith(`${shader}.`) && /^(\.glsl|(\.glsl)?(\.\d+)?\.archived)$/.test(path.slice(shader.length)));
   }
 
-  /** Writes all changes to where the project is kept. */
-  async save(): Promise<number> {
+  /** Writes all changes to where the project is kept, or those in some files. */
+  async save(only: readonly string[] | null = null): Promise<number> {
     let count = 0;
     await this.#queue(async () => {
-      const saved = this.dirty.peek().map((doc) => ({ doc, value: doc.value.peek(), bytes: encode(doc.text()) }));
+      const saved = this.dirty.peek().filter(({ path }) => only === null || only.includes(path)).map((doc) => ({ doc, value: doc.value.peek(), bytes: encode(doc.text()) }));
       if (saved.length === 0) return;
       count = saved.length;
       await this.#store.writeAll(new Map(saved.map(({ doc, bytes }) => [doc.path, bytes])));

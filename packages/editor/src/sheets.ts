@@ -4,7 +4,7 @@ import { AssetsSheet } from './panels/assets.tsx';
 import { AudioSheet } from './panels/audio.tsx';
 import { ExportSheet } from './panels/export.tsx';
 import { PhysicsBar, PhysicsLeft, PhysicsRight } from './panels/physics.tsx';
-import { SettingsSheet } from './panels/settings.tsx';
+import { SettingsSheet } from './settings/page.tsx';
 import { ShaderSheet } from './shader/sheet.tsx';
 import { ScriptSheet } from './scripts/sheet.tsx';
 

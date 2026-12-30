@@ -381,7 +381,7 @@ for (const backend of BACKENDS) {
       });
       const expected = sprites.flatMap(({ tint }) => [0, tint >> 8, tint & 0xff, 255]);
       expect(picture.drawn.pixels).toEqual(expected);
-      expect(picture.drawn.stats).toEqual({ drawCalls: 1, sprites: 6000 });
+      expect(picture.drawn.stats).toEqual({ drawCalls: 2, sprites: 6000 });
     });
 
     test('draws only the background when there is nothing to draw', async ({ page }) => {

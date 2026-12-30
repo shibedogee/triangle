@@ -51,6 +51,40 @@ for (const backend of BACKENDS) {
       expect(problems).toEqual([]);
     });
 
+    test('edges are smooth with antialiasing, also on textures, and draw calls have as many sprites as they may', async ({ page }) => {
+      const results = await page.evaluate(async (backend) => {
+        const t = window.renderTest;
+        const read = async (quality: object) => {
+          const canvas = t.makeCanvas(16, 16);
+          const renderer = await t.createRenderer(canvas, backend, quality);
+          const white = renderer.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
+          const turned = t.makeSprite(white, { width: 8, height: 8, anchorX: 0.5, anchorY: 0.5, tx: 8, ty: 8, a: Math.cos(0.4), b: Math.sin(0.4), c: -Math.sin(0.4), d: Math.cos(0.4) });
+          const camera = t.pixelCamera(16, 16);
+          const grays = (pixels: ArrayLike<number>) => Array.from(pixels).filter((value, index) => index % 4 === 0 && value > 5 && value < 250).length;
+          const plain = t.pictureOf([turned], camera, 0);
+          const onCanvas = (renderer.render(plain), grays(await t.readCanvas(canvas)));
+          const captured = grays((await renderer.capture(plain)).data);
+          const group = { group: [turned], alpha: 1, z: 0, effects: [], mask: null };
+          renderer.render(t.pictureOf([group], camera, 0));
+          const inGroup = grays(await t.readCanvas(canvas));
+          const target = renderer.createTarget(16, 16);
+          renderer.render({ ...t.pictureOf([t.makeSprite(target)], camera, 0), textures: [{ target, view: { camera, items: [turned] }, seesItself: false, background: 0 }] });
+          const onTexture = grays(await t.readCanvas(canvas));
+          renderer.render(t.pictureOf([0, 1, 2, 3, 4].map((tx) => t.makeSprite(white, { tx })), camera, 0));
+          const { drawCalls } = renderer.stats;
+          const row = (await t.readCanvas(canvas)).slice(0, 24).filter((_value, index) => index % 4 === 0);
+          renderer.destroy();
+          return { onCanvas, captured, inGroup, onTexture, drawCalls, row };
+        };
+        return [await read({}), await read({ antialias: true, spritesPerBatch: 2 })];
+      }, backend);
+      const row = [255, 255, 255, 255, 255, 0];
+      expect(results[0]).toEqual({ onCanvas: 0, captured: 0, inGroup: 0, onTexture: 0, drawCalls: 1, row });
+      const { drawCalls, row: drawn, ...smooth } = results[1]!;
+      expect({ drawCalls, row: drawn }).toEqual({ drawCalls: 3, row });
+      for (const [where, count] of Object.entries(smooth)) expect(count, where).toBeGreaterThan(10);
+    });
+
     test('a picture can be drawn larger first, and then each pixel is the average of what it covers', async ({ page }) => {
       const [half, part, captured] = await page.evaluate(async (backend) => {
         const t = window.renderTest;

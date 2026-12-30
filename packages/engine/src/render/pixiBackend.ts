@@ -16,6 +16,12 @@ export interface PixiBackend {
   readonly name: RendererBackend;
   readonly renderer: WebGLRenderer | WebGPURenderer;
   readonly maxTextureSize: number;
+  /**
+   * What textures are made of that are drawn on, all with 8 bits for each of 4 channels. For WebGL2,
+   * PixiJS turns only `bgra8unorm` into a format that can have several samples for each pixel. It is
+   * RGBA there anyway.
+   */
+  readonly targetFormat: 'rgba8unorm' | 'bgra8unorm';
   /** The engine's effects in GLSL, for WebGL2. */
   readonly libraryGlsl: Readonly<Record<LibraryName, string>> | null;
   /** The same for lights on normal maps. */
@@ -35,12 +41,12 @@ export interface PixiBackend {
 }
 
 /** Options for both PixiJS renderers. */
-export function commonOptions(canvas: HTMLCanvasElement) {
+export function commonOptions(canvas: HTMLCanvasElement, antialias: boolean) {
   return {
     canvas,
     width: canvas.width,
     height: canvas.height,
-    antialias: false,
+    antialias,
     // Leaves out what PixiJS adds by itself: events, accessibility, DOM elements and filters.
     skipExtensionImports: true,
     // Its garbage collector would run on the ticker. See `PixiRenderer`.

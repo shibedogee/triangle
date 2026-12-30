@@ -3,6 +3,7 @@ import { computed, signal, type Signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import { saveProblem, savesItself } from './autosave.ts';
 import { closeProject } from './files.ts';
+import { git } from './git.ts';
 import { failure, frames, game, played, state } from './play/play.ts';
 import { API_NAMES, type GraphicsApi, rendererOf } from './project/graphics.ts';
 import { nameOf } from './project/project.ts';
@@ -170,7 +171,7 @@ export function StatusBar() {
   return (
     <div class="status">
       <button type="button" title={saveProblem.value ?? 'Save (Ctrl+S)'} style="gap: 6px" onClick={() => runCommand('file.save')}><Icon name={icon} size={14} />{text}</button>
-      <span title={open.info.kind === 'folder' ? 'In a folder on this computer' : 'Kept in this browser'}>{open.settings.value.value.name}</span>
+      <span title={open.info.kind === 'folder' ? 'In a folder on this computer' : 'Kept in this browser'}>{[open.settings.value.value.name, ...(git.value === null ? [] : [git.value.branch, ...(git.value.changed.length === 0 ? [] : [`${git.value.changed.length} uncommitted`])])].join(' · ')}</span>
       <span class="grow" />
       <button type="button" title={`${errors === 1 ? '1 error' : `${errors} errors`}, ${warnings === 1 ? '1 warning' : `${warnings} warnings`}`} onClick={showProblems}><Icon name="error" size={14} />{errors}<Icon name="warning" size={14} />{warnings}</button>
       <span title="Completes, checks and explains scripts">{isStarting ? 'Language support starting…' : 'Language support ready'}</span>

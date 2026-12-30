@@ -2,7 +2,7 @@
  * Shaders that someone wrote in GLSL: which ones a project has, whether they work with its graphics
  * APIs, and how they are put away and brought back. Whoever calls it has started naga.
  */
-import { glslToWgsl, isGenerated, readGlsl, ShaderError, shaderToGlsl } from '@triangle/shaders';
+import { checkWgsl, glslToWgsl, isGenerated, readGlsl, ShaderError, shaderToGlsl } from '@triangle/shaders';
 import { FileError, kindOf, LoadError } from 'triangle/files';
 import { API_NAMES, type GraphicsApi } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
@@ -62,6 +62,20 @@ export function shaderMistake(chain: readonly Error[]): (Mistake & { readonly pa
   const cause = chain.slice(chain.indexOf(load)).find((each) => each instanceof ShaderError || each instanceof FileError);
   if (cause === undefined) return null;
   return { ...mistakeOf(cause), path: load.path };
+}
+
+/** What was found out about texts of shaders, since naga takes a few milliseconds for each. */
+const runsOnlyOnWebGpu = new Map<string, boolean>();
+/** Whether WebGPU takes WGSL that no GLSL can be made from, such as with `textureGather`. */
+export function isOnlyForWebGpu(wgsl: string): boolean {
+  let is = runsOnlyOnWebGpu.get(wgsl);
+  if (is === undefined) {
+    const works = (build: () => unknown): boolean => { try { build(); return true; } catch { return false; } };
+    is = !works(() => shaderToGlsl(wgsl)) && works(() => checkWgsl(wgsl));
+    if (runsOnlyOnWebGpu.size > 200) runsOnlyOnWebGpu.clear();
+    runsOnlyOnWebGpu.set(wgsl, is);
+  }
+  return is;
 }
 
 // Putting away and bringing back

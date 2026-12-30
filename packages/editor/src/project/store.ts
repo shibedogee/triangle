@@ -25,6 +25,8 @@ export interface ProjectInfo {
   /** When it was deleted, in milliseconds since 1970. It can be restored for some time. */
   readonly deleted?: number;
   readonly folder?: FileSystemDirectoryHandle;
+  /** How many files git listed as changed when the project was open last. */
+  readonly uncommitted?: number;
   /** The state from before the editor has converted the project, which is kept beside it. */
   readonly isOld?: boolean;
 }

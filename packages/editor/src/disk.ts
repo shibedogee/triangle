@@ -2,6 +2,7 @@
 import { readProject } from 'triangle/files';
 import { decode, nameOf, type OpenProject, PROJECT_FILE } from './project/project.ts';
 import type { Bytes } from './project/store.ts';
+import { lookAtGit } from './git.ts';
 import { ask, changedOnDisk, chosenFile, project, reimported, toast } from './state.ts';
 
 /** Newer browsers can tell of changes at once. In the others, coming back to the page is when they are looked for. */
@@ -26,6 +27,7 @@ export function followDisk(open: OpenProject): () => void {
     } finally {
       isLooking = false;
     }
+    void lookAtGit(open);
   };
   const soon = (): void => { clearTimeout(timer); timer = window.setTimeout(() => void look(), 300); };
   const seen = (): void => { if (document.visibilityState === 'visible') soon(); };

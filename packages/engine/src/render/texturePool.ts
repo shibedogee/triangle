@@ -1,6 +1,13 @@
 import { RenderTexture } from 'pixi.js';
 import type { PixelSize } from './drawScene.ts';
+import type { PixiBackend } from './pixiBackend.ts';
 import type { Texture, TextureFilter } from './types.ts';
+
+/** What a texture is made of. */
+export interface TargetKind {
+  readonly format: PixiBackend['targetFormat'];
+  readonly antialias: boolean;
+}
 
 /** A texture that the renderer draws on, and then draws. It can be larger than what is on it. */
 export class CanvasTexture implements Texture {
@@ -13,14 +20,14 @@ export class CanvasTexture implements Texture {
   lastUsed = 0;
 
   /** What the renderer draws on for itself lies on whole pixels, so there the filter only matters for effects. */
-  constructor(width: number, height: number, filter: TextureFilter = 'linear') {
+  constructor(width: number, height: number, kind: TargetKind, filter: TextureFilter = 'linear') {
     this.width = width;
     this.height = height;
     this.filter = filter;
     this.pixi = RenderTexture.create({
       width,
       height,
-      format: 'rgba8unorm',
+      ...kind,
       scaleMode: filter,
       // PixiJS would throw it away while it waits here.
       autoGarbageCollect: false,
@@ -42,8 +49,8 @@ export class CanvasTexture implements Texture {
 export class TargetTexture extends CanvasTexture {
   readonly #release: (texture: TargetTexture) => void;
 
-  constructor(width: number, height: number, filter: TextureFilter, release: (texture: TargetTexture) => void) {
-    super(width, height, filter);
+  constructor(width: number, height: number, filter: TextureFilter, kind: TargetKind, release: (texture: TargetTexture) => void) {
+    super(width, height, kind, filter);
     this.#release = release;
   }
 
@@ -62,12 +69,14 @@ export class TexturePool {
   readonly #free: CanvasTexture[] = [];
   readonly #textures: Set<unknown>;
   readonly #maxSize: number;
+  readonly #kind: TargetKind;
   #frame = 0;
 
   /** `textures` gets every texture that may be drawn. */
-  constructor(textures: Set<unknown>, maxSize: number) {
+  constructor(textures: Set<unknown>, maxSize: number, kind: TargetKind) {
     this.#textures = textures;
     this.#maxSize = maxSize;
+    this.#kind = kind;
   }
 
   /** A texture with at least this size. What is on it is left from its last use. */
@@ -75,7 +84,7 @@ export class TexturePool {
     const wide = this.#roomFor(width);
     const high = this.#roomFor(height);
     const index = this.#free.findIndex((texture) => texture.width === wide && texture.height === high);
-    const texture = index === -1 ? new CanvasTexture(wide, high) : this.#free.splice(index, 1)[0]!;
+    const texture = index === -1 ? new CanvasTexture(wide, high, this.#kind) : this.#free.splice(index, 1)[0]!;
     this.#textures.add(texture);
     texture.lastUsed = this.#frame;
     return texture;

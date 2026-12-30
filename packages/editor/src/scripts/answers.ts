@@ -169,7 +169,8 @@ function resolve(text: string, from: string): ts.ResolvedModuleFull | undefined 
 // JavaScript and CoffeeScript name no types, so they aren't asked for any.
 const strict = createService({ ...shared, strict: true, noImplicitOverride: false });
 const loose = createService({ ...shared, strict: false, noImplicitAny: false, strictNullChecks: false });
-const serviceFor = (path: string): ts.LanguageService => (path.endsWith('.ts') ? strict : loose);
+let isRelaxed = false;
+const serviceFor = (path: string): ts.LanguageService => (path.endsWith('.ts') && !isRelaxed ? strict : loose);
 
 const textOf = (parts: readonly ts.SymbolDisplayPart[] | undefined): string => ts.displayPartsToString(parts as ts.SymbolDisplayPart[]);
 const docsOf = (parts: readonly ts.SymbolDisplayPart[] | undefined, tags: readonly ts.JSDocTagInfo[] | undefined): string =>
@@ -635,7 +636,7 @@ export const answers: { readonly [K in keyof Asked]: (...input: Asked[K]['input'
     put(HELPERS_FILE, HELPERS);
     return null;
   },
-  update: (changed) => { update(changed); return null; },
+  update: (changed, relaxed = false) => { isRelaxed = relaxed; update(changed); return null; },
   warm: () => {
     const scripts = { 'scripts/a.ts': 'export default class A extends Node2D {\n  @expose speed = 1;\n\n  override onUpdate(dt: number) {\n    this.rotation += this.speed * dt;\n  }\n}\n', 'scripts/b.coffee': 'export default class B extends Node2D\n  onUpdate: (dt) ->\n    @rotation += dt\n' };
     update(scripts);

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
+import { saveSettings } from './new-project.ts';
 import { PNG } from './render/png.ts';
 
 /** The list of projects, which is the first page of the editor. */
@@ -260,6 +261,7 @@ test('a project can be renamed in its settings, and the list says so', async ({ 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Better name');
   await page.keyboard.press('Enter');
+  await saveSettings(page);
   await page.getByTitle('All projects').click();
   await expect(cards(page).first()).toContainText('Better name');
 });

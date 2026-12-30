@@ -38,6 +38,10 @@ export class GameLoop {
   readonly #frame: (timing: Readonly<FrameTiming>) => void;
   readonly #fail: (error: unknown) => void;
   readonly #speed: (real: number) => number;
+  /** The least milliseconds between two frames. */
+  readonly #interval: number;
+  /** When the next frame is due, if there is a limit. */
+  #due = -Infinity;
   readonly #timing: FrameTiming = { at: 0, dt: 0, real: 0, steps: 0, alpha: 0 };
   /** Time that has passed but isn't simulated yet. Less than a step. */
   #rest = 0;
@@ -49,18 +53,21 @@ export class GameLoop {
 
   /**
    * `fail` is told of an error in a frame of the running loop, which stops the loop. `speed` says
-   * how fast the game goes in a frame of so many seconds: 1 is normal, 0 stands still.
+   * how fast the game goes in a frame of so many seconds: 1 is normal, 0 stands still. `most` is how
+   * many frames there are in a second at most.
    */
   constructor(
     clock: Clock,
     frame: (timing: Readonly<FrameTiming>) => void,
     fail: (error: unknown) => void,
     speed: (real: number) => number = () => 1,
+    most = Infinity,
   ) {
     this.#clock = clock;
     this.#frame = frame;
     this.#fail = fail;
     this.#speed = speed;
+    this.#interval = 1000 / most;
   }
 
   get running(): boolean {
@@ -75,6 +82,7 @@ export class GameLoop {
   start(): void {
     if (this.running) return;
     this.#lastTime = null;
+    this.#due = -Infinity;
     this.#request = this.#clock.requestFrame(this.#tick);
   }
 
@@ -92,6 +100,9 @@ export class GameLoop {
   readonly #tick = (time: number): void => {
     // Asking for the next frame first lets the game stop the loop during this one.
     this.#request = this.#clock.requestFrame(this.#tick);
+    // Screens are never quite on time, so a frame can be a bit early.
+    if (time < this.#due - this.#interval / 10) return;
+    this.#due = (time - this.#due < this.#interval ? this.#due : time) + this.#interval;
     // The time before the first frame is unknown, so it counts as one step.
     const elapsed = this.#lastTime === null ? STEP : (time - this.#lastTime) / 1000;
     // Browsers that round their clock can give two frames the same time.

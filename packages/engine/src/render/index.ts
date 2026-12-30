@@ -1,5 +1,5 @@
 import type { PixiBackend } from './pixiBackend.ts';
-import { RendererUnavailableError, type Renderer, type RendererPreference } from './types.ts';
+import { type Quality, RendererUnavailableError, type Renderer, type RendererPreference } from './types.ts';
 import { requestDevice } from './webgpu/requestDevice.ts';
 
 export * from './types.ts';
@@ -11,15 +11,16 @@ export * from './types.ts';
 export async function createRenderer(
   canvas: HTMLCanvasElement,
   preference: RendererPreference,
+  quality: Quality = {},
 ): Promise<Renderer> {
-  if (preference === 'webgl2') return createWebGl2Renderer(canvas);
+  if (preference === 'webgl2') return createWebGl2Renderer(canvas, quality);
   try {
-    return await createWebGpuRenderer(canvas);
+    return await createWebGpuRenderer(canvas, quality);
   } catch (error) {
     if (preference === 'webgpu' || !(error instanceof RendererUnavailableError)) throw error;
   }
   try {
-    return await createWebGl2Renderer(canvas);
+    return await createWebGl2Renderer(canvas, quality);
   } catch (error) {
     if (!(error instanceof RendererUnavailableError)) throw error;
     // Players read this one. There is no Canvas 2D fallback, on purpose.
@@ -34,26 +35,27 @@ export async function createRenderer(
 
 // PixiJS and the backends are loaded on demand, so a game downloads only the one it draws with.
 
-async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<Renderer> {
+async function createWebGpuRenderer(canvas: HTMLCanvasElement, quality: Quality): Promise<Renderer> {
   // Asks for the device before anything touches the canvas, so that WebGL2 can still use it.
   const { adapter, device } = await requestDevice();
   const { createWebGpuBackend } = await import('./webgpu/webGpuBackend.ts');
-  return makeRenderer(canvas, () => createWebGpuBackend(canvas, adapter, device));
+  return makeRenderer(canvas, quality, (antialias) => createWebGpuBackend(canvas, adapter, device, antialias));
 }
 
-async function createWebGl2Renderer(canvas: HTMLCanvasElement): Promise<Renderer> {
+async function createWebGl2Renderer(canvas: HTMLCanvasElement, quality: Quality): Promise<Renderer> {
   const { createWebGl2Backend } = await import('./webgl2/webGl2Backend.ts');
-  return makeRenderer(canvas, () => createWebGl2Backend(canvas));
+  return makeRenderer(canvas, quality, (antialias) => createWebGl2Backend(canvas, antialias));
 }
 
 async function makeRenderer(
   canvas: HTMLCanvasElement,
-  createBackend: () => Promise<PixiBackend>,
+  quality: Quality,
+  createBackend: (antialias: boolean) => Promise<PixiBackend>,
 ): Promise<Renderer> {
   // This registers how sprites are drawn, which has to come before PixiJS makes its renderer.
   const { PixiRenderer } = await import('./pixiRenderer.ts');
   // A canvas can start with a size of 0, and then nothing could be drawn on it.
   canvas.width ||= 1;
   canvas.height ||= 1;
-  return new PixiRenderer(canvas, await createBackend());
+  return new PixiRenderer(canvas, await createBackend(quality.antialias ?? false), quality);
 }

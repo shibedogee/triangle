@@ -10,6 +10,7 @@ import type {
   CapturedPicture,
   GraphicsFeature,
   Picture,
+  Quality,
   Renderer,
   RendererBackend,
   RenderStats,
@@ -31,14 +32,16 @@ export class PixiRenderer implements Renderer {
   /** Those that the game made, and the ones that the painter uses. */
   readonly #textures = new Set<Texture>();
   readonly #painter: Painter;
+  readonly #antialias: boolean;
   #state: 'ready' | 'lost' | 'destroyed' = 'ready';
   #frame = 0;
 
-  constructor(canvas: HTMLCanvasElement, backend: PixiBackend) {
+  constructor(canvas: HTMLCanvasElement, backend: PixiBackend, quality: Quality = {}) {
     this.canvas = canvas;
     this.backend = backend.name;
     this.#backend = backend;
-    this.#painter = new Painter(backend, this.#textures);
+    this.#antialias = quality.antialias ?? false;
+    this.#painter = new Painter(backend, this.#textures, quality);
     this.stats = this.#painter.stats;
     backend.onLost = (reason) => {
       if (this.#state !== 'ready') return;
@@ -68,7 +71,7 @@ export class PixiRenderer implements Renderer {
     if (!Number.isInteger(width) || !Number.isInteger(height)) {
       throw new RangeError(`A texture for a camera needs whole pixels, and this one is ${width} × ${height}.`);
     }
-    const texture = new TargetTexture(width, height, options.filter ?? 'nearest', (released) => {
+    const texture = new TargetTexture(width, height, options.filter ?? 'nearest', { antialias: this.#antialias, format: this.#backend.targetFormat }, (released) => {
       if (this.#state !== 'destroyed') this.#painter.forgetTarget(released);
       this.#forget(released);
     });
@@ -109,7 +112,7 @@ export class PixiRenderer implements Renderer {
     const shown = picture.area ?? this.canvas;
     const width = clampSize(options.width ?? shown.width, max);
     const height = clampSize(options.height ?? shown.height, max);
-    const target = RenderTexture.create({ width, height, format: 'rgba8unorm' });
+    const target = RenderTexture.create({ width, height, format: this.#backend.targetFormat, antialias: this.#antialias });
     try {
       this.#draw({ ...picture, area: null, textures: [] }, { width, height }, target, transparent);
       const data = await this.#backend.readPixels(target);

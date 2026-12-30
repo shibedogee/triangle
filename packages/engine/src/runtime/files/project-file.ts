@@ -1,6 +1,6 @@
 import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef, RegionDef } from '../../audio/types.ts';
-import type { RendererPreference, TextureFilter } from '../../render/types.ts';
+import { type RendererPreference, SPRITES_PER_BATCH, type TextureFilter } from '../../render/types.ts';
 import { type AspectRules, CROP_LIMIT, MOST_CROP } from '../aspect.ts';
 import { asDrawOrder } from '../draw-order.ts';
 import { tempoOf, TempoMap } from '../../audio/tempo.ts';
@@ -97,7 +97,8 @@ export interface ExportPreset {
 }
 
 /** The endings of the languages that scripts can be written in. */
-export type ScriptLanguage = 'ts' | 'js' | 'coffee' | 'dart';
+export const LANGUAGES = ['ts', 'js', 'coffee', 'dart'] as const;
+export type ScriptLanguage = (typeof LANGUAGES)[number];
 
 /** What `project.triangle` holds, as JSON. */
 export interface ProjectFile {
@@ -139,6 +140,8 @@ export interface ProjectFile {
      * the rest. With `adaptive`, the picture first uses the rest to show more. Default `pixelArt`.
      */
     readonly wholeScale?: boolean;
+    /** The most pictures that the game draws in a second. By default as many as the screen shows. */
+    readonly frameRate?: number;
   };
   readonly rendering?: {
     /** Default `auto`. */
@@ -156,6 +159,10 @@ export interface ProjectFile {
      * nodes themselves still move smoothly. Default `pixelArt`.
      */
     readonly snapToPixels?: boolean;
+    /** Smooths the edges of shapes and of pictures that are turned, with 4 samples for each pixel. Default false. */
+    readonly antialias?: boolean;
+    /** The most sprites, texts and meshes that are drawn at once. Default 4096. */
+    readonly spritesPerBatch?: number;
   };
   readonly world?: {
     /** How many pixels of an image, or of the picture at zoom 1, make a meter. Default 32. */
@@ -183,6 +190,10 @@ export interface ProjectFile {
   readonly scripting?: {
     /** The language of new scripts. Without it, that of the scripts that are there. */
     readonly language?: ScriptLanguage;
+    /** Those that the editor offers for new scripts. Default all. */
+    readonly languages?: readonly ScriptLanguage[];
+    /** Whether TypeScript has to say what can be missing, and what has no type. Default true. */
+    readonly strict?: boolean;
   };
   readonly audio?: {
     /** The sounds of the game by path. Scripts can play only these. */
@@ -204,11 +215,14 @@ export interface Project {
   readonly display: AspectRules & {
     /** 0xRRGGBB. */
     readonly background: number;
+    readonly frameRate: number;
   };
   readonly rendering: {
     readonly renderer: RendererPreference;
     readonly textureFilter: TextureFilter;
     readonly snapToPixels: boolean;
+    readonly antialias: boolean;
+    readonly spritesPerBatch: number;
   };
   readonly world: {
     readonly pixelsPerMeter: number;
@@ -298,6 +312,7 @@ const checkProject = object<ProjectFile>({
       cropLimit: optional(between(0, MOST_CROP)),
       beyondLimit: optional(oneOf('black', 'extend')),
       wholeScale: optional(boolean),
+      frameRate: optional(positive),
     }),
   ),
   rendering: optional(
@@ -306,6 +321,8 @@ const checkProject = object<ProjectFile>({
       textureFilter: optional(oneOf('nearest', 'linear')),
       pixelArt: optional(boolean),
       snapToPixels: optional(boolean),
+      antialias: optional(boolean),
+      spritesPerBatch: optional(integer(1, Infinity)),
     }),
   ),
   world: optional(
@@ -322,7 +339,7 @@ const checkProject = object<ProjectFile>({
   files: optional(arrayOf(text)),
   packed: optional(record(object<PackedFile>({ file: text, area: optional(arrayOf(integer(0, Infinity), 4, 4)), seconds: optional(positive) }))),
   export: optional(object<NonNullable<ProjectFile['export']>>({ presets: optional(arrayOf(checkPreset)) })),
-  scripting: optional(object<NonNullable<ProjectFile['scripting']>>({ language: optional(oneOf('ts', 'js', 'coffee', 'dart')) })),
+  scripting: optional(object<NonNullable<ProjectFile['scripting']>>({ language: optional(oneOf(...LANGUAGES)), languages: optional(arrayOf(oneOf(...LANGUAGES), 1)), strict: optional(boolean) })),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
       clips: optional(record(checkClip)),
@@ -433,11 +450,14 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
       cropLimit: display?.cropLimit ?? CROP_LIMIT,
       beyondLimit: display?.beyondLimit ?? 'black',
       wholeScale: display?.wholeScale ?? pixelArt,
+      frameRate: display?.frameRate ?? Infinity,
     },
     rendering: {
       renderer: rendering?.renderer ?? 'auto',
       textureFilter: rendering?.textureFilter ?? 'nearest',
       snapToPixels: rendering?.snapToPixels ?? pixelArt,
+      antialias: rendering?.antialias ?? false,
+      spritesPerBatch: rendering?.spritesPerBatch ?? SPRITES_PER_BATCH,
     },
     world: {
       pixelsPerMeter: world?.pixelsPerMeter ?? 32,

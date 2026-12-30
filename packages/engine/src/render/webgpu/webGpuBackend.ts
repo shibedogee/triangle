@@ -9,6 +9,7 @@ export async function createWebGpuBackend(
   canvas: HTMLCanvasElement,
   adapter: GPUAdapter,
   device: GPUDevice,
+  antialias: boolean,
 ): Promise<PixiBackend> {
   // PixiJS would only log this, and then fail on every frame.
   if (canvas.getContext('webgpu') === null) {
@@ -24,7 +25,7 @@ export async function createWebGpuBackend(
   }, { signal: errors.signal });
   const renderer = new WebGPURenderer();
   // With a device of our own, PixiJS doesn't try to replace it when it is lost.
-  await renderer.init({ ...commonOptions(canvas), gpu: { adapter, device } });
+  await renderer.init({ ...commonOptions(canvas, antialias), gpu: { adapter, device } });
   return new WebGpuBackend(renderer, device, errors);
 }
 
@@ -32,6 +33,7 @@ class WebGpuBackend implements PixiBackend {
   readonly name = 'webgpu';
   readonly renderer: WebGPURenderer;
   readonly maxTextureSize: number;
+  readonly targetFormat = 'rgba8unorm';
   readonly libraryGlsl = null;
   readonly lightingGlsl = null;
   readonly particlesGlsl = null;

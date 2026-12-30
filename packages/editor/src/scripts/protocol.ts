@@ -29,8 +29,8 @@ export interface Asked {
   start: { input: [types: Readonly<Record<string, string>>]; output: null };
   /** Looks at a script of its own, before there is a project. The first one takes long, since all types have to be read. */
   warm: { input: []; output: null };
-  /** The text of scripts by path. Null for one that is gone. */
-  update: { input: [changed: Readonly<Record<string, string | null>>]; output: null };
+  /** The text of scripts by path. Null for one that is gone. Checks that are relaxed don't mark what can be missing in TypeScript, or what has no type. */
+  update: { input: [changed: Readonly<Record<string, string | null>>, isRelaxed?: boolean]; output: null };
   clear: { input: []; output: null };
   /** The text of `incline.dart`, for projects with scripts in Dart. */
   startDart: { input: [incline: string]; output: null };

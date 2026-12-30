@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'vitest';
 import type { NodeDef } from 'triangle/files';
 import { cleanName, liveTexturesOf, newTextureName, showsTexture, withTextureName } from '../src/project/live-textures.ts';
-import { withLayer } from '../src/project/nodes.ts';
+import { withLayers } from '../src/project/nodes.ts';
 import { encode, OpenProject, PROJECT_FILE } from '../src/project/project.ts';
 import { firstFrame } from '../src/scene/frame.ts';
 import { editEverywhere, project } from '../src/state.ts';
@@ -51,9 +51,9 @@ test('a texture with another name is shown everywhere as before, in one step of 
 
 test('cameras that show only some layers follow the names of these', () => {
   const def: NodeDef = { name: 'Map', layer: 'Icons', camera: { zoom: 2, layers: ['Ground', 'Icons'] } };
-  expect(withLayer(def, 'Icons', 'Signs')).toEqual({ name: 'Map', layer: 'Signs', camera: { zoom: 2, layers: ['Ground', 'Signs'] } });
-  expect(withLayer(def, 'Icons', undefined)).toEqual({ name: 'Map', camera: { zoom: 2, layers: ['Ground'] } });
-  expect(withLayer(def, 'Sky', 'Air')).toBe(def);
+  expect(withLayers(def, new Map([['Icons', 'Signs']]))).toEqual({ name: 'Map', layer: 'Signs', camera: { zoom: 2, layers: ['Ground', 'Signs'] } });
+  expect(withLayers(def, new Map([['Icons', undefined]]))).toEqual({ name: 'Map', camera: { zoom: 2, layers: ['Ground'] } });
+  expect(withLayers(def, new Map([['Sky', 'Air']]))).toBe(def);
 });
 
 test('the frame of the game is that of the first camera for the screen', async () => {

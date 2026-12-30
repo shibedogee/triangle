@@ -1,6 +1,6 @@
 /** Makes a web page out of a project. Runs in Node and in browsers. */
 import type { BuildOptions } from '@triangle/scripts';
-import type { ProjectFile } from 'triangle/files';
+import type { RendererPreference } from 'triangle/files';
 import { addCopies, type CompressBrotli } from './copies.ts';
 import { pageHtml } from './html.ts';
 import { isPackable, isRawSound, type Packed, type PackOptions, packPictures, packSounds, type PictureWishes } from './pack.ts';
@@ -44,7 +44,7 @@ export interface ExportOptions {
   /** Default the one of the project. */
   readonly startScene?: string;
   /** Default the one of the project. */
-  readonly renderer?: NonNullable<ProjectFile['rendering']>['renderer'];
+  readonly renderer?: RendererPreference;
   /** `fill` lets the game fill the page. `fixed` shows it in the resolution of the project, or smaller where the page is. Default `fill`. */
   readonly canvas?: 'fill' | 'fixed';
   /** Adds a button to the page that lets the game fill the screen. Default false. */
@@ -140,6 +140,16 @@ const readOptions = (options: ExportOptions): Parameters<typeof readGame>[0] => 
   };
 };
 
+/** The engine without the part for the graphics API that the game never uses. `isWhole` leaves an empty file in its place. */
+function engineFor(engine: FileSource, renderer: RendererPreference, isWhole = false): FileSource {
+  const other = renderer === 'webgpu' ? 'webGl2Backend' : renderer === 'webgl2' ? 'webGpuBackend' : null;
+  const isLeftOut = (path: string): boolean => other !== null && path.startsWith(other);
+  return {
+    list: async () => (await engine.list()).filter((path) => isWhole || !isLeftOut(path)),
+    read: async (path) => (isLeftOut(path) ? encode('') : engine.read(path)),
+  };
+}
+
 const checkedOf = ({ problems, scripts, unused, counts, pictures, wishes }: Awaited<ReturnType<typeof readGame>>): CheckedGame => ({
   warnings: problems,
   notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
@@ -151,7 +161,8 @@ export async function checkGame(options: ExportOptions): Promise<CheckedGame & P
   const game = await readGame(readOptions(options));
   const sizes = new Map<string, number>([...game.files].map(([path, { length }]) => [`game/${path}`, length] as const));
   sizes.set('scripts.js', encode(game.scripts.code).length);
-  for (const path of await options.engine.list()) if (!path.endsWith('.txt')) sizes.set(`engine/${path}`, (await options.engine.read(path))!.length);
+  const engine = engineFor(options.engine, options.renderer ?? game.project.rendering.renderer);
+  for (const path of await engine.list()) if (!path.endsWith('.txt')) sizes.set(`engine/${path}`, (await engine.read(path))!.length);
   return { ...checkedOf(game), sizes };
 }
 
@@ -213,6 +224,7 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   });
 
   const { project, scripts } = game;
+  const usedRenderer = renderer ?? project.rendering.renderer;
   const title = options.title ?? project.name;
   const background = `#${project.display.background.toString(16).padStart(6, '0')}`;
   // The game finds files by their name alone only if it knows all of them. GLSL beside WGSL is by hand if it is listed.
@@ -260,7 +272,7 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
 
   const onePage = async () => {
     const { code, files: inside, iconUrl, loadingUrl } = await bundlePage({
-      ...{ esbuild, engine, settings: pageSettings, projectFile, minify, scripts: scripts.code, files: gameFiles },
+      ...{ esbuild, engine: engineFor(engine, usedRenderer, true), settings: pageSettings, projectFile, minify, scripts: scripts.code, files: gameFiles },
       icon: options.icon ?? null,
       loadingImage: options.loadingImage ?? null,
     });
@@ -308,10 +320,8 @@ export const loadGame = (container, options) =>
   result.set('scripts.js', encode(scripts.code));
   if (scripts.map !== null) result.set('scripts.js.map', encode(scripts.map));
   result.set('THIRD-PARTY-NOTICES.txt', notices);
-  for (const path of await engine.list()) {
-    if (path.endsWith('.txt')) continue;
-    result.set(`engine/${path}`, (await engine.read(path))!);
-  }
+  const needed = engineFor(engine, usedRenderer);
+  for (const path of await needed.list()) if (!path.endsWith('.txt')) result.set(`engine/${path}`, (await needed.read(path))!);
   for (const [path, data] of gameFiles) result.set(`game/${path}`, data);
   const sizes = new Map([...result].map(([path, { length }]) => [path, length] as const));
   if (copies !== undefined) await steps.run('copies', async (tell) => `Make ${counted(await addCopies(result, copies, tell), 'copy').replace('copys', 'copies')} in Brotli and gzip`);

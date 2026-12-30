@@ -147,7 +147,14 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
 - Shaders, after sheets 12 and 16: a shader is for sprites or for the whole picture, and is tried on a sprite in the first scene or on that scene. The graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
-- Settings. Credits, after sheet 13: who made what is in the editor and in games, with each license, from the installed packages (`packages/editor/credits.ts`).
+- Settings, after sheet 8: what is changed holds once it is saved, with a dot at each section that has changes, undo, and a search that also knows other
+  words (`src/settings`, `src/project/draft.ts`). Among them are anti-aliasing, the most sprites per batch, a cap for the frame rate, the languages that new scripts are
+  offered in, and relaxed checks for TypeScript. General, Physics, Audio, Export defaults and Version control are only names on the sheet, so what stands in them follows
+  the look of the others. `tests/settings.spec.ts` goes through it.
+- Git: a project in a folder that has a repository itself shows its branch and what isn't committed in the status bar, the settings and the list of projects (`src/project/git.ts`).
+  `packages/editor/test/git.test.ts` compares that with git. Known gaps: a repository in a folder above isn't found, since a page only sees the folder that was chosen, and
+  neither are submodules, a global `.gitignore`, and filters such as Git LFS.
+- Credits, after sheet 13: who made what is in the editor and in games, with each license, from the installed packages (`packages/editor/credits.ts`).
   Its group "Code copied into the engine" is left out, since no such code is in there.
 - Export, after sheet 9 of the design: presets, which `project.triangle` keeps, where it goes, the graphics API, the page, what is made
   smaller, the steps of an export with Cancel, the checks before it with a way out of each, and what takes up the room

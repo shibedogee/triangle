@@ -36,7 +36,7 @@ game keeps to that too. The game gets keys only while it has the focus, which a 
 | `onError(error)` | Errors in scripts. By default they go to the console. |
 | `onWarning(warning)` | Why a sound can't be heard, such as a file that the browser can't read. By default that goes to the console. |
 | `onEnd()` | After `game.destroy()`. |
-| `renderer` | `'webgpu'`, `'webgl2'` or `'auto'`, in place of the project's own setting. |
+| `renderer` | `'webgpu'`, `'webgl2'` or `'auto'`, in place of the project's own setting. An export for one of them only has that one. |
 | `keys` | `'page'` gives the game all keys of the page. |
 
 `loadGame` fails if the game can't start. The `game` that it returns has `pause()`, `resume()`,

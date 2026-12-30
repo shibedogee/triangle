@@ -6,6 +6,12 @@ export async function pickTemplate(page: Page, template: string | RegExp): Promi
   await page.getByRole('radiogroup', { name: 'Templates' }).getByRole('radio', { name: template }).click();
 }
 
+/** What was changed in the settings holds from now on. */
+export async function saveSettings(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page.getByText('No unsaved changes').waitFor();
+}
+
 /** Makes a project with the form, and waits for its scene. */
 export async function newProject(page: Page, template: string | RegExp, renderer: 'auto' | 'webgpu' | 'webgl2' = 'auto'): Promise<void> {
   await pickTemplate(page, template);
@@ -16,5 +22,6 @@ export async function newProject(page: Page, template: string | RegExp, renderer
   // The form offers what most games need. This one is in the settings.
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('radio', { name: /^WebGPU only/ }).click();
+  await saveSettings(page);
   await page.locator('.tabs').getByText('Scene', { exact: true }).click();
 }

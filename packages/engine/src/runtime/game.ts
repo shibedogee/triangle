@@ -123,6 +123,7 @@ export class Game {
         onError(new Error('The game has stopped because of an error', { cause: error }));
       },
       (real) => (play.paused ? 0 : time.takeSpeed(real)),
+      project.display.frameRate,
     );
     renderer.onLost = (reason) => {
       this.pause();

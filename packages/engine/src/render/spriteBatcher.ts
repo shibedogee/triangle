@@ -166,6 +166,8 @@ export abstract class DrawBatcher extends Batcher {
 
 /** Draws pictures, with `spriteShader.ts`. */
 export class SpriteBatcher extends DrawBatcher {
+  /** The most elements of a batch. PixiJS makes the batchers, so each renderer says here what it wants before it draws. */
+  static most = Infinity;
   static readonly extension = {
     type: [ExtensionType.Batcher],
     name: SPRITE_BATCHER,
@@ -181,7 +183,11 @@ export class SpriteBatcher extends DrawBatcher {
 
   override break(instructions: InstructionSet): void {
     const first = this.batchIndex;
-    super.break(instructions);
+    const end = this.elementSize;
+    do {
+      this.elementSize = Math.min(this.elementStart + SpriteBatcher.most, end);
+      super.break(instructions);
+    } while (this.elementSize < end);
     this.bindTextures(first, this.maxTextures);
   }
 }

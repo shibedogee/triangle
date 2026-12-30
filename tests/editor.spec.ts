@@ -8,7 +8,7 @@ import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { PNG } from './render/png.ts';
 import { image } from './scene/scene.ts';
 import { toWav } from '../packages/editor/src/project/wav.ts';
-import { newProject } from './new-project.ts';
+import { newProject, saveSettings } from './new-project.ts';
 
 let editor: BuiltEditor;
 let address = '';
@@ -1712,12 +1712,16 @@ test('a layer is renamed and removed in all scenes and prefabs at once, and the 
   await expect(world).toHaveValue('World');
   await world.fill('Things');
   await world.press('Enter');
+  await saveSettings(page);
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
   // The dropped things are prefabs, and are on that layer too.
   await expect(async () => expect(Number(await run(page, 'scene.root.children.length'))).toBeGreaterThan(0)).toPass();
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.locator('div', { has: page.getByLabel('Name of the layer') }).filter({ hasNot: page.getByLabel('Name of the layer').nth(1) }).getByTitle('Take it out').nth(1).click();
+  await expect(world).toHaveValue('Things');
+  await page.locator('.layer-row').nth(1).hover();
+  await page.locator('.layer-row').nth(1).getByTitle('Take it out').click();
+  await saveSettings(page);
   await expect(page.locator('.toast', { hasText: 'are on the layer of their parents now' })).toBeVisible();
   await page.keyboard.press('F5');
   await expect(page.getByText('live', { exact: true })).toBeVisible();
@@ -1858,12 +1862,13 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   const [width, height] = [page.getByLabel('Width', { exact: true }), page.getByLabel('Height', { exact: true })];
   await expect(page.getByRole('radio', { name: /^Forced/ })).toBeChecked();
   await expect(shape.getByRole('radio', { name: '16:9' })).toBeChecked();
+  await page.getByText('On other screens', { exact: true }).click();
   await expect(page.getByRole('img', { name: 'Super ultrawide 32:9: black at the sides' })).toBeVisible();
   await expect(page.getByLabel('Crop limit', { exact: true })).toHaveCount(0);
 
   await shape.getByRole('radio', { name: '4:3' }).click();
-  await expect(width).toHaveValue('960 px');
-  await expect(height).toHaveValue('720 px');
+  await expect(width).toHaveValue('960');
+  await expect(height).toHaveValue('720');
   await shape.getByRole('radio', { name: 'Custom' }).click();
   const across = page.getByLabel('Ratio, width');
   await expect(across).toHaveValue('4');
@@ -1871,17 +1876,17 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   await page.waitForTimeout(50);
   await across.fill('5');
   await across.press('Enter');
-  await expect(width).toHaveValue('1200 px');
+  await expect(width).toHaveValue('1200');
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-forced.png' });
   await shape.getByRole('radio', { name: '16:9' }).click();
-  await expect(width).toHaveValue('1280 px');
+  await expect(width).toHaveValue('1280');
   await width.click();
   await page.waitForTimeout(50);
   await width.fill('1920');
   await width.press('Enter');
-  await expect(height).toHaveValue('1080 px');
+  await expect(height).toHaveValue('1080');
   await page.keyboard.press('Control+z');
-  await expect(width).toHaveValue('1280 px');
+  await expect(width).toHaveValue('1280');
 
   await page.getByRole('radio', { name: /^Adaptive/ }).click();
   await expect(page.getByLabel('Crop limit', { exact: true })).toHaveValue('7 %');
@@ -1889,6 +1894,7 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   await page.getByRole('radio', { name: /^Extend/ }).click();
   await expect(page.getByRole('img', { name: /^Super ultrawide 32:9: 72 % wider, 7 % less above and below$/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-adaptive.png' });
+  await saveSettings(page);
 
   await tab(page, 'Scene');
   await page.getByLabel('Screen', { exact: true }).selectOption('Super ultrawide 32:9');

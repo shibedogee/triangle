@@ -3,6 +3,15 @@ import type { Ramp } from '../math.ts';
 /** The graphics API that draws the game. */
 export type RendererBackend = 'webgpu' | 'webgl2';
 
+/** How finely and in what portions pictures are drawn. */
+export interface Quality {
+  /** Smooths the edges of shapes and of pictures that are turned, with 4 samples for each pixel. Default false. */
+  readonly antialias?: boolean | undefined;
+  /** The most sprites, texts and meshes that one draw call has. Default `SPRITES_PER_BATCH`. */
+  readonly spritesPerBatch?: number | undefined;
+}
+export const SPRITES_PER_BATCH = 4096;
+
 /** The project setting. `auto` uses WebGPU where the browser has it and falls back to WebGL2. */
 export type RendererPreference = 'auto' | RendererBackend;
 
