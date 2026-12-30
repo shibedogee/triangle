@@ -71,6 +71,11 @@ export function staticFiles(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (request, response, next) => {
         const path = decodeURIComponent((request.url ?? '').split('?')[0]!.slice(1));
+        // `start.mjs` asks which folder's editor is running.
+        if (path === 'running.json') {
+          response.setHeader('Content-Type', TYPES.json!);
+          return void response.end(json({ folder: root }));
+        }
         const isEngine = path.startsWith('engine/') && existsSync(join(engine, path.slice(7)));
         let body: string | Buffer | null;
         try {

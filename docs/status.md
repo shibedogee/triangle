@@ -1,7 +1,7 @@
 # Status on 2026-12-29
 
 The engine has everything that Incline, the script API, describes. The visual editor has all 13 sheets of
-its design: `npm run editor` starts it, and a copy to try is at a private address. This page is meant to be enough to go on at any time.
+its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, and a copy to try is at a private address. This page is meant to be enough to go on at any time.
 
 | Part | State |
 |---|---|
@@ -26,7 +26,8 @@ Triangle is under MIT-0 (`LICENSE`).
 
 ## Working on it
 
-- `npm ci --ignore-scripts`, then `npm run dev` for the game and `npm run check` for all tests. The
+- `npm start` installs what is missing and opens the editor (see "Starting the editor" below). By hand:
+  `npm ci --ignore-scripts`, then `npm run editor`, `npm run dev` for the game and `npm run check` for all tests. The
   browser tests need Chrome at `/usr/bin/google-chrome`, or its path in `CHROME_PATH`.
 - `npm run test:host` tests `packages/host`. It isn't a part of `npm run check`, since it needs a C++
   compiler and the web view of the system: `packages/host/README.md` has the names of the packages.
@@ -37,6 +38,21 @@ Triangle is under MIT-0 (`LICENSE`).
   that end in `.triangle` and `.scene`. So after `npm run build`, rename `project.triangle` and
   `scenes/level_01.scene` in `dist` to `.json`, and change both names in `project.json` and in
   `assets/index-*.js`.
+
+## Starting the editor
+
+`start.mjs` does all of it, for `npm start` and for `Start Triangle.cmd`: it gets the packages when they are missing or don't fit, such as after an
+update or a move, builds the engine for the preview, starts Vite and opens the browser. What stops it is said in words, and Enter tries again. The
+start file for Windows adds what needs no Node: it says when it is still inside the zip, and offers to install Node (winget, or the download page).
+
+- Node 22.18 is the oldest that runs `.ts` files by itself. 22.12.0 and 22.17.1 were tried and fail.
+- Tried on Linux from an extracted zip in "My Games & Tools": the first start, a second one while the first runs, a moved folder, another
+  lock file, half of the packages missing, another program or another Triangle at the address, no internet, and an error in the engine.
+- `Start Triangle.cmd` was tried under Wine, with a stand-in for winget: inside the zip, without Node, with Node 20, and each answer to its
+  question. Wine has no links to folders, so `npm ci` can't finish there. It was never tried on a real Windows or with the real winget, nor
+  `npm start` on a Mac.
+- npm 12 warns about packages with an install script. esbuild is the only one, and works without it, so `allowScripts` in `package.json` says no.
+- The small project in `AGENTS.md` is checked by `packages/editor/test/guide.test.ts`, which exports it, and its scripts by `shipped.test.ts`.
 
 ## What was tested
 

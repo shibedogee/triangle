@@ -38,6 +38,7 @@ export default defineConfig({
   // esbuild's entry for browsers is a plain script, which has no exports. CoffeeScript's has lost the names of its classes.
   resolve: { alias: [{ find: /^esbuild-wasm$/, replacement: 'esbuild-wasm/esm/browser.js' }, { find: /^coffeescript$/, replacement: 'coffeescript/lib/coffeescript/coffeescript.js' }] },
   optimizeDeps: { exclude: ['naga-wasm', 'esbuild-wasm'], include: ['typescript-js', 'preact', 'preact/hooks', '@preact/signals'] },
-  server: { port: 5180, fs: { allow: ['../..'] } },
+  // Browsers keep projects by address. On the next free port, an editor would seem to have lost them all.
+  server: { port: 5180, strictPort: true, fs: { allow: ['../..'] } },
   plugins: [staticFiles()],
 });

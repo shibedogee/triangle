@@ -528,6 +528,15 @@ where it is. This holds for new messages too, and the types ask for it where the
   Copied from there, a message is whole again. New places that show a message or a name use one of the two.
 - What a message leads to is unfolded, scrolled to and lit up (`revealed`, `revealedSetting` and `revealedText` in `state.ts`).
 
+### The editor always has the same address
+
+Browsers keep the projects by address, so at another port the list would be empty. That is why the dev server has a `strictPort`, and why a taken port
+is an error with an explanation and not the next free one. `running.json` tells a second start which folder's editor runs there: for the same folder
+it only opens the browser. Only the dev server answers it, and the built editor has no such file.
+
+`start.mjs` compares `package-lock.json` with what npm wrote down about the last install, and looks where the links of the workspaces lead, instead of
+running `npm ci` each time. On Windows those links hold whole paths, so they lead to the old place after a move.
+
 ### The list of projects can be read by older editors
 
 - What the list knows of a project (picture, category, when it was deleted) are fields of its entry that may be missing. The

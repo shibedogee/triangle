@@ -2,3 +2,5 @@
 *.wasm binary
 *.png binary
 *.dill binary
+# Windows only reads it right with its own line ends, however the repository is downloaded.
+*.cmd -text

@@ -9,3 +9,9 @@ test('no file finds its folder through the path of an address, which has %20 for
   expect(files.length).toBeGreaterThan(200);
   expect(files.filter((path) => /import\.meta\.url\)\.pathname/.test(readFileSync(join(root, path), 'utf8')))).toEqual([]);
 });
+
+test('the file that starts Triangle has the line ends of Windows, without which it skips lines', () => {
+  const lines = readFileSync(join(import.meta.dirname, '../../../Start Triangle.cmd'), 'utf8').split('\n');
+  expect(lines.pop()).toBe('');
+  expect(lines.filter((line) => !line.endsWith('\r'))).toEqual([]);
+});

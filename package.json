@@ -10,9 +10,13 @@
     "games/*"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.18"
+  },
+  "allowScripts": {
+    "esbuild": false
   },
   "scripts": {
+    "start": "node start.mjs",
     "dev": "npm run dev -w first-playable",
     "editor": "npm run --silent engine && npm run dev -w @triangle/editor",
     "editor:build": "npm run --silent engine && npm run build -w @triangle/editor",

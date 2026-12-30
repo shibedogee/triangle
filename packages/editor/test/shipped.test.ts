@@ -1,4 +1,4 @@
-/** The scripts that come with Triangle: templates, example games and the samples of Incline. */
+/** The scripts that come with Triangle: templates, example games, the samples of Incline and those in the guide for AI agents. */
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { dartTools } from '@triangle/dart/node';
@@ -12,6 +12,7 @@ import { answers } from '../src/scripts/answers.ts';
 import { PROJECT_FILE } from '../src/project/project.ts';
 import { TEMPLATES } from '../src/project/templates.ts';
 import { typeFiles } from '../static-files.ts';
+import { guideProject } from './guide-project.ts';
 
 const root = join(import.meta.dirname, '../../..');
 const NEW = { name: 'New', renderer: 'auto', width: 1280, height: 720 } as const;
@@ -28,6 +29,7 @@ const folder = (path: string, pattern: string): Record<string, string> => Object
 
 const projects: Record<string, () => Promise<Record<string, string>>> = {
   ...Object.fromEntries(['first-playable', 'four-languages', 'hosted'].map((name) => [`games/${name}`, async () => folder(`games/${name}`, '{project.triangle,{prefabs,scenes,scripts,shaders,sounds,sprites}/**/*.*}')])),
+  'the guide for AI agents': async () => ({ ...guideProject(), 'sounds/coin.wav': '' }),
   'the samples of Incline': async () => folder('packages/incline/samples', '*.*'),
   ...Object.fromEntries(TEMPLATES.filter(({ id }) => id !== 'platformer' && id !== 'languages').map(({ name, make }) => [`the template "${name}"`, async () => Object.fromEntries([...(await make(NEW))].filter(([path]) => !path.endsWith('.png')).map(([path, data]) => [path, new TextDecoder().decode(data)]))])),
 };
