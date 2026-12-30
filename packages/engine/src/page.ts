@@ -1,14 +1,17 @@
 /** The page of an exported game, as `triangle/page`. Its HTML comes from the export. */
 import { LoadError } from './errors.ts';
+import { addFullscreenButton } from './fullscreen-button.ts';
 import { connectHost } from './host/channel.ts';
 import { HostSession } from './host/session.ts';
 import { type GameOptions, RendererUnavailableError, startGame } from './player.ts';
 
-export interface PageOptions extends Pick<GameOptions, 'loadScript' | 'renderer' | 'debug'> {
+export interface PageOptions extends Pick<GameOptions, 'loadScript' | 'renderer' | 'debug' | 'pauseWhenHidden'> {
   /** The address of the project file. With `files`, its path. */
   readonly project: string;
   /** For a game that is one HTML file: all its files as `data:` addresses, by path. */
   readonly files?: Readonly<Record<string, string>>;
+  /** Adds a button that lets the game fill the screen. */
+  readonly fullscreen?: boolean;
 }
 
 /** Only a name for the files that are in the page. Nothing is ever asked of it. */
@@ -44,12 +47,23 @@ function resizeCanvas(canvas: HTMLCanvasElement, width: number, height: number):
   [style.width, style.height] = fills ? ['', ''] : [`${width}px`, `${height}px`];
 }
 
+/** Shows the page that the export was given for browsers that can't run the game. False if it has none. */
+function showInstead(): boolean {
+  const page = document.querySelector('#no-support')?.textContent;
+  if (page === undefined) return false;
+  document.open();
+  document.write(JSON.parse(page) as string);
+  document.close();
+  return true;
+}
+
 /**
  * Starts the game in the canvas of the page, with a bar while it loads, or says why it can't. If a
  * program runs the page, that program controls the game: see `docs/embedding.md`.
  */
-export async function runPage({ project, files, ...options }: PageOptions): Promise<void> {
+export async function runPage({ project, files, fullscreen = false, ...options }: PageOptions): Promise<void> {
   const canvas = document.querySelector('canvas')!;
+  const loading = document.querySelector('#loading');
   const progress = document.querySelector('progress');
   const message = document.querySelector<HTMLElement>('#message')!;
   const show = (text: string): void => {
@@ -81,12 +95,15 @@ export async function runPage({ project, files, ...options }: PageOptions): Prom
         show('The program that runs this game has ended.');
       };
     }
+    // A program that runs the page has its own window for that.
+    if (fullscreen && session === null) addFullscreenButton(canvas);
     canvas.focus();
     // For the browser's console.
     Object.assign(window, { game });
   } catch (error) {
     console.error(error);
     session?.fail(error);
+    if (error instanceof RendererUnavailableError && session === null && showInstead()) return;
     show(explain(error));
     // Most often a file didn't arrive. A program that runs the page decides this by itself.
     if (session === null) {
@@ -97,5 +114,5 @@ export async function runPage({ project, files, ...options }: PageOptions): Prom
       again.focus();
     }
   }
-  progress?.remove();
+  loading?.remove();
 }

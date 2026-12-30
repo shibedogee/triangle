@@ -96,7 +96,8 @@ function Editor() {
         {!isPlaying && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
         {Sheet !== undefined && (workspace.value !== 'Physics' || isPlaying) && <Sheet />}
       </Boundary>
-      <StatusBar />
+      {/* The Export window has a bar of its own there. */}
+      {workspace.value !== 'Export' && <StatusBar />}
     </div>
   );
 }

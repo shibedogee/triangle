@@ -25,8 +25,9 @@ conventions, and the decisions with their reasons. `status.md` says what works.
 | `packages/incline` | Incline, the script API: what scripts have. `names.md` lists it. `src` passes on the engine's exports, `types` describes them, and `dart` is the same for Dart. | `triangle/incline` |
 | `packages/scripts` | Makes one JavaScript module out of the scripts of a game. | esbuild, CoffeeScript, what `packages/dart` gives it |
 | `packages/dart` | Dart's compilers and its language server, for the editor and the command line. | `packages/scripts` |
-| `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export` |
+| `packages/editor` | The visual editor, with Preact. `npm run editor` starts it, `npm run editor:build` builds it. | `triangle/files`, `triangle/editor`, `packages/scripts`, `packages/shaders`, `packages/export`, `packages/codecs` |
 | `packages/export` | Checks a game and makes a folder, a zip or one HTML file of it. | `triangle/files`, `packages/scripts`, `packages/shaders` |
+| `packages/codecs` | Encoders for Ogg Vorbis, WebP and Brotli as WebAssembly. The editor hands them to the export. | nothing |
 | `packages/importers` | Turns files of Aseprite and LDtk into files of a project. The editor loads it when it is needed. | `triangle/files`, `aseprite-io` |
 | `packages/host` | A C library that runs an exported game in a native window, with a package for Go. | webview, and nothing of the engine |
 | `games/*` | Example games. | `triangle/player` or nothing |
@@ -647,6 +648,19 @@ with its place before the game is published. `THIRD-PARTY-NOTICES.txt` is always
   export doesn't have them a second time.
 - Files that nothing names are listed, but stay in the export, since a script can put the name of a file together. Up to
   version 1.0 the editor left them out by default, and such a game waited for its files forever. Now that is a choice, with a warning.
+- Pictures and sounds that an export makes smaller keep their names in the game: `packed` in its project file says which file has
+  them now, and which part of it. Scripts and scenes need no change that way, also where they put a name together. The engine cuts a
+  picture out of its atlas when it loads, so repeated pictures and mipmaps never show their neighbors.
+- Pictures are packed only if nobody can see a difference. The pixels are read with WebGL2 as the engine loads them, since a 2D canvas
+  multiplies colors with alpha and loses some of them, and each WebP file is read once more and compared. Browsers can write WebP
+  themselves, but not reliably without a loss, and neither Ogg Vorbis nor Brotli, so `packages/codecs` has encoders.
+- Chrome gives up to 256 samples too few of an Ogg Vorbis file. A sound gets 1024 more at its end, and `packed` has its length, to which the game
+  cuts it. Loops and songs of several tracks stay together that way.
+- `ExportPreset` is what the project file keeps of the Export window. `optionsOf` turns it into the options of `exportGame`, for the editor and
+  the command line. What is as usual isn't written down, and what is the same as in the project isn't either, so that it follows the project.
+- `exportGame` tells its steps to `onSteps` before and after each, and `signal` stops it between two of them.
+- A game that doesn't pause while its page is hidden gets its frames from a worker (`runtime/steady-clock.ts`), since browsers have
+  none for such a page and slow down its timers.
 - The files in a zip have the date of the export. They all had 1 January 2000 at first, so that the same game gave the same
   bytes, but nothing needed that, and people saw a wrong date on their server.
 

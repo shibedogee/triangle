@@ -30,6 +30,7 @@ interface SingleOptions {
   readonly settings: string;
   readonly minify: boolean;
   readonly icon: string | null;
+  readonly loadingImage: string | null;
 }
 
 /** The engine is built already, so nobody needs a map of it. This one has next to nothing in it, and keeps it out of the map of the scripts. */
@@ -40,10 +41,11 @@ interface SinglePage {
   /** The files as `data:` addresses, by path. The code expects them as JSON in the element `files`. */
   readonly files: Readonly<Record<string, string>>;
   readonly iconUrl: string | null;
+  readonly loadingUrl: string | null;
 }
 
 export async function bundlePage(options: SingleOptions): Promise<SinglePage> {
-  const { esbuild, engine, files, scripts, projectFile, settings, minify, icon } = options;
+  const { esbuild, engine, files, scripts, projectFile, settings, minify, icon, loadingImage } = options;
   const inside = Object.fromEntries([...files].map(([path, data]) => [path, dataUrl(path, data)]));
   const texts = new Map<string, string>([
     ['scripts.js', scripts],
@@ -51,8 +53,8 @@ export async function bundlePage(options: SingleOptions): Promise<SinglePage> {
       'start.js',
       `import { runPage } from './engine/page.js';
 import { loadScript } from './scripts.js';
-const files = document.getElementById('files');
-await runPage({ project: ${JSON.stringify(projectFile)}, files: JSON.parse(files.textContent), loadScript${settings} });
+const files = JSON.parse(document.getElementById('files').textContent);
+${loadingImage === null ? '' : `files[${JSON.stringify(loadingImage)}] = document.querySelector('#loading img').src;\n`}await runPage({ project: ${JSON.stringify(projectFile)}, files, loadScript${settings} });
 `,
     ],
   ]);
@@ -104,5 +106,5 @@ await runPage({ project: ${JSON.stringify(projectFile)}, files: JSON.parse(files
       },
     ],
   });
-  return { code: outputFiles[0]!.text, files: inside, iconUrl: icon === null ? null : inside[icon]! };
+  return { code: outputFiles[0]!.text, files: inside, iconUrl: icon === null ? null : inside[icon]!, loadingUrl: loadingImage === null ? null : inside[loadingImage]! };
 }

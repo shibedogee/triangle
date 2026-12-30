@@ -46,6 +46,56 @@ export interface LayerDef {
   readonly sortBy?: 'z' | 'y';
 }
 
+/** Where the content of a file is that an export has put into another one. */
+export interface PackedFile {
+  readonly file: string;
+  /** The part of that picture, in pixels: x, y, width and height. Without it, it is all of the file. */
+  readonly area?: readonly [x: number, y: number, width: number, height: number];
+  /** How long that sound is. Its file has a bit more, since some browsers lose a bit at the end of Ogg Vorbis. */
+  readonly seconds?: number;
+}
+
+/** A way to export the game, as the Export window of the editor has it. */
+export interface ExportPreset {
+  readonly name: string;
+  /** One HTML file, a zip or a folder. Default `html`. */
+  readonly make?: 'html' | 'zip' | 'folder';
+  /** What the file is called, without its ending. By default like the project. */
+  readonly file?: string;
+  /** Of the page. By default the name of the project. */
+  readonly title?: string;
+  /** Used instead of the project's own. */
+  readonly startScene?: string;
+  /** Used instead of the project's own. */
+  readonly renderer?: RendererPreference;
+  /** An HTML file of the project for browsers that can't show the game, in place of the message about that. */
+  readonly noSupport?: string;
+  /** `fill` lets the game fill the page, and `fixed` shows it in its resolution. Default `fill`. */
+  readonly canvas?: 'fill' | 'fixed';
+  /** A picture of the project that is there while the game loads. */
+  readonly loadingImage?: string;
+  /** A picture of the project for the browser's tab. */
+  readonly icon?: string;
+  /** Whether the page has a button that lets the game fill the screen. Default true. */
+  readonly fullscreen?: boolean;
+  /** Whether the game stops while nobody sees its page. Default true. */
+  readonly pauseWhenHidden?: boolean;
+  /** Default true. */
+  readonly minify?: boolean;
+  /** Lets the browser show the scripts as they were written, and `Debug` work. Default false. */
+  readonly sourceMaps?: boolean;
+  /** Puts small pictures together into one file. Default true. */
+  readonly atlases?: boolean;
+  /** Writes pictures as WebP, where that is smaller and looks exactly the same. Default true. */
+  readonly webp?: boolean;
+  /** Whether sounds that aren't compressed yet become Ogg Vorbis. Default `vorbis`. */
+  readonly audio?: 'vorbis' | 'keep';
+  /** Whether a zip and a folder have copies of their files for web servers that send Brotli and gzip. Default `copies`. */
+  readonly compression?: 'copies' | 'none';
+  /** Leaves out files that nothing names. Default false. */
+  readonly onlyUsed?: boolean;
+}
+
 /** What `project.triangle` holds, as JSON. */
 export interface ProjectFile {
   readonly format: 1;
@@ -119,6 +169,13 @@ export interface ProjectFile {
   };
   /** All files of the game. Exports fill it in, so that a file can be found by its name alone. */
   readonly files?: readonly string[];
+  /** Files whose content is in another one now, by the paths that the game knows them by. Only exports have it. */
+  readonly packed?: Readonly<Record<string, PackedFile>>;
+  /** For the editor. Exported games don't have it. */
+  readonly export?: {
+    /** The ways to export the game. Without any, the editor offers its own. */
+    readonly presets?: readonly ExportPreset[];
+  };
   readonly audio?: {
     /** The sounds of the game by path. Scripts can play only these. */
     readonly clips?: Readonly<Record<string, ClipDef>>;
@@ -153,6 +210,7 @@ export interface Project {
   readonly layers: ReadonlyMap<string, Required<Omit<LayerDef, 'name'>>>;
   readonly text: { readonly font: string };
   readonly files: readonly string[];
+  readonly packed: ReadonlyMap<string, PackedFile>;
   readonly audio: MixerDef;
   readonly actions: Readonly<Record<string, InputAction>>;
 }
@@ -198,6 +256,21 @@ const checkClip = object<ClipDef>({
   regions: optional(record(object<RegionDef>({ from: notNegative, to: positive, event: optional(text), color: optional(color) }))),
 });
 
+const checkPreset = object<ExportPreset>({
+  name: text,
+  make: optional(oneOf('html', 'zip', 'folder')),
+  ...{ file: optional(text), title: optional(text), startScene: optional(text) },
+  renderer: optional(oneOf('auto', 'webgpu', 'webgl2')),
+  noSupport: optional(text),
+  canvas: optional(oneOf('fill', 'fixed')),
+  ...{ loadingImage: optional(text), icon: optional(text) },
+  ...{ fullscreen: optional(boolean), pauseWhenHidden: optional(boolean) },
+  ...{ minify: optional(boolean), sourceMaps: optional(boolean), atlases: optional(boolean), webp: optional(boolean) },
+  audio: optional(oneOf('vorbis', 'keep')),
+  compression: optional(oneOf('copies', 'none')),
+  onlyUsed: optional(boolean),
+});
+
 const checkProject = object<ProjectFile>({
   format: oneOf(1),
   name: text,
@@ -235,6 +308,8 @@ const checkProject = object<ProjectFile>({
   ),
   text: optional(object<NonNullable<ProjectFile['text']>>({ font: optional(text) })),
   files: optional(arrayOf(text)),
+  packed: optional(record(object<PackedFile>({ file: text, area: optional(arrayOf(integer(0, Infinity), 4, 4)), seconds: optional(positive) }))),
+  export: optional(object<NonNullable<ProjectFile['export']>>({ presets: optional(arrayOf(checkPreset)) })),
   audio: optional(
     object<NonNullable<ProjectFile['audio']>>({
       clips: optional(record(checkClip)),
@@ -341,6 +416,7 @@ export function readProject(json: unknown, file = 'project.triangle'): Project {
     layers,
     text: { font: project.text?.font ?? 'sans-serif' },
     files: project.files ?? [],
+    packed: new Map(Object.entries(project.packed ?? {})),
     audio: readMixer(audio, at.key('audio')),
     actions: input?.actions ?? {},
   };

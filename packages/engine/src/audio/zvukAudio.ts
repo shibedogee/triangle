@@ -59,18 +59,29 @@ const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).r
 /** How many voices a bus takes. Of equally important ones, the oldest has to go first. */
 const limitOf = (max: number) => ({ max, steal: 'lowest-priority' as const });
 
+/** Takes off what a file has after its end. */
+function cutTo(buffer: AudioBuffer, seconds: number | undefined, context: BaseAudioContext): AudioBuffer {
+  const length = seconds === undefined ? buffer.length : Math.max(Math.round(seconds * buffer.sampleRate), 1);
+  if (length >= buffer.length) return buffer;
+  const cut = context.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) cut.copyToChannel(buffer.getChannelData(channel).subarray(0, length), channel);
+  return cut;
+}
+
 /** Loads what the game plays, once per file. What fails is reported as a warning. */
 class Sounds {
   readonly #engine: Engine;
   readonly #loadFile: AudioOptions['loadFile'];
+  readonly #secondsOf: AudioOptions['secondsOf'];
   readonly #warn: (warning: Error) => void;
   readonly #loading = new Map<string, Promise<void>>();
   readonly #ready = new Map<string, Sound>();
   readonly #buffers = new Map<string, AudioBuffer>();
 
-  constructor(engine: Engine, loadFile: AudioOptions['loadFile'], warn: (warning: Error) => void) {
+  constructor(engine: Engine, { loadFile, secondsOf }: AudioOptions, warn: (warning: Error) => void) {
     this.#engine = engine;
     this.#loadFile = loadFile;
+    this.#secondsOf = secondsOf;
     this.#warn = warn;
   }
 
@@ -101,7 +112,8 @@ class Sounds {
     const file = await this.#loadFile(path);
     let buffer: AudioBuffer;
     try {
-      buffer = await this.#engine.context.decodeAudioData(file);
+      const { context } = this.#engine;
+      buffer = cutTo(await context.decodeAudioData(file), this.#secondsOf?.(path), context);
     } catch (error) {
       throw new LoadError(path, `${path} is not a sound that the browser can read`, { cause: error });
     }
@@ -563,7 +575,8 @@ function channelOf(engine: Engine, name: string, setEffects: Channel['setEffects
  * Loads the sounds of a game. What fails is reported as a warning, and the game goes on without. A
  * browser that has no sound at all, or not one more, gives a game that is silent.
  */
-export async function createAudio({ mixer, loadFile, onWarning = logWarning }: AudioOptions): Promise<AudioSystem> {
+export async function createAudio(options: AudioOptions): Promise<AudioSystem> {
+  const { mixer, onWarning = logWarning } = options;
   let engine: Engine;
   try {
     engine = openEngine(mixer);
@@ -576,7 +589,7 @@ export async function createAudio({ mixer, loadFile, onWarning = logWarning }: A
     if (!warned) onWarning(new Error(`The game plays without effects on its buses, and loud sounds may crackle: ${messageOf(error)}`, { cause: error }));
     warned = true;
   };
-  const sounds = new Sounds(engine, loadFile, onWarning);
+  const sounds = new Sounds(engine, options, onWarning);
   const opening = Object.keys(mixer.clips).map((path) => sounds.load(path));
   const buses = new Map<string, Bus>();
   for (const [name, { effects, duck }] of Object.entries(mixer.buses)) {

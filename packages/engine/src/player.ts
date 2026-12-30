@@ -4,6 +4,7 @@ import { createPhysicsWorld } from './physics/index.ts';
 import { createRenderer } from './render/index.ts';
 import type { Game } from './runtime/game.ts';
 import { type GameOptions, launchGame } from './runtime/launch.ts';
+import { createSteadyClock } from './runtime/steady-clock.ts';
 import { IndexedDbSaves, MemorySettings, type SettingStore } from './runtime/save.ts';
 
 export type { AudioPlayer, Bus } from './audio/types.ts';
@@ -22,7 +23,7 @@ export { type HookName, ScriptError } from './runtime/script-errors.ts';
 export function startGame(options: GameOptions): Promise<Game> {
   return launchGame(options, {
     window,
-    clock: {
+    clock: options.pauseWhenHidden === false ? createSteadyClock() : {
       now: () => performance.now(),
       requestFrame: (callback) => requestAnimationFrame(callback),
       cancelFrame: (request) => cancelAnimationFrame(request),
@@ -32,6 +33,8 @@ export function startGame(options: GameOptions): Promise<Game> {
     // The renderer wants the pixels as they are in the file.
     decodeImage: (blob) =>
       createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
+    cutImage: (picture, area) =>
+      createImageBitmap(picture as ImageBitmap, ...area, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
     loadFont: async (family, bytes) => {
       const font = await new FontFace(family, bytes).load();
       document.fonts.add(font);

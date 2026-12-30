@@ -128,8 +128,7 @@ test('a game with scripts in Dart plays, and keeps its values when a script chan
 test('the page that the editor exports runs its scripts in Dart, and has the license of Dart in it', async ({ page, context }) => {
   await open(page, { 'orbit.dart': ORBIT, 'hunter.ts': HUNTER }, [node('Moon', 'orbit.dart', { hits: 4 }), node('Hunter', 'hunter.ts')]);
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.getByLabel('Kind of export').selectOption('html');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click()]);
   const path = test.info().outputPath('game.html');
   await download.saveAs(path);
   expect(await readFile(path, 'utf8')).toContain('the Dart project authors');

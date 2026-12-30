@@ -206,16 +206,18 @@ test('an export that fails says what helps, and tries again', async ({ page }) =
   await open(page, { 'art/hero.png': HERO, 'scenes/main.scene': scene({ name: 'Hero', wings: 2, sprite: { texture: 'art/heroo.png' } }) });
   await expect(page.getByText('Mistakes', { exact: true }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await way(page, 'Only check').click();
-  const note = page.locator('.page .note.bad');
-  await expect(note).toBeVisible();
+  await page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click();
+  const progress = page.getByLabel('Progress');
+  const note = progress.locator('.note.bad');
+  await expect(note).toContainText('wings');
   await shot(page, 'export');
   await note.getByRole('button', { name: 'Take “wings” out' }).click();
-  await note.getByRole('button', { name: 'Try again' }).click();
+  await progress.getByRole('button', { name: 'Try again' }).click();
   await expect(note).toContainText('heroo.png');
   await note.getByRole('button', { name: 'Use hero.png' }).click();
-  await note.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.panel', { hasText: 'Result' })).toContainText('Engine and physics', { timeout: 20_000 });
+  await progress.getByRole('button', { name: 'Try again' }).click();
+  await expect(progress).toContainText('Exported mistakes.html', { timeout: 20_000 });
+  await expect(note).toBeHidden();
   onlyAbout(/wings|heroo\.png/);
 });
 
@@ -408,9 +410,9 @@ test('files that nothing names are in the export, and leaving them out is taken 
   const script = "export default class Hero extends Node2D {\n  override async onReady(): Promise<void> {\n    const name = ['a', 'b'].join('_');\n    const path = `data/${name}.json`;\n    await Assets.load(path);\n    this.position.x = Assets.json(path).x;\n  }\n}\n";
   await open(page, { 'data/a_b.json': '{ "x": 7 }', 'hero.ts': script, 'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.ts' } }) });
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  const result = page.locator('.panel', { hasText: 'Result' });
-  const saved = async (button: Locator, name: string): Promise<Page> => {
-    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const checks = page.locator('.checks');
+  const saved = async (name: string): Promise<Page> => {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click()]);
     await download.saveAs(test.info().outputPath(name));
     const game = await context.newPage();
     await game.goto(`file://${test.info().outputPath(name)}`);
@@ -418,22 +420,26 @@ test('files that nothing names are in the export, and leaving them out is taken 
     return game;
   };
   const place = (game: Page) => game.evaluate(() => (window as unknown as { game: Game }).game.scene.find('Hero')!.position.x);
-  const button = page.locator('.page').getByRole('button', { name: 'Export' });
+  // It opens in a tab of its own too, which these errors would come from as well.
+  await page.getByLabel('Open the game in a browser').uncheck();
 
-  const whole = await saved(button, 'whole.html');
+  const whole = await saved('whole.html');
   await expect.poll(() => place(whole)).toBe(7);
-  await expect(result).toContainText('a_b.json');
+  await expect(checks).toContainText('a_b.json');
   await shot(page, 'export-unnamed');
 
   const errors: string[] = [];
   context.on('console', (entry) => { if (entry.type() === 'error') errors.push(entry.text()); });
-  await saved(result.getByRole('button', { name: 'Leave them out' }), 'less.html');
-  await expect(page.locator('.page').getByLabel('Leave out files that nothing names')).toBeChecked();
+  await checks.getByRole('button', { name: 'Leave it out' }).click();
+  await expect(page.getByLabel('Leave out files that nothing names')).toBeChecked();
+  const row = checks.locator('.check-row', { hasText: '1 file left out' });
+  await expect(row).toContainText('If a script puts its name together, the game can’t find it');
+  await saved('less.html');
   await expect.poll(() => errors.join()).toContain('data/a_b.json is not in this export');
-  const note = result.locator('.note', { hasText: 'left out' });
-  await expect(note).toContainText('If a script puts its name together, the game can’t find it');
   await shot(page, 'export-left-out');
-  const again = await saved(note.getByRole('button', { name: 'Put it back in' }), 'again.html');
+  await row.getByRole('button', { name: 'Put it back in' }).click();
+  await expect(checks).toContainText('Nothing names 1 file');
+  const again = await saved('again.html');
   await expect.poll(() => place(again)).toBe(7);
 });
 
@@ -446,7 +452,6 @@ test('GLSL by hand that WebGPU can’t run is archived with one click, in the ga
   });
   await expect(page.getByLabel('Scene view')).toBeVisible();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await way(page, 'Only check').click();
   await expect(page.locator('.trouble')).toContainText('twice.glsl');
   await expect(page.locator('.trouble').getByRole('button')).toHaveText(['Draw without the effect', 'Switch to WebGL2 only', 'Open twice.glsl:2']);
   await shot(page, 'export-glsl');
@@ -471,12 +476,11 @@ test('an export for WebGPU of a project that is for WebGL2 only goes back to wha
   await open(page, { 'shaders/twice.glsl': glsl, 'scripts/glow.js': "export default class Glow extends Node2D { look = 'shaders/twice.glsl'; }\n", 'scenes/main.scene': scene({ name: 'Hero', script: { file: 'scripts/glow.js' } }) });
   await expect(page.getByLabel('Scene view')).toBeVisible();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.getByLabel('Graphics API').selectOption('auto');
-  await way(page, 'Only check').click();
-  await expect(page.locator('.trouble').getByRole('button')).toHaveText(['Open twice.glsl:2']);
-  await way(page, 'Export for WebGL2 only').click();
+  await page.getByRole('radio', { name: 'Automatic' }).click();
+  await expect(page.locator('.checks .trouble').getByRole('button')).toHaveText(['Open twice.glsl:2']);
+  await page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click();
+  await Promise.all([page.waitForEvent('download'), way(page, 'Export for WebGL2 only').click()]);
   await expect(page.locator('.trouble')).toHaveCount(0);
-  await expect(page.getByLabel('Graphics API')).toHaveValue('project');
-  await expect(page.getByText('KB').first()).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'WebGL2 only', exact: true })).toBeChecked();
   onlyAbout(/twice\.glsl/);
 });

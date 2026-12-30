@@ -53,6 +53,8 @@ export interface GameParts {
   /** Whether help lines and the like are shown, as they are not in a release. */
   readonly debug: boolean;
   readonly onLog: LogTarget;
+  /** Whether the sound waits while nobody sees the page. The clock then makes no frames either. */
+  readonly pauseWhenHidden: boolean;
   readonly onError: (error: Error) => void;
   /** Told of messages from the scripts. Undefined if nobody wants them. */
   readonly onMessage?: MessageListener | undefined;
@@ -286,15 +288,15 @@ export class Game {
   resume(): void {
     if (this.#state !== 'alive' || !this.paused) return;
     this.#parts.input.forgetChanges();
-    if (this.#parts.page.visible) this.#parts.audio.resume();
+    if (this.#parts.page.visible || !this.#parts.pauseWhenHidden) this.#parts.audio.resume();
     this.#loop.start();
   }
 
   /** The browser makes no frames for a page that nobody sees, so the sound has to wait too. */
   #pageChanged(): void {
     if (this.#state !== 'alive') return;
-    const { audio, page } = this.#parts;
-    if (!page.visible) audio.pause();
+    const { audio, page, pauseWhenHidden } = this.#parts;
+    if (!page.visible && pauseWhenHidden) audio.pause();
     else if (!this.paused) audio.resume();
     this.#undisturbed(() => this.#services.display.refresh());
   }

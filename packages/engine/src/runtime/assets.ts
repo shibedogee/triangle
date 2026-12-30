@@ -8,6 +8,8 @@ import type { NodeDef, SceneFile } from './files/scene-file.ts';
 import type { SheetFile } from './files/sheet-file.ts';
 import { readGlsl } from './files/glsl-file.ts';
 import { readShader } from './files/shader-file.ts';
+import type { PackedFile } from './files/project-file.ts';
+import { Atlases } from './atlases.ts';
 import { exposedOptions } from './expose.ts';
 import { allowCameras } from './camera.ts';
 import { type CameraTextureDef, isLiveTexture, liveTextureName, liveTexturesIn, MOST_LIVE_PIXELS } from './live-texture.ts';
@@ -29,6 +31,8 @@ export interface LoadedFont {
 export interface AssetSources {
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
+  /** Copies a part of a picture. Only games that are exported with atlases need it. */
+  readonly cutImage?: ((picture: TextureSource, area: NonNullable<PackedFile['area']>) => Promise<TextureSource>) | undefined;
   readonly loadScript: LoadScript;
   readonly loadFont: (family: string, bytes: ArrayBuffer) => Promise<LoadedFont>;
   readonly loadSound: (path: string) => Promise<void>;
@@ -83,6 +87,8 @@ export interface AssetOptions {
   readonly filter: TextureFilter;
   /** All files of the project, if it lists them. Then a file's name alone finds it. */
   readonly files: readonly string[];
+  /** Files whose content an export has put into others. */
+  readonly packed?: ReadonlyMap<string, PackedFile>;
   /** Whether what can be seen of an image matters for all of them. By default only where it casts a shadow. */
   readonly looksAtImages?: boolean;
 }
@@ -107,6 +113,7 @@ export class Assets {
   /** Textures that cameras of scenes draw on, by their size and name, and which one a name stands for now. */
   readonly #live = new Map<string, Texture>();
   readonly #liveNames = new Map<string, Texture>();
+  readonly #atlases: Atlases;
   #canvas: TextCanvas | null = null;
   #softDot: Texture | null = null;
   #destroyed = false;
@@ -117,6 +124,7 @@ export class Assets {
     this.#renderer = renderer;
     this.#options = options;
     this.#names = new FileNames(options.files);
+    this.#atlases = new Atlases((file) => this.#readImage(file), sources.cutImage ?? (async (picture) => picture));
     this.silhouettes = new Silhouettes(
       (texture) => {
         const path = this.#paths.get(texture);
@@ -157,9 +165,13 @@ export class Assets {
    * Loads files and what they use, side by side. A file can use another that uses it in turn, so
    * no file waits for another: this goes on until there is none left that it hasn't seen.
    */
-  async #loadAll(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind, nodes: readonly NodeDef[] = []): Promise<void> {
+  #loadAll(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind, nodes: readonly NodeDef[] = []): Promise<void> {
+    return this.#atlases.during(() => this.#loadEach(files, onProgress, kind, nodes));
+  }
+
+  async #loadEach(files: Uses, onProgress?: (progress: number) => void, kind?: FileKind, nodes: readonly NodeDef[] = []): Promise<void> {
     const seen = new Set<string>();
-    const errors: Error[] = [];
+    const errors: LoadError[] = [];
     let done = 0;
     let progress = 0;
     const visitAll = (needs: Uses, within: readonly NodeDef[], as?: FileKind): Promise<void>[] => {
@@ -194,6 +206,9 @@ export class Assets {
     await Promise.all(visitAll(files, nodes, kind));
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) {
+      // They fail in the order in which they arrive, which is another one each time.
+      const order = [...seen];
+      errors.sort((a, b) => order.indexOf(a.path) - order.indexOf(b.path));
       const list = errors.map((error) => `- ${error.message}`).join('\n');
       throw new AggregateError(errors, `${errors.length} files could not be loaded:\n${list}`);
     }
@@ -234,10 +249,9 @@ export class Assets {
       await this.#sources.loadSound(path);
       return { value: null };
     }
+    if (kind === 'texture') return this.#convertImage(path);
     const response = await fetchFile(this.#sources.fetch, urlOf(path, this.#options.baseUrl), path);
     switch (kind) {
-      case 'texture':
-        return this.#convertImage(path, response);
       case 'font': {
         const family = `triangle ${path}`;
         try {
@@ -268,12 +282,15 @@ export class Assets {
     }
   }
 
-  /** Loads an image again, whose file the browser most likely still has. */
-  async #fetchImage(path: string): Promise<TextureSource> {
-    return this.#decode(path, await fetchFile(this.#sources.fetch, urlOf(path, this.#options.baseUrl), path));
+  /** Loads an image, wherever it is now. If it was there before, the browser most likely still has the file. */
+  #fetchImage(path: string): Promise<TextureSource> {
+    const { file = path, area } = this.#options.packed?.get(path) ?? {};
+    return area === undefined ? this.#readImage(file, path) : this.#atlases.picture(file, area);
   }
 
-  async #decode(path: string, response: Response): Promise<TextureSource> {
+  /** `path` is what the game calls it. */
+  async #readImage(file: string, path = file): Promise<TextureSource> {
+    const response = await fetchFile(this.#sources.fetch, urlOf(file, this.#options.baseUrl), path);
     try {
       return await this.#sources.decodeImage(await response.blob());
     } catch (error) {
@@ -281,8 +298,8 @@ export class Assets {
     }
   }
 
-  async #convertImage(path: string, response: Response): Promise<Loaded> {
-    const image = await this.#decode(path, response);
+  async #convertImage(path: string): Promise<Loaded> {
+    const image = await this.#fetchImage(path);
     try {
       if (this.#destroyed) throw new Error(`${path} was still loading when the game ended`);
       const texture = this.#renderer.createTexture(image, { filter: this.#options.filter });

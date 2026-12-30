@@ -154,15 +154,20 @@ export function TextField({ value, onChange, label, placeholder, lines, changed,
   );
 }
 
-export type Option = string | { readonly value: string; readonly label: string };
+export type Option = string | { readonly value: string; readonly label: string; readonly disabled?: boolean };
 
-export function Select({ value, options, onChange, label, changed }: { value: string; options: readonly Option[]; onChange: (value: string) => void; label: string; changed?: boolean }) {
-  const all = options.map((each) => (typeof each === 'string' ? { value: each, label: each } : each));
+export function Select({ value, options, onChange, label, changed, disabled = false, title }: { value: string; options: readonly Option[]; onChange: (value: string) => void; label: string; changed?: boolean; disabled?: boolean; title?: string | undefined }) {
+  const all: { value: string; label: string; disabled?: boolean }[] = options.map((each) => (typeof each === 'string' ? { value: each, label: each } : each));
   // What the file says is shown even if it isn't there any more.
   if (!all.some((each) => each.value === value)) all.unshift({ value, label: value === '' ? '–' : `${value} (missing)` });
   return (
-    <select class={`field ${changed ? 'changed' : ''}`} aria-label={label} value={value} onChange={(event) => onChange(event.currentTarget.value)}>
-      {all.map((each) => <option key={each.value} value={each.value}>{each.label}</option>)}
+    <select class={`field ${changed ? 'changed' : ''}`} aria-label={label} title={title} value={value} disabled={disabled} onChange={(event) => {
+      const { value: next } = event.currentTarget;
+      // Whoever takes the choice changes the value. Where a dialog comes first, the field shows what still holds.
+      event.currentTarget.value = value;
+      onChange(next);
+    }}>
+      {all.map((each) => <option key={each.value} value={each.value} disabled={each.disabled}>{each.label}</option>)}
     </select>
   );
 }
@@ -179,8 +184,8 @@ export function ColorField({ value, onChange, label, changed }: { value: string;
   );
 }
 
-export function Check({ value, onChange, children, title }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined }) {
-  return <label class="check" title={title}><input type="checkbox" checked={value} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
+export function Check({ value, onChange, children, title, disabled = false }: { value: boolean; onChange: (value: boolean) => void; children?: ComponentChildren; title?: string | undefined; disabled?: boolean }) {
+  return <label class={`check ${disabled ? 'mut' : ''}`} title={title}><input type="checkbox" checked={value} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />{children}</label>;
 }
 
 export function Row({ label, children, changed, title, onReset, mark }: { label?: string; children?: ComponentChildren; changed?: boolean; title?: string | undefined; onReset?: () => void; mark?: ComponentChildren }) {

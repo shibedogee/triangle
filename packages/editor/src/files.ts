@@ -1,6 +1,6 @@
 /** What can be done with projects and their files. */
 import { batch } from '@preact/signals';
-import { zip } from '@triangle/export';
+import { fileNameOf, zip } from '@triangle/export';
 import { kindOf, type ProjectFile, readProject } from 'triangle/files';
 import { saveProblem, savesItself } from './autosave.ts';
 import { importForeign, isForeign } from './import.ts';
@@ -259,7 +259,7 @@ export function download(name: string, data: Bytes | string, type = 'application
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export const fileName = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'project';
+export const fileName = fileNameOf;
 
 export async function downloadProject(): Promise<void> {
   const open = project.peek()!;

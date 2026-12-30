@@ -57,6 +57,8 @@ export interface GameOptions {
    * the `focus`, for a game beside other things. The canvas needs a `tabindex` for that.
    */
   readonly keys?: 'page' | 'focus';
+  /** False lets the game and its sound go on while nobody sees the page. Default true. */
+  readonly pauseWhenHidden?: boolean;
   /** Told that the game has ended, after `game.destroy()`. */
   readonly onEnd?: () => void;
 }
@@ -69,6 +71,7 @@ export interface Platform {
   readonly pageUrl: string;
   readonly fetch: (url: string) => Promise<Response>;
   readonly decodeImage: (blob: Blob) => Promise<TextureSource>;
+  readonly cutImage?: AssetSources['cutImage'];
   readonly loadFont: AssetSources['loadFont'];
   readonly createCanvas: AssetSources['createCanvas'];
   /** Where the game with this id keeps its saved games. */
@@ -130,18 +133,19 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     cleanup.push(() => renderer.destroy());
     const assets = new Assets(
       {
-        ...{ fetch, decodeImage, loadScript, loadFont: platform.loadFont, createCanvas: platform.createCanvas },
+        ...{ fetch, decodeImage, cutImage: platform.cutImage, loadScript, loadFont: platform.loadFont, createCanvas: platform.createCanvas },
         // A sound that the project doesn't list is loaded with what uses it.
         loadSound: async (path) => (await openingAudio).load(path),
       },
       renderer,
-      { baseUrl, filter: project.rendering.textureFilter, files: project.files },
+      { baseUrl, filter: project.rendering.textureFilter, files: project.files, packed: project.packed },
     );
     cleanup.push(() => assets.destroy());
 
     const openingAudio = platform.createAudio({
       mixer: project.audio,
-      loadFile: async (path) => (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
+      loadFile: async (path) => (await fetchFile(fetch, urlOf(project.packed.get(path)?.file ?? path, baseUrl), path)).arrayBuffer(),
+      secondsOf: (path) => project.packed.get(path)?.seconds,
       onWarning: options.onWarning,
     });
     const [worldResult, audioResult, filesResult] = await Promise.allSettled([
@@ -195,6 +199,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       debug: options.debug ?? true,
       onLog: options.onLog ?? logToConsole,
       onError,
+      pauseWhenHidden: options.pauseWhenHidden ?? true,
       ...{ onMessage: options.onMessage, state: options.state, onEnd: options.onEnd },
       disconnect: () => {
         connection.disconnect();

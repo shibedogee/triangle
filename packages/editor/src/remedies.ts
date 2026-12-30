@@ -131,6 +131,7 @@ function forMissing(open: OpenProject, path: string, usedIn: readonly string[]):
   if (near === null) {
     const spot = usedIn[0] === undefined ? null : spotAt(open, Place.parse(usedIn[0]));
     if (spot?.node != null) found.push(...takeOut(open, { ...spot, steps: spot.steps.slice(0, 1) }));
+    else if (spot?.steps[0] === 'export') found.push(...takeOut(open, spot, true));
   }
   return found;
 }

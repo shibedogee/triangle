@@ -1535,7 +1535,7 @@ test('mistakes and settings of one project are gone in the next', async ({ page 
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(page.locator('.console .line.error')).toHaveCount(0);
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await expect(page.getByLabel('Page title')).toHaveValue('');
+  await expect(page.getByLabel('Page title')).toHaveValue('Physics toy');
 });
 
 test('the page of shortcuts opens with its key and closes with Escape, and small windows have all buttons while a game runs', async ({ page }) => {
@@ -1600,7 +1600,7 @@ test('the page that the editor exports runs', async ({ page, context }) => {
   await create(page, 'Platformer');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByLabel('Kind of export')).toHaveValue('html');
-  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click()]);
   expect(download.suggestedFilename()).toBe('platformer.html');
   const path = test.info().outputPath('game.html');
   await download.saveAs(path);
@@ -1614,11 +1614,10 @@ test('the page that the editor exports runs', async ({ page, context }) => {
   await expect(async () => expect(new Set(await game.screenshot()).size).toBeGreaterThan(200)).toPass();
   expect(failures).toEqual([]);
   // The one file says what takes up its room as a zip does.
-  const result = page.locator('.panel', { hasText: 'Result' });
-  for (const kind of ['Engine and physics', 'Sounds', 'Scripts']) await expect(result).toContainText(kind);
+  for (const kind of ['Engine and Box2D', 'Game scripts', 'Textures', 'Audio']) await expect(page.locator('.checks .row', { hasText: kind })).toContainText(/[1-9]\d* KB|\d\.\d MB/);
 
   await page.getByLabel('Kind of export').selectOption({ label: 'Zip, for web servers and hosting online' });
-  const [zipped] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
+  const [zipped] = await Promise.all([page.waitForEvent('download'), page.locator('.export-foot').getByRole('button', { name: 'Export', exact: true }).click()]);
   expect(zipped.suggestedFilename()).toBe('platformer.zip');
   await zipped.saveAs(test.info().outputPath('game.zip'));
   const dates = execFileSync('python3', ['-Ic', 'import sys, zipfile; print({each.date_time[0] for each in zipfile.ZipFile(sys.argv[1]).infolist()})', test.info().outputPath('game.zip')], { encoding: 'utf8' });

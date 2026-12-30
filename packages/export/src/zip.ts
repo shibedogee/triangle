@@ -6,14 +6,14 @@ const TABLE = Uint32Array.from({ length: 256 }, (_, value) => {
   return crc;
 });
 
-function checksum(data: Uint8Array): number {
+export function checksum(data: Uint8Array): number {
   let crc = 0xffffffff;
   for (const byte of data) crc = (crc >>> 8) ^ TABLE[(crc ^ byte) & 0xff]!;
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
-  const stream = new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+export async function deflate(data: Uint8Array<ArrayBuffer>, format: CompressionFormat): Promise<Uint8Array<ArrayBuffer>> {
+  const stream = new Blob([data]).stream().pipeThrough(new CompressionStream(format));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
@@ -48,7 +48,7 @@ export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>, d
   };
   for (const [path, data] of files) {
     const name = new TextEncoder().encode(path);
-    const packed = await deflate(data);
+    const packed = await deflate(data, 'deflate-raw');
     // Pictures and sounds are packed already and would only grow.
     const isSmaller = packed.length < data.length;
     const body = isSmaller ? packed : data;

@@ -14,7 +14,8 @@ its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, a
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
-| `packages/export` | Exports a game as one HTML file, a zip or a folder: `npm run export -- <project folder> --out <path>`. Checks all files first. |
+| `packages/export` | Exports a game as one HTML file, a zip or a folder: `npm run export -- <project folder> --out <path>`, and with `--preset <name>` like the Export window. Checks all files first. |
+| `packages/codecs` | Encoders for Ogg Vorbis, lossless WebP and Brotli as WebAssembly, for the Export window. `build.sh` makes them, and the built files are committed. No game has them in it. |
 | `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
 | `games/four-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
@@ -141,7 +142,14 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
 - Shaders: the graph with a picture for each node, WGSL and GLSL, and text, which says that it has no graph and offers a new one. The preview has the graphics API of the project, or both
   side by side if that is "Automatic". Projects for WebGL2 only can have GLSL by hand. What WebGPU can't run of it is archived when the
   project is switched, and comes back (`src/shader/by-hand.ts` and `switching.ts`). `tests/shaders.spec.ts` goes through it.
-- Settings, Export (the check and the sizes), Credits.
+- Settings, Credits.
+- Export, after sheet 9 of the design: presets, which `project.triangle` keeps, where it goes, the graphics API, the page, what is made
+  smaller, the steps of an export with Cancel, the checks before it with a way out of each, and what takes up the room
+  (`src/panels/export.tsx`, `src/exporting`). `tests/export-window.spec.ts` uses each control and looks at the game that comes out. In Chrome 159 and
+  Firefox 146.0.1, a game with atlases and WebP drew the same picture, pixel by pixel, as one without, and its sounds were as long.
+  Known gaps: only Chrome, Edge and the like let a page write to a place that someone chose, so other browsers have no "Browse…" and no folder.
+  "Show the folder" works for the Downloads folder where the editor runs on the same computer. It was tried on Linux with a stand-in for the
+  file manager, and never on Windows or a Mac. Safari was never tried. The command line leaves pictures and sounds as they are.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
   toolbars of the scene and of Play tries one of them (`src/project/aspect.ts`).
 - Failures: each message has a change that solves it with one click, or goes to where it is (`src/remedies.ts`). A scene, or
@@ -379,8 +387,8 @@ Known gaps in the engine:
   shadow comes a few frames later, because the picture has to be read first.
 - GLSL by hand that hands a `sampler2D` to a function, or uses `isnan`, `isinf` or `outerProduct`, can't be translated for WebGPU,
   because naga doesn't read that.
-- The export doesn't make pictures or sounds smaller, packs no atlases and writes no Brotli copies, which
-  the design of the export page shows. Presets for exports have no place in the project file yet.
+- An atlas of the export saves files and room, but no draw calls, since the game cuts the pictures out of it again. Which
+  graphics card can show a picture is only known by its size, and no feature of the engine needs WebGPU.
 - When a node gets another name in the editor, cameras, paths and the like that name it follow, but not fields of scripts. The
   game then doesn't start and says so, with a button that solves it.
 - The hosted game is the first version. It wasn't published again after the engine grew.

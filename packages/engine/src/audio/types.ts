@@ -413,6 +413,8 @@ export interface MixerDef {
 export interface AudioOptions {
   readonly mixer: MixerDef;
   readonly loadFile: (path: string) => Promise<ArrayBuffer>;
+  /** How long a sound is, where its file has more after that. */
+  readonly secondsOf?: (path: string) => number | undefined;
   /** Told why something can't be heard, once for each reason. By default that goes to the browser's console. */
   readonly onWarning?: ((warning: Error) => void) | undefined;
 }

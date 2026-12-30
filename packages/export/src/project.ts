@@ -1,7 +1,8 @@
 /** Reads a project for the export: which files belong to the game, and what is wrong with them. */
 import { buildScripts, type BuildOptions, type BuiltScripts, isScript, ScriptBuildError } from '@triangle/scripts';
 import { glslToWgsl, isGenerated, readGlsl, ShaderError, shaderToGlsl } from '@triangle/shaders';
-import { FileError, FileNames, kindOf, LoadError, type Project, readFile, readProject } from 'triangle/files';
+import { type AxisActionDef, type ButtonActionDef, FileError, FileNames, kindOf, LoadError, NameError, Place, type Project, type ProjectFile, readFile, readProject } from 'triangle/files';
+import { pictureSize, type PictureSize } from './picture-size.ts';
 
 /** The files of a project or of the built engine, wherever they are kept. Paths use `/`. */
 export interface FileSource {
@@ -13,6 +14,8 @@ export interface FileSource {
 /** Something that is wrong with a project. Errors stop the export. */
 export interface Problem {
   readonly kind: 'error' | 'warning';
+  /** What it is a problem of. `files` are those that others name, and what is in scenes and the like. */
+  readonly about: 'start' | 'files' | 'sounds' | 'input' | 'textures' | 'shaders' | 'scripts';
   /** With the place in it, where that is known. */
   readonly message: string;
   /** What says more about it, for tools: a `FileError`, a `LoadError` and the like. */
@@ -26,6 +29,15 @@ const LEFT_OUT = /(^|\/)(\.|node_modules\/|dist\/|build\/)|(^|\/)(package(-lock)
 /** GLSL that takes the place of what would be made from the WGSL file with the same name before it. */
 const BESIDE_WGSL = /\.wgsl\.glsl$/i;
 
+/** How much of everything there is. */
+export interface GameCounts {
+  readonly files: number;
+  /** The endings of the scripts, such as `ts`, and how many have them. */
+  readonly scripts: ReadonlyMap<string, number>;
+  readonly actions: number;
+  readonly shaders: number;
+}
+
 export interface GameFiles {
   readonly project: Project;
   /** What is in the project file, to write it with changes. */
@@ -38,6 +50,9 @@ export interface GameFiles {
   /** Files that nothing in the game names. They are in `files` unless `onlyUsed` was set. */
   readonly unused: readonly string[];
   readonly problems: readonly Problem[];
+  readonly counts: GameCounts;
+  /** Pictures that are part of the game, by path. */
+  readonly pictures: ReadonlyMap<string, PictureSize>;
 }
 
 export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart'> {
@@ -45,6 +60,11 @@ export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | '
   readonly projectFile: string;
   /** Leaves out files that nothing names. A name that a script puts together isn't found. */
   readonly onlyUsed: boolean;
+  /** Files that the page needs, apart from the game, by what they are for. The names are those of a preset. */
+  readonly needed: Readonly<Partial<Record<'icon' | 'loadingImage' | 'noSupport', string | undefined>>>;
+  readonly startScene?: string | undefined;
+  /** Called when all but the scripts is checked, and before they are built. */
+  readonly onChecked?: ((game: Pick<GameFiles, 'files' | 'problems'>, scripts: number) => Promise<void>) | undefined;
   /** Whether the game may draw with WebGL2, which has shaders of its own. */
   readonly needsGlsl: (project: Project) => boolean;
   /** The same for WebGPU and WGSL. */
@@ -57,13 +77,24 @@ export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | '
 const isText = (path: string): boolean =>
   ['scene', 'prefab', 'sheet', 'json', 'bitmapFont', 'script', 'text'].includes(kindOf(path));
 
+const NEEDED = { icon: 'The icon', loadingImage: 'The picture for the loading screen', noSupport: 'The page for browsers without support,' };
+
+/** The largest pictures that all graphics cards can show, also those of older phones. */
+const SAFE_PICTURE = 4096;
+/** The largest that WebGPU and most cards on WebGL2 can. */
+const MOST_PICTURE = 8192;
+
+/** Sounds that a script plays by their names, where the name is written out. */
+const PLAYS = /\bAudio\s*\.\s*play(?:OneShot|Music|Synced)?\s*\(?\s*\[?\s*(['"`])((?:(?!\1)[^\n\\$#{}])+)\1/g;
+
 export async function readGame(options: ReadOptions): Promise<GameFiles> {
   const { source, projectFile, onlyUsed } = options;
   const problems: Problem[] = [];
-  const fail = (error: Error, place?: Problem['place'], kind: Problem['kind'] = 'error'): void => void problems.push({ kind, message: error.message, error, ...(place && { place }) });
+  const fail = (about: Problem['about'], error: Error, place?: Problem['place'], kind: Problem['kind'] = 'error'): void => void problems.push({ kind, about, message: error.message, error, ...(place && { place }) });
   const missing = (path: string, message: string, usedIn: string): LoadError => new LoadError(path, message, { isMissing: true, usedIn: [usedIn] });
 
-  const all = (await source.list()).filter((path) => !LEFT_OUT.test(path) && path !== projectFile);
+  const whole = await source.list();
+  const all = whole.filter((path) => !LEFT_OUT.test(path) && path !== projectFile);
   const found = all.filter((path) => !BESIDE_WGSL.test(path));
   const known = new Set(found);
   const bytes = new Map<string, Promise<Uint8Array<ArrayBuffer> | null>>();
@@ -79,14 +110,30 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
 
   const projectText = await readText(projectFile);
   if (projectText === null) throw new Error(`There is no ${projectFile} in the project`);
-  const json = JSON.parse(projectText) as object;
+  // How it was exported is none of the game's business.
+  const { export: { presets = [] } = {}, ...json } = JSON.parse(projectText) as Pick<ProjectFile, 'startScene' | 'export'>;
+  if (options.startScene !== undefined) Object.assign(json, { startScene: options.startScene });
   const project = readProject(json, projectFile);
   const names = new FileNames(found);
+  /** Where the project says that an export needs a file, if it does so in a preset. */
+  const usedBy = (key: keyof typeof options.needed | 'startScene', path: string): string => {
+    const index = presets.findIndex((each) => each[key] === path);
+    return index < 0 ? `${projectFile}: ${key === 'startScene' ? key : 'export'}` : `${projectFile}: export.presets[${index}].${key}`;
+  };
 
   const start = names.resolve(project.startScene);
-  if (!known.has(start)) fail(missing(start, `${projectFile}: startScene is ${start}, which is not in the project`, `${projectFile}: startScene`));
+  if (!known.has(start)) fail('start', missing(start, `${projectFile}: startScene is ${start}, which is not in the project`, options.startScene === undefined ? `${projectFile}: startScene` : usedBy('startScene', options.startScene)));
+  for (const [key, path] of Object.entries(options.needed) as [keyof typeof options.needed, string | undefined][]) {
+    if (path !== undefined && !(key === 'noSupport' ? whole.includes(path) : known.has(path))) fail('files', missing(path, `${NEEDED[key]} ${path} is not in the project`, usedBy(key, path)));
+  }
   for (const path of Object.keys(project.audio.clips)) {
-    if (!known.has(path)) fail(missing(path, `${projectFile}: audio.clips.${path} is not in the project`, `${projectFile}: audio.clips.${path}`), undefined, 'warning');
+    if (!known.has(path)) fail('sounds', missing(path, `${projectFile}: audio.clips.${path} is not in the project`, `${projectFile}: audio.clips.${path}`), undefined, 'warning');
+  }
+  for (const [name, action] of Object.entries(project.actions)) {
+    const { bindings = [], negative = [], positive = [], analog = [] } = action as Partial<ButtonActionDef & AxisActionDef>;
+    if (bindings.length + negative.length + positive.length + analog.length > 0) continue;
+    const place = new Place(projectFile, `input.actions.${name}`);
+    fail('input', new FileError(`${projectFile}: the action "${name}" has no key or button yet`, { place }), undefined, 'warning');
   }
 
   /** Reads a scene and the like as the game will do, and looks if what it uses is there. */
@@ -98,11 +145,11 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
       return [...needs].flatMap(([name, places]) => {
         const used = names.resolve(name);
         if (known.has(used)) return [used];
-        fail(new LoadError(name, `${places[0] ?? path} uses ${name}, which is not in the project`, { isMissing: true, usedIn: places }));
+        fail('files', new LoadError(name, `${places[0] ?? path} uses ${name}, which is not in the project`, { isMissing: true, usedIn: places }));
         return [];
       });
     } catch (error) {
-      fail(error instanceof Error ? error : new Error(String(error)));
+      fail(path === start ? 'start' : 'files', error instanceof Error ? error : new Error(String(error)));
       return [];
     }
   };
@@ -124,8 +171,8 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     for (const [name, paths] of byName) if (text.includes(name)) paths.forEach(use);
   };
   use(start);
-  project.files.forEach(use);
-  useNamed(projectText);
+  [...project.files, ...[options.needed.icon, options.needed.loadingImage].flatMap((path) => path ?? [])].forEach(use);
+  useNamed(JSON.stringify(json));
   const scripts = new Set<string>();
   for (let path = waiting.pop(); path !== undefined; path = waiting.pop()) {
     if (isScript(path)) scripts.add(path);
@@ -134,7 +181,9 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     for (const each of await check(path)) use(each);
     useNamed((await readText(path)) ?? '');
   }
-  const unused = found.filter((path) => !used.has(path));
+  // What only the page of another export has isn't something that the game lacks.
+  const forPages = new Set(presets.flatMap(({ icon, loadingImage }) => [icon, loadingImage]));
+  const unused = found.filter((path) => !used.has(path) && !forPages.has(path));
   // Those that are only in the project are checked too, since the game could load them.
   if (!onlyUsed) for (const path of unused) await check(path);
 
@@ -149,7 +198,7 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
       if (!(error instanceof ShaderError || error instanceof FileError)) throw error;
       const [, line, column] = / \(line (\d+), column (\d+)\)$/.exec(error.message) ?? [];
       const message = error instanceof FileError ? error.message : `${path}: ${error.message}`;
-      fail(new LoadError(path, message, { cause: error }), { path, line: Number(line ?? 0), column: Number(column ?? 0) });
+      fail('shaders', new LoadError(path, message, { cause: error }), { path, line: Number(line ?? 0), column: Number(column ?? 0) });
     }
   };
   /** Puts what is made from a shader beside it. */
@@ -178,17 +227,63 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
     });
   }
 
+  const pictures = new Map([...files].flatMap(([path, data]) => {
+    const size = kindOf(path) === 'texture' ? pictureSize(data) : null;
+    return size === null ? [] : [[path, size] as const];
+  }));
+  for (const [path, { width, height }] of pictures) {
+    const most = Math.max(width, height);
+    if (most <= SAFE_PICTURE) continue;
+    const whom = most > MOST_PICTURE ? 'most graphics cards can’t show it' : `the graphics chips of some phones only take ${SAFE_PICTURE}`;
+    fail('textures', new LoadError(path, `${path} is ${width} × ${height}, and ${whom}`), undefined, 'warning');
+  }
+
+  // Only names that are written out are found, so this is no more than a hint.
+  const fileOf = (name: string): string => {
+    try {
+      return names.resolve(name);
+    } catch {
+      // Several files have this name, and the game will say so.
+      return name;
+    }
+  };
+  for (const path of [...scripts].sort()) {
+    const lines = ((await readText(path)) ?? '').split('\n');
+    for (const [index, line] of lines.entries()) {
+      if (/^\s*(\/\/|#|\*)/.test(line)) continue;
+      for (const match of line.matchAll(PLAYS)) {
+        const name = match[2]!;
+        const file = fileOf(name);
+        if (Object.hasOwn(project.audio.clips, file)) continue;
+        const message = `${path}:${index + 1} plays "${name}", which is ${known.has(file) ? `not in the list of sounds of ${projectFile}` : 'not in the project'}`;
+        fail('sounds', new NameError(message, 'sound', known.has(file) ? file : name, Object.keys(project.audio.clips)), { path, line: index + 1, column: match.index + 1 }, 'warning');
+      }
+    }
+  }
+  await options.onChecked?.({ files, problems }, scripts.size);
+
   let built: BuiltScripts = { code: '', map: null, warnings: [], ignored: [], files: [] };
   try {
     built = await buildScripts({ ...options, scripts: [...scripts].sort(), read: readText });
     for (const { path, line, column, message } of built.warnings) {
-      problems.push({ kind: 'warning', message: `${path}:${line}: ${message}`, place: { path, line, column } });
+      problems.push({ kind: 'warning', about: 'scripts', message: `${path}:${line}: ${message}`, place: { path, line, column } });
     }
   } catch (error) {
     if (!(error instanceof ScriptBuildError)) throw error;
-    fail(error);
+    fail('scripts', error);
   }
   // A script that another one imports is used, whatever it is called there.
   const inScripts = new Set(built.files);
-  return { project, json, files, made, scripts: built, unused: unused.filter((path) => !inScripts.has(path)), problems };
+  const endings = new Map<string, number>();
+  for (const path of new Set([...scripts, ...built.files].filter(isScript))) {
+    const ending = path.slice(path.lastIndexOf('.') + 1);
+    endings.set(ending, (endings.get(ending) ?? 0) + 1);
+  }
+  const counts = {
+    files: found.length,
+    scripts: endings,
+    actions: Object.keys(project.actions).length,
+    shaders: [...files.keys()].filter((path) => kindOf(path) === 'shader' && !made.has(path)).length,
+  };
+  return { project, json, files, made, scripts: built, unused: unused.filter((path) => !inScripts.has(path)), problems, counts, pictures };
 }

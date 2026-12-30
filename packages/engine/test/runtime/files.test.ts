@@ -119,6 +119,7 @@ describe('project files', () => {
       version: '1.0',
       id: 'Test',
       files: [],
+      packed: new Map(),
       text: { font: 'sans-serif' },
       startScene: 'scenes/test.scene',
       audio: { clips: {}, buses: { Music: {}, SFX: {} }, master: {} },
