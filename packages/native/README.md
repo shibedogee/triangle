@@ -25,9 +25,9 @@ Pictures have to be PNG, JPEG, GIF or BMP, sounds Ogg Vorbis, MP3, FLAC or WAV, 
 The exporter names files that aren't.
 
 Scripts run without a page. Of what browsers have, native games know `matchMedia` for the pointer, less motion and the size of the window, an
-empty `location`, `URLSearchParams`, `fetch` for the files of the game, `console` and timers. The rest isn't there, such as `document`, so a script
-can't open or save a file with the browser's dialogs. The exporter names each script that uses such a name without asking for it first,
-as in `typeof document !== 'undefined'`.
+empty `location`, `URLSearchParams`, `fetch` for the files of the game, `console` and timers. The rest isn't there, such as `document`. The exporter
+names each script that uses such a name without asking for it first, as in `typeof document !== 'undefined'`. `Device.openFile` and
+`Device.saveFile` let the player choose a file with the dialogs of the system, as they do with those of a browser on the web.
 
 Letters are drawn without shaping, so Arabic and the scripts of India come out wrong, and emoji have no colors.
 
@@ -104,7 +104,7 @@ that of the game painted over it, in each size.
 | Game, scenes, scripts, user interface | Triangle in JavaScript | the same code | no |
 | JavaScript | the browser's | V8 | `TriangleScripts` |
 | Graphics | PixiJS on WebGPU or WebGL2 | the same batches and shaders as draw calls | `TriangleGraphics` |
-| Window, cursor, clipboard, rumble | the page | the runtime | `TriangleWindow` |
+| Window, cursor, clipboard, rumble, dialogs for files | the page | the runtime | `TriangleWindow` |
 | Keys, pointers, gamepads | events of the page | the runtime sends events | `triangle_event` |
 | Mixer and effects | Web Audio | the library's mixer | no, so that games sound the same everywhere |
 | Loudspeaker | the browser's | the runtime asks for samples | `triangle_mix` |

@@ -541,6 +541,17 @@ class NativeEffectsNode extends Node {
 export type DecodeSound = (bytes: Uint8Array) => Promise<{ readonly sound: number; readonly length: number; readonly channels: number }>;
 let decodeSound: DecodeSound = () => Promise.reject(new Error('Sounds can’t be read yet'));
 
+/** The contexts that run. A script can have one beside the engine's, and there is only one loudspeaker. */
+const running = new Set<NativeAudioContext>();
+let isOn = true;
+
+/** The loudspeaker rests only while no context runs. */
+function turnSpeaker(): void {
+  if (isOn === running.size > 0) return;
+  isOn = !isOn;
+  nativeSound(isOn ? soundAction.resume : soundAction.suspend, SPEAKER);
+}
+
 class NativeAudioContext {
   readonly destination: Speaker = new Speaker(this);
   readonly sampleRate = sampleRate;
@@ -550,6 +561,11 @@ class NativeAudioContext {
   #state: AudioContextState = 'running';
   readonly #listeners = new Set<() => void>();
   readonly #heard = new Float64Array(3);
+
+  constructor() {
+    running.add(this);
+    turnSpeaker();
+  }
 
   get state(): AudioContextState {
     return this.#state;
@@ -580,7 +596,9 @@ class NativeAudioContext {
   #turn(state: AudioContextState): Promise<void> {
     if (state !== this.#state && this.#state !== 'closed') {
       this.#state = state;
-      nativeSound(state === 'running' ? soundAction.resume : soundAction.suspend, SPEAKER);
+      if (state === 'running') running.add(this);
+      else running.delete(this);
+      turnSpeaker();
       nextTurn(() => { for (const listener of this.#listeners) listener(); });
     }
     return Promise.resolve();

@@ -16,6 +16,13 @@ export interface TextField {
   close(): void;
 }
 
+/** A file that the player has chosen. */
+export interface PlayerFile {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  text(): string;
+}
+
 /** What the game asks the page and the device about. `browser-page.ts` answers in a browser. */
 export interface Page {
   /** Whether the player sees the page, and not another tab. */
@@ -36,6 +43,9 @@ export interface Page {
   vibrate(seconds: number): void;
   openUrl(url: string): void;
   copyText(text: string): Promise<boolean>;
+  /** Null if the player chooses none. `endings` have no dots, and there are none if any file will do. */
+  openFile(endings: readonly string[]): Promise<Pick<PlayerFile, 'name' | 'bytes'> | null>;
+  saveFile(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<boolean>;
   /** Opens the keyboard of a phone too. */
   openField(options: { readonly text: string; readonly maxLength: number }): TextField;
   /** Called after `visible`, `fullscreen` or `safeArea` have changed. */
@@ -129,6 +139,22 @@ export const Display = Object.freeze({
   onVisibleChange: (listener: (visible: boolean) => void): Unsubscribe => display().shown.on(listener),
 });
 
+/** Letters that some system doesn't allow in the name of a file. */
+const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]/gu;
+
+async function openFile(endings: readonly string[] = []): Promise<PlayerFile | null> {
+  const plain = endings.map((ending) => ending.trim().replace(/^\*?\./, '').toLowerCase());
+  const wrong = plain.find((ending) => !/^\w[\w.-]*$/.test(ending));
+  if (wrong !== undefined) throw new Error(`“${wrong}” is no ending of a file. One is “.csv”`);
+  const file = await page().openFile(plain);
+  return file && { ...file, text: () => new TextDecoder().decode(file.bytes) };
+}
+
+async function saveFile(name: string, data: string | Uint8Array): Promise<boolean> {
+  const plain = name.replace(NOT_IN_NAMES, '_').replace(/^[. ]+|[. ]+$/g, '');
+  return page().saveFile(plain === '' ? 'file' : plain, typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data));
+}
+
 /** The player's browser and device. */
 export const Device = Object.freeze({
   get touch(): boolean {
@@ -146,4 +172,6 @@ export const Device = Object.freeze({
   vibrate: (seconds: number): void => page().vibrate(seconds),
   openUrl: (url: string): void => page().openUrl(url),
   copyText: (text: string): Promise<boolean> => page().copyText(text),
+  openFile,
+  saveFile,
 });

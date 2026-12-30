@@ -73,6 +73,8 @@ class NativeScreen implements GameScreen {
       vibrate: (seconds) => nativeRumble(-1, 1, 1, Math.max(seconds, 0)),
       openUrl: (url) => nativeOpenUrl(new URL(url, 'https://game.invalid/').href),
       copyText: async (text) => nativeCopy(text) === 1,
+      openFile: (endings) => askForFile(() => globalThis.nativeOpenFile?.(endings.join())),
+      saveFile: async (name, bytes) => (await askForFile(() => globalThis.nativeSaveFile?.(name, bytes))) !== null,
       openField: (field) => this.#openField(field),
       disconnect: () => {
         if (connected === this) connected = null;
@@ -178,8 +180,31 @@ class NativeScreen implements GameScreen {
   }
 }
 
+type ChosenFile = Awaited<ReturnType<Page['openFile']>>;
+/** Waits for what the player chooses. There is one dialog at a time. */
+let answerFile: ((file: ChosenFile) => void) | null = null;
+
+/** Gives null if the player chooses nothing. Runtimes of one's own may have no dialogs. */
+async function askForFile(ask: () => number | undefined): Promise<ChosenFile> {
+  if (answerFile !== null) return null;
+  const answer = new Promise<ChosenFile>((resolve) => { answerFile = resolve; });
+  if (ask()) return answer;
+  answerFile = null;
+  console.warn('This runtime can’t ask the player for a file');
+  return null;
+}
+
+function takeFile(on: boolean, name: string, length: number): void {
+  const answer = answerFile;
+  answerFile = null;
+  if (!on) return answer?.(null);
+  const bytes = new Uint8Array(length);
+  nativeTakeFile(bytes);
+  answer?.({ name, bytes });
+}
+
 /** Takes an event from the runtime. */
-export function takeEvent(...[kind, time, on, code, x, y, width, height, , pointer, buttons, shift, command, text]: NativeEvent): void {
+export function takeEvent(...[kind, time, on, code, x, y, width, height, , pointer, buttons, shift, command, text, length]: NativeEvent): void {
   switch (kind) {
     case eventKind.resize:
       nativeWindow.width = width;
@@ -198,6 +223,8 @@ export function takeEvent(...[kind, time, on, code, x, y, width, height, , point
     case eventKind.online:
       page.online = on !== 0;
       return;
+    case eventKind.file:
+      return takeFile(on !== 0, text, length);
     case eventKind.key:
       return connected?.key(codeOf(code), on !== 0, time);
     case eventKind.text:

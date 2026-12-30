@@ -732,6 +732,8 @@ a hidden web view would still be a browser, and no compiler turns a whole engine
   functions in C, which only take numbers, texts and bytes. So any JavaScript engine can take V8's place.
 - Scripts also get the few names of a page that games ask at their start (`native/page.ts`), since one that is missing stops the script.
   `ONLY_IN_BROWSERS` in `packages/scripts` lists the others, and an export for Windows or Linux warns where a script uses one.
+- A game never gets the path of a file that the player opens or saves, only its name and bytes. So it can't look around on the disk, and
+  scripts are the same as in a browser. The runtime does the reading and writing, since on some systems only it may.
 - `include/triangle_native.h` is the contract with runtimes, and has only plain C. The developer wanted a runtime to be possible in any
   language, for any graphics API and any library for windows and sound. What a runtime can't replace is what would make games play or
   sound differently: physics, the mixer, and the plan of a frame.

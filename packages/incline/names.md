@@ -373,7 +373,11 @@ Only types, for TypeScript and for comments:
 - `Display`: The game's picture on the page.
   Has `width`, `height`, `safeArea`, `onResize`, `fullscreen`, `setFullscreen`, `orientation`, `visible`, `onVisibleChange`.
 - `Device`: The player's browser and device.
-  Has `touch`, `languages`, `reducedMotion`, `online`, `vibrate`, `openUrl`, `copyText`.
+  Has `touch`, `languages`, `reducedMotion`, `online`, `vibrate`, `openUrl`, `copyText`, `openFile`, `saveFile`.
+
+Only types, for TypeScript and for comments:
+
+- `PlayerFile`: A file that the player has chosen.
 
 ## Debugging (`debug.d.ts`)
 

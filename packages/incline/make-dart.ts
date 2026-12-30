@@ -77,7 +77,7 @@ const TYPES: Readonly<Record<string, Kind>> = {
 };
 
 /** Unions of kinds that take anything here. What fits is in the comment. */
-const LOOSE = new Set(['SpriteDef.frame', 'Sprite.frame', 'PointerAreaDef.area', 'PlayOptions.at', 'PlayOptions.region', 'MusicOptions.region', 'SongOptions.region', 'Voice.goTo(region)', 'Song.goTo(region)', 'UiElement.background', 'UiSettings.background', 'NodeDef.text', 'AnimationDef.frames', 'Audio.playSynced(tracks)', 'LoadSceneOptions.transition', 'Scene.spawn(what)', 'NodePool.constructor(what)', 'Scene.preload(what)', 'Tile.properties']);
+const LOOSE = new Set(['SpriteDef.frame', 'Sprite.frame', 'PointerAreaDef.area', 'PlayOptions.at', 'PlayOptions.region', 'MusicOptions.region', 'SongOptions.region', 'Voice.goTo(region)', 'Song.goTo(region)', 'UiElement.background', 'UiSettings.background', 'NodeDef.text', 'AnimationDef.frames', 'Audio.playSynced(tracks)', 'LoadSceneOptions.transition', 'Scene.spawn(what)', 'NodePool.constructor(what)', 'Scene.preload(what)', 'Tile.properties', 'Device.saveFile(data)']);
 /** One of something or a list of them. Dart takes the list. */
 const LISTS = new Set(['TrailDef.color', 'Trail.color', 'ParticlesDef.color', 'Particles.color', 'ParticlesDef.texture', 'Assets.load(paths)', 'Assets.release(paths)']);
 /** The last thing given to a call, whose settings become named arguments. */

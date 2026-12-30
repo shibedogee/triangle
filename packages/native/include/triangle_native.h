@@ -303,6 +303,16 @@ typedef struct TriangleWindow {
   void (*rumble)(void *user, int32_t gamepad, float low, float high, float seconds);
   /* The game wants to end. */
   void (*close)(void *user);
+  /*
+   * Lets the player choose a file, or a place for a new one, with the dialogs of the system. The answer comes later as
+   * TRIANGLE_EVENT_FILE, also if the player chooses none. False if it can't ask, and then no answer comes. The game never
+   * learns where the files are, so it only reaches those that the player has picked.
+   *
+   * `endings` are those that the file may have, such as "csv,txt", or "" for any.
+   */
+  bool (*open_file)(void *user, const char *endings);
+  /* `name` is what the dialog suggests. The runtime writes the file, so it keeps a copy of the bytes until the answer. */
+  bool (*save_file)(void *user, const char *name, const void *bytes, size_t length);
 } TriangleWindow;
 
 /* --------------------------------------------------------------------------------------------------- files */
@@ -502,7 +512,12 @@ typedef enum TriangleEventKind {
   /* `gamepad` as it is now. `on` is false when it is gone. */
   TRIANGLE_EVENT_GAMEPAD = 11,
   /* `on` is whether there is a network. */
-  TRIANGLE_EVENT_ONLINE = 12
+  TRIANGLE_EVENT_ONLINE = 12,
+  /*
+   * The answer to `open_file` or `save_file`. `on` is false if the player chose nothing, or if the file can't be read or
+   * written. For one to open, `text` is its name without the folder, and `bytes` and `length` what is in it.
+   */
+  TRIANGLE_EVENT_FILE = 13
 } TriangleEventKind;
 
 enum {
@@ -555,6 +570,8 @@ typedef struct TriangleEvent {
   uint32_t buttons;
   const char *text;
   const TriangleGamepad *gamepad;
+  const void *bytes;
+  size_t length;
 } TriangleEvent;
 
 TRIANGLE_API void triangle_event(TriangleGame *game, const TriangleEvent *event);

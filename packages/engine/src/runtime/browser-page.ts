@@ -1,5 +1,6 @@
 import type { Rect } from '../math.ts';
 import { type FittedPicture, placeInBox } from './aspect.ts';
+import { openFile, saveFile } from './browser-files.ts';
 import type { Page, TextField } from './display.ts';
 import type { Edges } from './sprite.ts';
 
@@ -89,6 +90,8 @@ export function createPage(
         return false;
       }
     },
+    openFile,
+    saveFile,
     openField: (options) => openField(canvas, document, size, options),
     disconnect() {
       listeners.abort();

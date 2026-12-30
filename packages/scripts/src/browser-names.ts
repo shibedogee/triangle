@@ -2,7 +2,8 @@
 import type { Esbuild } from './index.ts';
 
 const NAMES: readonly (readonly [names: string, instead?: string])[] = [
-  ['document history getComputedStyle requestIdleCallback DOMParser XMLSerializer MutationObserver ResizeObserver IntersectionObserver'],
+  ['document', 'For files, Device.openFile and Device.saveFile work'],
+  ['history getComputedStyle requestIdleCallback DOMParser XMLSerializer MutationObserver ResizeObserver IntersectionObserver'],
   ['HTMLElement HTMLCanvasElement HTMLImageElement HTMLInputElement HTMLAudioElement HTMLVideoElement'],
   ['addEventListener removeEventListener dispatchEvent', 'Input, Display and Events work'],
   ['Event CustomEvent EventTarget', 'Events works'],
@@ -16,7 +17,8 @@ const NAMES: readonly (readonly [names: string, instead?: string])[] = [
   ['crypto', 'Random works'],
   ['XMLHttpRequest', 'Assets works'],
   ['WebSocket EventSource WebTransport RTCPeerConnection BroadcastChannel MessageChannel Worker SharedWorker'],
-  ['File FileReader FormData Headers Request Response AbortController AbortSignal DOMException'],
+  ['File FileReader', 'Device.openFile works'],
+  ['FormData Headers Request Response AbortController AbortSignal DOMException'],
   ['ReadableStream WritableStream TransformStream CompressionStream DecompressionStream'],
   ['OfflineAudioContext OscillatorNode BiquadFilterNode ConvolverNode DelayNode PannerNode WaveShaperNode PeriodicWave MediaRecorder MediaStream'],
   ['speechSynthesis SpeechSynthesisUtterance Notification'],

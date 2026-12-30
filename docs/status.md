@@ -442,7 +442,7 @@ Known gaps in the engine:
 - Native games have no program for macOS or ARM64. Their letters aren't shaped, which Arabic and the scripts of India need, and emoji have no colors.
   They can't read WebP, AVIF, AAC, Opus and WOFF. The editor makes others of the pictures and sounds, but fonts have to be TTF or OTF.
   Sounds that a web game streams are read as a whole. Older versions of V8 stay in the folder for caches.
-  They have no dialogs of the system for opening or saving a file, and Incline has no call for it, so scripts that do it with a page's `document` can't there.
+  Files are opened and saved with the dialogs of the system (`Device.openFile`), which on Linux need a desktop with portals, or zenity.
 - Triangle's runtime can only be downloaded once its two files are at the release that `packages/native/published.json` names.
 
 ## Found elsewhere
