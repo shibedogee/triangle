@@ -23,8 +23,9 @@ const theme = EditorView.theme({
   '.cm-gutters': { backgroundColor: 'var(--well)', color: '#8a92a6', border: 'none' },
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '44px', padding: '0 14px 0 0' },
   '.cm-foldGutter': { position: 'absolute', right: '1px', opacity: '0' }, '.cm-gutters:hover .cm-foldGutter': { opacity: '1' },
-  '.cm-activeLine': { backgroundColor: '#1b1f29' }, '.cm-activeLineGutter': { backgroundColor: '#1b1f29', color: 'var(--text)' },
-  '.cm-line.cm-bad-line': { backgroundColor: 'var(--bad-line)' }, '.cm-said': { color: 'var(--bad-text)', paddingLeft: '5ch', whiteSpace: 'pre', userSelect: 'none' },
+  // The selection is painted behind the lines, so their backgrounds let it through. On the well they are #1b1f29 and var(--bad-line).
+  '.cm-activeLine': { backgroundColor: 'rgb(158 190 255 / .0667)' }, '.cm-activeLineGutter': { backgroundColor: '#1b1f29', color: 'var(--text)' },
+  '.cm-line.cm-bad-line': { backgroundColor: 'rgb(255 64 37 / .102)' }, '.cm-said': { color: 'var(--bad-text)', paddingLeft: '5ch', whiteSpace: 'pre', userSelect: 'none' },
   '.cm-lintRange-error': { backgroundImage: 'none', textDecoration: 'underline wavy var(--bad)', textDecorationSkipInk: 'none' }, '.cm-lintRange-warning': { backgroundImage: 'none', textDecoration: 'underline wavy var(--accent)', textDecorationSkipInk: 'none' },
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: '#2b4a5a !important' },
   '.cm-cursor': { borderLeftColor: 'var(--accent)', borderLeftWidth: '2px' },
