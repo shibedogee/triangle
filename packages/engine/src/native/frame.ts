@@ -84,13 +84,13 @@ export class Frame {
     this.drawCount += 1;
   }
 
-  /** Returns false if the graphics card is lost. */
-  send(shows: boolean): boolean {
+  /** `samples` is how many each pixel of the window has. Returns false if the graphics card is lost. */
+  send(shows: boolean, samples: number): boolean {
     const { data } = this;
     const passes = this.#passes;
     const draws = this.#draws;
     const passCount = passes.length / PASS_WORDS;
-    const works = nativeDraw(data.words.buffer, 4 * data.length, passes.words.buffer, passCount, draws.words.buffer, this.drawCount, shows ? 1 : 0);
+    const works = nativeDraw(data.words.buffer, 4 * data.length, passes.words.buffer, passCount, draws.words.buffer, this.drawCount, shows ? 1 : 0, samples);
     data.length = 0;
     passes.length = 0;
     draws.length = 0;

@@ -18,7 +18,7 @@ import type {
 } from '../render/paintDevice.ts';
 import { writeField, writeFieldPlace } from '../render/particles/fieldNumbers.ts';
 import * as particles from '../render/particles/module.ts';
-import { type CameraView, type LightItem, type Mesh, PARTICLE_SIZE, type ParticlesDraw, type Texture, type TextureFilter, type TextureOptions, type TextureWrap } from '../render/types.ts';
+import { type CameraView, type LightItem, type Mesh, PARTICLE_SIZE, type ParticlesDraw, type Quality, SPRITES_PER_BATCH, type Texture, type TextureFilter, type TextureOptions, type TextureWrap } from '../render/types.ts';
 import { slotsWord, stepsOf, turnOf, turnQuads, VERTEX_WORDS, withMore, writeMesh, writeSprite } from '../render/vertices.ts';
 import { MATRIX_SIZE, packColor, type Placement, VisibleItems } from '../render/visibleItems.ts';
 import { textureFlag } from './calls.ts';
@@ -70,12 +70,13 @@ export class NativeTexture implements DrawnTexture {
   lastUsed = 0;
   readonly #release: ((texture: NativeTexture) => void) | undefined;
 
-  /** `pixels` aren't premultiplied. Without them, the game draws on it. */
+  /** `pixels` aren't premultiplied. Without them, the game draws on it, with smooth edges if it `isFine`. */
   constructor(
     { width, height }: PixelSize,
     { filter = 'nearest', wrap = 'clamp' }: TextureOptions,
     pixels: Uint8Array | Uint8ClampedArray | null,
     release?: (texture: NativeTexture) => void,
+    isFine = false,
   ) {
     this.width = width;
     this.height = height;
@@ -83,8 +84,8 @@ export class NativeTexture implements DrawnTexture {
     this.wrap = wrap;
     this.isDrawable = pixels === null;
     this.#release = release;
-    const { smooth, drawable, straight, repeats } = textureFlag;
-    const flags = (filter === 'linear' ? smooth : 0) | (wrap === 'repeat' ? repeats : 0) | (pixels === null ? drawable : straight);
+    const { smooth, drawable, straight, repeats, fine } = textureFlag;
+    const flags = (filter === 'linear' ? smooth : 0) | (wrap === 'repeat' ? repeats : 0) | (pixels === null ? drawable : straight) | (isFine ? fine : 0);
     this.id = pixels === null ? nativeMakeTexture(width, height, flags) : nativeMakeTexture(width, height, flags, pixels);
     if (this.id === 0) throw new Error(`The graphics card has no room for an image of ${width} × ${height} pixels`);
   }
@@ -164,7 +165,7 @@ class NativeScene implements PaintScene {
     let first = batch?.textures.indexOf(texture.id) ?? -1;
     let second = other === null ? NO_MAP : (batch?.textures.indexOf(other.id) ?? -1);
     const missing = (first < 0 ? 1 : 0) + (second < 0 && other !== texture ? 1 : 0);
-    if (batch === undefined || batch.item !== null || batch.blend !== blend || batch.textures.length + missing > slots) {
+    if (batch === undefined || batch.item !== null || batch.blend !== blend || batch.textures.length + missing > slots || batch.end - batch.start >= this.#device.spritesPerBatch) {
       batch = { item: null, blend, start: index, end: index, textures: [] };
       batches.push(batch);
       first = -1;
@@ -362,9 +363,13 @@ export class NativeDevice implements PaintDevice {
   readonly #textures: ReadonlySet<unknown>;
   readonly #frame: Frame;
   readonly #programs = new Map<SceneKind | 'particles', number>();
+  readonly isFine: boolean;
+  readonly spritesPerBatch: number;
   #shows = false;
 
-  constructor(textures: ReadonlySet<unknown>, canvas: PixelSize) {
+  constructor(textures: ReadonlySet<unknown>, canvas: PixelSize, { antialias = false, spritesPerBatch = SPRITES_PER_BATCH }: Quality) {
+    this.isFine = antialias;
+    this.spritesPerBatch = spritesPerBatch;
     const numbers = new Float64Array(3);
     nativeGraphics(numbers);
     this.maxTextureSize = numbers[1]!;
@@ -374,7 +379,7 @@ export class NativeDevice implements PaintDevice {
   }
 
   createDrawnTexture(width: number, height: number): NativeTexture {
-    return new NativeTexture({ width, height }, { filter: 'linear' }, null);
+    return new NativeTexture({ width, height }, { filter: 'linear' }, null, undefined, this.isFine);
   }
 
   createScene(kind: SceneKind): NativeScene {
@@ -447,7 +452,7 @@ export class NativeDevice implements PaintDevice {
   }
 
   endPicture(): void {
-    const works = this.#frame.send(this.#shows);
+    const works = this.#frame.send(this.#shows, this.isFine ? 4 : 1);
     this.#shows = false;
     if (!works) this.onLost?.();
   }

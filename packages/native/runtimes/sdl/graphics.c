@@ -15,7 +15,9 @@
 #define COUNT(list) (sizeof(list) / sizeof(*(list)))
 #define GROUPS 4
 #define BLENDS 5
-#define TARGETS 2
+/* Textures and the window, each with one sample for each pixel or with SAMPLES. */
+#define TARGETS 4
+#define SAMPLES 4
 #define BUCKETS 256
 /* Frames after which a bind group that nobody used is thrown away. */
 #define FORGOTTEN 300
@@ -26,6 +28,9 @@ typedef struct Texture {
   WGPUTextureView view;
   uint32_t width, height;
   bool smooth, repeats, drawable;
+  /* What passes draw on if its pixels have several samples, or NULL. */
+  WGPUTexture samples;
+  WGPUTextureView samples_view;
   /* Tells apart textures that had the same number one after the other. */
   uint32_t serial;
 } Texture;
@@ -84,6 +89,10 @@ static struct {
   uint32_t serials;
   Bound *bound[BUCKETS];
   uint32_t frame;
+
+  /* Those of the window, if it has any. */
+  WGPUTexture window_samples;
+  WGPUTextureView window_samples_view;
 } g;
 
 static WGPUStringView view_of(const char *text) { return (WGPUStringView){text, WGPU_STRLEN}; }
@@ -266,24 +275,6 @@ static void resize(void *user, uint32_t width, uint32_t height) {
     count = more;                                                                                                    \
   }
 
-static uint32_t create_texture(void *user, const TriangleTextureDef *def) {
-  (void)user;
-  if (def->width == 0 || def->height == 0 || def->width > g.limits.maxTextureDimension2D || def->height > g.limits.maxTextureDimension2D) return 0;
-  PLACE_IN(g.textures, g.texture_count, g.textures[place].texture == NULL)
-  WGPUTextureDescriptor descriptor = {
-      .usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | (def->drawable ? WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc : 0),
-      .dimension = WGPUTextureDimension_2D, .size = {def->width, def->height, 1}, .format = TEXTURE_FORMAT, .mipLevelCount = 1, .sampleCount = 1};
-  WGPUTexture texture = wgpuDeviceCreateTexture(g.device, &descriptor);
-  if (texture == NULL) return 0;
-  g.textures[place] = (Texture){texture, wgpuTextureCreateView(texture, NULL), def->width, def->height, def->smooth, def->repeats, def->drawable, ++g.serials};
-  if (def->pixels != NULL) {
-    WGPUTexelCopyTextureInfo to = {.texture = texture, .aspect = WGPUTextureAspect_All};
-    WGPUTexelCopyBufferLayout layout = {.bytesPerRow = def->width * 4, .rowsPerImage = def->height};
-    wgpuQueueWriteTexture(g.queue, &to, def->pixels, (size_t)def->width * def->height * 4, &layout, &descriptor.size);
-  }
-  return place + 1;
-}
-
 static Texture *texture_at(uint32_t number) {
   return number > 0 && number <= g.texture_count && g.textures[number - 1].texture != NULL ? &g.textures[number - 1] : NULL;
 }
@@ -313,7 +304,41 @@ static void destroy_texture(void *user, uint32_t number) {
   forget(texture->serial, false);
   wgpuTextureViewRelease(texture->view);
   wgpuTextureRelease(texture->texture);
+  if (texture->samples_view != NULL) wgpuTextureViewRelease(texture->samples_view);
+  if (texture->samples != NULL) wgpuTextureRelease(texture->samples);
   *texture = (Texture){0};
+}
+
+/* What passes draw on before the average goes into a texture. */
+static WGPUTexture make_samples(uint32_t width, uint32_t height, WGPUTextureFormat format) {
+  WGPUTextureDescriptor descriptor = {.usage = WGPUTextureUsage_RenderAttachment, .dimension = WGPUTextureDimension_2D, .size = {width, height, 1},
+                                      .format = format, .mipLevelCount = 1, .sampleCount = SAMPLES};
+  return wgpuDeviceCreateTexture(g.device, &descriptor);
+}
+
+static uint32_t create_texture(void *user, const TriangleTextureDef *def) {
+  (void)user;
+  if (def->width == 0 || def->height == 0 || def->width > g.limits.maxTextureDimension2D || def->height > g.limits.maxTextureDimension2D) return 0;
+  PLACE_IN(g.textures, g.texture_count, g.textures[place].texture == NULL)
+  WGPUTextureDescriptor descriptor = {
+      .usage = WGPUTextureUsage_TextureBinding | WGPUTextureUsage_CopyDst | (def->drawable ? WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopySrc : 0),
+      .dimension = WGPUTextureDimension_2D, .size = {def->width, def->height, 1}, .format = TEXTURE_FORMAT, .mipLevelCount = 1, .sampleCount = 1};
+  WGPUTexture texture = wgpuDeviceCreateTexture(g.device, &descriptor);
+  if (texture == NULL) return 0;
+  g.textures[place] = (Texture){
+      .texture = texture, .view = wgpuTextureCreateView(texture, NULL), .width = def->width, .height = def->height,
+      .smooth = def->smooth, .repeats = def->repeats, .drawable = def->drawable, .serial = ++g.serials};
+  if (def->drawable && def->samples > 1) {
+    WGPUTexture samples = g.textures[place].samples = make_samples(def->width, def->height, TEXTURE_FORMAT);
+    if (samples == NULL) return destroy_texture(NULL, place + 1), 0;
+    g.textures[place].samples_view = wgpuTextureCreateView(samples, NULL);
+  }
+  if (def->pixels != NULL) {
+    WGPUTexelCopyTextureInfo to = {.texture = texture, .aspect = WGPUTextureAspect_All};
+    WGPUTexelCopyBufferLayout layout = {.bytesPerRow = def->width * 4, .rowsPerImage = def->height};
+    wgpuQueueWriteTexture(g.queue, &to, def->pixels, (size_t)def->width * def->height * 4, &layout, &descriptor.size);
+  }
+  return place + 1;
 }
 
 static void on_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *result, void *unused) {
@@ -363,8 +388,8 @@ static WGPUBlendState blend_of(uint32_t blend) {
   return state;
 }
 
-static WGPURenderPipeline pipeline_of(Program *program, uint32_t blend, bool for_window) {
-  WGPURenderPipeline *kept = &program->pipelines[blend][for_window];
+static WGPURenderPipeline pipeline_of(Program *program, uint32_t blend, bool for_window, bool has_samples) {
+  WGPURenderPipeline *kept = &program->pipelines[blend][for_window + 2 * has_samples];
   if (*kept != NULL) return *kept;
   WGPUVertexBufferLayout buffers[2];
   size_t count = 0;
@@ -382,7 +407,7 @@ static WGPURenderPipeline pipeline_of(Program *program, uint32_t blend, bool for
       .label = view_of(program->name), .layout = program->layout,
       .vertex = {.module = program->vertex, .entryPoint = view_of(program->vertex_entry), .bufferCount = count, .buffers = buffers},
       .primitive = {.topology = WGPUPrimitiveTopology_TriangleList, .frontFace = WGPUFrontFace_CCW, .cullMode = WGPUCullMode_None},
-      .multisample = {.count = 1, .mask = 0xffffffff}, .fragment = &fragment};
+      .multisample = {.count = has_samples ? SAMPLES : 1, .mask = 0xffffffff}, .fragment = &fragment};
   return *kept = wgpuDeviceCreateRenderPipeline(g.device, &pipeline);
 }
 
@@ -497,7 +522,7 @@ static uint32_t create_program(void *user, const TriangleProgramDef *def, char *
   program->vertex = shader_of(def->name, def->vertex);
   program->fragment = strcmp(def->vertex, def->fragment) == 0 ? program->vertex : shader_of(def->name, def->fragment);
   make_layouts(program);
-  pipeline_of(program, TRIANGLE_BLEND_NORMAL, false);
+  pipeline_of(program, TRIANGLE_BLEND_NORMAL, false, false);
   WGPUPopErrorScopeCallbackInfo answer = {.mode = WGPUCallbackMode_AllowProcessEvents, .callback = on_problem, .userdata1 = &problem};
   wgpuDevicePopErrorScope(g.device, answer);
   if (!problem.found) return place + 1;
@@ -552,7 +577,7 @@ static WGPUBindGroup bind_group_of(const Program *program, uint32_t which, const
   return bound->group;
 }
 
-static void draw_one(WGPURenderPassEncoder pass, const TriangleDraw *draw, bool for_window, WGPURenderPipeline *current) {
+static void draw_one(WGPURenderPassEncoder pass, const TriangleDraw *draw, bool for_window, bool has_samples, WGPURenderPipeline *current) {
   if (draw->program == 0 || draw->program > g.program_count || draw->blend >= BLENDS || draw->index_count == 0 || draw->instance_count == 0) return;
   Program *program = &g.programs[draw->program - 1];
   if (!program->used) return;
@@ -560,7 +585,7 @@ static void draw_one(WGPURenderPassEncoder pass, const TriangleDraw *draw, bool 
   for (uint32_t i = 0; i < program->group_count; i++) {
     if ((groups[i] = bind_group_of(program, i, draw)) == NULL) return;
   }
-  WGPURenderPipeline pipeline = pipeline_of(program, draw->blend, for_window);
+  WGPURenderPipeline pipeline = pipeline_of(program, draw->blend, for_window, has_samples);
   if (pipeline == NULL) return;
   if (pipeline != *current) wgpuRenderPassEncoderSetPipeline(pass, *current = pipeline);
   for (uint32_t i = 0; i < program->group_count; i++) {
@@ -608,6 +633,24 @@ static WGPUTexture next_picture(void) {
   return NULL;
 }
 
+static void drop_window_samples(void) {
+  if (g.window_samples_view != NULL) wgpuTextureViewRelease(g.window_samples_view);
+  if (g.window_samples != NULL) wgpuTextureRelease(g.window_samples);
+  g.window_samples_view = NULL;
+  g.window_samples = NULL;
+}
+
+/* What passes draw on for the window, or NULL if that is the window itself. */
+static WGPUTextureView window_samples_of(const TriangleFrame *frame) {
+  uint32_t width = g.configuration.width, height = g.configuration.height;
+  WGPUTexture now = g.window_samples;
+  if (frame->samples > 1 && now != NULL && wgpuTextureGetWidth(now) == width && wgpuTextureGetHeight(now) == height) return g.window_samples_view;
+  drop_window_samples();
+  if (frame->samples <= 1) return NULL;
+  g.window_samples = make_samples(width, height, g.configuration.format);
+  return g.window_samples_view = g.window_samples == NULL ? NULL : wgpuTextureCreateView(g.window_samples, NULL);
+}
+
 static bool draw_frame(void *user, const TriangleFrame *frame) {
   (void)user;
   if (g.is_lost) return false;
@@ -615,6 +658,7 @@ static bool draw_frame(void *user, const TriangleFrame *frame) {
   if (!upload(frame)) return false;
   WGPUTexture picture = frame->shows ? next_picture() : NULL;
   WGPUTextureView window = picture == NULL ? NULL : wgpuTextureCreateView(picture, NULL);
+  WGPUTextureView window_samples = window == NULL ? NULL : window_samples_of(frame);
   bool is_fresh = true;
 
   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(g.device, NULL);
@@ -623,11 +667,12 @@ static bool draw_frame(void *user, const TriangleFrame *frame) {
     const Texture *target = texture_at(pass->target);
     WGPUTextureView view = pass->target == 0 ? window : target == NULL || !target->drawable ? NULL : target->view;
     if (view == NULL) continue;
+    WGPUTextureView samples = pass->target == 0 ? window_samples : target->samples_view;
     uint32_t width = pass->target == 0 ? g.configuration.width : target->width, height = pass->target == 0 ? g.configuration.height : target->height;
     bool clears = pass->clears != 0 || (pass->target == 0 && is_fresh);
     if (pass->target == 0) is_fresh = false;
     WGPURenderPassColorAttachment color = {
-        .view = view, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED, .loadOp = clears ? WGPULoadOp_Clear : WGPULoadOp_Load, .storeOp = WGPUStoreOp_Store,
+        .view = samples != NULL ? samples : view, .resolveTarget = samples != NULL ? view : NULL, .depthSlice = WGPU_DEPTH_SLICE_UNDEFINED, .loadOp = clears ? WGPULoadOp_Clear : WGPULoadOp_Load, .storeOp = WGPUStoreOp_Store,
         .clearValue = pass->clears != 0 ? (WGPUColor){pass->color[0], pass->color[1], pass->color[2], pass->color[3]} : (WGPUColor){0, 0, 0, 1}};
     WGPURenderPassDescriptor descriptor = {.colorAttachmentCount = 1, .colorAttachments = &color};
     WGPURenderPassEncoder encoded = wgpuCommandEncoderBeginRenderPass(encoder, &descriptor);
@@ -635,7 +680,7 @@ static bool draw_frame(void *user, const TriangleFrame *frame) {
       WGPURenderPipeline current = NULL;
       wgpuRenderPassEncoderSetViewport(encoded, (float)pass->x, (float)pass->y, (float)pass->width, (float)pass->height, 0, 1);
       wgpuRenderPassEncoderSetScissorRect(encoded, pass->x, pass->y, pass->width, pass->height);
-      for (uint32_t k = 0; k < pass->draw_count; k++) draw_one(encoded, &frame->draws[pass->first_draw + k], pass->target == 0, &current);
+      for (uint32_t k = 0; k < pass->draw_count; k++) draw_one(encoded, &frame->draws[pass->first_draw + k], pass->target == 0, samples != NULL, &current);
     }
     wgpuRenderPassEncoderEnd(encoded);
     wgpuRenderPassEncoderRelease(encoded);
@@ -682,6 +727,7 @@ const TriangleGraphics *graphics_open(SDL_Window *window, const char *wanted) {
 void graphics_close(void) {
   g.frame += FORGOTTEN + 1;
   forget(0, true);
+  drop_window_samples();
   for (uint32_t i = 0; i < g.texture_count; i++) destroy_texture(NULL, i + 1);
   for (uint32_t i = 0; i < g.program_count; i++) destroy_program(NULL, i + 1);
   free(g.textures);

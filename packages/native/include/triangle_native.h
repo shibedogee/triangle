@@ -133,6 +133,11 @@ typedef struct TriangleTextureDef {
   bool repeats;
   /* Whether passes draw on it. */
   bool drawable;
+  /*
+   * How many samples each pixel has while passes draw on it: 1, or 4 for smooth edges. Each pass adds to the samples
+   * of those before it, and after each, the texture has their average.
+   */
+  uint32_t samples;
   /* RGBA, one byte each, premultiplied, top row first, without gaps. NULL leaves it empty. */
   const void *pixels;
 } TriangleTextureDef;
@@ -250,6 +255,8 @@ typedef struct TriangleFrame {
   uint32_t draw_count;
   /* Whether the window shows what was drawn on it. */
   bool shows;
+  /* The samples of the window, as those of a texture. */
+  uint32_t samples;
 } TriangleFrame;
 
 typedef struct TriangleGraphics {

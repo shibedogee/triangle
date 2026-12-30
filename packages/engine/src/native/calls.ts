@@ -74,6 +74,7 @@ declare global {
     draws: ArrayBuffer,
     drawCount: number,
     shows: number,
+    samples: number,
   ): number;
   /** Gives 0 if it can't be read. */
   function nativeReadTexture(texture: number, width: number, height: number, pixels: Uint8Array): number;
@@ -149,4 +150,6 @@ export const textureFlag = {
   straight: 4,
   /** It begins again beyond its edges. */
   repeats: 8,
+  /** Its pixels have 4 samples while passes draw on it. */
+  fine: 16,
 } as const;

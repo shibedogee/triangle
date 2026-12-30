@@ -297,7 +297,7 @@ CALL(call_graphics) {
   give_text(result, game->answer == NULL ? "" : game->answer);
 }
 
-enum { TEXTURE_SMOOTH = 1, TEXTURE_DRAWABLE = 2, TEXTURE_STRAIGHT = 4, TEXTURE_REPEATS = 8 };
+enum { TEXTURE_SMOOTH = 1, TEXTURE_DRAWABLE = 2, TEXTURE_STRAIGHT = 4, TEXTURE_REPEATS = 8, TEXTURE_FINE = 16 };
 
 /* width, height, what holds of it, pixels or nothing. TEXTURE_STRAIGHT: they aren't premultiplied yet. */
 CALL(call_make_texture) {
@@ -320,7 +320,8 @@ CALL(call_make_texture) {
     }
   }
   TriangleTextureDef def = {.width = width, .height = height, .smooth = (flags & TEXTURE_SMOOTH) != 0, .repeats = (flags & TEXTURE_REPEATS) != 0,
-                            .drawable = (flags & TEXTURE_DRAWABLE) != 0, .pixels = changed != NULL ? changed : pixels};
+                            .drawable = (flags & TEXTURE_DRAWABLE) != 0, .samples = (flags & TEXTURE_FINE) != 0 ? 4 : 1,
+                            .pixels = changed != NULL ? changed : pixels};
   *result = number_value(graphics->create_texture(graphics->user, &def));
   free(changed);
 }
@@ -399,6 +400,7 @@ CALL(call_draw) {
       .pass_count = whole_at(values, count, 3),
       .draw_count = whole_at(values, count, 5),
       .shows = whole_at(values, count, 6) != 0,
+      .samples = whole_at(values, count, 7),
   };
   frame.passes = bytes_at(values, count, 2, (uint64_t)frame.pass_count * sizeof(TrianglePass));
   frame.draws = bytes_at(values, count, 4, (uint64_t)frame.draw_count * sizeof(TriangleDraw));

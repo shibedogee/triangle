@@ -64,7 +64,7 @@ export async function startNative({ project, ...options }: NativeOptions): Promi
         createCanvas: () => new NativeTextCanvas(),
         openSaves: () => new NativeSaves(),
         settings,
-        createRenderer: async () => new NativeRenderer(canvas),
+        createRenderer: async (_, __, quality) => new NativeRenderer(canvas, quality),
         createPhysicsWorld: (options) => createPhysicsWorld(options, openPhysics),
         createAudio,
       },

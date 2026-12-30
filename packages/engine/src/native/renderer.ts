@@ -2,7 +2,7 @@ import { clampSize } from '../render/canvasSize.ts';
 import type { PixelSize } from '../render/paintDevice.ts';
 import { Painter } from '../render/painter.ts';
 import { isPixelSource, unpremultiply } from '../render/pixels.ts';
-import type { CapturedPicture, Picture, Renderer, RenderStats, Texture, TextureOptions, TextureSource } from '../render/types.ts';
+import type { CapturedPicture, Picture, Quality, Renderer, RenderStats, Texture, TextureOptions, TextureSource } from '../render/types.ts';
 import { NativeDevice, NativeTexture } from './device.ts';
 import { nativeWindow } from './screen.ts';
 
@@ -18,9 +18,9 @@ export class NativeRenderer implements Renderer {
   readonly #painter: Painter;
   #state: 'ready' | 'lost' | 'destroyed' = 'ready';
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, quality: Quality = {}) {
     this.canvas = canvas;
-    this.#device = new NativeDevice(this.#textures, { width: canvas.width, height: canvas.height });
+    this.#device = new NativeDevice(this.#textures, { width: canvas.width, height: canvas.height }, quality);
     this.#painter = new Painter(this.#device, this.#textures);
     this.stats = this.#painter.stats;
     this.#device.onLost = () => {
@@ -45,7 +45,7 @@ export class NativeRenderer implements Renderer {
       new NativeTexture({ width, height }, filter === undefined ? {} : { filter }, null, (texture) => {
         if (this.#state !== 'destroyed') this.#painter.forgetTarget(texture);
         this.#forget(texture);
-      }),
+      }, this.#device.isFine),
     );
   }
 
@@ -88,7 +88,7 @@ export class NativeRenderer implements Renderer {
     const shown = picture.area ?? this.canvas;
     const width = clampSize(options.width ?? shown.width, max);
     const height = clampSize(options.height ?? shown.height, max);
-    const target = new NativeTexture({ width, height }, {}, null);
+    const target = new NativeTexture({ width, height }, {}, null, undefined, this.#device.isFine);
     try {
       this.#painter.paint({ ...picture, area: null, textures: [] }, { width, height }, target, transparent);
       const data = new Uint8Array(width * height * 4);
