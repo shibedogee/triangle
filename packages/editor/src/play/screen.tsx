@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { backend, drawWith } from '../bars.tsx';
 import { troublesOf } from '../remedies.ts';
 import { displayOf, screenBox } from '../project/aspect.ts';
-import { API_NAMES, AUTOMATIC, type GraphicsApi, rendererOf } from '../project/graphics.ts';
+import { API_NAMES, AUTOMATIC, rendererOf } from '../project/graphics.ts';
 import { attempt, kept, playRoom, project, toast, view, workspace } from '../state.ts';
 import { Button, Select, Split, Toggle, useSize } from '../ui/controls.tsx';
 import { Long } from '../ui/long.tsx';
