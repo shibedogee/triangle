@@ -142,7 +142,7 @@ export function registerCommands(): void {
     { id: 'play.scene', title: 'Play: Start with this scene', icon: 'scene', key: 'Ctrl+F5', always: true, enabled: () => isOpen() && scenePath.value?.endsWith('.scene') === true, run: () => start(true) },
     { id: 'play.pause', title: 'Play: Pause or go on', icon: 'pause', key: 'F6', always: true, enabled: isRunning, run: togglePause },
     { id: 'play.step', title: 'Play: One frame', icon: 'step', key: 'F10', always: true, enabled: isRunning, run: step },
-    { id: 'play.restart', title: 'Play: Restart', icon: 'restart', enabled: isRunning, run: restart },
+    { id: 'play.restart', title: 'Play: Restart', icon: 'to-start', enabled: isRunning, run: restart },
     { id: 'play.stop', title: 'Play: Stop', icon: 'stop', key: 'Shift+F5', always: true, enabled: () => state.value !== 'stopped' || isRunning() || failure.value !== null, run: stop },
     { id: 'build.export', title: 'Export: Export for the web…', icon: 'export', key: 'Ctrl+Shift+E', always: true, enabled: isOpen, run: go('Export') },
     { id: 'build.openGame', title: 'Export: Run last export in browser', icon: 'play', enabled: () => isOpen() && canOpenLast(), run: openLast },

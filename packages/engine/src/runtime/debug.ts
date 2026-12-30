@@ -17,9 +17,15 @@ export interface GameStats {
   scriptsMs: number;
   physicsMs: number;
   renderMs: number;
+  /** Telling the browser what to play, from where. It mixes the sound itself, beside the game. */
+  audioMs: number;
   drawCalls: number;
   sprites: number;
   bodies: number;
+  /** Pairs of shapes that touch each other. */
+  contacts: number;
+  /** Clips that play. */
+  voices: number;
 }
 
 /** How to draw a help line. */
@@ -80,9 +86,12 @@ export class DebugTools {
     scriptsMs: 0,
     physicsMs: 0,
     renderMs: 0,
+    audioMs: 0,
     drawCalls: 0,
     sprites: 0,
     bodies: 0,
+    contacts: 0,
+    voices: 0,
   };
   showColliders = false;
   showNavigation = false;
@@ -90,6 +99,11 @@ export class DebugTools {
   readonly watched = new Map<string, () => unknown>();
   /** Milliseconds of the last frame by the label given to `measure`. */
   readonly measured = new Map<string, number>();
+  /** What was made for the first time in the last frame, which often takes longer than the next times. */
+  readonly firsts: string[] = [];
+  /** How many frames there were. */
+  frames = 0;
+  readonly #known = new Set<string>();
   readonly #log: LogTarget;
   #marks: Mark[] = [];
   readonly #drawing = new Drawing();
@@ -100,6 +114,19 @@ export class DebugTools {
   constructor(enabled: boolean, log: LogTarget) {
     this.enabled = enabled;
     this.#log = log;
+  }
+
+  beginFrame(): void {
+    this.frames += 1;
+    this.measured.clear();
+    this.firsts.length = 0;
+  }
+
+  /** Call with the path of each prefab that a node is made from. */
+  made(path: string): void {
+    if (!this.enabled || this.#known.has(path)) return;
+    this.#known.add(path);
+    this.firsts.push(path);
   }
 
   write(level: LogLevel, values: readonly unknown[]): void {

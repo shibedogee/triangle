@@ -298,6 +298,16 @@ All other parts of the editor write into the open project at once, and save by t
 - The names of layers are followed through several changes, so that nodes stay on their layer when it is saved.
 - Settings that aren't the project's, such as what happens after an export, are kept in the browser, but are saved with the others.
 
+### Play shows what the engine measures
+
+- The engine says how long each part of a frame took, which prefabs it used for the first time in it (`debug.firsts`), how many children a node had when its
+  scene began, and how many bytes its textures and sounds have (`Renderer.textureBytes`, `AudioSystem.bufferBytes`). An exported game counts none of that but the bytes, which
+  only take time when someone asks. So the editor can say why one frame took longer, and which nodes are new.
+- The time for sound is only what the page's own code takes. The mixing runs beside it, in the browser.
+- A line in the console and a value in the Watch list run in the same way (`play/scope.ts`): with the names of Incline, `game`, `scene` and `selected`, and each node by its own name.
+- What is kept from a running game is what differs from the scene in the fields of the script, and the place only if someone has changed it in the inspector. Where the game
+  has taken a node by itself is no change of the scene.
+
 ### Git is only read
 
 The editor shows the branch and what isn't committed, without a button to commit. It reads the files in `.git` itself: the head, the index, and the

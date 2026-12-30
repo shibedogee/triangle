@@ -311,14 +311,34 @@ describe('a running game', () => {
     game.advance(2 * STEP);
     expect(game.stats).toEqual({
       fps: 0,
-      frameMs: 20,
+      frameMs: 60,
       physicsMs: 4,
-      scriptsMs: 6,
-      renderMs: 10,
+      scriptsMs: 16,
+      renderMs: 20,
+      audioMs: 20,
       drawCalls: 1,
       sprites: 1,
       bodies: 1,
+      contacts: 0,
+      voices: 0,
     });
+  });
+
+  test('knows which nodes were there from the start, and when a prefab is used first', async () => {
+    const { game } = await startTestGame({
+      nodes: [{ name: 'Coins', children: [{ name: 'Coin 1' }, { name: 'Coin 2' }] }],
+      files: { 'coin.prefab': JSON.stringify({ format: 1, node: { name: 'Coin' } }) },
+    });
+    const coins = game.scene.find('Coins')!;
+    expect(game.childrenAtStart(coins)).toBe(2);
+    expect(game.childrenAtStart(coins.children[0]!)).toBe(0);
+    await game.scene.preload('coin.prefab');
+    const spawned = game.scene.spawn('coin.prefab', { parent: coins });
+    expect(game.childrenAtStart(spawned)).toBeNull();
+    expect(game.debug.firsts).toEqual(['coin.prefab']);
+    game.advance(STEP);
+    game.scene.spawn('coin.prefab');
+    expect(game.debug.firsts).toEqual([]);
   });
 
   test('restart begins again in an empty world with the same files', async () => {

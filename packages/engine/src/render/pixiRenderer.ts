@@ -79,6 +79,12 @@ export class PixiRenderer implements Renderer {
     return texture;
   }
 
+  get textureBytes(): number {
+    let bytes = 0;
+    for (const { width, height } of this.#textures) bytes += width * height * 4;
+    return bytes;
+  }
+
   #forget(texture: Texture): void {
     this.#textures.delete(texture);
     if (this.#state !== 'destroyed') this.#painter.dropBatches();

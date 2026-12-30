@@ -17,7 +17,7 @@ async function create(page: Page, template: string, renderer: 'auto' | 'webgpu' 
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w)`) }).first();
 /** The value that a line of JavaScript has in the running game. */
 async function run(page: Page, line: string): Promise<unknown> {
-  const field = page.getByLabel('Run a line of JavaScript');
+  const field = page.getByLabel('Run JavaScript in the running game');
   await field.fill(line);
   await field.press('Enter');
   await page.waitForTimeout(100);
@@ -29,7 +29,7 @@ for (const renderer of ['webgl2', 'webgpu'] as const) {
   test(`the museum has a small map and a screen for two cameras, with ${renderer}`, async ({ page }) => {
     await create(page, 'Pixel art', renderer);
     await page.keyboard.press('F5');
-    await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     expect(await run(page, '[Display.width, Display.height, scene.find("Monitor/Screen").sprite.width, scene.find("Monitor/Name").text.text === "Vault"]')).toEqual([320, 180, 5, true]);
     /** A place on the floor that the screen shows, whatever the slime does: 2 m left of its middle and 1.2 m below it. */
@@ -123,6 +123,6 @@ test('a camera is put on a texture, shown on a sprite, and renamed', async ({ pa
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'test-results/pictures/camera-texture.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(await run(page, 'scene.find("Picture").texture === "camera:small map" || scene.find("Picture").texture')).toBe(true);
 });

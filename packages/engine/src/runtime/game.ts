@@ -16,7 +16,7 @@ import { GraphicsState } from './graphics.ts';
 import { HostMessages, type MessageListener } from './host.ts';
 import type { InputState } from './input/input.ts';
 import { planTextures } from './live-texture.ts';
-import { type Node2D, stateOf } from './node.ts';
+import { type Node2D, type SceneNode, stateOf } from './node.ts';
 import { type GameState, PlayState } from './play-state.ts';
 import { PointerHandler } from './pointer-area.ts';
 import { bind, type Services, unbind } from './running.ts';
@@ -160,14 +160,17 @@ export class Game {
     const { input, time, tweens, play, scenes, songs, audio, events, debug, ui } = this.#services;
     const started = clock.now();
     this.#now += real;
+    debug.beginFrame();
     pollInput();
     input.beginFrame(real);
+    const beforeSound = clock.now();
     audio.beginFrame(at);
-    for (const { event, sound, ...region } of audio.passed()) events.emit(event, { ...region, sound: songs.playerOf(sound) } satisfies RegionEvent);
+    const passed = audio.passed();
+    let audioMs = clock.now() - beforeSound;
+    for (const { event, sound, ...region } of passed) events.emit(event, { ...region, sound: songs.playerOf(sound) } satisfies RegionEvent);
     songs.update();
     ui.update(scenes.stages.map(({ tree }) => tree), real);
     this.#pointers.update(scenes.stages, input.pointers, play.paused, input.isCovered);
-    debug.measured.clear();
     let physicsMs = 0;
     time.delta = STEP;
     for (let step = 0; step < steps; step++) {
@@ -189,7 +192,9 @@ export class Game {
     scenes.curtain.advance(real);
     const simulated = clock.now();
     this.#look(play.paused ? 0 : dt, alpha);
+    const looked = clock.now();
     audio.update(scenes.main.camera.lookAt);
+    const placed = clock.now();
     this.#draw();
     this.#parts.page.cursor = ui.cursor ?? this.#pointers.cursor ?? input.cursor;
     const drawn = clock.now();
@@ -198,9 +203,13 @@ export class Game {
     stats.fps = this.#loop.fps;
     stats.frameMs = drawn - started;
     stats.physicsMs = physicsMs;
-    stats.scriptsMs = Math.max(simulated - started - physicsMs, 0);
-    stats.renderMs = drawn - simulated;
+    stats.scriptsMs = Math.max(simulated - started - physicsMs - audioMs, 0);
+    audioMs += placed - looked;
+    stats.audioMs = audioMs;
+    stats.renderMs = drawn - simulated - (placed - looked);
     stats.bodies = scenes.stages.reduce((sum, { world }) => sum + world.stats.bodies, 0);
+    stats.contacts = scenes.stages.reduce((sum, { world }) => sum + world.stats.contacts, 0);
+    stats.voices = audio.sounding.length;
   }
 
   /** Decides what the picture shows. */
@@ -269,9 +278,24 @@ export class Game {
     return this.#parts.audio;
   }
 
-  /** What `Debug.watch` shows, and the times that `Debug.measure` took, for the editor. */
-  get debug(): Pick<DebugTools, 'watched' | 'measured' | 'showColliders' | 'showNavigation'> {
+  /** What `Debug.watch` shows, the times that `Debug.measure` took, and the prefabs that were used first in the last frame, for the editor. */
+  get debug(): Pick<DebugTools, 'watched' | 'measured' | 'firsts' | 'frames' | 'showColliders' | 'showNavigation'> {
     return this.#services.debug;
+  }
+
+  /** Bytes of what the game holds, as far as the engine knows: pictures for the graphics card, and sounds that are ready to play. */
+  get memory(): { readonly textures: number; readonly sounds: number } {
+    const { renderer, audio } = this.#parts;
+    return { textures: renderer.textureBytes, sounds: audio.bufferBytes };
+  }
+
+  /** How many children a node had when its scene began, for the editor. Null if the node came later. */
+  childrenAtStart(node: SceneNode): number | null {
+    for (const { begun } of this.#services.scenes.stages) {
+      const count = begun.get(node);
+      if (count !== undefined) return count;
+    }
+    return null;
   }
 
   /** Whether the page has paused the game. Scripts pause it in a way of their own. */

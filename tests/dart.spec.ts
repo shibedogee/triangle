@@ -44,11 +44,11 @@ const lines = (page: Page, text: string) => page.locator('.console .line, .probl
 
 async function play(page: Page): Promise<void> {
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
 }
 
 async function run(page: Page, line: string): Promise<string> {
-  const field = page.getByLabel('Run a line of JavaScript');
+  const field = page.getByLabel('Run JavaScript in the running game');
   await field.fill(line);
   await field.press('Enter');
   const answer = page.locator('.console .line').filter({ hasText: /←/ }).last();
@@ -170,7 +170,7 @@ test('mistakes in Dart are shown at their place, before and while the game runs'
   await expect(mistake).toBeVisible();
   await expect(mistake).toContainText('orbit.dart:18');
   problems.length = 0;
-  await page.getByRole('toolbar', { name: 'Play tools' }).getByRole('button', { name: 'Stop' }).click();
+  await page.locator('.top').getByRole('button', { name: 'Stop' }).click();
 
   // While it is written.
   await tab(page, 'Script');
@@ -432,7 +432,7 @@ test('a project with scripts in Dart can be opened without Dart, and gets it lat
   await page.getByRole('button', { name: 'Download Dart…' }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'Download and use it' }).click();
   // The game that didn't start begins by itself.
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(lines(page, 'Moon is ready, with 0 hits')).toHaveCount(1);
 });
 

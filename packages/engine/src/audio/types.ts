@@ -346,6 +346,8 @@ export interface AudioSystem extends AudioPlayer {
   readonly sounding: readonly Sounding[];
   /** How loud a bus is now, left and right, each 0 to 1. */
   levels(bus: string): readonly [left: number, right: number];
+  /** What the clips take up that are ready to play. */
+  readonly bufferBytes: number;
   /** Samples per second of what goes to the speakers. 0 without sound. */
   readonly sampleRate: number;
   /** Holds everything where it is until `resume`. */

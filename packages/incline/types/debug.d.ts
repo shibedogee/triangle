@@ -21,12 +21,18 @@ export interface GameStats {
   readonly physicsMs: number;
   /** Getting the picture ready. */
   readonly renderMs: number;
+  /** Telling the browser what to play, and from where. */
+  readonly audioMs: number;
   /** How often the GPU was told to draw. Fewer is faster. */
   readonly drawCalls: number;
   /** Sprites in view. */
   readonly sprites: number;
   /** Bodies in the physics world. */
   readonly bodies: number;
+  /** Pairs of shapes that touch each other. */
+  readonly contacts: number;
+  /** Clips that play, those of songs too. */
+  readonly voices: number;
 }
 
 /**

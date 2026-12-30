@@ -48,7 +48,7 @@ const listOf = (item: Kind): Kind => ({
 });
 
 /** The numbers that are always whole. Everything else is a `double`. */
-const WHOLE = new Set(`AnimationEvent.frame Animator.frame Bus.maxVoices Tempo.beatsPerBar TempoChange.beatsPerBar Song.onBar(bar) GameStats.drawCalls GameStats.sprites GameStats.bodies
+const WHOLE = new Set(`AnimationEvent.frame Animator.frame Bus.maxVoices Tempo.beatsPerBar TempoChange.beatsPerBar Song.onBar(bar) GameStats.drawCalls GameStats.sprites GameStats.bodies GameStats.contacts GameStats.voices
 Pointer.id Pointer.button Gamepad.index Gamepad.axis(index) Gamepad.down(button) Gamepad.pressed(button) Gamepad.value(button) Texture.width Texture.height PixelSource.width PixelSource.height TextDef.visibleLetters Text.visibleLetters Text.letterCount
 Graphics.createCameraTexture(width) Graphics.createCameraTexture(height) CameraTextureDef.width CameraTextureDef.height ParticlesDef.burst ParticlesDef.max Particles.count Particles.burst(count) Contact.shape Contact.otherShape RayHit.shape
 Cell.column Cell.row Tile.id TilePlacement.turns Tilemap.get(column) Tilemap.get(row) Tilemap.set(column) Tilemap.set(row) Tilemap.set(tile) Tilemap.fill(tile) Tilemap.centerOf(column) Tilemap.centerOf(row) Tilemap.neighbors(column) Tilemap.neighbors(row)

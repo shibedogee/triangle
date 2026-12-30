@@ -81,7 +81,6 @@ function Editor() {
       <TopBar />
       {/* The game goes on while another sheet is open. */}
       {inGame.value && <div class="body" style={workspace.value === 'Scene' ? '' : 'position: absolute; visibility: hidden; pointer-events: none; width: 100%; height: 80%'}><PlayScreen /></div>}
-      {inGame.value && workspace.value === 'Scene' && <><Split size={view.bottom} side="bottom" min={120} /><Dock tabs={['Console', 'Profiler', 'Assets']} /></>}
       <Boundary key={workspace.value}>
         {!inGame.value && (workspace.value === 'Scene' || workspace.value === 'Physics') && <SceneSheet />}
         {Sheet !== undefined && (workspace.value !== 'Physics' || inGame.value) && <Sheet />}

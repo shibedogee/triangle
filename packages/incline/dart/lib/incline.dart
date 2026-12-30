@@ -6143,6 +6143,9 @@ extension type GameStats._(JSObject _) implements JSObject {
   /// Getting the picture ready.
   external double get renderMs;
 
+  /// Telling the browser what to play, and from where.
+  external double get audioMs;
+
   /// How often the GPU was told to draw. Fewer is faster.
   external int get drawCalls;
 
@@ -6151,6 +6154,12 @@ extension type GameStats._(JSObject _) implements JSObject {
 
   /// Bodies in the physics world.
   external int get bodies;
+
+  /// Pairs of shapes that touch each other.
+  external int get contacts;
+
+  /// Clips that play, those of songs too.
+  external int get voices;
 }
 
 /// Helps to find out what a game does. In a release export these calls do nothing, except `error`.

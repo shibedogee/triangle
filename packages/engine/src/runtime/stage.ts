@@ -8,7 +8,7 @@ import { parseColor, Place } from './files/check.ts';
 import type { SceneFile } from './files/scene-file.ts';
 import { LightingState } from './lighting.ts';
 import type { LiveCamera } from './live-texture.ts';
-import { type Node2D, stateOf } from './node.ts';
+import { type Node2D, type SceneNode, stateOf } from './node.ts';
 import type { NodeState } from './node-state.ts';
 import type { NodeContext } from './parts.ts';
 import { Scene } from './scene.ts';
@@ -22,6 +22,8 @@ export class Stage {
   readonly tree: SceneTree;
   readonly world: PhysicsWorld<Node2D>;
   readonly lighting = new LightingState();
+  /** The nodes that the file has, with how many children each of them had. */
+  readonly begun = new WeakMap<SceneNode, number>();
   readonly #context: NodeContext;
   readonly #file: SceneFile;
   /** For a scene without a camera. */
@@ -65,6 +67,8 @@ export class Stage {
     // A node can show what the camera of a later one draws.
     assets.addLiveTextures(nodes);
     this.#new = nodes.map((def, index) => stateOf(buildNode(def, at.index(index), this.#context)));
+    const note = ({ node, children }: NodeState): void => { this.begun.set(node, children.length); children.forEach(note); };
+    this.#new.forEach(note);
     this.tree.prepare(root, this.#new);
   }
 

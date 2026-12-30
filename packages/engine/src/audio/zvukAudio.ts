@@ -135,6 +135,13 @@ class Sounds {
 
   readonly #tell = (loading: Promise<void>): Promise<void> => loading.catch((error: unknown) => this.#warn(error instanceof Error ? error : new Error(String(error))));
 
+  /** Each sample is a number of 4 bytes. */
+  get bytes(): number {
+    let bytes = 0;
+    for (const { length, numberOfChannels } of this.#buffers.values()) bytes += length * numberOfChannels * 4;
+    return bytes;
+  }
+
   /** Whether loading it was tried. */
   has(path: string): boolean {
     return this.#loading.has(path);
@@ -328,6 +335,10 @@ class ZvukAudio implements AudioSystem {
       ...[...this.#voices].filter((voice) => voice.playing).map(({ clip, bus, time, duration, loops }) => ({ clip, bus: bus.name, time, duration, loops })),
       ...[...this.#songs].filter((song) => song.playing).flatMap(({ tracks, time, duration, loop }) => tracks.map(({ clip, bus }) => ({ clip, bus: bus.name, time: Math.max(time, 0), duration, loops: loop }))),
     ];
+  }
+
+  get bufferBytes(): number {
+    return this.#sounds.bytes;
   }
 
   get sampleRate(): number {

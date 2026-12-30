@@ -78,6 +78,8 @@ export const DOCK_HEIGHT = ROOM.Scene[2];
 const rooms = Object.fromEntries(Object.entries(ROOM).map(([sheet, [left, right, bottom]]) => [sheet, { left: kept(`left.${sheet}`, left), right: kept(`right.${sheet}`, right), bottom: kept(`bottom.${sheet}`, bottom) }])) as Readonly<Record<keyof typeof ROOM, Readonly<Record<'left' | 'right' | 'bottom', Signal<number>>>>>;
 /** Whether the scene shows the running game. */
 export const inGame: Signal<boolean> = signal(false);
+/** Beside and below the running game, whatever sheet is shown. */
+export const playRoom = rooms.Play;
 const room = () => rooms[workspace.value === 'Scene' && inGame.value ? 'Play' : workspace.value];
 
 export const view = {

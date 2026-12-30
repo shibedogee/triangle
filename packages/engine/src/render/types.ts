@@ -326,6 +326,8 @@ export interface Renderer {
   readonly backend: RendererBackend;
   readonly canvas: HTMLCanvasElement;
   readonly stats: Readonly<RenderStats>;
+  /** What the textures take up on the graphics card, with those that effects and cameras draw on. */
+  readonly textureBytes: number;
   /** Called once if the browser takes the GPU away. The renderer draws nothing after that. */
   onLost: ((reason: string) => void) | null;
   supports(feature: GraphicsFeature): boolean;

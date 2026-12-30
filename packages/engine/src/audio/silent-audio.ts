@@ -10,6 +10,7 @@ export class SilentAudio implements AudioSystem {
   readonly playing: readonly Voice[] = [];
   readonly sounding: readonly Sounding[] = [];
   readonly sampleRate = 0;
+  readonly bufferBytes = 0;
   readonly unlocked = false;
   listener: SoundPlace | null = null;
   readonly time = 0;

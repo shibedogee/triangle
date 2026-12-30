@@ -129,8 +129,12 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
 - The top bar and the status bar, menus and messages after sheets 1 and 10 (`src/bars.tsx`, `src/notes.tsx`): what was saved when, mistakes
   and warnings, what the last run of a game was like, what an empty place offers, and files that changed on the disk (`src/disk.ts`).
 - Scene, after sheet 1: make a project from a template, look around, select and move nodes, undo, save, open again, the
-  inspector with the fields of scripts, play in the page, look at and change running nodes. The box of a part turns it off without
+  inspector with the fields of scripts. The box of a part turns it off without
   taking it away, which scene files keep as `off`. The arrows and corners of the Select tool move and resize.
+- Play, after sheet 6 (`src/play`): the running nodes with what each is doing, values that are watched the next time too, one node with what is different from the scene and can be kept in it,
+  the size of the screen, both graphics APIs, the console, how long the last frames took and why one took longer, what the game holds in memory, and what it has loaded.
+  "Open in tab" plays a debug build beside the editor. `tests/play.spec.ts` goes through it. Known gaps: only Chrome and Edge tell how much memory scripts take, and that is counted for the whole page
+  from the start of the game on; "Network" shows files of the game and requests to other places, but no WebSockets, and what the browser spends on mixing sound isn't in the times.
 - Script, after sheet 2: completion, help, errors, outline, formatting and exposed fields, in all four languages, and finding and renaming across them. Mistakes stand beside their line, "Quick fix" solves them, and
   two scripts can be open side by side. "Build output" lists each build. A script in TypeScript or CoffeeScript can be turned into JavaScript, and one in JavaScript into
   TypeScript, but nothing can be turned into CoffeeScript or Dart. The `types` folder shows what Incline has. Dart has its own compiler and language server (`tests/dart.spec.ts`). Incline is there without an import, and comments that begin with `**` describe what is below them, also in the inspector.
@@ -164,7 +168,7 @@ All sheets of the design are there, with the icons and the sign of its sheet 14,
   "Show the folder" works for the Downloads folder where the editor runs on the same computer. It was tried on Linux with a stand-in for the
   file manager, and never on Windows or a Mac. Safari was never tried. The command line leaves pictures and sounds as they are.
 - The shape of the picture: Forced or Adaptive in the settings, with drawings of what other screens show. "Screen" in the
-  toolbars of the scene and of Play tries one of them (`src/project/aspect.ts`).
+  toolbar of the scene and "Viewport size" in that of Play try one of them (`src/project/aspect.ts`).
 - Failures: each message has a change that solves it with one click, or goes to where it is (`src/remedies.ts`). A scene, or
   the project's own file, that can't be read is repaired or shown at its line. `tests/failures.spec.ts` goes through them, and
   `packages/editor/test/remedies.test.ts` through each kind of mistake. A browser that stops saving

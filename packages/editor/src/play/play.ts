@@ -1,16 +1,19 @@
 /** Runs the open project in the editor's own page. */
 import { batch, effect, signal, type Signal } from '@preact/signals';
 import { kindOf } from 'triangle/files';
+import { incline } from 'triangle/editor';
 import { type Game, type RendererPreference, ScriptError, startGame } from 'triangle/player';
-import { apisOf, type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
+import { displayOf } from '../project/aspect.ts';
+import { API_NAMES, apisOf, type GraphicsApi, missingApi, rendererOf } from '../project/graphics.ts';
 import { nameOf, type OpenProject } from '../project/project.ts';
-import { type Action, beforeClose, dockTab, helping, inGame, kept, messageOf, project, scenePath, toast, toasts, type Workspace, workspace } from '../state.ts';
+import { type Action, beforeClose, dockTab, helping, inGame, kept, messageOf, openScript, project, scenePath, showFile, toast, toasts, type Workspace, workspace } from '../state.ts';
 import { troublesOf } from '../remedies.ts';
 import { bakeStale } from '../scene/mesh-tool.ts';
 import { archivesOf, drawsNothing, mistakeIn, shaderFile } from '../shader/by-hand.ts';
 import { startNaga } from '../shader/naga.ts';
 import { switchToAutomatic } from '../shader/switching.ts';
-import { build, buildOnSave, type Built, followConsole, type Place, Places, scriptConsole, scriptsChanged } from '../scripts/build.ts';
+import { build, buildOnSave, type Built, followConsole, type Place, Places, scriptsChanged } from '../scripts/build.ts';
+import { runLine } from './scope.ts';
 
 export interface LogLine {
   readonly id: number;
@@ -24,6 +27,8 @@ export interface LogLine {
   readonly error?: unknown;
   /** What helps, where that is known already. */
   readonly ways?: readonly Action[];
+  /** For what no script has written: who did, and where that leads to. */
+  readonly from?: { readonly name: string; readonly go: () => void };
 }
 
 export type PlayState = 'stopped' | 'starting' | 'running' | 'paused';
@@ -42,19 +47,61 @@ export const isMuted = kept('muted', false);
 export const hotReload = kept('hotReload', true);
 export const showColliders = signal(false);
 export const showNavigation = signal(false);
-export const showStats = kept('stats', false);
+export const showStats = kept('play.stats', true);
 /** Changes about ten times a second while the game runs, for what shows its state. */
 export const tick = signal(0);
 /** Seconds that the game has run, without pauses. */
 export const played = signal(0);
-/** The last 240 frames in milliseconds, the newest last. */
-export const frames: { readonly total: number; readonly scripts: number; readonly physics: number; readonly render: number }[] = [];
+/** How long a frame took, in milliseconds. */
+export interface Frame {
+  readonly total: number;
+  readonly scripts: number;
+  readonly physics: number;
+  readonly render: number;
+  readonly audio: number;
+  /** What happened in it that isn't in every frame, such as `Slime.prefab first spawned`. */
+  readonly cause: string | null;
+}
+/** The last 240 of them, the newest last. */
+export const frames: Frame[] = [];
+
+/** A file that the game has loaded, or a request of a script to another place. */
+export interface Loaded {
+  readonly id: number;
+  /** Seconds, as in the console. */
+  readonly time: number;
+  readonly name: string;
+  readonly kind: string;
+  /** Null if the browser doesn't tell it. */
+  readonly bytes: number | null;
+  readonly ms: number;
+  /** Null for one that worked. */
+  readonly problem: string | null;
+}
+export const network: Signal<readonly Loaded[]> = signal([]);
+
+/** Bytes that all scripts of the page hold, which only Chrome and Edge tell. */
+const heap = (): number | null => (performance as { readonly memory?: { readonly usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null;
+let heapBefore = 0;
+/** What it was before that, in the last half minute. */
+let idle: number[] = [];
+if (heap() !== null) setInterval(() => { if (state.peek() === 'stopped') idle = [...idle.slice(-29), heap()!]; }, 1000);
+/** What it was in the last seconds. It goes up until the browser throws away what nothing needs any more. */
+let heaps: number[] = [];
+/** What has come to it since the game was started, as far as it is still needed. */
+export const scriptMemory = (): number | null => (heaps.length === 0 ? null : Math.max(Math.min(...heaps) - heapBefore, 0));
 /** The place in the page that the game's canvas goes into. */
 export const holder: Signal<HTMLElement | null> = signal(null);
 
 let places: Places = new Places(null);
 let logCount = 0;
-let startedAt = 0;
+/** Milliseconds that the game has run until `lastFrame`, which is null while it stands still. */
+let ran = 0;
+let lastFrame: number | null = null;
+/** Seconds since the game began to load, without pauses. */
+const elapsed = (): number => (ran + (lastFrame === null ? 0 : performance.now() - lastFrame)) / 1000;
+/** For the next frame, unless something else was already in it. */
+let cause: string | null = null;
 /** Goes up with each start and stop, so that a slow start notices that it isn't wanted any more. */
 let run = 0;
 
@@ -63,10 +110,16 @@ const told = new Set<string>();
 
 // The console
 
-export function log(level: LogLine['level'], text: string, place: Place | null = null, help: Pick<LogLine, 'error' | 'ways'> = {}): void {
+export function log(level: LogLine['level'], text: string, place: Place | null = null, help: Pick<LogLine, 'error' | 'ways' | 'from'> = {}): void {
   const last = logs.peek().at(-1);
   if (last?.text === text && last.level === level && last.place?.path === place?.path && last.place?.line === place?.line) logs.value = [...logs.peek().slice(0, -1), { ...last, count: last.count + 1 }];
-  else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: startedAt === 0 ? 0 : (performance.now() - startedAt) / 1000, level, text, place, count: 1, ...help }];
+  else logs.value = [...logs.peek().slice(-499), { id: (logCount += 1), time: elapsed(), level, text, place, count: 1, ...help }];
+}
+
+const lineOfEngine = (text: string, go: () => void): Omit<LogLine, 'id' | 'time'> => ({ level: 'log', text, place: null, count: 1, from: { name: 'engine', go } });
+/** Adds a line. `before` is where the lines begin that scripts have written since then. */
+function byEngine(line: ReturnType<typeof lineOfEngine>, time = elapsed(), before = logs.peek().length): void {
+  logs.value = [...logs.peek().slice(0, before), { ...line, id: (logCount += 1), time }, ...logs.peek().slice(before)].slice(-500);
 }
 
 /** Imports of Incline are fine, but do nothing. Each start of the game tells it once for each script. */
@@ -143,6 +196,44 @@ function forgetWarnings(): void {
   hasStumbled = false;
 }
 
+// What the game loads
+
+function addLoaded(entry: Omit<Loaded, 'id'>): void {
+  network.value = [...network.peek().slice(-499), { id: (logCount += 1), ...entry }];
+}
+
+/** Notes how long a file took, how large it is and whether it was there. */
+async function followed(url: string, load: () => Promise<Response>): Promise<Response> {
+  const name = decodeURIComponent(new URL(url).pathname.slice(1));
+  const about = { time: elapsed(), name, kind: kindOf(name) };
+  const from = performance.now();
+  try {
+    const response = await load();
+    const { size } = await response.clone().blob();
+    addLoaded({ ...about, bytes: response.ok ? size : null, ms: performance.now() - from, problem: response.ok ? null : 'not there' });
+    if (game.peek() !== null) cause ??= `${nameOf(name)} was loaded`;
+    return response;
+  } catch (error) {
+    addLoaded({ ...about, bytes: null, ms: performance.now() - from, problem: messageOf(error) });
+    throw error;
+  }
+}
+
+/** What scripts ask from other places. The browser tells it when it is done. */
+function followRequests(): () => void {
+  const observer = new PerformanceObserver((list) => {
+    for (const { name, initiatorType, startTime, duration, encodedBodySize, responseStatus } of list.getEntries() as PerformanceResourceTiming[]) {
+      if (!/^https?:/.test(name) || new URL(name).origin === location.origin || ['script', 'link', 'css'].includes(initiatorType)) continue;
+      // Firefox and Safari don't have the status of all of them.
+      const isBad = (responseStatus as number | undefined ?? 0) >= 400;
+      addLoaded({ time: Math.max(elapsed() - (performance.now() - startTime) / 1000, 0), name, kind: 'request', bytes: encodedBodySize || null, ms: duration, problem: isBad ? `answered ${responseStatus}` : null });
+    }
+  });
+  observer.observe({ type: 'resource' });
+  return () => observer.disconnect();
+}
+let endRequests: (() => void) | null = null;
+
 // Starting and stopping
 
 /** The engine wants what each shader needs beside it. Here that is made when it is asked for. */
@@ -161,6 +252,8 @@ function withoutScripts(value: unknown): unknown {
 
 let backTo: Workspace | null = null;
 let lastStart: Parameters<typeof start> = [];
+/** The scene that the game begins with, if it isn't the first one of the project. */
+export const startScene = (): string | null => { const { value } = scenePath; return lastStart[0] === true && value !== null && kindOf(value) === 'scene' ? value : null; };
 
 /** `physics` runs the scene that is open without its scripts, and shows its colliders. */
 export async function start(fromScene = false, physics = false): Promise<void> {
@@ -177,13 +270,14 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     failure.value = null;
     progress.value = 0;
     logs.value = [];
+    network.value = [];
     workspace.value = 'Scene';
     dockTab.value = 'Console';
   });
+  [ran, lastFrame, heapBefore, heaps] = [0, null, Math.min(...idle, heap() ?? 0), []];
   // Characters would walk through walls that have moved since.
   const again = bakeStale();
   if (again.length > 0) log('log', `Baked the navigation mesh of ${again.join(', ')} again, because walls have changed`);
-  startedAt = performance.now();
   let canvas: HTMLCanvasElement | null = null;
   try {
     const built = await build();
@@ -199,16 +293,20 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     canvas.setAttribute('aria-label', 'The running game');
     host.replaceChildren(canvas);
     const file = open.runnable();
-    const scene = scenePath.peek();
+    const scene = startScene();
+    lastFrame = performance.now();
+    const lines = logs.peek().length;
+    let loaded = 0;
+    endRequests = followRequests();
     const started = await startGame({
-      canvas, project: fromScene && scene !== null && kindOf(scene) === 'scene' ? { ...file, startScene: scene } : file,
+      canvas, project: scene === null ? file : { ...file, startScene: scene },
       baseUrl: 'https://project.invalid/',
       fetch: async (url) => {
-        const response = await fetchFor(open, url);
+        const response = await followed(url, () => fetchFor(open, url));
         return physics && response.ok && /\.(scene|prefab)$/.test(new URL(url).pathname) ? Response.json(withoutScripts(await response.json())) : response;
       }, loadScript: built.loadScript,
       renderer: renderer.peek() === 'auto' ? rendererOf(file) : renderer.peek(),
-      onProgress: (value) => { if (own === run) progress.value = value; },
+      onProgress: (value) => { if (own !== run) return; progress.value = value; loaded = elapsed(); },
       onError: reportError,
       onWarning: (warning) => { if (own === run) reportWarning(warning); },
       onLog: logValues,
@@ -218,6 +316,10 @@ export async function start(fromScene = false, physics = false): Promise<void> {
     started.debug.showColliders = physics || showColliders.peek();
     started.debug.showNavigation = showNavigation.peek();
     frames.length = 0;
+    const { width, height } = displayOf(file, 'project');
+    const frameRate = file.display?.frameRate;
+    byEngine(lineOfEngine(`Renderer: ${API_NAMES[started.backend]}, ${width} × ${height}, vsync on${frameRate === undefined ? '' : `, at most ${frameRate} fps`}`, () => { workspace.value = 'Settings'; }), loaded, lines);
+    byEngine(aboutScene(started), loaded, lines + 1);
     batch(() => {
       game.value = started;
       state.value = 'running';
@@ -258,23 +360,53 @@ const holderReady = (): Promise<HTMLElement> => new Promise((resolve) => {
   if (done) end();
 });
 
-/** Takes samples of how long the frames took. */
+const countOf = (count: number, name: string, names = `${name}s`): string => `${count} ${count === 1 ? name : names}`;
+
+/** A node and all below it. */
+export function* walkLive(node: incline.SceneNode): Generator<incline.SceneNode> {
+  yield node;
+  for (const child of node.children) yield* walkLive(child);
+}
+
+function aboutScene(own: Game): ReturnType<typeof lineOfEngine> {
+  const { path, root } = own.scene;
+  // Scripts may have added more already.
+  const nodes = root.children.flatMap((each) => [...walkLive(each)]).filter((each) => own.childrenAtStart(each) !== null);
+  return lineOfEngine(`Loaded ${nameOf(path)}: ${countOf(nodes.length, 'node')}, ${countOf(nodes.filter((each) => each instanceof incline.Node2D && each.has('body')).length, 'body', 'bodies')}`, () => { showFile(path); workspace.value = 'Assets'; });
+}
+
+/** Takes samples of how long the frames took, and tells when another scene has begun. */
 function watch(own: Game, id: number): void {
   let last = 0;
-  let before: number | null = null;
-  let ran = 0;
+  let count = -1;
+  let { scene } = own;
+  cause = `${nameOf(scene.path)} began`;
   played.value = 0;
   const step = (time: number): void => {
     if (id !== run || game.peek() !== own) return;
     requestAnimationFrame(step);
-    if (state.peek() !== 'running') { before = null; return; }
-    if (before !== null) ran += time - before;
-    before = time;
-    const { frameMs: total, scriptsMs: scripts, physicsMs: physics, renderMs: render } = own.stats;
-    frames.push({ total, scripts, physics, render });
-    if (frames.length > 240) frames.shift();
+    if (own.scene !== scene) {
+      ({ scene } = own);
+      byEngine(aboutScene(own));
+      cause = `${nameOf(scene.path)} began`;
+    }
+    if (state.peek() !== 'running') return;
+    // A tab that nobody sees has no frames.
+    if (lastFrame !== null) ran += Math.min(Math.max(time - lastFrame, 0), 1000);
+    lastFrame = time;
+    const { stats, debug: { firsts, frames: number } } = own;
+    // The screen can be faster than the game.
+    if (number !== count) {
+      count = number;
+      if (firsts.length > 0) cause ??= `${firsts.map(nameOf).join(' and ')} first spawned`;
+      frames.push({ total: stats.frameMs, scripts: stats.scriptsMs, physics: stats.physicsMs, render: stats.renderMs, audio: stats.audioMs, cause });
+      cause = null;
+      if (frames.length > 240) frames.shift();
+    }
     if (time - last < 100) return;
     last = time;
+    const held = heap();
+    if (held !== null) heaps = [...heaps.slice(-59), held];
     batch(() => { played.value = ran / 1000; tick.value += 1; });
   };
   requestAnimationFrame(step);
@@ -288,6 +420,11 @@ export function stop(): void {
     state.value = 'stopped';
     failure.value = null;
   });
+  // The last lines of the console keep their times.
+  ran = elapsed() * 1000;
+  lastFrame = null;
+  endRequests?.();
+  endRequests = null;
   running?.destroy();
   holder.peek()?.replaceChildren();
   if (backTo !== null && workspace.peek() === 'Scene') workspace.value = backTo;
@@ -299,6 +436,8 @@ export function togglePause(): void {
   if (running === null) return;
   if (state.peek() === 'paused') running.resume();
   else running.pause();
+  ran = elapsed() * 1000;
+  lastFrame = state.peek() === 'paused' ? performance.now() : null;
   state.value = state.peek() === 'paused' ? 'running' : 'paused';
   tick.value += 1;
 }
@@ -309,15 +448,12 @@ export function step(): void {
   if (running === null) return;
   if (state.peek() === 'running') togglePause();
   running.advance(1 / 60);
-  tick.value += 1;
+  ran += 1000 / 60;
+  batch(() => { played.value = ran / 1000; tick.value += 1; });
 }
 
-export async function restart(): Promise<void> {
-  const running = game.peek();
-  if (running === null) return start();
-  await running.restart();
-  tick.value += 1;
-}
+/** Starts over with all that has changed in the project, from the same scene. */
+export const restart = (): Promise<void> => start(...lastStart);
 
 export function setMuted(value: boolean): void {
   isMuted.value = value;
@@ -347,16 +483,20 @@ export async function reload(changed: readonly string[] = []): Promise<Built | n
   forgetWarnings();
   try {
     await running.reloadScripts(built.loadScript);
-    log('log', 'Reloaded the scripts');
+    const [first] = changed;
+    const what = first === undefined ? 'the scripts' : changed.length === 1 ? nameOf(first) : `${changed.length} files`;
+    const took = `${Math.round(performance.now() - began)} ms`;
+    byEngine(lineOfEngine(`hot reload: ${what} swapped in ${took}`, () => { if (first !== undefined && kindOf(first) === 'script') openScript.value = first; workspace.value = 'Script'; }));
     logIgnored(built);
-    toast('info', `Hot reload${changed.length === 0 ? '' : `: ${changed.length === 1 ? nameOf(changed[0]!) : `${changed.length} scripts`}`}`, `Swapped in ${Math.round(performance.now() - began)} ms`);
+    cause = `${what === 'the scripts' ? 'the scripts were' : `${what} was`} swapped`;
+    toast('info', first === undefined ? 'Hot reload' : `Hot reload: ${what}`, `Swapped in ${took}`);
   } catch (error) {
     reportError(error);
   }
   return built;
 }
 
-/** Runs a line that was typed into the console. `scene`, `game` and `selected` are there for it. */
+/** Runs a line that was typed into the console. */
 export function evaluate(code: string, selected: unknown): void {
   const running = game.peek();
   log('log', `> ${code}`);
@@ -365,17 +505,7 @@ export function evaluate(code: string, selected: unknown): void {
     return log('warn', 'The game isn’t running. In it, "scene" and "game" are its scene and the game itself.', null, { ways: [{ label: 'Start it and run the line', run }] });
   }
   try {
-    const incline = (globalThis as Record<symbol, unknown>)[Symbol.for('triangle.incline')] as object;
-    const given = ['game', 'scene', 'selected', 'console'];
-    const names = Object.keys(incline);
-    const values = Object.values(incline);
-    let compiled: (...values: unknown[]) => unknown;
-    try {
-      compiled = new Function(...given, ...names, `return (${code}\n)`) as typeof compiled;
-    } catch {
-      compiled = new Function(...given, ...names, code) as typeof compiled;
-    }
-    const result = compiled(running, running.scene, selected, scriptConsole, ...values);
+    const result = runLine(code, running, selected);
     if (result !== undefined) log('log', `← ${inspect(result, 1)}`);
   } catch (error) {
     log('error', String(error));
@@ -414,5 +544,5 @@ export function followProject(open: OpenProject): () => void {
   return () => ends.forEach((end) => end());
 }
 
-beforeClose.push(() => { stop(); logs.value = []; });
+beforeClose.push(() => { stop(); logs.value = []; network.value = []; });
 

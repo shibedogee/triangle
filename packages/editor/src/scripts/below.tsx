@@ -36,7 +36,7 @@ export function Below({ path }: { path: string | null }) {
         <State />
       </div>
       {lower.value === 'Problems' && <Problems all={all} path={path} />}
-      {lower.value === 'Console' && <Console />}
+      {lower.value === 'Console' && <Console tools />}
       {lower.value === 'Build output' && <Output />}
       {lower.value === 'Find in files' && <Find />}
     </div>

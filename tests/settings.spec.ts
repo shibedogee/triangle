@@ -108,7 +108,7 @@ test('bindings are added by pressing them, and shown as on a keyboard', async ({
   await row('jump').locator('.binding').first().click();
   await saveSettings(page);
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
 });
 
 test('languages that are not in use are not offered, and relaxed checks mark less', async ({ page }) => {

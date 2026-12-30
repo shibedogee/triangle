@@ -35,7 +35,8 @@ function load(path: string): Promise<Bytes> {
 const sourceOf = (open: OpenProject): FileSource => ({ list: async () => open.paths.peek(), read: async (path) => open.bytes(path) });
 const sum = (sizes: ReadonlyMap<string, number>): number => [...sizes.values()].reduce((total, size) => total + size, 0);
 
-async function shared(open: OpenProject): Promise<Pick<ExportOptions, 'esbuild' | 'dart' | 'engine' | 'checkGlsl' | 'source'>> {
+/** What each build of a game needs from the editor. */
+export async function shared(open: OpenProject): Promise<Pick<ExportOptions, 'esbuild' | 'dart' | 'engine' | 'checkGlsl' | 'source'>> {
   const [compiler] = await Promise.all([esbuild(), startNaga()]);
   return { esbuild: compiler, dart: exportTools, engine, checkGlsl, source: sourceOf(open) };
 }

@@ -45,7 +45,8 @@ export class NodePool<T extends SceneNode = Node2D> {
 
   /** Makes a pool for the present scene. It ends with the scene. */
   constructor(what: NodeSource, { size = 0, max = Infinity }: NodePoolOptions = {}) {
-    const { scenes } = current('NodePool');
+    const { scenes, debug } = current('NodePool');
+    if (typeof what === 'string') debug.made(scenes.context.assets.resolve(what));
     this.#scene = activeNode()?.tree?.scene ?? scenes.current;
     this.#max = max;
     ({ at: this.#at, def: this.#def } = describe(what, {}, scenes.context));

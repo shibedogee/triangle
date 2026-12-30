@@ -42,7 +42,7 @@ async function create(page: Page, template: string, renderer: 'auto' | 'webgpu' 
 const item = (page: Page, name: string) => page.locator('.tree .item').filter({ hasText: new RegExp(`^\\W*${name}(?!\\w| \\d)`) }).first();
 const tab = (page: Page, name: string) => page.locator('.tabs').getByText(name, { exact: true }).click();
 const run = async (page: Page, line: string): Promise<string> => {
-  const field = page.getByLabel('Run a line of JavaScript');
+  const field = page.getByLabel('Run JavaScript in the running game');
   await field.fill(line);
   await field.press('Enter');
   const answer = page.locator('.console .line').filter({ hasText: /←/ }).last();
@@ -169,7 +169,7 @@ test('a project that is open twice is only saved by itself in the first window',
 test('the game plays in the page, and takes over a changed script', async ({ page }) => {
   await create(page, 'Top-down');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Player").speed')).toBe('6');
   await tab(page, 'Script');
   await page.locator('.item', { hasText: 'player.ts' }).click();
@@ -384,7 +384,7 @@ test('scripts in all three languages have Incline without an import, and their *
   }
 
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.console .line').first()).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-without-imports.png' });
   for (const name of ['Typed', 'Plain', 'Second', 'Coffee']) await expect(async () => expect(await run(page, `scene.find("${name}").position.x`)).toBe('3')).toPass();
@@ -442,7 +442,7 @@ test('tiles that are painted are solid in the game', async ({ page }) => {
   // The change of the tileset must not leave the map without its tiles.
   await expect(page.getByText(/can't be used/)).toHaveCount(0);
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(Number(await run(page, 'scene.find("Tilemap").tilemap.area.width'))).toBeGreaterThan(5);
   expect(await run(page, 'scene.physics.raycast(0, 0, 0, -11)?.other.name')).toBe('"Tilemap"');
 });
@@ -494,7 +494,7 @@ test('a path is drawn, a node follows it in the game, and leans after Alt+drag o
   await drag(page, [0, -50], [50, -50], 'Alt');
   await expect(skew).toHaveValue('45°');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(Number(await run(page, 'scene.find("Text").skew'))).toBeCloseTo(Math.PI / 4, 2);
   const before = Number(await run(page, 'scene.find("Text").follower.progress'));
   await page.waitForTimeout(300);
@@ -563,7 +563,7 @@ test('a navigation mesh is baked around walls, and a node chases another one ove
   await item(page, 'Wall').click();
   await place('0', '-3');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.console')).toContainText('Baked the navigation mesh of Navigation again, because walls have changed');
   await page.getByRole('button', { name: 'Ways' }).click();
   expect(await run(page, 'scene.find("Navigation").navmesh.findPath(8, -8, -8, -8).map(({ x, y }) => `${x} ${y}`).join()')).toBe('"8 -8,1 5.5,-1 5.5,-8 -8"');
@@ -578,7 +578,7 @@ test('the Pathfinding template shows a crowd, a guard and a gate', async ({ page
   await expect(page.getByText('Walls have changed since it was baked')).toBeHidden();
   await page.screenshot({ path: 'test-results/pictures/editor-pathfinding.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { name: 'Ways' }).click();
   const game = page.getByLabel('The running game');
   const { width, height } = (await game.boundingBox())!;
@@ -649,7 +649,7 @@ test('an animation is made in the scene and on the timeline, and the game plays 
   await page.getByRole('tab', { name: 'Console' }).click();
   await expect(x).toHaveValue('0.00 m');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(async () => expect(await run(page, 'scene.find("Text").position.x')).toBe('4')).toPass();
   expect(await run(page, 'scene.find("Text").timeline.names.join()')).toBe('"go"');
 });
@@ -669,7 +669,7 @@ test('a menu is made of nodes of its own, which work in the game', async ({ page
   await expect(page.getByLabel('Font size', { exact: true })).toHaveCount(0);
   await page.screenshot({ path: 'test-results/pictures/editor-menu.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(await run(page, 'scene.find("Percent").text')).toBe('"100 %"');
   await page.mouse.click(...(await onScreen(page, 'Slider')));
   await expect(async () => expect(await run(page, 'scene.find("Percent").text')).toBe('"50 %"')).toPass();
@@ -700,7 +700,7 @@ test('a button comes straight into the scene, with its own settings and a script
   await expect(code).toContainText('override onClick() {');
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await page.mouse.click(...(await onScreen(page, 'Button')));
   await expect(page.locator('.console .line').filter({ hasText: 'Clicked' })).toBeVisible();
 });
@@ -761,7 +761,7 @@ test('a project from before is updated when it is opened, and kept as it was bes
   await expect(page.getByLabel('Width', { exact: true })).toHaveValue('200 px');
   await page.screenshot({ path: 'test-results/pictures/editor-updated.png' });
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await page.mouse.click(...(await onScreen(page, 'More')));
   await expect(async () => expect(await run(page, 'scene.find("Count").text')).toBe('"1"')).toPass();
   await page.locator('.top').getByRole('button', { name: 'Stop' }).click();
@@ -922,7 +922,7 @@ test('loose pictures become a character by dragging one onto the other, and come
   for (const [index, value] of (await place()).entries()) expect(value).toBeCloseTo([-1.45, -1][index]!, 2);
 
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   // The hand turns where its picture and that of the arm overlap.
   expect(JSON.parse(await run(page, '(({ x, y }) => JSON.stringify([x, y].map((each) => Math.round(each * 100) / 100)))(scene.find("Body/Arm/Hand").worldPosition)'))).toBe('[-1.65,1.1]');
 });
@@ -932,7 +932,7 @@ test('Little Buddy is picked up and thrown in the game, and gets up again', asyn
   test.setTimeout(60_000);
   await create(page, 'Little Buddy');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   const buddy = 'scene.find("Buddy")';
   const number = async (line: string): Promise<number> => Number(await run(page, line));
   const isLimp = (): Promise<string> => run(page, `${buddy}.find("ArmL").body.enabled`);
@@ -988,7 +988,7 @@ test('a file of Aseprite becomes an animated sprite, and can be imported again',
   await expect(item(page, 'RedHero')).toBeVisible();
   await expect(page.getByLabel('Starts with')).toHaveValue('idle');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("RedHero").animator.names.join()')).toBe('"idle,walk"');
   expect(await run(page, 'scene.find("RedHero").sprite.width')).toBe('1');
   await page.keyboard.press('F5');
@@ -1183,7 +1183,7 @@ test('frames are chosen, moved, copied, given a length and deleted, also the onl
   const starts = page.getByLabel('Starts with');
   await expect(starts).toHaveValue('walk');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Hero").animator.names.join()')).toBe('"walk"');
   expect(await run(page, '(scene.find("Hero").animator.pause(), scene.find("Hero").animator.frame = 5, scene.find("Hero").sprite.frame.y)')).toBe('32');
   await page.keyboard.press('Shift+F5');
@@ -1283,7 +1283,7 @@ test('the import settings of an image say how the game draws and holds it, and w
   await page.getByRole('link', { name: 'Hero › Sprite' }).or(page.locator('a', { hasText: 'Hero › Sprite' })).first().click();
   await expect(page.getByLabel('Anchor Y')).toHaveValue('1');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, '[scene.find("Hero").sprite.anchor.x, scene.find("Hero").sprite.anchor.y].join()')).toBe('"0.5,1"');
   await page.keyboard.press('Shift+F5');
 
@@ -1321,7 +1321,7 @@ test('levels of LDtk become a scene that can be played, and keep what is added w
   await expect(item(page, 'Start')).toBeVisible();
   await expect(item(page, 'Next')).toBeVisible();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   const walls = 'scene.find("Start/Walls").tilemap';
   expect(await run(page, `[${walls}.get(0, 3).solid, ${walls}.get(1, 1).oneWay, ${walls}.get(0, 3).properties.name].join()`)).toBe('"true,true,stone"');
   expect(await run(page, 'scene.physics.raycast(2, 0.5, 0, 2)?.other.name')).toBe('"Walls"');
@@ -1372,7 +1372,7 @@ test('values of a node are changed in the inspector, and scripts read them', asy
   await add('yes or no', 'gone');
   await page.getByTitle('Take gone out').click();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'JSON.stringify(scene.find("Text").properties)')).toBe(JSON.stringify(JSON.stringify({ speed: 4, loot: 'key' })));
 });
 
@@ -1417,7 +1417,7 @@ test('a normal map and the height of a light are set in the inspector, and the l
   await expect(page.getByText('No problems found.')).toBeVisible({ timeout: 20_000 });
   await tab(page, 'Scene');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Lamp").light.height')).toBe('3');
   expect(await run(page, 'scene.find("Stone").sprite.normalMap.width')).toBe('128');
 });
@@ -1429,7 +1429,7 @@ const addPart = async (page: Page, words: string): Promise<void> => {
 /** Plays the "Lights" template until its ball lies on the floor of the tiles, which is at 7 m. The ball is 4 m wide. */
 async function expectBallOnTiles(page: Page): Promise<void> {
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   const still = '[scene.find("Stone").position.y, scene.find("Stone").body.velocity.y].map((each) => Math.abs(each).toFixed(1)).join(" ")';
   await expect(async () => expect(await run(page, still)).toMatch(/5\.[01] 0\.0/)).toPass({ timeout: 15_000 });
   expect(await run(page, 'scene.find("Plates").body.shapes.length')).toBe('1');
@@ -1462,7 +1462,7 @@ test('a light with shadows says that nothing blocks it, and gives an occluder to
   await item(page, 'Stone').click();
   await expect(page.getByText('Casts a shadow of its picture')).toBeVisible();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, '["Stone", "Plates"].map((name) => scene.find(name).has("occluder")).join()')).toBe('"true,false"');
 });
 
@@ -1498,7 +1498,7 @@ test('components and the script of a node are turned off with their checkbox, an
   await expect(page.getByLabel('Physics body enabled')).toBeChecked();
   await page.keyboard.press('Control+Shift+z');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'JSON.stringify([scene.find("Player").constructor.name, scene.find("Player").has("body"), scene.find("Player").has("sprite")])')).toBe('"[\\"Node2D\\",false,true]"');
 });
 
@@ -1580,7 +1580,7 @@ test('directional light shines on the scene from the side that its node is turne
   await kind.selectOption('directional');
   await expect(async () => expect(await corner()).toBeCloseTo(lit, 0)).toPass();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Moon").light.kind')).toBe('"directional"');
 });
 
@@ -1615,19 +1615,21 @@ test('a project for WebGPU only is switched to Automatic with a click where the 
   await expect(notStarted).toBeVisible();
   await page.screenshot({ path: 'test-results/pictures/editor-play-no-webgpu.png' });
   await change.click();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await page.keyboard.press('Shift+F5');
   await expect(page.getByText('WebGL2', { exact: true })).toBeVisible();
   await expect(hidden).toBeHidden();
 
   // Play can ask for WebGPU by itself, and then only that is changed.
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
-  await page.getByLabel('Graphics API').selectOption('webgpu');
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
+  const tools = page.getByRole('toolbar', { name: 'Play tools' });
+  await expect(tools.getByRole('button', { name: 'WebGL2' })).toHaveAttribute('aria-pressed', 'true');
+  await tools.getByRole('button', { name: 'WebGPU' }).click();
   await expect(notStarted).toBeVisible();
   await change.click();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Graphics API')).toHaveValue('auto');
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
+  await expect(tools.getByRole('button', { name: 'WebGL2' })).toHaveAttribute('aria-pressed', 'true');
 
   expect(problems.filter((each) => !each.includes("This browser doesn't have WebGPU"))).toEqual([]);
   problems = [];
@@ -1646,15 +1648,15 @@ for (const renderer of ['webgpu', 'webgl2'] as const) {
     await rate.fill('600');
     await rate.press('Enter');
     await page.keyboard.press('F5');
-    await expect(page.getByText('live', { exact: true })).toBeVisible();
+    await expect(page.getByText('Running', { exact: true })).toBeVisible();
     expect(await run(page, '(scene.find("Firework").particles.burst(1500), scene.find("Firework").particles.count)')).toBe('1500');
     await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(500)).toPass();
     await page.screenshot({ path: `test-results/pictures/editor-fireworks-${renderer}.png` });
     await page.keyboard.press('Shift+F5');
-    await expect(page.getByText('live', { exact: true })).toBeHidden();
+    await expect(page.getByText('Running', { exact: true })).toBeHidden();
     await gpu.uncheck();
     await page.keyboard.press('F5');
-    await expect(page.getByText('live', { exact: true })).toBeVisible();
+    await expect(page.getByText('Running', { exact: true })).toBeVisible();
     await expect(async () => expect(Number(await run(page, 'scene.find("Fountain").particles.count'))).toBeGreaterThan(100)).toPass();
   });
 }
@@ -1679,7 +1681,7 @@ test('the normal map of a tileset is set in the tile palette, and the light uses
   // The path is relative to the tileset, and the picture is as it was.
   await expect(async () => expect(await look()).toBe(withMap)).toPass();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Plates").tilemap.area.width')).toBe('12');
 });
 
@@ -1701,7 +1703,7 @@ test('files that tiles are made of can be renamed and moved, and the picture sta
   await page.getByRole('button', { name: /^Lights .*in this browser/ }).click();
   await expect(async () => expect(await look()).toBe(before)).toPass();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, 'scene.find("Plates").tilemap.area.width')).toBe('12');
 });
 
@@ -1714,7 +1716,7 @@ test('a layer is renamed and removed in all scenes and prefabs at once, and the 
   await world.press('Enter');
   await saveSettings(page);
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   // The dropped things are prefabs, and are on that layer too.
   await expect(async () => expect(Number(await run(page, 'scene.root.children.length'))).toBeGreaterThan(0)).toPass();
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -1724,7 +1726,7 @@ test('a layer is renamed and removed in all scenes and prefabs at once, and the 
   await saveSettings(page);
   await expect(page.locator('.toast', { hasText: 'are on the layer of their parents now' })).toBeVisible();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.console .line.error')).toHaveCount(0);
 });
 
@@ -1741,9 +1743,9 @@ test('the console shows what scripts write and what fails later, with the lines'
   await page.keyboard.press('F5');
   await tab(page, 'Scene');
   const line = (text: string) => page.locator('.console .line', { hasText: text });
-  await expect(line('hello [1, 2]')).toContainText('scripts/player.ts:3');
-  await expect(line('there')).toContainText('scripts/player.ts:3');
-  await expect(line('Error: too late')).toContainText('scripts/player.ts:4');
+  await expect(line('hello [1, 2]')).toContainText('player.ts:3');
+  await expect(line('there')).toContainText('player.ts:3');
+  await expect(line('Error: too late')).toContainText('player.ts:4');
   expect(problems.splice(0)).toEqual(['too late']);
 });
 
@@ -1777,7 +1779,7 @@ test('the page of shortcuts opens with its key and closes with Escape, and small
   await page.keyboard.press('Escape');
   await expect(page.getByRole('heading', { name: 'Shortcuts' })).toBeHidden();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   for (const width of [1440, 1280, 1120, 1024]) {
     await page.setViewportSize({ width, height: 720 });
     await expect(page.getByRole('button', { name: 'Export' })).toBeInViewport({ ratio: 1 });
@@ -1903,7 +1905,7 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   await page.screenshot({ path: 'test-results/pictures/editor-aspect-scene.png' });
 
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   const ratio = async (): Promise<number> => {
     const { width, height } = (await page.locator('.game canvas').boundingBox())!;
     return width / height;
@@ -1915,7 +1917,7 @@ test('the shape of the picture is chosen in the settings, and tried on other scr
   expect(wide[1]).toBeCloseTo(720 * 0.86);
   expect(Math.abs(wide[0]! / 2202 - 1)).toBeLessThan(0.01);
   // The running game follows, and what is held at an edge comes along.
-  await page.getByLabel('Screen', { exact: true }).selectOption('Phone upright');
+  await page.getByLabel('Viewport size').selectOption('390 × 844 phone');
   await expect(async () => expect((await shown())[0]).toBeCloseTo(1280 * 0.86)).toPass();
   expect(Math.abs((await shown())[1]! / 2385 - 1)).toBeLessThan(0.01);
   expect(await ratio()).toBeCloseTo(9 / 19.5, 1);
@@ -1936,7 +1938,7 @@ test('the mixer sets the ceiling of the whole game, and lights up while the limi
 
   // While the game runs, the mixer shows what the game plays.
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   expect(await run(page, '[Audio.master.ceiling, Audio.master.volume]')).toBe('[-30, 0.5012]');
   await tab(page, 'Audio');
   await expect(limiter).toHaveText(/^Limiter −\d+\.\d$/);
@@ -1981,7 +1983,7 @@ test('the rhythm template judges each press to the millisecond, and the voice fa
   test.setTimeout(60_000);
   await create(page, 'Rhythm');
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
   await page.locator('.game canvas').click();
   expect(await run(page, PLAYER)).toBe('"plays"');
   const stage = "Scenes.current.find('Stage')";
@@ -2006,7 +2008,7 @@ test('any project can have the timing test, which moves the songs to where the p
   await page.getByRole('menuitem', { name: /New timing test/ }).click();
   await expect(item(page, 'Timing')).toBeVisible();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await run(page, "Scenes.load('scenes/timing.scene')");
   await expect(async () => expect(await run(page, 'Scenes.current.name')).toBe('"Timing"')).toPass();
   await page.locator('.game canvas').click();
@@ -2015,7 +2017,7 @@ test('any project can have the timing test, which moves the songs to where the p
   expect(Number(await run(page, 'Audio.offset'))).toBeCloseTo(0.12, 1);
   await page.screenshot({ path: 'test-results/pictures/editor-timing.png' });
   await run(page, 'clearInterval(globalThis.taps)');
-  await page.getByText('Start again').first().click();
+  await page.getByRole('toolbar', { name: 'Play tools' }).getByRole('button', { name: 'Restart' }).click();
   await expect(async () => expect(Number(await run(page, 'Audio.offset'))).toBeGreaterThan(0.11)).toPass();
 });
 

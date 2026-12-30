@@ -29,7 +29,7 @@ const MENUS: Readonly<Record<string, () => readonly MenuEntry[]>> = {
 };
 
 /** What an automatic project draws with in this browser. Null until the browser has said it. */
-const automatic: Signal<GraphicsApi | null> = signal(null);
+export const automatic: Signal<GraphicsApi | null> = signal(null);
 const askBrowser = async (): Promise<void> => {
   // Typed as always there, but older browsers and pages without https don't have it.
   const adapter = await (navigator.gpu as GPU | undefined)?.requestAdapter().catch(() => null);

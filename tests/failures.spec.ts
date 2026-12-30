@@ -44,7 +44,7 @@ test('a game that doesn’t start says what helps, and starts once it is solved'
   await expect(page.getByText('The game didn’t start')).toBeVisible();
   await shot(page, 'play');
   await page.locator('.main').getByRole('button', { name: 'Use hero.png' }).first().click();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.toast')).toContainText('hero.png is used for heroo.png now');
   onlyAbout(/heroo\.png/);
 });
@@ -58,9 +58,9 @@ test('several reasons why a game doesn’t start are each solved or shown', asyn
   await page.locator('.trouble', { hasText: 'parrot.png' }).getByRole('button', { name: 'Take “Sprite” out' }).click();
   await expect(page.locator('.trouble')).toHaveCount(0);
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('.main').getByRole('button', { name: 'Choose a file for lion.png…' }).click();
+  await page.locator('.playing').getByRole('button', { name: 'Choose a file for lion.png…' }).click();
   await (await chooser).setFiles({ name: 'anything.png', mimeType: 'image/png', buffer: Buffer.from(HERO) });
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   onlyAbout(/lion\.png|parrot\.png/);
 });
 
@@ -73,7 +73,7 @@ test('an error of a script is changed from the console', async ({ page }) => {
   await shot(page, 'console');
   await line.getByRole('button', { name: 'Change it to “jump”' }).click();
   // The running game goes on with it.
-  await expect(page.locator('.console')).toContainText('Reloaded the scripts');
+  await expect(page.locator('.console')).toContainText('hot reload: hero.ts swapped in');
   await page.locator('.tabs').getByText('Script', { exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText("Input.pressed('jump')");
   onlyAbout(/jmp/);
@@ -120,7 +120,7 @@ test('the console says why a sound can’t be heard, and puts it on the list of 
   await expect(about('ping.wav').getByRole('button', { name: 'Add ping.wav to the sounds' })).toHaveCount(0);
   await page.keyboard.press('F5');
   await expect(about('broken.flac')).toBeVisible();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(about('ping.wav')).toHaveCount(0);
   onlyAbout(/ping\.wav|broken\.flac/);
 });
@@ -139,7 +139,7 @@ test('a script that plays a sound from the wrong folder gets the right one', asy
   await shot(page, 'sound-folder');
   await line.getByRole('button', { name: 'Change it to “sounds/ping.wav”' }).click();
   await page.keyboard.press('F5');
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(line).toHaveCount(0);
   await sheet(page, 'Script');
   await expect(page.locator('.cm-content')).toContainText("const PING = 'sounds/ping.wav';");
@@ -368,7 +368,8 @@ test('a huge name and a huge text are shown short, and are there in full', async
   });
   await expect(page.getByLabel('Scene view')).toBeVisible();
   await page.keyboard.press('F5');
-  const [logged, , failed] = [0, 1, 2].map((index) => page.locator('.console .line').nth(index)) as [Locator, Locator, Locator];
+  // The first two are the engine's.
+  const [logged, , failed] = [2, 3, 4].map((index) => page.locator('.console .line').nth(index)) as [Locator, Locator, Locator];
   await expect(failed).toContainText('is not a function');
   await shot(page, 'long');
   await expect(failed).toContainText(`${'e'.repeat(24)}…${'e'.repeat(12)} is not a function`);
@@ -468,7 +469,7 @@ test('GLSL by hand that WebGPU can’t run is archived with one click, in the ga
   await expect(page.locator('.troubles')).toContainText('shaders/twice.glsl can’t run on WebGPU: A function can’t take a texture there.');
   await shot(page, 'play-glsl');
   await page.locator('.main').getByRole('button', { name: 'Draw without the effect' }).first().click();
-  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.console')).toContainText('It glows');
   // The effect isn't forgotten.
   const about = page.locator('.console .line.warn').filter({ hasText: 'twice.glsl draws the picture as it is' });

@@ -7,6 +7,7 @@ import type { Node2D, NodeFilter, SceneNode } from './node.ts';
 import type { NodeContext } from './parts.ts';
 import type { ScenePhysics } from './physics.ts';
 import type { SceneTree } from './scene-tree.ts';
+import { current } from './running.ts';
 import { isUiType } from './ui/settings.ts';
 
 /** Where and how to put a new node, in place of what its description says. */
@@ -76,6 +77,7 @@ export class Scene implements SceneInfo {
   spawn<T extends SceneNode = Node2D>(what: NodeSource, options: SpawnOptions = {}): T {
     const { at, def } = describe(what, options, this.#context);
     const { parent = this.root } = options;
+    if (typeof what === 'string') current('Scene').debug.made(this.#context.assets.resolve(what));
     return parent.add(buildNode(def, at, this.#context)) as SceneNode as T;
   }
 

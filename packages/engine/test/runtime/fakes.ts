@@ -54,6 +54,7 @@ export class FakeRenderer implements Renderer {
   readonly backend: 'webgpu' | 'webgl2';
   readonly canvas: HTMLCanvasElement;
   readonly stats: RenderStats = { drawCalls: 0, sprites: 0 };
+  readonly textureBytes = 0;
   readonly textures: FakeTexture[] = [];
   /** What cameras draw on. */
   readonly targets: FakeTexture[] = [];
@@ -393,6 +394,7 @@ export class FakeAudio implements AudioSystem {
   passing: RegionPassed[] = [];
   readonly latency = 1;
   readonly sampleRate = 48_000;
+  readonly bufferBytes = 0;
   readonly sounding = [];
   offset = 0;
   /** The moment that is heard now, on the clock of the sound. */
