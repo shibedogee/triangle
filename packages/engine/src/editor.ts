@@ -13,6 +13,7 @@ import { SceneView } from './runtime/scene-view.ts';
 export { crossingOf, cutHoles, type Outline } from './outline.ts';
 export { createAudio } from './audio/index.ts';
 export { type Tempo, TempoMap, tempoOf } from './audio/tempo.ts';
+export { LOUDEST } from './audio/bus.ts';
 export { EFFECT_SETTINGS } from './audio/effects.ts';
 export { fadeAt } from './audio/stream.ts';
 export type { AudioSystem, BusDef, ClipDef, EffectDef, MasterDef, MixerDef, RegionDef, RegionSpan, Sounding, SyncedTrackDef, SyncedTracks, TempoChange } from './audio/types.ts';

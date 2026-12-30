@@ -377,7 +377,7 @@ Known gaps of songs:
 Known gaps of the mixer and of streamed clips:
 
 - "Mute" and "Solo" are only for listening in the editor, also to the running game, and are forgotten when the project is closed.
-- A fader ends at 0 dB: a bus can't be louder than what plays on it.
+- A fader ends at +6 dB. What gets too loud by that is turned down by the limiter at the end, for all buses together.
 - A clip that is read while it plays (`stream`) begins some hundredths of a second less exactly, and browsers leave a short gap where it
   repeats. It was tested in Chrome, not in Firefox or Safari. Clips with regions, and songs of `Audio.playSynced`, are unpacked as a whole in any case.
 

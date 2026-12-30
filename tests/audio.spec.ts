@@ -167,6 +167,45 @@ test('buses echo, duck, mute, pause and stop', async ({ page }) => {
   expect(await page.evaluate(() => window.audio.playing.length)).toBe(0);
 });
 
+test('a bus and the master can be up to twice as loud, also while they fade', async ({ page }) => {
+  await openQuietMixer(page);
+  const { plain, loud, faded, master, both, most, levels } = await page.evaluate(async () => {
+    const { audio } = window;
+    const bus = audio.play('long', { loop: true, volume: 0.2 })!.bus;
+    const heard = async (name: string) => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return audio.levels(name)[0];
+    };
+    await heard(bus.name);
+    const plain = await heard(bus.name);
+    bus.volume = 2;
+    const loud = [bus.volume, await heard(bus.name)];
+    bus.volume = 1;
+    bus.fadeTo(1.5, 0.05);
+    const faded = [bus.volume, await heard(bus.name)];
+    bus.volume = 1;
+    audio.master.volume = 2;
+    await heard('Master');
+    const master = [audio.master.volume, await heard('Master')];
+    bus.volume = 2;
+    const both = await heard('Master');
+    bus.volume = 9;
+    const most = bus.volume;
+    // Above 1, a meter shows it, and `level` ends there.
+    for (let i = 1; i < 5; i++) audio.play('long', { loop: true, delay: i / 48, volume: 0.6 });
+    await heard(bus.name);
+    return { plain, loud, faded, master, both, most, levels: [bus.level, await heard(bus.name)] };
+  });
+  expect(plain).toBeGreaterThan(0.05);
+  expect(loud).toEqual([2, expect.closeTo(plain * 2, 2)]);
+  expect(faded).toEqual([1.5, expect.closeTo(plain * 1.5, 2)]);
+  expect(master).toEqual([2, expect.closeTo(plain * 2, 2)]);
+  expect(both).toBeCloseTo(plain * 4, 1);
+  expect(most).toBe(2);
+  expect(levels).toEqual([1, expect.any(Number)]);
+  expect(levels[1]).toBeGreaterThan(1.2);
+});
+
 test('a bus leads to another one, to one side, and a clip fades by itself, also while it is read', async ({ page }) => {
   const warnings = await openMixer(page);
   await page.keyboard.press('KeyA');

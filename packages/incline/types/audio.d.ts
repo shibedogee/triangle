@@ -141,7 +141,7 @@ export type AudioEffectKind = AudioEffect['kind'];
 export interface Bus {
   /** Its name. */
   readonly name: BusName;
-  /** 0 to 1. The mixer shows it in decibels: 0.5 is about -6 dB. */
+  /** 0 to 2. 1 leaves the sound as it is. The mixer shows it in decibels: 0.5 is about -6 dB, and 2 about +6 dB. */
   volume: number;
   /** Silences it and keeps the volume. */
   muted: boolean;

@@ -3,6 +3,9 @@ import { EFFECT_SETTINGS, readSettings } from './effects.ts';
 import type { EffectState } from './effects.worklet.ts';
 import type { AudioEffect, AudioEffectKind, AudioEffectOf, Bus, EffectDef, MasterBus } from './types.ts';
 
+/** The highest volume of a bus. 1 leaves the sound as it is, and 2 is 6 dB louder. */
+export const LOUDEST = 2;
+
 /** What a bus does with the sound. */
 export interface Channel {
   volume: number;
@@ -102,13 +105,12 @@ export class MixerBus implements Bus {
   }
 
   get level(): number {
-    return Math.max(...this.levels);
+    return Math.min(Math.max(...this.levels), 1);
   }
 
   /** Left and right. */
   get levels(): readonly [number, number] {
-    const [left, right] = this.#channel.meter();
-    return [Math.min(left, 1), Math.min(right, 1)];
+    return this.#channel.meter();
   }
 
   get maxVoices(): number {

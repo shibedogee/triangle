@@ -1,7 +1,7 @@
 import { createEngine, type Engine, type Sound } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
 import { LoadError, NameError } from '../errors.ts';
-import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
+import { type Channel, findBus, LOUDEST, MixerBus, MixerMaster } from './bus.ts';
 import { CEILING, LIMITER_DELAY } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
 import type { EffectState } from './effects.worklet.ts';
@@ -631,10 +631,10 @@ function openEngine({ buses, master: { volume = 1, ceiling = CEILING } = {} }: M
     buses: Object.fromEntries(
       Object.entries(buses).map(([name, { volume = 1, maxVoices = DEFAULT_VOICES }]) => [
         name,
-        { level: volume, concurrency: limitOf(maxVoices) },
+        { level: volume / LOUDEST, concurrency: limitOf(maxVoices) },
       ]),
     ),
-    master: { volume, limiter: { threshold: ceiling } },
+    master: { volume: volume / LOUDEST, limiter: { threshold: ceiling } },
   });
   // zvuk opens the sound when it is first used. This is where it fails if there is none.
   void engine.context;
@@ -645,13 +645,13 @@ function openEngine({ buses, master: { volume = 1, ceiling = CEILING } = {} }: M
 function channelOf(engine: Engine, name: string, { pan = 0, output }: BusDef, setEffects: Channel['setEffects']): Channel {
   const bus = engine.bus(name);
   const { input: usual } = engine.master;
-  const route = new Route(bus.output, { pan, usual, to: output === undefined || output === 'Master' ? usual : engine.bus(output).input });
+  const route = new Route(bus.output, { pan, usual, times: LOUDEST, to: output === undefined || output === 'Master' ? usual : engine.bus(output).input });
   return {
     get volume() {
-      return bus.level;
+      return bus.level * LOUDEST;
     },
     set volume(volume) {
-      bus.level = volume;
+      bus.level = volume / LOUDEST;
     },
     get muted() {
       return bus.muted;
@@ -671,7 +671,7 @@ function channelOf(engine: Engine, name: string, { pan = 0, output }: BusDef, se
     set maxVoices(count) {
       bus.setConcurrency(limitOf(count));
     },
-    fadeTo: (volume, seconds) => void bus.fadeTo(volume, seconds),
+    fadeTo: (volume, seconds) => void bus.fadeTo(volume / LOUDEST, seconds),
     meter: () => route.levels(),
     setEffects,
   };

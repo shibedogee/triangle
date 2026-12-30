@@ -4910,7 +4910,7 @@ extension type Bus._(JSObject _) implements JSObject {
   /// Its name.
   external String get name;
 
-  /// 0 to 1. The mixer shows it in decibels: 0.5 is about -6 dB.
+  /// 0 to 2. 1 leaves the sound as it is. The mixer shows it in decibels: 0.5 is about -6 dB, and 2 about +6 dB.
   external double get volume;
   external set volume(num value);
 

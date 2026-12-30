@@ -48,7 +48,7 @@ test('a bus stays between left and right, and its level is that of the louder si
   bus.pan = -3;
   expect(bus.pan).toBe(-1);
   expect(() => (bus.pan = NaN)).toThrow('The pan of a bus must be a number, not NaN');
-  expect(bus.levels).toEqual([0.5, 1]);
+  expect(bus.levels).toEqual([0.5, 1.5]);
   expect(bus.level).toBe(1);
 });
 

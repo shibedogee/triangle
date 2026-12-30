@@ -228,7 +228,7 @@ export type AudioEffectOf<K extends AudioEffectKind> = Extract<AudioEffect, { ki
 /** A channel of the mixer. All buses lead to the master, some of them through another one. */
 export interface Bus {
   readonly name: string;
-  /** 0 to 1. */
+  /** 0 to 2. 1 leaves the sound as it is. */
   volume: number;
   /** Silences it and keeps the volume. */
   muted: boolean;
@@ -344,7 +344,7 @@ export interface AudioSystem extends AudioPlayer {
   update(camera: Readonly<Vec2>): void;
   /** All clips that play now, those of songs too. */
   readonly sounding: readonly Sounding[];
-  /** How loud a bus is now, left and right, each 0 to 1. */
+  /** How loud a bus is now, left and right. 1 is 0 dB, and a bus can be louder than that. */
   levels(bus: string): readonly [left: number, right: number];
   /** What the clips take up that are ready to play. */
   readonly bufferBytes: number;
@@ -374,7 +374,7 @@ export interface DuckDef {
 }
 
 export interface BusDef {
-  /** 0 to 1. Default 1. */
+  /** 0 to 2. Default 1, which leaves the sound as it is. */
   readonly volume?: number;
   /** -1 is left, 1 is right. Default 0. */
   readonly pan?: number;

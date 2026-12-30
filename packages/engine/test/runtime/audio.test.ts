@@ -134,8 +134,8 @@ test('an emitter that can never be heard is a mistake', async () => {
 test('the mixer always has the buses Music and SFX', () => {
   const { buses } = readProject(projectFile({ audio: { buses: { Voices: { volume: 0.5 } } } })).audio;
   expect(buses).toEqual({ Music: {}, SFX: {}, Voices: { volume: 0.5 } });
-  const mixer = readProject(projectFile({ audio: { buses: { Master: { volume: 0.5, ceiling: -3 } } } })).audio;
-  expect(mixer).toEqual({ clips: {}, buses: { Music: {}, SFX: {} }, master: { volume: 0.5, ceiling: -3 } });
+  const mixer = readProject(projectFile({ audio: { buses: { Master: { volume: 1.5, ceiling: -3 } } } })).audio;
+  expect(mixer).toEqual({ clips: {}, buses: { Music: {}, SFX: {} }, master: { volume: 1.5, ceiling: -3 } });
 });
 
 test.each([
@@ -153,7 +153,7 @@ test.each([
   [{ buses: { Master: { ceiling: 1 } } }, 'audio.buses.Master.ceiling must be a number from -40 to 0'],
   [{ buses: { Master: { maxVoices: 2 } } }, 'audio.buses.Master.maxVoices is only for the buses that lead to it'],
   [{ clips: { 'a.wav': { bus: 'Master' } } }, 'audio.clips.a.wav.bus is "Master", but the buses are: Music, SFX'],
-  [{ buses: { SFX: { volume: 2 } } }, 'audio.buses.SFX.volume must be a number from 0 to 1'],
+  [{ buses: { SFX: { volume: 2.5 } } }, 'audio.buses.SFX.volume must be a number from 0 to 2'],
 ])('mistakes in the mixer are found: %o', (audio, message) => {
   expect(() => readProject(projectFile({ audio: audio as object }))).toThrow(message);
 });

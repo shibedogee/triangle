@@ -1,7 +1,7 @@
 /** The mixer of the project: a strip for each bus, and the settings of the one that is chosen. */
 import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
-import { type BusDef, EFFECT_SETTINGS, type EffectDef, type MasterDef, type Sounding } from 'triangle/editor';
+import { type BusDef, EFFECT_SETTINGS, type EffectDef, LOUDEST, type MasterDef, type Sounding } from 'triangle/editor';
 import { leadsTo } from 'triangle/files';
 import { beat, hearAll, heard, muted, playing, soloed, soundingIn, toggleMute, toggleSolo } from '../play/clips.ts';
 import { game } from '../play/play.ts';
@@ -24,10 +24,21 @@ export const chosenBus = signal('Music');
 const COLORS = ['#B79CFF', '#FFB224', '#4CC9F0', '#C9CEDA', '#7BC96F', '#E97B5A'] as const;
 export const busColor = (buses: Buses, name: string): string => (name === 'Master' ? '#E6E8EE' : COLORS[Math.max(Object.keys(buses).filter((each) => each !== 'Master').indexOf(name), 0) % COLORS.length]!);
 
-/** The quietest that a fader and a meter show, in decibels. */
+/** The quietest and the loudest that a fader and a meter show, in decibels. */
 const SILENT = -60;
+const MOST = 6;
 const toDb = (volume: number): number => (volume <= 0 ? SILENT : Math.max(20 * Math.log10(volume), SILENT));
-const fromDb = (db: number): number => (db <= SILENT ? 0 : Math.min(Number((10 ** (db / 20)).toFixed(4)), 1));
+const fromDb = (db: number): number => (db <= SILENT ? 0 : Math.min(Number((10 ** (db / 20)).toFixed(4)), LOUDEST));
+
+/** Where a fader stands for some decibels, from 0 at the bottom to 1 at the top. The loud ones have more room, as on a mixing desk. */
+const MARKS = [[SILENT, 0], [-12, 0.46], [0, 0.72], [MOST, 1]] as const;
+const along = (value: number, from: 0 | 1, to: 0 | 1): number => {
+  const next = MARKS.findIndex((mark, index) => index > 0 && (value <= mark[from] || index === MARKS.length - 1));
+  const [a, b] = [MARKS[next - 1]!, MARKS[next]!];
+  return a[to] + Math.min(Math.max((value - a[from]) / (b[from] - a[from]), 0), 1) * (b[to] - a[to]);
+};
+const heightOf = (db: number): number => along(db, 0, 1);
+const dbAt = (height: number): number => Math.round(along(height, 1, 0) * 2) / 2;
 
 // What is heard
 
@@ -105,6 +116,7 @@ function Strip({ name, def, color, onChange, onRemove }: { name: string; def: An
   const db = toDb(volume);
   const [isMuted, isAlone] = [muted.value.has(name), soloed.value.has(name)];
   const reset = (): void => onChange(withKey(def, 'volume', undefined), null);
+  const setDb = (next: number): void => onChange(withKey(def, 'volume', next === 0 ? undefined : fromDb(next)), `volume ${name}`);
   return (
     <div class={`strip ${chosenBus.value === name ? 'picked' : ''}`} role="group" aria-label={`Bus ${name}`} onClick={() => { chosenBus.value = name; }}
       onContextMenu={(event) => { event.preventDefault(); chosenBus.value = name; openMenu({ x: event.clientX, y: event.clientY }, [
@@ -118,7 +130,9 @@ function Strip({ name, def, color, onChange, onRemove }: { name: string; def: An
         {name === 'Master' ? <LimiterLight /> : effects.length === 0 && <span class="mut">No effects</span>}
       </div>
       <div class="levels">
-        <input type="range" class="fader" aria-label={`Volume of ${name}`} aria-valuetext={`${db.toFixed(1)} dB`} title="Double-click for 0 dB" min={SILENT} max={0} step={0.5} value={db} onInput={(event) => onChange(withKey(def, 'volume', event.currentTarget.valueAsNumber === 0 ? undefined : fromDb(event.currentTarget.valueAsNumber)), `volume ${name}`)} onDblClick={reset} />
+        <input type="range" class="fader" aria-label={`Volume of ${name}`} aria-valuetext={`${db.toFixed(1)} dB`} title="Up to +6 dB. Double-click for 0 dB, where the line is" min={0} max={100} step="any" value={heightOf(db) * 100}
+          onInput={(event) => setDb(dbAt(event.currentTarget.valueAsNumber / 100))} onDblClick={reset}
+          onKeyDown={(event) => { const by = { ArrowUp: 0.5, ArrowRight: 0.5, ArrowDown: -0.5, ArrowLeft: -0.5, PageUp: 3, PageDown: -3 }[event.key]; if (by === undefined) return; event.preventDefault(); setDb(Math.min(Math.max(Math.round((db + by) * 2) / 2, SILENT), MOST)); }} />
         <Meter name={name} />
       </div>
       <div class="mono" style="text-align: center">{db <= SILENT ? '−∞' : db.toFixed(1)} dB</div>
@@ -134,7 +148,7 @@ function Strip({ name, def, color, onChange, onRemove }: { name: string; def: An
 /** By itself, so that not all of a strip is drawn each time. */
 function Meter({ name }: { name: string }) {
   const [left, right] = meters.value.levels[name] ?? [0, 0];
-  return <>{[left, right].map((level, side) => <span key={side} class="level" role="meter" aria-label={`${name}, ${side === 0 ? 'left' : 'right'}`} aria-valuemin={0} aria-valuemax={1} aria-valuenow={Number(level.toFixed(2))}><span style={`clip-path: inset(${(100 * toDb(level)) / SILENT}% 0 0 0)`} /></span>)}</>;
+  return <>{[left, right].map((level, side) => <span key={side} class="level" role="meter" aria-label={`${name}, ${side === 0 ? 'left' : 'right'}`} aria-valuemin={0} aria-valuemax={LOUDEST} aria-valuenow={Number(level.toFixed(2))}><span style={`clip-path: inset(${100 * (1 - heightOf(toDb(level)))}% 0 0 0)`} /></span>)}</>;
 }
 
 /** How long the light stays on, in milliseconds. A loud moment is too short to see. */
@@ -183,7 +197,7 @@ export function BusSettings({ name, buses, onChange, onRemove }: { name: string;
     <>
       <div class="head"><span class="grow cut">Bus · {name}</span>{!isFixed(name) && <Button small flat icon="delete" title="Delete this bus" onClick={onRemove} />}</div>
       <div style="height: 8px" />
-      <Row label="Volume"><NumberField label="Volume" unit="dB" digits={1} step={0.5} min={SILENT} max={0} value={toDb(def.volume ?? 1)} onChange={(value, dragging) => onChange(withKey(def, 'volume', value === null || value === 0 ? undefined : fromDb(value)), dragging ? 'volume' : null)} /></Row>
+      <Row label="Volume"><NumberField label="Volume" unit="dB" digits={1} step={0.5} min={SILENT} max={MOST} value={toDb(def.volume ?? 1)} onChange={(value, dragging) => onChange(withKey(def, 'volume', value === null || value === 0 ? undefined : fromDb(value)), dragging ? 'volume' : null)} /></Row>
       {name !== 'Master' && (
         <>
           <Row label="Pan" title="Double-click the slider for the middle"><input type="range" class="grow" aria-label="Pan" aria-valuetext={panText(pan)} min={-1} max={1} step={0.05} value={pan} onInput={(event) => { const next = event.currentTarget.valueAsNumber; onChange(withKey(def, 'pan', next === 0 ? undefined : next), 'pan'); }} onDblClick={() => onChange(withKey(def, 'pan', undefined), null)} /><span class="mono" style="min-width: 7px">{panText(pan)}</span></Row>

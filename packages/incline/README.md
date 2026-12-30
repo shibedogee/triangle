@@ -1132,6 +1132,9 @@ the two places that a joint holds in the world.
 Added with the pan of buses, the same in all four languages: `Bus.pan`. In the project file, a bus has `pan` and `output`, and a clip has `fadeIn`,
 `fadeOut`, `stream` and `encode`.
 
+Changed with louder buses, the same in all four languages: `Bus.volume`, that of `Audio.master` too, goes up to 2, which is about +6 dB. Before, it ended at 1.
+`Bus.level` still ends at 1.
+
 Added with GLSL by hand, the same in all four languages: `ShaderEffect` and exposed fields of the type `'shader'` take
 files that end in `.glsl`.
 

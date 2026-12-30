@@ -114,6 +114,8 @@ and has one maintainer, so its version is pinned and none of its objects leave `
   on plain http.
 - "Master" in the project file is what all buses lead to, and no bus itself. Its effects come before its volume, as on
   the buses, and the limiter after it. For that, `master.ts` uses the one private field of zvuk that we touch.
+- The volume of a bus and of the master goes up to 2 (`LOUDEST` in `bus.ts`, about +6 dB). zvuk's ends at 1, so it gets half of the volume, and
+  a gain of 2 behind it, or before it on the master, makes up for that.
 - Each bus goes through a `Route` (`route.ts`): its pan, and then the master or another bus (`output`). A project file in which sound would
   go round in a circle, through outputs and ducking together, is an error (`leadsTo`), since browsers are silent then.
 - The fades of a clip are multiplied into its samples as it is read, so they are the same in songs, regions and loops.

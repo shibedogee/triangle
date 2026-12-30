@@ -1,3 +1,4 @@
+import { LOUDEST } from '../../audio/bus.ts';
 import { EFFECT_SETTINGS } from '../../audio/effects.ts';
 import type { BusDef, ClipDef, DuckDef, MasterDef, MixerDef, RegionDef } from '../../audio/types.ts';
 import { type RendererPreference, SPRITES_PER_BATCH, type TextureFilter } from '../../render/types.ts';
@@ -11,7 +12,6 @@ import {
   boolean,
   byKind,
   color,
-  fraction,
   integer,
   notNegative,
   number,
@@ -260,7 +260,7 @@ const checkEffect = byKind(
 );
 
 const checkBus = object<BusDef & MasterDef>({
-  volume: optional(fraction),
+  volume: optional(between(0, LOUDEST)),
   pan: optional(between(-1, 1)),
   output: optional(text),
   ceiling: optional(between(EFFECT_SETTINGS.limiter.ceiling![1], EFFECT_SETTINGS.limiter.ceiling![2])),

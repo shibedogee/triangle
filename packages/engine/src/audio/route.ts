@@ -38,12 +38,13 @@ export class Route {
   readonly #meter: StereoMeter;
   #pan: number;
 
-  constructor(from: AudioNode, { pan, usual, to }: { readonly pan: number; readonly usual: AudioNode; readonly to: AudioNode }) {
+  /** `times` is how many times as loud it is behind `from`. */
+  constructor(from: AudioNode, { pan, usual, to, times }: { readonly pan: number; readonly usual: AudioNode; readonly to: AudioNode; readonly times: number }) {
     this.#pan = pan;
     // A mono sound would lose 3 dB in the middle.
     this.#node = new StereoPannerNode(from.context, { pan, channelCount: 2, channelCountMode: 'explicit' });
     from.disconnect(usual);
-    from.connect(this.#node).connect(to);
+    from.connect(new GainNode(from.context, { gain: times })).connect(this.#node).connect(to);
     this.#meter = new StereoMeter(this.#node);
   }
 

@@ -1,5 +1,5 @@
 import type { Engine } from '@schmooky/zvuk';
-import type { MasterChannel } from './bus.ts';
+import { LOUDEST, type MasterChannel } from './bus.ts';
 import { CEILING, gainOf } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
 import { StereoMeter } from './route.ts';
@@ -16,13 +16,29 @@ const limiterAt = (ceiling: number): readonly EffectState[] => [
   { id: 0, kind: 'limiter', enabled: true, settings: { ceiling } },
 ];
 
+/** What leads to the volume of a master and makes it `LOUDEST` times as loud, since zvuk's volume ends at 1. */
+const boosts = new WeakMap<Engine, GainNode>();
+
+function boostOf(engine: Engine): GainNode {
+  let boost = boosts.get(engine);
+  if (boost === undefined) {
+    const { context, master: { input } } = engine;
+    const volume = volumeOf(engine);
+    boost = new GainNode(context, { gain: LOUDEST });
+    input.disconnect(volume);
+    input.connect(boost).connect(volume);
+    boosts.set(engine, boost);
+  }
+  return boost;
+}
+
 /** Puts effects before the volume, where they are on the buses too. */
 export function insertOnMaster(engine: Engine, insert: EffectsInsert): void {
   const { input } = engine.master;
-  const volume = volumeOf(engine);
-  input.disconnect(volume);
+  const boost = boostOf(engine);
+  input.disconnect(boost);
   input.connect(insert.input);
-  insert.output.connect(volume);
+  insert.output.connect(boost);
 }
 
 /**
@@ -38,6 +54,7 @@ export async function openMaster(
 ): Promise<MasterChannel> {
   const { context, master } = engine;
   const volume = volumeOf(engine);
+  boostOf(engine);
   let { ceiling = CEILING } = def;
   let limiter: EffectsInsert | null = null;
   try {
@@ -54,10 +71,10 @@ export async function openMaster(
   const meter = new StereoMeter(volume);
   return {
     get volume() {
-      return master.volume;
+      return master.volume * LOUDEST;
     },
     set volume(volume) {
-      master.volume = volume;
+      master.volume = volume / LOUDEST;
     },
     get muted() {
       return master.muted;
@@ -84,7 +101,7 @@ export async function openMaster(
       ceiling = decibels;
       limiter?.setEffects(limiterAt(decibels));
     },
-    fadeTo: (volume, seconds) => void master.fadeTo(volume, seconds),
+    fadeTo: (volume, seconds) => void master.fadeTo(volume / LOUDEST, seconds),
     meter: () => {
       const [left, right] = meter.read();
       return [Math.min(left, gainOf(ceiling)), Math.min(right, gainOf(ceiling))];

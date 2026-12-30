@@ -152,7 +152,7 @@ function Audio({ file }: { file: ProjectFile }) {
   return (
     <Section name={name}>
       <div class="settings-grid">
-        <Field section={name} label="Master volume" title="Of the whole game"><NumberField label="Master volume" unit="%" step={1} min={0} max={100} value={Number((volume * 100).toFixed(1))} onChange={(value, dragging) => change('project.audio.buses.Master.volume', value === null || value === 100 ? undefined : value / 100, dragging ? 'volume' : null)} /></Field>
+        <Field section={name} label="Master volume" title="Of the whole game"><NumberField label="Master volume" unit="%" step={1} min={0} max={200} value={Number((volume * 100).toFixed(1))} onChange={(value, dragging) => change('project.audio.buses.Master.volume', value === null || value === 100 ? undefined : value / 100, dragging ? 'volume' : null)} /></Field>
         <Field section={name} label="Ceiling" title="The game is never louder than this. What would be is turned down for a moment, so that it doesn’t crackle"><NumberField label="Ceiling" unit="dB" step={0.5} min={-40} max={0} value={ceiling} onChange={(value, dragging) => change('project.audio.buses.Master.ceiling', value === -1 ? undefined : (value ?? undefined), dragging ? 'ceiling' : null)} /></Field>
         <Field section={name} label="Mixer"><Button icon="audio" onClick={() => { workspace.value = 'Audio'; }}>Open Audio</Button><span class="mut">has the buses and their effects</span></Field>
       </div>
