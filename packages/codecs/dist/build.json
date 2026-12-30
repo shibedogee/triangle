@@ -1,0 +1,7 @@
+{
+  "ogg": "be05b13e98b048f0b5a0f5fa8ce514d56db5f822",
+  "vorbis": "0657aee69dec8508a0011f47f3b69d7538e9d262",
+  "libwebp": "4fa21912338357f89e4fd51cf2368325b59e9bd9",
+  "brotli": "028fb5a23661f123017c060daa546b55cf4bde29",
+  "emscripten": "7.0.5"
+}

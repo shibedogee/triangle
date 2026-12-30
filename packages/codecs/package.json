@@ -1,0 +1,12 @@
+{
+  "name": "@triangle/codecs",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT-0",
+  "type": "module",
+  "description": "Upstream encoders for Ogg Vorbis, WebP and Brotli as WebAssembly, which exports use to make games smaller.",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build": "./build.sh"
+  }
+}
