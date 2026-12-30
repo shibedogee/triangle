@@ -208,14 +208,16 @@ async function followed(url: string, load: () => Promise<Response>): Promise<Res
   const name = decodeURIComponent(new URL(url).pathname.slice(1));
   const about = { time: elapsed(), name, kind: kindOf(name) };
   const from = performance.now();
+  const own = run;
+  const add = (rest: Pick<Loaded, 'bytes' | 'problem'>): void => { if (own === run) addLoaded({ ...about, ms: performance.now() - from, ...rest }); };
   try {
     const response = await load();
     const { size } = await response.clone().blob();
-    addLoaded({ ...about, bytes: response.ok ? size : null, ms: performance.now() - from, problem: response.ok ? null : 'not there' });
+    add({ bytes: response.ok ? size : null, problem: response.ok ? null : 'not there' });
     if (game.peek() !== null) cause ??= `${nameOf(name)} was loaded`;
     return response;
   } catch (error) {
-    addLoaded({ ...about, bytes: null, ms: performance.now() - from, problem: messageOf(error) });
+    add({ bytes: null, problem: messageOf(error) });
     throw error;
   }
 }
@@ -244,6 +246,8 @@ export async function fetchFor(open: OpenProject, url: string): Promise<Response
   return (await shaderFile(path, (each) => open.text(each), apisOf(open.settings.value.peek()))) ?? open.fetch(path);
 }
 
+/** Ends a start that isn't wanted any more before its scripts run. */
+let starting = new AbortController();
 let lastStart: Parameters<typeof start> = [];
 /** The scene that the game begins with, if it isn't the first one of the project. */
 export const startScene = (): string | null => { const { value } = scenePath; return lastStart[0] === true && value !== null && kindOf(value) === 'scene' ? value : null; };
@@ -256,6 +260,7 @@ export async function start(fromScene = false): Promise<void> {
   told.clear();
   forgetWarnings();
   const own = (run += 1);
+  const { signal } = (starting = new AbortController());
   batch(() => {
     state.value = 'starting';
     failure.value = null;
@@ -278,6 +283,7 @@ export async function start(fromScene = false): Promise<void> {
     logIgnored(built);
     await logArchived(open);
     const host = await holderReady();
+    if (own !== run) return;
     // A canvas keeps the graphics API that it was used with first, so each start gets a new one.
     canvas = document.createElement('canvas');
     canvas.tabIndex = 0;
@@ -295,9 +301,10 @@ export async function start(fromScene = false): Promise<void> {
       fetch: (url) => followed(url, () => fetchFor(open, url)), loadScript: built.loadScript,
       renderer: renderer.peek() === 'auto' ? rendererOf(file) : renderer.peek(),
       onProgress: (value) => { if (own !== run) return; progress.value = value; loaded = elapsed(); },
-      onError: reportError,
+      // What ends with the game is still told after a stop, but not to the next game.
+      onError: (error) => { if (signal === starting.signal) reportError(error); },
       onWarning: (warning) => { if (own === run) reportWarning(warning); },
-      onLog: logValues,
+      onLog: logValues, signal,
     });
     if (own !== run) return started.destroy();
     started.audio.master.muted = isMuted.peek();
@@ -402,6 +409,7 @@ function watch(own: Game, id: number): void {
 
 export function stop(): void {
   run += 1;
+  starting.abort();
   const running = game.peek();
   batch(() => {
     game.value = null;
@@ -440,6 +448,13 @@ export function step(): void {
 
 /** Starts over with all that has changed in the project, from the same scene. */
 export const restart = (): Promise<void> => start(...lastStart);
+
+/** The same with another graphics API. A start that is still under way gives way to it. */
+export function restartWith(choice: RendererPreference): Promise<void> {
+  renderer.value = choice;
+  stop();
+  return restart();
+}
 
 export function setMuted(value: boolean): void {
   isMuted.value = value;

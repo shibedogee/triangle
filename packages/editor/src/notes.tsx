@@ -1,6 +1,6 @@
 /** What the editor says in a line of its own above the picture, until it is closed. */
 import { Fragment, type ComponentChildren } from 'preact';
-import { backend } from './bars.tsx';
+import { backend, isWebGl2Chosen } from './bars.tsx';
 import { game, start, stumbled } from './play/play.ts';
 import { rendererOf } from './project/graphics.ts';
 import { nameOf } from './project/project.ts';
@@ -22,9 +22,9 @@ const explain = (): Promise<unknown> => ask({
   buttons: [{ label: 'Got it', value: 'yes', kind: 'primary' }],
 });
 
-/** For a project that would draw with WebGPU. */
+/** For a project that would draw with WebGPU, unless someone chose WebGL2 in the editor. */
 export function RendererNote() {
-  if (isKnown.value || project.value === null || backend.value !== 'webgl2' || rendererOf(project.value.settings.value.value) !== 'auto') return null;
+  if (isKnown.value || project.value === null || backend.value !== 'webgl2' || isWebGl2Chosen.value || rendererOf(project.value.settings.value.value) !== 'auto') return null;
   return <Note onClose={() => { isKnown.value = true; }}><b>WebGPU is not available here.</b> The editor is drawing with WebGL2. Everything looks the same with it. <a onClick={() => void explain()}>Details</a></Note>;
 }
 

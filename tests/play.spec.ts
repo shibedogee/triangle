@@ -49,11 +49,12 @@ export default class Hero extends Node2D {
 `,
 };
 
-async function start(page: Page): Promise<void> {
+async function start(page: Page, renderer: 'auto' | 'webgl2' = 'webgl2'): Promise<void> {
+  const files = { ...FILES, 'project.triangle': JSON.stringify({ ...JSON.parse(FILES['project.triangle']), rendering: { renderer } }) };
   await page.goto(editor.address);
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Open zip…' }).click();
-  await (await chooser).setFiles({ name: 'coins.zip', mimeType: 'application/zip', buffer: Buffer.from(await zip(new Map(Object.entries(FILES).map(([path, text]) => [path, new TextEncoder().encode(text)])))) });
+  await (await chooser).setFiles({ name: 'coins.zip', mimeType: 'application/zip', buffer: Buffer.from(await zip(new Map(Object.entries(files).map(([path, text]) => [path, new TextEncoder().encode(text)])))) });
   await expect(page.getByLabel('Scene view')).toBeVisible();
   await page.locator('.tree .item', { hasText: 'Hero' }).click();
   await page.keyboard.press('F5');
@@ -222,4 +223,91 @@ test('the game opens in a tab of its own, as it is in the editor', async ({ page
   await expect(tab).toHaveTitle('Coins', { timeout: 20_000 });
   await logged;
   await expect(tab.locator('canvas')).toBeVisible();
+});
+
+/** Whatever the editor says: a canvas only gives the kind of context that it was first used with. */
+const drawnWith = (page: Page): Promise<string> => page.getByLabel('The running game', { exact: true }).evaluate((canvas: HTMLCanvasElement) => (canvas.getContext('webgl2') === null ? 'WebGPU' : 'WebGL2'));
+/** A script that is still loading something when its game ends has a mistake to tell. */
+const isReady = (page: Page): Promise<void> => expect(tree(page).getByRole('treeitem', { name: 'Hero' })).toBeVisible().then(() => page.waitForTimeout(200));
+const NOT_THERE = 'WebGPU is not available here.';
+
+test('the game is drawn with what was clicked last, also while it still starts', async ({ page }) => {
+  await start(page, 'auto');
+  const tools = page.getByRole('toolbar', { name: 'Play tools' });
+  const isAt = async (name: 'WebGPU' | 'WebGL2'): Promise<void> => {
+    const other = name === 'WebGPU' ? 'WebGL2' : 'WebGPU';
+    await expect(page.getByText('Running', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await isReady(page);
+    expect(await drawnWith(page)).toBe(name);
+    await expect(tools.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    await expect(tools.getByRole('button', { name: other })).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.top .pill')).toHaveText(name);
+    await expect(page.locator('.console .line', { hasText: 'Renderer: ' })).toHaveText([new RegExp(`Renderer: ${name},`)]);
+    // Only one game has run its scripts.
+    await expect(page.locator('.console .line', { hasText: /ready/ })).toHaveCount(1);
+    await expect(page.getByText('The game has a problem.')).toBeHidden();
+    await expect(page.locator('.game canvas')).toHaveCount(1);
+  };
+  /** Clicks them with so many milliseconds in between, and tells what looked chosen after each. */
+  const click = (names: readonly string[], pause: number): Promise<string[]> => tools.evaluate(async (bar, { names, pause }) => {
+    const seen: string[] = [];
+    for (const name of names) {
+      [...bar.querySelectorAll('button')].find((each) => each.textContent === name)!.click();
+      await new Promise((resolve) => { setTimeout(resolve, pause); });
+      seen.push(`${bar.querySelector('[aria-pressed=true]:is([title^="Draws the game"])')?.textContent} ${document.querySelector('.top .pill')?.textContent}`);
+    }
+    return seen;
+  }, { names, pause });
+
+  await isAt('WebGPU');
+  for (const pause of [0, 40]) {
+    for (const names of [['WebGL2', 'WebGPU'], ['WebGL2'], ['WebGPU', 'WebGL2'], ['WebGPU', 'WebGL2', 'WebGPU']]) {
+      expect(await click(names, pause), `${pause} ms`).toEqual(names.map((name) => `${name} ${name}`));
+      await isAt(names.at(-1) as 'WebGPU' | 'WebGL2');
+    }
+  }
+
+  // A game that is left while its script still loads something has nothing to say in the console of the next one.
+  await tools.evaluate(async (bar) => {
+    const button = (name: string): HTMLElement => [...bar.querySelectorAll('button')].find((each) => each.textContent === name)!;
+    let wasStarting = false;
+    const isRunning = new Promise<void>((resolve) => {
+      new MutationObserver((_, observer) => { if (document.querySelector('.action.state.starting') !== null) wasStarting = true; else if (wasStarting) { observer.disconnect(); resolve(); } }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    button('WebGL2').click();
+    await new Promise((resolve) => { setTimeout(resolve); });
+    await isRunning;
+    button('WebGPU').click();
+  });
+  await isAt('WebGPU');
+});
+
+test('WebGPU is only called missing where the browser doesn’t have it', async ({ page }) => {
+  await start(page, 'auto');
+  await isReady(page);
+  await page.getByRole('toolbar', { name: 'Play tools' }).getByRole('button', { name: 'WebGL2' }).click();
+  await expect(page.getByText('Running', { exact: true })).toBeVisible();
+  await isReady(page);
+  expect(await drawnWith(page)).toBe('WebGL2');
+  await expect(page.getByText(NOT_THERE)).toBeHidden();
+  await page.keyboard.press('Shift+F5');
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+
+  // The editor can be told to draw with WebGL2 too.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByLabel('Editor uses').selectOption('Force WebGL2');
+  await expect(page.locator('.top .pill')).toHaveText('WebGL2');
+  await page.locator('.tabs').getByText('Scene', { exact: true }).click();
+  await expect(page.locator('.status')).toContainText(/WebGL2 .*ms$/);
+  await expect(page.getByText(NOT_THERE)).toBeHidden();
+});
+
+test('WebGPU is called missing in the scene and in the game of a browser without it', async ({ page }) => {
+  await page.addInitScript(() => { delete (Navigator.prototype as { gpu?: unknown }).gpu; });
+  await start(page, 'auto');
+  await isReady(page);
+  await expect(page.getByText(NOT_THERE)).toBeVisible();
+  await page.keyboard.press('Shift+F5');
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await expect(page.getByText(NOT_THERE)).toBeVisible();
 });

@@ -50,6 +50,8 @@ export interface GameOptions {
   readonly state?: Readonly<GameState>;
   /** True shows the first picture and waits for `game.resume()`. */
   readonly paused?: boolean;
+  /** Gives up a start that is still under way: nothing of the game runs, and `startGame` rejects with the signal's reason. */
+  readonly signal?: AbortSignal;
   /**
    * Which keys are the game's: all of the `page`, which is the default, or those while its canvas has
    * the `focus`, for a game beside other things. The canvas needs a `tabindex` for that.
@@ -100,7 +102,7 @@ const logToConsole: LogTarget = (level, values) => console[level](...values);
 
 /** Loads a game and starts it. If anything fails, everything made until then is freed. */
 export async function launchGame(options: GameOptions, platform: Platform): Promise<Game> {
-  const { canvas, loadScript, onError = reportToConsole } = options;
+  const { canvas, loadScript, onError = reportToConsole, signal } = options;
   const { clock, pageUrl, decodeImage } = platform;
   const fetch = options.fetch ?? platform.fetch;
 
@@ -133,6 +135,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
       project.rendering,
     );
     cleanup.push(() => renderer.destroy());
+    signal?.throwIfAborted();
     const assets = new Assets(
       {
         ...{ fetch, decodeImage, cutImage: platform.cutImage, loadScript, loadFont: platform.loadFont, createCanvas: platform.createCanvas },
@@ -163,6 +166,8 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     if (filesResult.status === 'rejected') throw filesResult.reason;
     if (worldResult.status === 'rejected') throw worldResult.reason;
     if (audioResult.status === 'rejected') throw audioResult.reason;
+    // From here on nothing waits, and scripts begin to run.
+    signal?.throwIfAborted();
 
     const { offset } = (storage.getSetting('sound') ?? {}) as { readonly offset?: unknown };
     if (typeof offset === 'number') audioResult.value.offset = offset;
