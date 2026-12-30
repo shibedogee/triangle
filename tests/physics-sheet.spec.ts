@@ -325,3 +325,27 @@ test('the sheet works while the game runs', async ({ page }) => {
   await tab(page, 'Scene');
   await expect(page.getByRole('tree', { name: 'Live scene tree' })).toContainText('Hero');
 });
+
+test('what isn’t available is gray, stays so below the pointer, and can’t be changed', async ({ page }) => {
+  await open(page);
+  const mass = field(page, 'Mass');
+  await body(page, 'Hero').click();
+  await expect(mass).toBeEnabled();
+  await expect(mass).toHaveCSS('opacity', '1');
+  await body(page, 'Ground').click();
+  await expect(mass).toBeDisabled();
+  await expect(mass).toHaveCSS('opacity', '0.45');
+  await expect(mass).toHaveCSS('cursor', 'default');
+  const { x, y, width, height } = (await mass.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 60, y + height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(mass).toHaveValue('');
+  await tab(page, 'Audio');
+  const solo = page.getByRole('button', { name: 'Solo' }).first();
+  await expect(solo).toBeDisabled();
+  const border = await solo.evaluate((element) => getComputedStyle(element).borderColor);
+  await solo.hover({ force: true });
+  await expect(solo).toHaveCSS('border-color', border);
+});
