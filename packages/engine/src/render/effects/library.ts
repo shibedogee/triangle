@@ -184,6 +184,25 @@ fn apply(color: vec4f, uv: vec2f) -> vec4f {
   return mix(color, vec4f(settings.color, 1.0), covered);
 }`,
 
+  /** Makes a picture of `size` pixels as small as the area. Each pixel is the average of what it covers there. */
+  shrink: `${settings('size: vec2f')}
+fn apply(color: vec4f, uv: vec2f) -> vec4f {
+  let covered = settings.size / triangle_pass.area;
+  let start = floor(uv * triangle_pass.area) * covered;
+  let end = min(start + covered, settings.size);
+  var sum = vec4f(0.0);
+  var total = 0.0;
+  for (var y = floor(start.y); y < end.y; y += 1.0) {
+    let high = min(y + 1.0, end.y) - max(y, start.y);
+    for (var x = floor(start.x); x < end.x; x += 1.0) {
+      let part = high * (min(x + 1.0, end.x) - max(x, start.x));
+      sum += textureLoad(triangle_texture, vec2i(vec2f(x, y)), 0) * part;
+      total += part;
+    }
+  }
+  return sum / total;
+}`,
+
   /** Leaves what is behind `other`. */
   mask: `${OTHER}
 fn apply(color: vec4f, uv: vec2f) -> vec4f {

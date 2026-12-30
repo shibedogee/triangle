@@ -280,6 +280,11 @@ export interface Picture {
   readonly views: readonly View[];
   /** The whole pixels of the canvas to fill. The others are black. Default all of it. */
   readonly area?: Frame | null;
+  /**
+   * The size in pixels to draw it in first, if that is larger than what it fills. Each pixel then gets the
+   * average of all that it covers, so nothing is too thin to be seen. Default the size that it fills.
+   */
+  readonly resolution?: { readonly width: number; readonly height: number } | null;
   /** 0xRRGGBB, behind everything. */
   readonly background: number;
   /** On the whole picture. */

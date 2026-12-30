@@ -80,6 +80,9 @@ start file for Windows adds what needs no Node: it says when it is still inside 
 - Pixel art and camera textures: `tests/render/targets.spec.ts` and `tests/scene/pixel-art.spec.ts` compare pixels on both
   renderers. `tests/pixel-art.spec.ts` turns the switch in the settings, puts a camera on a texture, shows it on a sprite and in
   the interface, renames it, and plays the "Pixel art" template on both.
+- Views smaller than the game's resolution: `tests/scene/small.spec.ts` measures eleven lines of one pixel at six sizes, with both
+  texture filters and on both renderers. From the full size on, pictures with text, light, effects and pixel art were the same
+  to the last bit as before this was added.
 
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
@@ -326,6 +329,8 @@ Known gaps of pixel art and camera textures:
   whose zoom isn't a whole number, such as a small map: draw signs for it on a layer of its own.
 - Fonts of letters without pixels (all but `.fnt`) stay smooth. The "Pixel art" template has a tiny font that can be copied.
 - The user interface isn't on textures. If two cameras draw on textures with the same name, only the last one is seen.
+- A camera that is zoomed out leaves out rows of pixels with the `nearest` filter, and so does the scene view of the editor below 100 %.
+  Only the picture of a game as a whole is made smaller without that.
 - Whole-number scaling was never seen on a real screen with a display scale such as 150 %, where the browser may round.
 
 Known gaps in the engine:

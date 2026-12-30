@@ -1253,6 +1253,128 @@ void main() {
     return;
 }
 `,
+  shrink: `#version 300 es
+precision highp float;
+precision highp int;
+struct TrianglePass {
+    vec2 place;
+    vec2 area;
+    vec2 whole;
+    vec2 texel;
+    float meter;
+    float time;
+};
+struct Settings {
+    vec2 size;
+};
+struct TriangleCorner {
+    vec4 position;
+    vec2 corner;
+};
+layout(std140) uniform TrianglePass_block_0Fragment { TrianglePass _group_0_binding_0_fs; };
+uniform highp sampler2D _group_0_binding_1_fs;
+layout(std140) uniform Settings_block_1Fragment { Settings _group_1_binding_0_fs; };
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+vec2 triangle_place(vec2 uv) {
+    vec2 _e3 = _group_0_binding_0_fs.whole;
+    vec2 _e7 = _group_0_binding_0_fs.place;
+    vec2 _e13 = _group_0_binding_0_fs.area;
+    vec2 pixel = clamp(((uv * _e3) - _e7), vec2(0.5), (_e13 - vec2(0.5)));
+    vec2 _e20 = _group_0_binding_0_fs.texel;
+    return (pixel * _e20);
+}
+vec4 triangle_read(vec2 uv_1) {
+    vec2 _e3 = triangle_place(uv_1);
+    vec4 _e5 = textureLod(_group_0_binding_1_fs, vec2(_e3), 0.0);
+    return _e5;
+}
+vec4 triangle_straight(vec4 color) {
+    return vec4((color.xyz / vec3(max(color.w, 1e-5))), color.w);
+}
+vec4 picture(vec2 uv_2) {
+    vec4 _e1 = triangle_read(uv_2);
+    vec4 _e2 = triangle_straight(_e1);
+    return _e2;
+}
+vec2 pictureSize() {
+    vec2 _e2 = _group_0_binding_0_fs.whole;
+    float _e5 = _group_0_binding_0_fs.meter;
+    return (_e2 / vec2(_e5));
+}
+vec4 apply(vec4 color_1, vec2 uv_3) {
+    vec4 sum = vec4(0.0);
+    float total = 0.0;
+    float y = 0.0;
+    float x = 0.0;
+    vec2 _e4 = _group_1_binding_0_fs.size;
+    vec2 _e7 = _group_0_binding_0_fs.area;
+    vec2 covered = (_e4 / _e7);
+    vec2 _e11 = _group_0_binding_0_fs.area;
+    vec2 start = (floor((uv_3 * _e11)) * covered);
+    vec2 _e18 = _group_1_binding_0_fs.size;
+    vec2 end = min((start + covered), _e18);
+    y = floor(start.y);
+    bool loop_init = true;
+    while(true) {
+        if (!loop_init) {
+            float _e71 = y;
+            y = (_e71 + 1.0);
+        }
+        loop_init = false;
+        float _e28 = y;
+        if ((_e28 < end.y)) {
+        } else {
+            break;
+        }
+        {
+            float _e31 = y;
+            float _e36 = y;
+            float high = (min((_e31 + 1.0), end.y) - max(_e36, start.y));
+            x = floor(start.x);
+            bool loop_init_1 = true;
+            while(true) {
+                if (!loop_init_1) {
+                    float _e68 = x;
+                    x = (_e68 + 1.0);
+                }
+                loop_init_1 = false;
+                float _e43 = x;
+                if ((_e43 < end.x)) {
+                } else {
+                    break;
+                }
+                {
+                    float _e46 = x;
+                    float _e51 = x;
+                    float part = (high * (min((_e46 + 1.0), end.x) - max(_e51, start.x)));
+                    vec4 _e56 = sum;
+                    float _e58 = x;
+                    float _e59 = y;
+                    vec4 _e63 = texelFetch(_group_0_binding_1_fs, ivec2(vec2(_e58, _e59)), 0);
+                    sum = (_e56 + (_e63 * part));
+                    float _e66 = total;
+                    total = (_e66 + part);
+                }
+            }
+        }
+    }
+    vec4 _e74 = sum;
+    float _e75 = total;
+    return (_e74 / vec4(_e75));
+}
+void main() {
+    vec2 corner = _vs2fs_location0;
+    vec2 _e3 = _group_0_binding_0_fs.area;
+    vec2 _e7 = _group_0_binding_0_fs.place;
+    vec2 _e11 = _group_0_binding_0_fs.whole;
+    vec2 uv_4 = (((corner * _e3) + _e7) / _e11);
+    vec4 _e13 = triangle_read(uv_4);
+    vec4 _e14 = apply(_e13, uv_4);
+    _fs2p_location0 = _e14;
+    return;
+}
+`,
   mask: `#version 300 es
 precision highp float;
 precision highp int;

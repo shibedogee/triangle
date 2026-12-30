@@ -656,6 +656,9 @@ The project settings say what a game does on a screen of another shape than its 
   screen sees more at the sides and less above and below. No edge loses more than the crop limit. Past it
   there are black edges, or with "Extend" more of the world.
 
+Where the game gets fewer pixels than its resolution has, as in a small window, it is drawn in its resolution and then made
+smaller. So lines that are one pixel thick get fainter, but none is lost.
+
 With Adaptive, `Display.width`, `Display.height` and `camera.view` depend on the player's screen, and change with
 the window or when a phone is turned. They are known in `onReady` already. Elements of the user interface
 hold on to the edges by themselves. A script that counts on the size asks for it when it needs it, or listens:

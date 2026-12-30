@@ -2,7 +2,7 @@ import type { AudioPlayer, AudioSystem } from '../audio/types.ts';
 import type { Rect } from '../math.ts';
 import type { PhysicsWorld } from '../physics/types.ts';
 import type { CapturedPicture, Picture, Renderer, RendererBackend, Texture, View } from '../render/types.ts';
-import { type FittedPicture, placeOnCanvas } from './aspect.ts';
+import { type FittedPicture, placeOnCanvas, sizeToShrink } from './aspect.ts';
 import type { Assets, LoadScript } from './assets.ts';
 import { worldBounds } from './bounds.ts';
 import type { Camera } from './camera.ts';
@@ -207,7 +207,8 @@ export class Game {
     this.#alpha = alpha;
     const { canvas } = this.#parts.renderer;
     const area = placeOnCanvas(canvas, this.#parts.picture);
-    const density = (area ?? canvas).width / display.width;
+    const resolution = sizeToShrink(area ?? canvas, display);
+    const density = (resolution ?? area ?? canvas).width / display.width;
     const views: View[] = [];
     ui.begin();
     for (const stage of scenes.stages) {
@@ -222,7 +223,7 @@ export class Game {
     const { textures, drawn } = planTextures(cameras, { views, effects, background: graphics.background }, this.#now);
     if (textures.length > 0) for (const stage of scenes.stages) stage.putBack();
     this.#drawing = drawn;
-    this.#shown = { textures, views, area, background: graphics.background, effects, time: time.now };
+    this.#shown = { textures, views, area, resolution, background: graphics.background, effects, time: time.now };
   }
 
   #draw(): void {

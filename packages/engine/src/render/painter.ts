@@ -145,15 +145,21 @@ export class Painter {
     const surface: Surface = { target, area: whole(canvas) };
     const effects = (picture.effects ?? []).filter(({ enabled }) => enabled);
     const place = picture.area ?? surface.area;
-    if (effects.length === 0 && picture.area == null) {
+    if (effects.length === 0 && picture.area == null && picture.resolution == null) {
       this.#paintViews(picture.views, surface, background, transparent);
       return;
     }
-    const first = this.#pool.take(place);
-    this.#paintViews(picture.views, { target: first.pixi, area: whole(place) }, background, transparent);
+    const { width, height } = picture.resolution ?? place;
+    const max = this.#backend.maxTextureSize;
+    const drawn = whole({ width: Math.min(width, max), height: Math.min(height, max) });
+    const first = this.#pool.take(drawn);
+    this.#paintViews(picture.views, { target: first.pixi, area: drawn }, background, transparent);
     const [main] = picture.views;
-    const meter = main === undefined ? 1 : place.width / main.camera.width;
-    const last = this.#applyAll(effects, first, placeOf(whole(place), whole(place), meter));
+    const meter = main === undefined ? 1 : drawn.width / main.camera.width;
+    let last = this.#applyAll(effects, first, placeOf(drawn, drawn, meter));
+    if (picture.resolution != null) {
+      last = this.#run('shrink', [drawn.width, drawn.height], last, placeOf(whole(place), whole(place), meter));
+    }
     this.#copy(last, place, surface, picture.area == null ? NOTHING : BLACK);
     this.#pool.give(last);
   }

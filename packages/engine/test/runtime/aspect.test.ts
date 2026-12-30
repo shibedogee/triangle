@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { Display, Input, Node2D, type UiElement } from '../../src/incline.ts';
-import { alwaysShown, type AspectRules, pictureOn, placeInBox } from '../../src/runtime/aspect.ts';
+import { alwaysShown, type AspectRules, pictureOn, placeInBox, sizeToShrink } from '../../src/runtime/aspect.ts';
 import { createPage } from '../../src/runtime/browser-page.ts';
 import type { ProjectFile } from '../../src/runtime/files/project-file.ts';
+import { fitInside } from '../../src/runtime/canvas-size.ts';
 import { FakeCanvas, FakeWindow, STEP, startTestGame, type TestSetup } from './fakes.ts';
 
 const rules = (changes: Partial<AspectRules> = {}): AspectRules => ({
@@ -70,6 +71,38 @@ test('every screen shows what is inside the crop limit', () => {
 test('the picture is in the middle of its box, as large as it fits', () => {
   expect(placeInBox({ left: 10, top: 20, width: 1000, height: 450 }, { width: 1600, height: 900 })).toEqual({ left: 110, top: 20, scale: 0.5 });
   expect(placeInBox({ left: 0, top: 0, width: 800, height: 1000 }, { width: 1600, height: 900 })).toEqual({ left: 0, top: 275, scale: 0.5 });
+});
+
+describe('a picture on fewer pixels than the game has', () => {
+  test('is drawn in the size of the game first', () => {
+    expect(sizeToShrink({ width: 800, height: 450 }, { width: 1600, height: 900 })).toEqual({ width: 1600, height: 900 });
+    // No row may be missing from a picture whose size isn't whole.
+    expect(sizeToShrink({ width: 800, height: 420 }, { width: 1657.3, height: 868.9 })).toEqual({ width: 1658, height: 869 });
+    expect(sizeToShrink({ width: 1590, height: 900 }, { width: 1600, height: 900 })).toEqual({ width: 1600, height: 900 });
+  });
+
+  test('is drawn at once if there are as many pixels, or only rounding took some', () => {
+    for (const [width, height] of [[1600, 900], [3200, 1800], [1601, 900], [1600, 901], [1601, 901], [2000, 900]] as const) {
+      expect(sizeToShrink(fitInside(width, height, 16 / 9), { width: 1600, height: 900 }), `${width} x ${height}`).toBeNull();
+    }
+  });
+
+  test('is told to the renderer, and no longer once the canvas is large enough', async () => {
+    const { game, renderer, canvas } = await startTestGame({
+      nodes: [{ name: 'C', camera: {} }],
+      project: { display: { width: 640, height: 480 } },
+      box: { width: 320, height: 240 },
+    });
+    game.advance(STEP);
+    expect(renderer.size).toEqual([320, 240]);
+    expect(renderer.lastPicture!.resolution).toEqual({ width: 640, height: 480 });
+    for (const [width, height] of [[640, 480], [960, 720]] as const) {
+      canvas.show(width, height);
+      game.advance(STEP);
+      expect(renderer.size).toEqual([width, height]);
+      expect(renderer.lastPicture!.resolution).toBeNull();
+    }
+  });
 });
 
 describe('a game with the aspect "adaptive"', () => {

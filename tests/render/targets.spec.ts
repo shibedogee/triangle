@@ -51,6 +51,39 @@ for (const backend of BACKENDS) {
       expect(problems).toEqual([]);
     });
 
+    test('a picture can be drawn larger first, and then each pixel is the average of what it covers', async ({ page }) => {
+      const [half, part, captured] = await page.evaluate(async (backend) => {
+        const t = window.renderTest;
+        const canvas = t.makeCanvas(2, 2);
+        const renderer = await t.createRenderer(canvas, backend);
+        const white = renderer.createTexture({ width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) });
+        const dot = (tx: number, ty: number, tint: number) => t.makeSprite(white, { tx, ty, tint });
+        // One red pixel of 4 at the top left, a row of blue at the bottom.
+        const items = [dot(1, 0, 0xff0000), ...[0, 1, 2, 3].map((x) => dot(x, 3, 0x0000ff))];
+        const picture = { ...t.pictureOf(items, t.pixelCamera(4, 4), 0), resolution: { width: 4, height: 4 } };
+        renderer.render(picture);
+        const half = await t.readCanvas(canvas);
+        const { data } = await renderer.capture(picture);
+        // 3 x 3 pixels on 2 x 2, so the one in the middle is shared by all four, in a part of the canvas.
+        renderer.resize(4, 3);
+        renderer.render({
+          ...t.pictureOf([dot(1, 1, 0xffffff), dot(2, 0, 0x00ff00)], t.pixelCamera(3, 3), 0),
+          area: { x: 1, y: 1, width: 2, height: 2 },
+          resolution: { width: 3, height: 3 },
+        });
+        return [half, await t.readCanvas(canvas), [...data]];
+      }, backend);
+      expect(rowsOf(half!, 2)).toEqual([['400000', '000000'], ['000080', '000080']]);
+      expect(captured).toEqual(half);
+      // A quarter of the middle is a ninth of what each covers, and the corner is four ninths.
+      expect(rowsOf(part!, 4)).toEqual([
+        ['000000', '000000', '000000', '000000'],
+        ['000000', '1c1c1c', '1c8e1c', '000000'],
+        ['000000', '1c1c1c', '1c1c1c', '000000'],
+      ]);
+      expect(problems).toEqual([]);
+    });
+
     test('a camera draws on a texture that a sprite shows, the right way up', async ({ page }) => {
       const pictures = await page.evaluate(async (backend) => {
         const t = window.renderTest;

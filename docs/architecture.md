@@ -303,6 +303,12 @@ settings page, the scene view and the game use the same functions.
   placed exactly on them, so it fills the page as before, and the renderer draws the picture into a part of it
   (`Picture.area`) with black around. `fill` is how large that part is, and the mouse and the page's elements use it too.
   With Adaptive, the picture first grows into what is left. A screen with fewer pixels than the game shows it smaller.
+- On fewer pixels than the game has, the picture is drawn in the game's resolution first, on a texture (`Picture.resolution`).
+  Then each pixel of the canvas gets the average of exactly what it covers, by the effect `shrink`. Drawn at the small size at once, whole
+  rows were left out, and lines of one pixel with them. The `linear` filter lost some too below half the size. The average is even: a line
+  is as bright wherever it lies, so it doesn't flicker when it moves. The price is a texture as large as the game, and text that is a bit softer.
+- Rounding can take a pixel off a canvas that is as large as the game. That still counts as the full size (`sizeToShrink`), or
+  the whole picture would get soft for it.
 
 ### Pixel art snaps only while drawing
 

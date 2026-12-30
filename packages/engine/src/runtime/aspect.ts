@@ -84,6 +84,19 @@ export function placeOnCanvas(
   return { ...size, x: Math.floor((canvas.width - size.width) / 2), y: Math.floor((canvas.height - size.height) / 2) };
 }
 
+/** How many pixels a picture can lose by rounding: half of one, and one for an even rest. See `fitInside`. */
+const ROUNDED_OFF = 1.5;
+
+/**
+ * The size to draw the picture in before it is made as small as it is `shown`, or null if it can be drawn
+ * in that size at once. On fewer pixels than the game has, whole rows of the game would be left out, and
+ * lines that are one pixel thick with them.
+ */
+export function sizeToShrink(shown: PictureSize, { width, height }: PictureSize): PictureSize | null {
+  if (width - shown.width <= ROUNDED_OFF && height - shown.height <= ROUNDED_OFF) return null;
+  return { width: Math.ceil(width - ROUNDING), height: Math.ceil(height - ROUNDING) };
+}
+
 /** The part in the middle of the resolution that is on every screen, whatever its shape. */
 export function alwaysShown({ width, height, aspect, cropLimit }: AspectRules): PictureSize {
   const part = aspect === 'forced' ? 1 : 1 - 2 * cropLimit;
