@@ -1,6 +1,7 @@
 import { dartTools } from '@triangle/dart/node';
 import * as esbuild from 'esbuild';
 import { inflateRawSync } from 'node:zlib';
+import { INCLINE_NAMES } from '@triangle/scripts';
 import { ShaderError } from '@triangle/shaders';
 import { describe, expect, test } from 'vitest';
 import { type ExportError, exportGame, type ExportOptions, type FileSource, zip } from '../src/index.ts';
@@ -15,7 +16,8 @@ const sourceOf = (files: Record<string, string>): FileSource => ({
 
 const engine = sourceOf({
   'page.js': 'export const runPage = (options) => (globalThis.page = options);',
-  'incline.js': 'export class Node2D {}',
+  // Scripts that aren't made short import all names.
+  'incline.js': INCLINE_NAMES.map((name) => `export class ${name} {}`).join('\n'),
   'THIRD-PARTY-NOTICES.txt': 'Licenses',
 });
 
@@ -90,6 +92,38 @@ test('one HTML file holds everything', async () => {
   expect(html).not.toMatch(/import .* from/);
 });
 
+test('the source map of one HTML file has the scripts, and not the files of the game once more', async () => {
+  const picture = 'not a picture '.repeat(100);
+  const files = { 'main.scene': scene({ name: 'A', script: { file: 'a.js' }, sprite: { texture: 'i.png' } }), 'a.js': SCRIPT, 'i.png': picture };
+  const { files: out } = await run(files, { shape: 'html', debug: true });
+  const html = decode(out.get('index.html'));
+  const [, map] = /\/\/# sourceMappingURL=data:application\/json;base64,(\S+)\s*<\/script>/.exec(html)!;
+  const { sources, sourcesContent } = JSON.parse(atob(map!)) as { sources: string[]; sourcesContent: string[] };
+  expect(sources.some((path) => path.endsWith('a.js'))).toBe(true);
+  expect(sources.filter((path) => path.includes('engine/'))).toEqual([]);
+  expect(sourcesContent.join('')).not.toContain(btoa(picture));
+  expect(html.split(btoa(picture)).length).toBe(2);
+});
+
+test('it is known what takes up the room, in a folder and in one HTML file', async () => {
+  const files = { 'main.scene': scene({ name: 'A', script: { file: 'a.js' }, sprite: { texture: 'i.png' } }), 'a.js': SCRIPT, 'i.png': 'x'.repeat(3000) };
+  const folder = await run(files);
+  expect(folder.sizes).toEqual(new Map([...folder.files].map(([path, { length }]) => [path, length])));
+  const { files: out, sizes } = await run(files, { shape: 'html', debug: true });
+  expect(sizes.get('game/i.png')).toBeGreaterThanOrEqual(4000);
+  expect(sizes.get('game/i.png')).toBeLessThan(4100);
+  for (const path of ['game/main.scene', 'scripts.js', 'scripts.js.map', 'engine/', 'THIRD-PARTY-NOTICES.txt']) expect(sizes.get(path), path).toBeGreaterThan(0);
+  expect([...sizes.values()].reduce((sum, size) => sum + size, 0)).toBe(out.get('index.html')!.length);
+});
+
+test('names of files can have any letters in one HTML file', async () => {
+  const name = 'a</script><!--<script>ä.png';
+  const { files } = await run({ 'main.scene': scene({ name: 'A', sprite: { texture: name } }), [name]: 'x' }, { shape: 'html' });
+  const html = decode(files.get('index.html'));
+  const [, text] = /<script type="application\/json" id="files">(.*?)<\/script>/s.exec(html)!;
+  expect(Object.keys(JSON.parse(text!) as object)).toContain(name);
+});
+
 test('all mistakes in a project are found at once', async () => {
   const error = await run({
     'main.scene': scene({ name: 'A', script: { file: 'a.js' }, sprite: { texture: 'none.png' } }),
@@ -118,16 +152,35 @@ test('a zip has the files as they were', async () => {
   expect(view.getUint16(end + 10, true)).toBe(2);
   for (let at = view.getUint32(end + 16, true); at < end; ) {
     const [method, packed] = [view.getUint16(at + 10, true), view.getUint32(at + 20, true)];
-    const nameLength = view.getUint16(at + 28, true);
+    const [nameLength, extraLength] = [view.getUint16(at + 28, true), view.getUint16(at + 30, true)];
     const name = decode(data.subarray(at + 46, at + 46 + nameLength));
-    const from = view.getUint32(at + 42, true) + 30 + nameLength;
+    const start = view.getUint32(at + 42, true);
+    const from = start + 30 + nameLength + view.getUint16(start + 28, true);
     const body = data.subarray(from, from + packed);
     found.set(name, method === 8 ? new Uint8Array(inflateRawSync(body)) : body);
-    at += 46 + nameLength;
+    at += 46 + nameLength + extraLength;
   }
   expect(decode(found.get('a/ä.txt'))).toBe(text);
   expect(found.get('b.bin')).toEqual(new Uint8Array([1, 2, 3]));
   expect(data.length).toBeLessThan(text.length);
+});
+
+test('the files in a zip have the date on which it was made', async () => {
+  const date = new Date(2026, 11, 30, 17, 45, 31);
+  const data = await zip(new Map([['a.txt', encode('a')], ['b.txt', encode('b')]]), date);
+  const view = new DataView(data.buffer);
+  const list = view.getUint32(data.length - 6, true);
+  // Each file says it twice: right before its data, and in the list at the end.
+  for (const [at, name] of [[0, 30], [list, 46]] as const) {
+    const fields = at === 0 ? 10 : list + 12;
+    const [time, day] = [view.getUint16(fields, true), view.getUint16(fields + 2, true)];
+    expect([(day >> 9) + 1980, (day >> 5) & 15, day & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2]).toEqual([2026, 12, 30, 17, 45, 30]);
+    // The same in UTC, for computers in other time zones.
+    const extra = at + name + 'a.txt'.length;
+    expect([view.getUint16(extra, true), view.getUint16(extra + 2, true), view.getUint8(extra + 4), view.getUint32(extra + 5, true)]).toEqual([0x5455, 5, 1, date.getTime() / 1000]);
+  }
+  const now = new DataView((await zip(new Map([['a.txt', encode('a')]]))).buffer);
+  expect(Math.abs(now.getUint32(30 + 'a.txt'.length + 5, true) - Date.now() / 1000)).toBeLessThan(5);
 });
 
 describe('shaders that are written in GLSL by hand', () => {

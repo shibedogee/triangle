@@ -626,8 +626,15 @@ parallax were left out of that.
 
 An exported game is `index.html`, the engine, one module with all scripts, and the files of the game.
 All files are checked first with the same code that reads them in the game, so a mistake shows up
-with its place before the game is published. Files that nothing uses are listed and left out. One
-HTML file holds everything and opens without a server. `THIRD-PARTY-NOTICES.txt` is always there.
+with its place before the game is published. `THIRD-PARTY-NOTICES.txt` is always there.
+
+- One HTML file holds everything and opens without a server, so it is what the editor makes unless something else is chosen.
+  The files of the game are in it as JSON in an element of their own, not in the code, so that the source map of a debug
+  export doesn't have them a second time.
+- Files that nothing names are listed, but stay in the export, since a script can put the name of a file together. Up to
+  version 1.0 the editor left them out by default, and such a game waited for its files forever. Now that is a choice, with a warning.
+- The files in a zip have the date of the export. They all had 1 January 2000 at first, so that the same game gave the same
+  bytes, but nothing needed that, and people saw a wrong date on their server.
 
 ### Other programs run the page of the game
 

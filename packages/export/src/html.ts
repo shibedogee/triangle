@@ -6,8 +6,8 @@ export interface PageTexts {
   readonly background: string;
   /** The address of the picture for the browser's tab. */
   readonly icon: string | null;
-  /** For what comes before the end of the body: the address of the start module, or its code. */
-  readonly start: { readonly src: string } | { readonly code: string };
+  /** For what comes before the end of the body: the address of the start module, or its code with the files of the game. */
+  readonly start: { readonly src: string } | { readonly code: string; readonly files: Readonly<Record<string, string>> };
 }
 
 const escape = (text: string): string =>
@@ -15,8 +15,10 @@ const escape = (text: string): string =>
 
 export function pageHtml({ title, background, icon, start }: PageTexts): string {
   const inside = 'code' in start;
+  // The files are no code, so the source map doesn't have them once more. No name of a file may end the element.
   const script = inside
-    ? `<script type="module">\n${start.code.replaceAll('</script', '<\\/script')}\n</script>`
+    ? `<script type="application/json" id="files">${JSON.stringify(start.files).replaceAll('<', '\\u003c')}</script>
+    <script type="module">\n${start.code.replaceAll('</script', '<\\/script')}\n</script>`
     : `<script type="module" src="${escape(start.src)}"></script>`;
   // Browsers don't load modules from a file on the disk, and would only show an empty page.
   const fileHint = inside

@@ -50,6 +50,11 @@ export interface ExportOptions {
 export interface ExportedGame {
   /** What to put on a web server, by path. */
   readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
+  /**
+   * How many bytes each file takes up, by path. For one HTML file, these are the files in it, by the paths that
+   * they have in a folder. They are a third larger there. `engine/` is the engine with the page itself.
+   */
+  readonly sizes: ReadonlyMap<string, number>;
   readonly warnings: readonly Problem[];
   /** What is good to know, but nothing to change. */
   readonly notes: readonly string[];
@@ -117,14 +122,25 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   };
 
   if (shape === 'html') {
-    const { code, iconUrl } = await bundlePage({
+    const { code, files: inside, iconUrl } = await bundlePage({
       ...{ esbuild, engine, settings, projectFile, minify, scripts: scripts.code, files: gameFiles },
       icon: options.icon ?? null,
     });
     // The one file often goes around alone, so it has the licenses in it too.
     const comment = new TextDecoder().decode(notices).replaceAll('--', '- -');
-    const html = `${pageHtml({ title, background, icon: iconUrl, start: { code } }).trimEnd()}\n<!--\n${comment}\n-->\n`;
-    return { ...done, files: new Map([['index.html', encode(html)], ['THIRD-PARTY-NOTICES.txt', notices]]) };
+    const html = `${pageHtml({ title, background, icon: iconUrl, start: { code, files: inside } }).trimEnd()}\n<!--\n${comment}\n-->\n`;
+    const page = encode(html);
+    // The scripts bring a map of their own along, which becomes a part of the one of the page.
+    const withoutMap = (text: string): string => /^[\s\S]*(?=\/\/# sourceMappingURL=)/.exec(text)?.[0] ?? text;
+    const map = code.length - withoutMap(code).length;
+    const sizes = new Map([
+      ...Object.entries(inside).map(([path, url]) => [`game/${path}`, url.length] as const),
+      ['scripts.js', encode(withoutMap(scripts.code)).length],
+      ...(map === 0 ? [] : [['scripts.js.map', map] as const]),
+      ['THIRD-PARTY-NOTICES.txt', encode(comment).length],
+    ]);
+    sizes.set('engine/', page.length - [...sizes.values()].reduce((sum, size) => sum + size, 0));
+    return { ...done, sizes, files: new Map([['index.html', page], ['THIRD-PARTY-NOTICES.txt', notices]]) };
   }
 
   const files = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -154,5 +170,5 @@ export const loadGame = (container, options) =>
     files.set(`engine/${path}`, (await engine.read(path))!);
   }
   for (const [path, data] of gameFiles) files.set(`game/${path}`, data);
-  return { ...done, files };
+  return { ...done, sizes: new Map([...files].map(([path, { length }]) => [path, length])), files };
 }

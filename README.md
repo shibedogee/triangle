@@ -57,7 +57,7 @@ start puts right what has to change. To update, extract the new version into a f
 
 1. Choose a template on the Projects page, such as "Platformer", and click "Create project".
 2. Press **Play**. Then change something in the scene or in a script, and play again.
-3. **Export** makes a page that you can put on any web server, or one HTML file that runs by itself.
+3. **Export** makes one HTML file that runs by itself: open it in a browser, or give it to somebody else. A zip is for web servers, and for sites that host games.
 
 ## What it has
 

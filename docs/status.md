@@ -14,7 +14,7 @@ its design: `Start Triangle.cmd` on Windows and `npm start` elsewhere open it, a
 | `packages/editor` | The visual editor. See below. |
 | `packages/importers` | Imports Aseprite files (`.aseprite`, `.ase`): a picture with all frames, animations from the tags, parts from the slices, a normal map from a layer called "normal map", and tilesets. Imports LDtk projects (`.ldtk`): a prefab for each level, scenes, tile maps with automatic tiles, what is solid, entities with their fields, backgrounds, parallax, and levels in files of their own. |
 | `packages/host` | Runs an exported game in a native window: a C library, a package for Go, and an example in Python that needs only a browser, and no native code. See `docs/embedding.md`. |
-| `packages/export` | Exports a game as a folder, a zip or one HTML file: `npm run export -- <project folder> --out <path>`. Checks all files first. |
+| `packages/export` | Exports a game as one HTML file, a zip or a folder: `npm run export -- <project folder> --out <path>`. Checks all files first. |
 | `games/hosted` | A small example that talks to the page or program around it. The tests of embedding use it. |
 | `games/four-languages` | A small example with one script in each language, which import each other. |
 | `packages/box2d` | `erincatto/box2d` at 1b7aa84, with and without SIMD. The built files are committed. |
@@ -103,6 +103,8 @@ Its program isn't in this repository, only what it reads from here: see "The ins
 - Pictures that aren't shown for minutes: `tests/render/renderer.spec.ts` moves the clock and draws 2,000 frames without them, for images,
   pixels, normal maps and the textures of cameras. Once, PixiJS also threw away all that it may after every single frame, and the tests in
   `tests/render` and `tests/scene` still passed. Games that were exported before this was fixed, on 2026-12-30, have to be exported again.
+- One HTML file with a sound of 30 MB (a `.flac`), 42 MB in all: opened from the disk in Chrome 159 and Firefox 146.0.1 with WebGL2, it
+  started after 2 to 4 seconds and played the sound.
 
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.
@@ -232,7 +234,8 @@ in `songs/pip-on-the-wire.json`, and can be changed by hand. The timing test is 
 
 A shader that was made as a graph is a plain `.wgsl` file with the graph in a comment at its end. The
 engine doesn't know about graphs. Joints have no place in scene files, so only scripts can make them.
-The single HTML file that the export makes has the licenses of third parties in a comment at its end.
+The single HTML file that the export makes has the licenses of third parties in a comment at its end. The editor makes such
+a file by default, and the command line a folder, which `packages/host` and `embed.js` need.
 
 What the editor builds on:
 

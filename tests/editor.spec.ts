@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { expect, type Locator, test, type Page } from '@playwright/test';
 import { AsepriteFile, createPixels } from 'aseprite-io';
@@ -1594,9 +1595,11 @@ test('the shader preview goes on after its picture is copied, and comes back aft
 });
 
 test('the page that the editor exports runs', async ({ page, context }) => {
+  // Up to version 1.0, the editor kept "zip" here as soon as it was opened, chosen or not.
+  await page.addInitScript(() => localStorage.setItem('triangle.export.shape', '"zip"'));
   await create(page, 'Platformer');
   await page.getByRole('button', { name: 'Export', exact: true }).click();
-  await page.getByLabel('Kind of export').selectOption('html');
+  await expect(page.getByLabel('Kind of export')).toHaveValue('html');
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
   expect(download.suggestedFilename()).toBe('platformer.html');
   const path = test.info().outputPath('game.html');
@@ -1610,6 +1613,16 @@ test('the page that the editor exports runs', async ({ page, context }) => {
   await expect(game.locator('canvas')).toBeVisible();
   await expect(async () => expect(new Set(await game.screenshot()).size).toBeGreaterThan(200)).toPass();
   expect(failures).toEqual([]);
+  // The one file says what takes up its room as a zip does.
+  const result = page.locator('.panel', { hasText: 'Result' });
+  for (const kind of ['Engine and physics', 'Sounds', 'Scripts']) await expect(result).toContainText(kind);
+
+  await page.getByLabel('Kind of export').selectOption({ label: 'Zip, for web servers and hosting online' });
+  const [zipped] = await Promise.all([page.waitForEvent('download'), page.locator('.page').getByRole('button', { name: 'Export' }).click()]);
+  expect(zipped.suggestedFilename()).toBe('platformer.zip');
+  await zipped.saveAs(test.info().outputPath('game.zip'));
+  const dates = execFileSync('python3', ['-Ic', 'import sys, zipfile; print({each.date_time[0] for each in zipfile.ZipFile(sys.argv[1]).infolist()})', test.info().outputPath('game.zip')], { encoding: 'utf8' });
+  expect(dates.trim()).toBe(`{${new Date().getFullYear()}}`);
 });
 
 test('the shape of the picture is chosen in the settings, and tried on other screens in the scene and the game', async ({ page }) => {

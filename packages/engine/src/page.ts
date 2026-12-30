@@ -1,4 +1,5 @@
 /** The page of an exported game, as `triangle/page`. Its HTML comes from the export. */
+import { LoadError } from './errors.ts';
 import { connectHost } from './host/channel.ts';
 import { HostSession } from './host/session.ts';
 import { type GameOptions, RendererUnavailableError, startGame } from './player.ts';
@@ -17,7 +18,8 @@ function optionsFor(files: Readonly<Record<string, string>>): Pick<GameOptions, 
   return {
     fetch: async (url) => {
       const path = decodeURIComponent(new URL(url).pathname.slice(1));
-      return Object.hasOwn(files, path) ? fetch(files[path]!) : new Response(null, { status: 404 });
+      if (Object.hasOwn(files, path)) return fetch(files[path]!);
+      throw new LoadError(path, `${path} is not in this export. If the project has it, it was left out because nothing names it. Export without leaving files out, or list it under "files" in the project file`, { isMissing: true });
     },
   };
 }

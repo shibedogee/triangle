@@ -17,23 +17,28 @@ async function deflate(data: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** The same date in every zip, so that the same game gives the same file: 1 January 2000. */
-const DATE = ((2000 - 1980) << 9) | (1 << 5) | 1;
 const UTF8 = 1 << 11;
 
-/** Fields of 2 or 4 bytes, one after the other. */
-function record(...fields: readonly (readonly [size: 2 | 4, value: number])[]): Uint8Array {
+/** Fields of 1, 2 or 4 bytes, one after the other. */
+function record(...fields: readonly (readonly [size: 1 | 2 | 4, value: number])[]): Uint8Array {
   const bytes = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
   let at = 0;
   for (const [size, value] of fields) {
-    if (size === 2) bytes.setUint16(at, value, true);
+    if (size === 1) bytes.setUint8(at, value);
+    else if (size === 2) bytes.setUint16(at, value, true);
     else bytes.setUint32(at, value, true);
     at += size;
   }
   return new Uint8Array(bytes.buffer);
 }
 
-export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>): Promise<Uint8Array<ArrayBuffer>> {
+/** All files get the same `date`, by default now. */
+export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>, date = new Date()): Promise<Uint8Array<ArrayBuffer>> {
+  // Zips have the time of the place where they were made, in steps of two seconds.
+  const time = (date.getHours() << 11) | (date.getMinutes() << 5) | (date.getSeconds() >> 1);
+  const day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate();
+  // Web servers are often in another time zone. Most programs read this one first, which is in UTC.
+  const utc = record([2, 0x5455], [2, 5], [1, 1], [4, Math.floor(date.getTime() / 1000)]);
   const parts: Uint8Array[] = [];
   const list: Uint8Array[] = [];
   let at = 0;
@@ -51,16 +56,16 @@ export async function zip(files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>): 
       [2, 20],
       [2, UTF8],
       [2, isSmaller ? 8 : 0],
-      [2, 0],
-      [2, DATE],
+      [2, time],
+      [2, day],
       [4, checksum(data)],
       [4, body.length],
       [4, data.length],
       [2, name.length],
-      [2, 0],
+      [2, utc.length],
     ] as const;
-    list.push(record([4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]), name);
-    add(record([4, 0x04034b50], ...shared), name, body);
+    list.push(record([4, 0x02014b50], [2, 20], ...shared, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]), name, utc);
+    add(record([4, 0x04034b50], ...shared), name, utc, body);
   }
   const start = at;
   add(...list);

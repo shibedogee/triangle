@@ -32,18 +32,27 @@ interface SingleOptions {
   readonly icon: string | null;
 }
 
-export async function bundlePage(options: SingleOptions): Promise<{ code: string; iconUrl: string | null }> {
+/** The engine is built already, so nobody needs a map of it. This one has next to nothing in it, and keeps it out of the map of the scripts. */
+const NO_MAP = `\n//# sourceMappingURL=data:application/json;base64,${btoa('{"version":3,"sources":[""],"mappings":"AAAA"}')}`;
+
+interface SinglePage {
+  readonly code: string;
+  /** The files as `data:` addresses, by path. The code expects them as JSON in the element `files`. */
+  readonly files: Readonly<Record<string, string>>;
+  readonly iconUrl: string | null;
+}
+
+export async function bundlePage(options: SingleOptions): Promise<SinglePage> {
   const { esbuild, engine, files, scripts, projectFile, settings, minify, icon } = options;
   const inside = Object.fromEntries([...files].map(([path, data]) => [path, dataUrl(path, data)]));
   const texts = new Map<string, string>([
     ['scripts.js', scripts],
-    ['files.json', JSON.stringify(inside)],
     [
       'start.js',
       `import { runPage } from './engine/page.js';
 import { loadScript } from './scripts.js';
-import files from './files.json';
-await runPage({ project: ${JSON.stringify(projectFile)}, files, loadScript${settings} });
+const files = document.getElementById('files');
+await runPage({ project: ${JSON.stringify(projectFile)}, files: JSON.parse(files.textContent), loadScript${settings} });
 `,
     ],
   ]);
@@ -60,7 +69,7 @@ await runPage({ project: ${JSON.stringify(projectFile)}, files, loadScript${sett
     let code = text;
     // An address that is whole stays as it is when it is put together with that of the page.
     for (const [name, url] of byAddress) code = code.replaceAll(name, url);
-    texts.set(path, code);
+    texts.set(path, code + NO_MAP);
   }
 
   const { outputFiles } = await esbuild.build({
@@ -89,11 +98,11 @@ await runPage({ project: ${JSON.stringify(projectFile)}, files, loadScript${sett
           build.onLoad({ filter: /.*/, namespace: 'page' }, ({ path }) => {
             const contents = texts.get(path);
             if (contents === undefined) return { errors: [{ text: `The engine has no ${path}` }] };
-            return { contents, loader: path.endsWith('.json') ? 'json' : 'js' };
+            return { contents, loader: 'js' };
           });
         },
       },
     ],
   });
-  return { code: outputFiles[0]!.text, iconUrl: icon === null ? null : inside[icon]! };
+  return { code: outputFiles[0]!.text, files: inside, iconUrl: icon === null ? null : inside[icon]! };
 }

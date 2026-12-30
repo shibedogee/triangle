@@ -1,5 +1,6 @@
 /** Each failure has a way out: something that solves it with one click, or else goes to where it is. */
 import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { Game } from '../packages/engine/src/runtime/game.ts';
 import { zip } from '../packages/export/src/zip.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { image } from './scene/scene.ts';
@@ -169,7 +170,7 @@ test('an export that fails says what helps, and tries again', async ({ page }) =
   await expect(note).toContainText('heroo.png');
   await note.getByRole('button', { name: 'Use hero.png' }).click();
   await note.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByText('Packing', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.panel', { hasText: 'Result' })).toContainText('Engine and physics', { timeout: 20_000 });
   onlyAbout(/wings|heroo\.png/);
 });
 
@@ -357,6 +358,39 @@ for (const [ending, script] of [
     onlyAbout(/is not defined/);
   });
 }
+
+test('files that nothing names are in the export, and leaving them out is taken back with one click', async ({ page, context }) => {
+  const script = "export default class Hero extends Node2D {\n  override async onReady(): Promise<void> {\n    const name = ['a', 'b'].join('_');\n    const path = `data/${name}.json`;\n    await Assets.load(path);\n    this.position.x = Assets.json(path).x;\n  }\n}\n";
+  await open(page, { 'data/a_b.json': '{ "x": 7 }', 'hero.ts': script, 'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.ts' } }) });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const result = page.locator('.panel', { hasText: 'Result' });
+  const saved = async (button: Locator, name: string): Promise<Page> => {
+    const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    await download.saveAs(test.info().outputPath(name));
+    const game = await context.newPage();
+    await game.goto(`file://${test.info().outputPath(name)}`);
+    await game.waitForFunction(() => 'game' in window);
+    return game;
+  };
+  const place = (game: Page) => game.evaluate(() => (window as unknown as { game: Game }).game.scene.find('Hero')!.position.x);
+  const button = page.locator('.page').getByRole('button', { name: 'Export' });
+
+  const whole = await saved(button, 'whole.html');
+  await expect.poll(() => place(whole)).toBe(7);
+  await expect(result).toContainText('a_b.json');
+  await shot(page, 'export-unnamed');
+
+  const errors: string[] = [];
+  context.on('console', (entry) => { if (entry.type() === 'error') errors.push(entry.text()); });
+  await saved(result.getByRole('button', { name: 'Leave them out' }), 'less.html');
+  await expect(page.locator('.page').getByLabel('Leave out files that nothing names')).toBeChecked();
+  await expect.poll(() => errors.join()).toContain('data/a_b.json is not in this export');
+  const note = result.locator('.note', { hasText: 'left out' });
+  await expect(note).toContainText('If a script puts its name together, the game can’t find it');
+  await shot(page, 'export-left-out');
+  const again = await saved(note.getByRole('button', { name: 'Put it back in' }), 'again.html');
+  await expect.poll(() => place(again)).toBe(7);
+});
 
 test('GLSL by hand that WebGPU can’t run is archived with one click, in the game and in an export', async ({ page }) => {
   const glsl = 'uniform sampler2D ramp;\nvec4 twice(sampler2D from, vec2 uv) {\n  return texture(from, uv) * 2.0;\n}\nvec4 apply(vec4 color, vec2 uv) {\n  return twice(ramp, uv);\n}\n';
