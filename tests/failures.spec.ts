@@ -210,6 +210,8 @@ test('an export that fails says what helps, and tries again', async ({ page }) =
   const progress = page.getByLabel('Progress');
   const note = progress.locator('.note.bad');
   await expect(note).toContainText('wings');
+  // The window is too low for all of the page.
+  await expect(note).toBeInViewport({ ratio: 1 });
   await shot(page, 'export');
   await note.getByRole('button', { name: 'Take “wings” out' }).click();
   await progress.getByRole('button', { name: 'Try again' }).click();
@@ -217,6 +219,7 @@ test('an export that fails says what helps, and tries again', async ({ page }) =
   await note.getByRole('button', { name: 'Use hero.png' }).click();
   await progress.getByRole('button', { name: 'Try again' }).click();
   await expect(progress).toContainText('Exported mistakes.html', { timeout: 20_000 });
+  await expect(progress).toBeInViewport({ ratio: 1 });
   await expect(note).toBeHidden();
   onlyAbout(/wings|heroo\.png/);
 });

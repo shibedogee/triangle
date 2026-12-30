@@ -1,6 +1,6 @@
 /** The Export window, as on sheet 9 of the design: makes a web page out of the project, in the browser. */
 import { signal } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ExportStep } from '@triangle/export';
 import { kindOf, LoadError, type ProjectFile } from 'triangle/files';
 import { type CheckRow, rowsOf } from '../exporting/checks.ts';
@@ -206,6 +206,13 @@ const timeOf = (milliseconds: number): string => {
 function Progress() {
   const { value: now } = job;
   const isBusy = isExporting.value;
+  const section = useRef<HTMLElement>(null);
+  const wasBusy = useRef(false);
+  // In a low window it is below what can be seen, with what went wrong in it.
+  useLayoutEffect(() => {
+    if (isBusy || wasBusy.current) section.current?.scrollIntoView({ block: 'nearest' });
+    wasBusy.current = isBusy;
+  }, [isBusy, now?.steps.length]);
   useEffect(() => {
     if (!isBusy) return;
     clock.value = Date.now();
@@ -222,7 +229,7 @@ function Progress() {
     ? <div key={kind} class="mut">next {text}</div>
     : <div key={kind} class={state}><Icon name={state === 'done' ? 'saved' : state === 'now' ? 'saving' : 'error'} size={12} /> {text}</div>);
   return (
-    <section class="progress" aria-label="Progress">
+    <section ref={section} class="progress" aria-label="Progress">
       <div class="title"><h2 class="grow">{error !== null ? `The export has stopped${where}` : end !== null ? `Exported ${file}` : at < 0 ? 'Exporting · loading the compiler' : `Exporting${where}`}</h2>
         <span class="mono mut">{timeOf((end ?? Math.max(clock.value, start)) - start)}</span>
         {isBusy ? <Button small onClick={cancel}>Cancel</Button> : error !== null && <Button small icon="restart" onClick={() => void attempt('Couldn’t export', () => run(isDebug))}>Try again</Button>}</div>
