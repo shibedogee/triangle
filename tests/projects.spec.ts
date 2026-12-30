@@ -479,3 +479,53 @@ test('the menu leads to the templates, what can be learned, the preferences and 
   await expect(page.getByRole('heading', { name: 'Credits' })).toBeHidden();
   await expect(page.getByLabel('Scene view')).toBeVisible();
 });
+
+test('files that another program changes are read again, and one with changes here is asked about', async ({ page }) => {
+  await withFolders(page);
+  await page.goto(editor.address);
+  await page.getByRole('navigation', { name: 'Triangle' }).getByRole('button', { name: 'Editor preferences' }).click();
+  await page.getByText('Save changes by themselves').click();
+  await page.getByRole('navigation', { name: 'Triangle' }).getByRole('button', { name: 'Projects' }).click();
+  const form = page.getByRole('form', { name: 'New project' });
+  await form.getByRole('radio', { name: 'Empty' }).click();
+  await form.getByRole('button', { name: 'Choose folder…' }).click();
+  await expect(form.getByLabel('Folder on this computer')).toHaveValue('games');
+  await form.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  const { startScene } = JSON.parse((await filesIn(page, 'games'))['project.triangle']!) as { startScene: string };
+  /** Writes the scene as another program would, and comes back to the page. */
+  const write = (...names: readonly string[]): Promise<void> => page.evaluate(async ([path, text]) => {
+    let at = await (await navigator.storage.getDirectory()).getDirectoryHandle('games');
+    const parts = path!.split('/');
+    for (const part of parts.slice(0, -1)) at = await at.getDirectoryHandle(part);
+    const writer = await (await at.getFileHandle(parts.at(-1)!)).createWritable();
+    await writer.write(text!);
+    await writer.close();
+    dispatchEvent(new Event('focus'));
+  }, [startScene, JSON.stringify({ format: 1, name: 'Main', nodes: names.map((name) => ({ name })) })]);
+  const items = page.locator('.tree .item');
+  const toast = page.locator('.toast');
+  await write('Lighthouse');
+  await expect(toast.filter({ hasText: 'changed on disk' })).toContainText('Reimported automatically');
+  await expect(items).toHaveText([/Main/, /Lighthouse/]);
+  // What isn't saved here is someone's work.
+  const rename = async (name: string): Promise<void> => {
+    await items.nth(1).click();
+    await page.keyboard.press('F2');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.status')).toContainText('has unsaved changes');
+  };
+  await rename('Harbor');
+  await write('Island');
+  const dialog = page.getByRole('dialog', { name: /changed on disk/ });
+  await dialog.getByRole('button', { name: 'Keep mine' }).click();
+  await expect(items.nth(1)).toContainText('Harbor');
+  await page.keyboard.press('Control+s');
+  await expect(async () => expect((await filesIn(page, 'games'))[startScene]).toContain('Harbor')).toPass();
+  await rename('Bridge');
+  await write('Island');
+  await dialog.getByRole('button', { name: 'Reload' }).click();
+  await expect(items.nth(1)).toContainText('Island');
+});

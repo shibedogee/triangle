@@ -2473,3 +2473,33 @@ test('a sound that was trimmed is heard as it is now', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeHidden({ timeout: 5000 });
   await expect(line).toHaveAttribute('aria-valuenow', '0');
 });
+
+test('a scene without anything to see offers what comes first, and copies are pasted beside or below a node', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await create(page, 'Empty');
+  const empty = page.getByText('This scene is empty');
+  await expect(empty).toBeVisible();
+  await page.getByRole('button', { name: 'Add node', exact: true }).click();
+  await pick(page, 'Sprite text');
+  await expect(empty).toBeHidden();
+  const rows = page.locator('.tree .item');
+  await expect(rows).toHaveCount(3);
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect(rows).toHaveCount(4);
+  await item(page, 'MainCamera').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Paste as child' }).click();
+  await expect(rows).toHaveCount(5);
+  await expect(page.locator('.tree [aria-level="3"]')).toHaveCount(1);
+  // The arrows of the Select tool move along one line, and its corners change the size.
+  await item(page, 'Text').click();
+  const x = page.getByLabel('Position X', { exact: true });
+  const before = Number.parseFloat(await x.inputValue());
+  const y = await page.getByLabel('Position Y (down)', { exact: true }).inputValue();
+  await page.getByLabel('Scene view').focus();
+  await page.keyboard.press('f');
+  await drag(page, [64, 0], [264, 60]);
+  await expect(async () => expect(Number.parseFloat(await x.inputValue())).toBeGreaterThan(before)).toPass();
+  await expect(page.getByLabel('Position Y (down)', { exact: true })).toHaveValue(y);
+});
