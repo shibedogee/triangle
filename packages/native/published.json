@@ -3,9 +3,9 @@
   "targets": {
     "windows-x64": {
       "title": "Windows",
-      "size": 19447735,
-      "inGame": 24165307,
-      "sha256": "d64041627e7b4d86bbbfd3216d4c3ac4a95f5ab38133be1aaf0ad2c1cbe0a7af",
+      "size": 19449434,
+      "inGame": 24167867,
+      "sha256": "fda046b32ba85691af1851564ad8645f80c1f78b81a00568ec2295d956f77138",
       "runtime": {
         "format": 1,
         "name": "Triangle",
@@ -29,15 +29,15 @@
       "files": {
         "runtime.json": "4c50f1b3d41481b34c289604c8249899fbbfbcbc2cee3fb479877d1f8a695e7d",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",
-        "triangle_native.h": "f16f6dbf2fc5382b58a8a095aa8a103313d73132f093afae1fb5c1314b21bdc6",
-        "windows-x64/game.exe": "d55bc17ebdf9b64250d9ef6ab7d925c1cce60474116f6435f12bca49d2ac22c0"
+        "triangle_native.h": "3081c2891b58c2be0e5b60796d6cf79a815b95934a043c4160fccc1e40f467b0",
+        "windows-x64/game.exe": "c6f68236b27b94885b41d7721b0fdda5b23dd7decbfcbdfa1a3e190b152d3b2b"
       }
     },
     "linux-x64": {
       "title": "Linux",
-      "size": 24951621,
-      "inGame": 30137356,
-      "sha256": "f25059716b95f1bb1d77d317ef827d4347e712bcdb69f5e7f74f09514672311f",
+      "size": 25018972,
+      "inGame": 30285356,
+      "sha256": "d08173099492a8f4760f73dbef5c3ea17532e3ee7f21aa2a6e083c735d959b3d",
       "runtime": {
         "format": 1,
         "name": "Triangle",
@@ -61,8 +61,8 @@
       "files": {
         "runtime.json": "9df7c121688b57a504c9d9cf1762db2715becf288a41233e2875fa198990d85a",
         "THIRD-PARTY-NOTICES.txt": "4517e7f1f3a7aed8b5473f0a37e684dc1a3060f381f23c59cfb4cf1ceb7b69d5",
-        "triangle_native.h": "f16f6dbf2fc5382b58a8a095aa8a103313d73132f093afae1fb5c1314b21bdc6",
-        "linux-x64/game": "84027ed38c633de6b777e7b47d89b3b836476f025ee911c6569861db6d20aa8c"
+        "triangle_native.h": "3081c2891b58c2be0e5b60796d6cf79a815b95934a043c4160fccc1e40f467b0",
+        "linux-x64/game": "aa8f5181fddd9e0ed571d95a552323c1373db41d70ba0f44b639b79863e04c56"
       }
     }
   }

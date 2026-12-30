@@ -92,7 +92,7 @@ static struct {
   /* What to save, or NULL for a file to open. */
   void *bytes;
   size_t length;
-  /* "csv,txt" for the player, and "csv;txt" for SDL. */
+  /* "*.csv, *.txt" for the player, and "csv;txt" for SDL. */
   char title[256];
   char endings[256];
   SDL_DialogFileFilter filter;
@@ -125,9 +125,13 @@ static bool begin_question(void) {
 static bool open_file(void *user, const char *endings) {
   (void)user;
   if (!begin_question()) return false;
-  SDL_strlcpy(question.title, endings, sizeof question.title);
   SDL_strlcpy(question.endings, endings, sizeof question.endings);
-  for (char *c = question.endings; *c != 0; c++) *c = *c == ',' ? ';' : *c;
+  SDL_strlcpy(question.title, "*.", sizeof question.title);
+  for (char *c = question.endings; *c != 0; c++) {
+    char letter[] = {*c, 0};
+    SDL_strlcat(question.title, *c == ',' ? ", *." : letter, sizeof question.title);
+    if (*c == ',') *c = ';';
+  }
   question.filter = (SDL_DialogFileFilter){.name = question.title, .pattern = question.endings};
   SDL_ShowOpenFileDialog(take_answer, NULL, window, &question.filter, endings[0] != 0 ? 1 : 0, NULL, false);
   return true;
