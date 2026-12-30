@@ -61,9 +61,11 @@ Its program isn't in this repository, only what it reads from here: see "The ins
 - Linux on x86-64: tried with the real downloads, in a path with spaces and "&", from the window and without one. Installing, a folder with other files in it, going on after
   a cancel in the middle of the packages, no internet, closing the window halfway, installing again while the editor runs, uninstalling with a file of one's own in
   the folder, and "Open Triangle" in the same terminal. The installed editor played "Platformer". The window without tabs was tried with Chrome.
-- The newest Triangle from GitHub: an update to the real `main`, a zip with one changed file, and no answer from GitHub, all on Linux. While the repository isn't public, GitHub only answers with a sign-in, which the installer doesn't have, so it takes the one inside.
-- Windows: only under Wine, where everything works but `npm ci`, because Wine has no links to folders. With a stand-in for the packages: the shortcuts,
-  opening Triangle with its own Node.js, the list of programs, and uninstalling. It was never tried on a real Windows, nor was Edge as its window.
+- The newest Triangle from GitHub: an update to the real `main`, a zip with one changed file, and no answer from GitHub, all on Linux. That GitHub gives each of the addresses
+  without a sign-in was looked at one by one.
+- Windows: tried on a real PC with Edge as its window and Firefox as the usual browser, up to a running editor. The first version at the release `v1.0` opened the page in both,
+  since Edge often starts itself anew and ends its first process, which looked as if no window came. That was seen under Wine too, with a stand-in for Edge, and is fixed there.
+  Also under Wine: the shortcuts, opening Triangle with its own Node.js, the list of programs, and uninstalling.
 - Mac: only built, and its signature read. Never run. Linux on ARM64: the installer itself ran in an emulator, up to starting Node.js.
 - The warnings of Windows and macOS about programs without a signature are described from what Microsoft and Apple write.
 - Known gaps: uninstalling on Windows leaves a copy of the uninstaller in the folder for temporary files, since a program can't delete itself there. A proxy is only used
