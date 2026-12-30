@@ -3,6 +3,7 @@ import { createAudio } from './audio/index.ts';
 import { createPhysicsWorld } from './physics/index.ts';
 import { createRenderer } from './render/index.ts';
 import { connectBrowser } from './runtime/browser-screen.ts';
+import { cutImage, PLAIN } from './runtime/cut-image.ts';
 import type { Game } from './runtime/game.ts';
 import { type GameOptions, launchGame } from './runtime/launch.ts';
 import { createSteadyClock } from './runtime/steady-clock.ts';
@@ -31,11 +32,8 @@ export function startGame(options: GameOptions): Promise<Game> {
     },
     pageUrl: document.baseURI,
     fetch: (url) => fetch(url),
-    // The renderer wants the pixels as they are in the file.
-    decodeImage: (blob) =>
-      createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
-    cutImage: (picture, area) =>
-      createImageBitmap(picture as ImageBitmap, ...area, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }),
+    decodeImage: (blob) => createImageBitmap(blob, PLAIN),
+    cutImage: (picture, area) => cutImage(picture as ImageBitmap, area),
     loadFont: async (family, bytes) => {
       const font = await new FontFace(family, bytes).load();
       document.fonts.add(font);

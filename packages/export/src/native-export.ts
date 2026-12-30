@@ -159,6 +159,7 @@ async function prepare(options: Omit<NativeExportOptions, 'pack'>, converts: boo
     ...{ esbuild, source, projectFile, minify },
     ...(options.dart !== undefined && { dart: options.dart }),
     incline: './engine.js',
+    forNative: true,
     sourceMap: 'none',
     onlyUsed: options.onlyUsedFiles ?? false,
     needed: { icon: options.icon },

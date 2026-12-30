@@ -1,5 +1,6 @@
 import { clone } from './clone.ts';
 import { fetchFile, NativeBlob } from './files.ts';
+import { matchMedia, NativeSearchParams, nativeLocation } from './page.ts';
 import * as turns from './turns.ts';
 import { NativeUrl } from './url.ts';
 import { decodeUtf8, encodeUtf8 } from './utf8.ts';
@@ -101,10 +102,9 @@ const console = {
 const nothing = (): void => {};
 
 export function installGlobals(): void {
-  const { runTimers: _, runFrames: __, nextTurn: ___, report: ____, now, ...timers } = turns;
+  const { now, setTimeout, setInterval, clearTimeout, requestAnimationFrame, cancelAnimationFrame } = turns;
   Object.assign(globalThis, {
-    ...timers,
-    clearInterval: turns.clearTimeout,
+    ...{ setTimeout, setInterval, clearTimeout, clearInterval: clearTimeout, requestAnimationFrame, cancelAnimationFrame },
     window: globalThis,
     self: globalThis,
     // Nothing happens to a page here. What the runtime tells comes through `screen.ts`.
@@ -112,6 +112,7 @@ export function installGlobals(): void {
     console,
     performance: { now, timeOrigin: Date.now() - now(), mark: nothing, measure: nothing },
     ...{ atob, btoa, structuredClone: clone, fetch: fetchFile },
+    ...{ matchMedia, location: nativeLocation, URLSearchParams: NativeSearchParams },
     ...{ URL: NativeUrl, Blob: NativeBlob, TextEncoder: NativeTextEncoder, TextDecoder: NativeTextDecoder },
     queueMicrotask: (run: () => void) => void Promise.resolve().then(run).catch(turns.report),
   });

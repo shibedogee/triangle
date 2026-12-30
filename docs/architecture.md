@@ -708,7 +708,8 @@ with its place before the game is published. `THIRD-PARTY-NOTICES.txt` is always
   version 1.0 the editor left them out by default, and such a game waited for its files forever. Now that is a choice, with a warning.
 - Pictures and sounds that an export makes smaller keep their names in the game: `packed` in its project file says which file has
   them now, and which part of it. Scripts and scenes need no change that way, also where they put a name together. The engine cuts a
-  picture out of its atlas when it loads, so repeated pictures and mipmaps never show their neighbors.
+  picture out of its atlas when it loads, so repeated pictures and mipmaps never show their neighbors. `cut-image.ts` turns each piece
+  upside down and back for that, because Firefox up to 159 otherwise hands WebGPU the wrong part of the atlas.
 - Pictures are packed only if nobody can see a difference. The pixels are read with WebGL2 as the engine loads them, since a 2D canvas
   multiplies colors with alpha and loses some of them, and each WebP file is read once more and compared. Browsers can write WebP
   themselves, but not reliably without a loss, and neither Ogg Vorbis nor Brotli, so `packages/codecs` has encoders.
@@ -729,6 +730,8 @@ a hidden web view would still be a browser, and no compiler turns a whole engine
 
 - `Platform` in `runtime/launch.ts` lists all that the engine needs of a browser. `packages/engine/src/native` fills it in with about 40
   functions in C, which only take numbers, texts and bytes. So any JavaScript engine can take V8's place.
+- Scripts also get the few names of a page that games ask at their start (`native/page.ts`), since one that is missing stops the script.
+  `ONLY_IN_BROWSERS` in `packages/scripts` lists the others, and an export for Windows or Linux warns where a script uses one.
 - `include/triangle_native.h` is the contract with runtimes, and has only plain C. The developer wanted a runtime to be possible in any
   language, for any graphics API and any library for windows and sound. What a runtime can't replace is what would make games play or
   sound differently: physics, the mixer, and the plan of a frame.
