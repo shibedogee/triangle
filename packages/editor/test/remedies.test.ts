@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { kindOf, LoadError, NameError, Place, readFile, readProject } from 'triangle/files';
 import { formatJson } from '../src/project/format.ts';
 import { mended } from '../src/project/mend.ts';
@@ -8,7 +8,7 @@ import type { Bytes, FileStore } from '../src/project/store.ts';
 import { type About, remediesOf, troublesOf } from '../src/remedies.ts';
 import { untangled } from '../src/scene/fit.ts';
 import { shaderFile } from '../src/shader/by-hand.ts';
-import { chosenFile, openArchive, openShader, project, revealed, revealedSetting, scenePath, selection, SolvableError, toasts, workspace } from '../src/state.ts';
+import { chosenFile, openArchive, openShader, project, revealed, revealedSetting, scenePath, selection, SolvableError, toast, toasts, workspace } from '../src/state.ts';
 
 const PROJECT = { format: 1, name: 'Test', startScene: 'scenes/a.scene', layers: [{ name: 'Front', z: 10 }], input: { actions: { jump: { kind: 'button', bindings: [] } } } };
 const sceneWith = (...nodes: object[]): string => formatJson({ format: 1, name: 'A', nodes });
@@ -37,6 +37,17 @@ const press = async (error: unknown, label: string, about?: About): Promise<void
   await found!.run();
 };
 const nodesOf = (path = 'scenes/a.scene'): any[] => JSON.parse(project.peek()!.text(path)!).nodes;
+
+test('only what is done goes away by itself, what is left to do stays', () => {
+  vi.useFakeTimers();
+  try {
+    for (const kind of ['good', 'info', 'warn', 'bad'] as const) toast(kind, kind, undefined, { label: 'Go on', run: () => {} });
+    vi.advanceTimersByTime(60_000);
+    expect(toasts.peek().map(({ kind }) => kind)).toEqual(['bad', 'warn']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('places in files', () => {
   const value = { audio: { clips: { 'sounds/a.b.wav': { bpm: 3 } } }, nodes: [{ name: 'x' }, { name: 'y', tags: ['a', '"]'] }] };
@@ -162,6 +173,31 @@ describe('names that nothing has', () => {
     expect([workspace.peek(), chosenFile.peek()]).toEqual(['Audio', 'song.ogg']);
     await press(error, 'Change it to “Chorus”', { place });
     expect(own.text('hero.ts')).toContain("'Chorus'");
+  });
+
+  test('a sound that is in another folder takes the place of the wrong path, also from a constant', async () => {
+    const clips = { 'sounds/song.flac': {}, 'sounds/music/sing.flac': {} };
+    const own = await open({ 'sounds/song.flac': '', 'sounds/music/sing.flac': '', 'hero.ts': "const SONG = 'sounds/music/song.flac';\n\nAudio.playMusic(SONG);\n" }, { ...PROJECT, audio: { clips } });
+    const place = { path: 'hero.ts', line: 3, column: 1 };
+    const error = new NameError('…', 'sound', 'sounds/music/song.flac', Object.keys(clips));
+    expect(labels(error, { place })).toEqual(['Change it to “sounds/song.flac”', 'Open hero.ts:3']);
+    await press(error, 'Change it to “sounds/song.flac”', { place });
+    expect(own.text('hero.ts')).toBe("const SONG = 'sounds/song.flac';\n\nAudio.playMusic(SONG);\n");
+  });
+
+  test('a sound that isn’t on the list of the project gets there, by its own path or by one that was meant for it', async () => {
+    const own = await open({ 'sounds/ping.wav': '', 'hero.ts': "Audio.play('sounds/ping.wav')", 'door.ts': "Audio.play('sounds/pnig.wav')" });
+    const clips = (): string[] => Object.keys(own.settings.value.peek().audio?.clips ?? {});
+    const place = { path: 'door.ts', line: 1, column: 1 };
+    await press(new NameError('…', 'sound', 'sounds/pnig.wav', []), 'Change it to “sounds/ping.wav”', { place });
+    expect([own.text('door.ts'), clips()]).toEqual(["Audio.play('sounds/ping.wav')", ['sounds/ping.wav']]);
+    own.history.undo();
+    expect([own.text('door.ts'), clips()]).toEqual(["Audio.play('sounds/pnig.wav')", []]);
+    const unlisted = new NameError('…', 'sound', 'sounds/ping.wav', []);
+    await press(unlisted, 'Add ping.wav to the sounds', { place: { path: 'hero.ts', line: 1, column: 1 } });
+    expect(clips()).toEqual(['sounds/ping.wav']);
+    // It is there now, and the next start of the game has it.
+    expect(labels(unlisted, { place: { path: 'hero.ts', line: 1, column: 1 } })).toEqual(['Open hero.ts:1']);
   });
 
   test('a node gets the part that its script asks for', async () => {

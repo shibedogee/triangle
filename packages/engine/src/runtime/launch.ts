@@ -37,6 +37,11 @@ export interface GameOptions {
    * same one is reported only once. By default they go to the console.
    */
   readonly onError?: (error: Error) => void;
+  /**
+   * Told why a sound can't be heard, such as one that the project doesn't list, while the game goes on without it. By
+   * default that goes to the console.
+   */
+  readonly onWarning?: (warning: Error) => void;
   /** False in a release: `Debug` then does nothing. Default true. */
   readonly debug?: boolean;
   /** Told of what scripts write with `Debug`. By default it goes to the console. */
@@ -137,6 +142,7 @@ export async function launchGame(options: GameOptions, platform: Platform): Prom
     const openingAudio = platform.createAudio({
       mixer: project.audio,
       loadFile: async (path) => (await fetchFile(fetch, urlOf(path, baseUrl), path)).arrayBuffer(),
+      onWarning: options.onWarning,
     });
     const [worldResult, audioResult, filesResult] = await Promise.allSettled([
       createWorld(),

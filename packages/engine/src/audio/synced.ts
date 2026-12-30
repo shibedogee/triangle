@@ -138,6 +138,8 @@ export interface TracksOptions extends Omit<SyncedOptions, 'region'> {
   readonly when?: number;
   /** Seconds between asking for something and the moment that it counts from. */
   readonly lead?: number;
+  /** Told if there is nothing to hear where it should play. */
+  readonly warn: (warning: Error) => void;
 }
 
 /**
@@ -157,6 +159,7 @@ export class PlayingTracks implements SyncedTracks {
   /** Finds a region of the clips. */
   readonly #find: (region: string | RegionSpan) => Section;
   readonly #lead: number;
+  readonly #warn: (warning: Error) => void;
   readonly #head = new Playhead();
   /** Until the song has begun. */
   #fadeIn: number;
@@ -179,6 +182,7 @@ export class PlayingTracks implements SyncedTracks {
     this.#heard = heard;
     this.#find = find;
     this.#lead = lead;
+    this.#warn = options.warn;
     this.#paused = paused;
     this.#speed = readSpeed(speed);
     this.#volume = between(checkNumber(volume, 'volume'), 0, 1);
@@ -236,7 +240,7 @@ export class PlayingTracks implements SyncedTracks {
   #fit({ name, from, to }: Section): Section | null {
     const fitted = { name, from: Math.max(this.#whole(from), 0), to: to < this.duration ? this.#whole(to) : this.duration };
     if (fitted.from < fitted.to) return fitted;
-    if (this.#length > 0) console.warn(`There is nothing of "${this.tracks[0]!.clip}" from ${from} to ${to} seconds${name === null ? '' : `, where its region "${name}" is`}`);
+    if (this.#length > 0) this.#warn(new Error(`There is nothing of "${this.tracks[0]!.clip}" from ${from} to ${to} seconds${name === null ? '' : `, where its region "${name}" is`}`));
     return null;
   }
 

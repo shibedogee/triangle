@@ -51,6 +51,21 @@ test('scripts reach the sound of their game, which follows the game', async () =
   expect(() => Audio.playing).toThrow('Audio can only be used while a game runs');
 });
 
+test('whoever starts the game hears why a sound can’t be played', async () => {
+  const heard: string[] = [];
+  const { game } = await startTestGame({
+    options: { onWarning: ({ message }) => heard.push(message) },
+    platform: {
+      createAudio: async ({ onWarning }) => {
+        onWarning!(new Error('song.flac is not a sound that the browser can read'));
+        return new FakeAudio();
+      },
+    },
+  });
+  expect(heard).toEqual(['song.flac is not a sound that the browser can read']);
+  game.destroy();
+});
+
 test('a node plays its sound where it is, until it is gone', async () => {
   const audio = new FakeAudio();
   const { game } = await startTestGame({

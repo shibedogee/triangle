@@ -2,6 +2,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 import type { Game } from '../packages/engine/src/runtime/game.ts';
 import { zip } from '../packages/export/src/zip.ts';
+import { toWav } from '../packages/editor/src/project/wav.ts';
 import { type BuiltEditor, problemsOf, serveEditor } from './built-editor.ts';
 import { image } from './scene/scene.ts';
 
@@ -98,6 +99,50 @@ test('a script gets the node that is chosen in the inspector, and a wrong name a
   await page.keyboard.press('F5');
   await expect(page.locator('.console')).toContainText('Guard sees Door at 2 in 16777215');
   onlyAbout(/Dor/);
+});
+
+test('the console says why a sound can’t be heard, and puts it on the list of the project', async ({ page }) => {
+  await open(page, {
+    'sounds/ping.wav': toWav([new Float32Array(480).fill(0.1)], 48_000), 'sounds/broken.flac': 'no sound',
+    'project.triangle': JSON.stringify({ ...PROJECT, audio: { clips: { 'sounds/broken.flac': {} } } }),
+    'hero.ts': "export default class Hero extends Node2D {\n  override onReady(): void {\n    Audio.playMusic('sounds/ping.wav');\n  }\n}\n",
+    'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.ts' } }),
+  });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  const about = (name: string) => page.locator('.console .line').filter({ hasText: name });
+  await expect(about('broken.flac')).toContainText('is not a sound that the browser can read');
+  await expect(about('ping.wav')).toContainText('There is no sound "sounds/ping.wav" under audio.clips in the project');
+  await expect(about('ping.wav')).toContainText('hero.ts:3');
+  await shot(page, 'sounds');
+  await about('ping.wav').getByRole('button', { name: 'Add ping.wav to the sounds' }).click();
+  await expect(about('ping.wav').getByRole('button', { name: 'Add ping.wav to the sounds' })).toHaveCount(0);
+  await page.keyboard.press('F5');
+  await expect(about('broken.flac')).toBeVisible();
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(about('ping.wav')).toHaveCount(0);
+  onlyAbout(/ping\.wav|broken\.flac/);
+});
+
+test('a script that plays a sound from the wrong folder gets the right one', async ({ page }) => {
+  await open(page, {
+    'sounds/ping.wav': toWav([new Float32Array(480).fill(0.1)], 48_000),
+    'project.triangle': JSON.stringify({ ...PROJECT, audio: { clips: { 'sounds/ping.wav': {} } } }),
+    'hero.ts': "const PING = 'sounds/music/ping.wav';\n\nexport default class Hero extends Node2D {\n  override onReady(): void {\n    Audio.playMusic(PING);\n  }\n}\n",
+    'scenes/main.scene': scene({ name: 'Hero', script: { file: 'hero.ts' } }),
+  });
+  await expect(page.getByLabel('Scene view')).toBeVisible();
+  await page.keyboard.press('F5');
+  const line = page.locator('.console .line').filter({ hasText: 'ping.wav' });
+  await expect(line).toContainText('There is no sound "sounds/music/ping.wav" under audio.clips in the project, but there is "sounds/ping.wav"');
+  await shot(page, 'sound-folder');
+  await line.getByRole('button', { name: 'Change it to “sounds/ping.wav”' }).click();
+  await page.keyboard.press('F5');
+  await expect(page.getByText('live', { exact: true })).toBeVisible();
+  await expect(line).toHaveCount(0);
+  await sheet(page, 'Script');
+  await expect(page.locator('.cm-content')).toContainText("const PING = 'sounds/ping.wav';");
+  onlyAbout(/ping\.wav/);
 });
 
 test('a scene that can’t be read is repaired, and its mistakes are solved in it', async ({ page }) => {
@@ -275,8 +320,7 @@ test('a renamed file is renamed in the code too', async ({ page }) => {
   await page.keyboard.press('Enter');
   const toast = page.locator('.toast', { hasText: 'Renamed to' });
   await expect(toast).toBeVisible();
-  const change = toast.getByRole('button', { name: 'Change it there too' });
-  if (await change.isVisible()) await change.click();
+  await toast.getByRole('button', { name: 'Change it there too' }).click();
   await sheet(page, 'Script');
   await expect(page.locator('.cm-content')).toContainText('knight.png');
   onlyAbout();

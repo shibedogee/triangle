@@ -105,6 +105,9 @@ Its program isn't in this repository, only what it reads from here: see "The ins
   `tests/render` and `tests/scene` still passed. Games that were exported before this was fixed, on 2026-12-30, have to be exported again.
 - One HTML file with a sound of 30 MB (a `.flac`), 42 MB in all: opened from the disk in Chrome 159 and Firefox 146.0.1 with WebGL2, it
   started after 2 to 4 seconds and played the sound.
+- Sounds of 0.7, 21 and 27 MB (`.flac`) in Firefox 146.0.1: heard in the editor, in one HTML file of 68 MB, and in the editor again after
+  exports as HTML and as ZIP. `tests/failures.spec.ts` plays a sound that isn't listed, one from the wrong folder and one that can't be read:
+  the editor's console says why nothing is heard, and solves the first two with a click.
 
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.

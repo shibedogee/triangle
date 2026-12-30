@@ -324,8 +324,8 @@ export function toast(kind: Toast['kind'], title: string, text?: string, ...acti
   const entry: Toast = { id, kind, title, actions, ...(text !== undefined && { text }) };
   // The same again takes the place of the first one, which may be for how things were before.
   toasts.value = [entry, ...toasts.value.filter((each) => each.kind !== kind || each.title !== title || each.text !== text)].slice(0, 6);
-  // Errors stay until they are closed.
-  if (kind !== 'bad') setTimeout(() => dropToast(id), Math.max(5000, (text?.length ?? 0) * 60));
+  // What still has to be done stays until it is closed.
+  if (kind === 'good' || kind === 'info') setTimeout(() => dropToast(id), Math.max(5000, (text?.length ?? 0) * 60));
 }
 
 export const dropToast = (id: number): void => void (toasts.value = toasts.value.filter((each) => each.id !== id));

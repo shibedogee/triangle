@@ -88,7 +88,7 @@ async function openMixer(page: Page): Promise<string[]> {
     });
     const { audio } = window;
     audio.playMusic('long', { fade: 0 });
-    for (const clip of ['long', 'wrong', 'wrong', 'broken']) audio.play(clip);
+    for (const clip of ['long', 'wrong', 'wrong', 'broken', 'music/long']) audio.play(clip);
     window.before = { unlocked: audio.unlocked, playing: audio.playing.map(({ clip }) => clip) };
     console.info('mixer ready');
   });
@@ -106,6 +106,7 @@ test('music waits for the first key, short sounds before it are left out', async
   expect((await listen(page, 'Music', 0.3)).most).toBeGreaterThan(0.3);
   expect((await listen(page, 'SFX', 0.1)).most).toBe(0);
   expect(warnings.sort()).toEqual([
+    'There is no sound "music/long" under audio.clips in the project, but there is "long"',
     'There is no sound "wrong" under audio.clips in the project',
     'broken is not a sound that the browser can read',
     'none could not be loaded',

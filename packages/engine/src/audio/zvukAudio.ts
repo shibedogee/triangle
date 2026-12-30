@@ -1,6 +1,6 @@
 import { createEngine, type Engine, type Sound } from '@schmooky/zvuk';
 import type { Vec2 } from '../math.ts';
-import { LoadError } from '../errors.ts';
+import { LoadError, NameError } from '../errors.ts';
 import { type Channel, findBus, MixerBus, MixerMaster } from './bus.ts';
 import { CEILING, LIMITER_DELAY } from './effects.ts';
 import { EffectsInsert, loadEffects } from './effectsInsert.ts';
@@ -46,6 +46,8 @@ const voiceLead = ({ baseLatency }: AudioContext): { readonly lead?: number } =>
 
 const ignore = (): void => {};
 
+const logWarning = ({ message }: Error): void => console.warn(message);
+
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -61,13 +63,15 @@ const limitOf = (max: number) => ({ max, steal: 'lowest-priority' as const });
 class Sounds {
   readonly #engine: Engine;
   readonly #loadFile: AudioOptions['loadFile'];
+  readonly #warn: (warning: Error) => void;
   readonly #loading = new Map<string, Promise<void>>();
   readonly #ready = new Map<string, Sound>();
   readonly #buffers = new Map<string, AudioBuffer>();
 
-  constructor(engine: Engine, loadFile: AudioOptions['loadFile']) {
+  constructor(engine: Engine, loadFile: AudioOptions['loadFile'], warn: (warning: Error) => void) {
     this.#engine = engine;
     this.#loadFile = loadFile;
+    this.#warn = warn;
   }
 
   get(path: string): Sound | undefined {
@@ -87,7 +91,7 @@ class Sounds {
   load(path: string): Promise<void> {
     let loading = this.#loading.get(path);
     if (loading === undefined) {
-      loading = this.#load(path).catch((error: unknown) => console.warn(messageOf(error)));
+      loading = this.#load(path).catch((error: unknown) => this.#warn(error instanceof Error ? error : new Error(String(error))));
       this.#loading.set(path, loading);
     }
     return loading;
@@ -179,6 +183,7 @@ class ZvukAudio implements AudioSystem {
   readonly #mixer: MixerDef;
   readonly #buses: ReadonlyMap<string, Bus>;
   readonly #sounds: Sounds;
+  readonly #warn: (warning: Error) => void;
   readonly #voices = new Set<PlayingVoice>();
   /** Those that `pauseAll` has paused. */
   readonly #held = new Set<PlayingVoice | PlayingTracks>();
@@ -199,13 +204,14 @@ class ZvukAudio implements AudioSystem {
   #paused = false;
 
   /** The master is among the buses too. */
-  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, Bus>, master: MasterBus) {
+  constructor(engine: Engine, mixer: MixerDef, sounds: Sounds, buses: ReadonlyMap<string, Bus>, master: MasterBus, warn: (warning: Error) => void) {
     this.#engine = engine;
     this.#context = engine.context;
     this.#mixer = mixer;
     this.#sounds = sounds;
     this.#buses = buses;
     this.master = master;
+    this.#warn = warn;
     for (const gesture of GESTURES) window.addEventListener(gesture, this.#run, true);
     this.#context.addEventListener('statechange', this.#checkUnlocked);
     this.#checkUnlocked();
@@ -288,11 +294,11 @@ class ZvukAudio implements AudioSystem {
     return song;
   }
 
-  #open(parts: readonly TrackParts[], region: string | RegionSpan | undefined, options: TracksOptions): PlayingTracks {
+  #open(parts: readonly TrackParts[], region: string | RegionSpan | undefined, options: Omit<TracksOptions, 'warn'>): PlayingTracks {
     const clips = parts.map(({ clip }) => clip);
     const find = (region: string | RegionSpan): Section => findRegion(region, clips, this.#mixer);
     const section = region === undefined ? undefined : find(region);
-    return new PlayingTracks(this.#context, () => this.heard, find, parts, { ...options, section });
+    return new PlayingTracks(this.#context, () => this.heard, find, parts, { ...options, section, warn: this.#warn });
   }
 
   /** Tells of the regions that a sound comes to, if any of them has an event. */
@@ -353,7 +359,11 @@ class ZvukAudio implements AudioSystem {
 
   #checkClip(clip: string): void {
     // One that failed to load has been reported.
-    if (!this.#sounds.has(clip)) this.#warnOnce(clip, `There is no sound "${clip}" under audio.clips in the project`);
+    if (this.#sounds.has(clip)) return;
+    const known = Object.keys(this.#mixer.clips);
+    const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+    const near = known.find((each) => nameOf(each) === nameOf(clip));
+    this.#warnOnce(clip, new NameError(`There is no sound "${clip}" under audio.clips in the project${near === undefined ? '' : `, but there is "${near}"`}`, 'sound', clip, known));
   }
 
   /** The beats of a clip, for something that waits for one of them. */
@@ -362,7 +372,7 @@ class ZvukAudio implements AudioSystem {
     if (tempo !== null) return new TempoMap(tempo);
     this.#warnOnce(
       `${clip}: bpm`,
-      `What comes after "${clip}" can't wait for a ${when}, because audio.clips in the project doesn't say its bpm`,
+      new Error(`What comes after "${clip}" can't wait for a ${when}, because audio.clips in the project doesn't say its bpm`),
     );
     return null;
   }
@@ -441,10 +451,10 @@ class ZvukAudio implements AudioSystem {
     return voice;
   }
 
-  #warnOnce(what: string, message: string): void {
+  #warnOnce(what: string, warning: Error): void {
     if (this.#missed.has(what)) return;
     this.#missed.add(what);
-    console.warn(message);
+    this.#warn(warning);
   }
 
   /** All that play, or those on one bus. */
@@ -553,20 +563,20 @@ function channelOf(engine: Engine, name: string, setEffects: Channel['setEffects
  * Loads the sounds of a game. What fails is reported as a warning, and the game goes on without. A
  * browser that has no sound at all, or not one more, gives a game that is silent.
  */
-export async function createAudio({ mixer, loadFile }: AudioOptions): Promise<AudioSystem> {
+export async function createAudio({ mixer, loadFile, onWarning = logWarning }: AudioOptions): Promise<AudioSystem> {
   let engine: Engine;
   try {
     engine = openEngine(mixer);
   } catch (error) {
-    console.warn(`The game plays without sound: ${messageOf(error)}`);
+    onWarning(new Error(`The game plays without sound: ${messageOf(error)}`, { cause: error }));
     return new SilentAudio(mixer);
   }
   let warned = false;
   const reportEffects = (error: unknown): void => {
-    if (!warned) console.warn(`The game plays without effects on its buses, and loud sounds may crackle: ${messageOf(error)}`);
+    if (!warned) onWarning(new Error(`The game plays without effects on its buses, and loud sounds may crackle: ${messageOf(error)}`, { cause: error }));
     warned = true;
   };
-  const sounds = new Sounds(engine, loadFile);
+  const sounds = new Sounds(engine, loadFile, onWarning);
   const opening = Object.keys(mixer.clips).map((path) => sounds.load(path));
   const buses = new Map<string, Bus>();
   for (const [name, { effects, duck }] of Object.entries(mixer.buses)) {
@@ -581,5 +591,5 @@ export async function createAudio({ mixer, loadFile }: AudioOptions): Promise<Au
   buses.set(master.name, master);
   opening.push(inserted.set(master.effectStates));
   await Promise.all(opening);
-  return new ZvukAudio(engine, mixer, sounds, buses, master);
+  return new ZvukAudio(engine, mixer, sounds, buses, master, onWarning);
 }

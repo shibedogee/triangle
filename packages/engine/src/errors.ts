@@ -3,7 +3,7 @@
 /** What a name should have stood for. */
 export type Named =
   | 'key' | 'value' | 'field' | 'action' | 'animation' | 'bus' | 'camera' | 'class' | 'easing' | 'effect'
-  | 'file' | 'layer' | 'node' | 'part' | 'region' | 'setting' | 'slice' | 'state' | 'terrain' | 'track';
+  | 'file' | 'layer' | 'node' | 'part' | 'region' | 'setting' | 'slice' | 'sound' | 'state' | 'terrain' | 'track';
 
 /** A name that stands for nothing, and those that would have. With it, a tool can offer the one that was meant. */
 export interface Unknown {

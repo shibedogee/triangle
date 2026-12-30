@@ -107,15 +107,19 @@ export function replaceFile(path: string, label = 'Choose another file…'): Rem
   };
 }
 
+/** The file that was meant: one with the same name in another folder, or else with a name like it. */
+const nearFile = (path: string, files: readonly string[]): string | null =>
+  files.find((each) => nameOf(each).toLowerCase() === nameOf(path).toLowerCase()) ?? meantFile(path, files);
+
 function forMissing(open: OpenProject, path: string, usedIn: readonly string[]): Remedy[] {
   const kind = kindOf(path);
   const { settings } = open;
   const file = settings.value.peek();
   const alike = open.paths.peek().filter((each) => kindOf(each) === kind && !each.endsWith('.d.ts'));
-  const near = alike.find((each) => nameOf(each).toLowerCase() === nameOf(path).toLowerCase()) ?? meantFile(path, alike);
+  const near = nearFile(path, alike);
   const found: Remedy[] = [];
-  const isListed = file.audio?.clips?.[path] !== undefined;
-  if (isListed && open.usersOf(path).length === 0) {
+  const isOnList = isListed(open, path);
+  if (isOnList && open.usersOf(path).length === 0) {
     found.push(fix(open, 'Take it off the list', `Took ${nameOf(path)} off the list of sounds`, () => open.history.change(settings, `Remove ${nameOf(path)}`, changeAt(file, ['audio', 'clips', path], () => undefined) as ProjectFile)));
   }
   if (near !== null) found.push(fix(open, `Use ${nameOf(near)}`, `${nameOf(near)} is used for ${nameOf(path)} now`, () => useInstead(open, path, near)));
@@ -199,6 +203,15 @@ function takeOut(open: OpenProject, spot: Spot, leaf = false): Remedy[] {
   return [fix(open, `Take “${label}” out`, `Took “${label}” out${node === null ? '' : ` of ${node.def.name}`}`, () => spot.change(`Remove ${label}`, without))];
 }
 
+/** Whether games can play a sound, from their next start on. */
+const isListed = (open: OpenProject, sound: string): boolean => open.settings.value.peek().audio?.clips?.[sound] !== undefined;
+
+/** The sound that was meant, of those that games can play before the others. */
+function nearSound(open: OpenProject, name: string): string | null {
+  const sounds = open.filesOfKind('sound');
+  return nearFile(name, [...sounds.filter((each) => isListed(open, each)), ...sounds.filter((each) => !isListed(open, each))]);
+}
+
 /** Adds to the project what a script or a node asks for. */
 function additions(open: OpenProject, { kind, name, file: owner }: Unknown, line = ''): Remedy[] {
   const { settings, history } = open;
@@ -217,6 +230,7 @@ function additions(open: OpenProject, { kind, name, file: owner }: Unknown, line
         showSetting('Input actions');
       },
     }];
+    case 'sound': return !open.has(name) || isListed(open, name) ? [] : [fix(open, `Add ${nameOf(name)} to the sounds`, `Games can play ${nameOf(name)} now`, () => listClip(name))];
     // Only someone who hears the sound can say where it is.
     case 'region': return owner === undefined || !open.has(owner) ? [] : [{ label: `Mark “${name}” in ${nameOf(owner)}`, run: () => openFile(owner) }];
     default: return [];
@@ -247,10 +261,12 @@ function addPart(open: OpenProject, name: string, node: string): Remedy[] {
 function inScript(open: OpenProject, place: ScriptPlace, unknown: Unknown): Remedy[] {
   const { kind, name, known, node } = unknown;
   if (kind === 'part') return node === undefined ? [] : addPart(open, name, node);
+  // It has the right name, and is only not on the list.
+  if (kind === 'sound' && open.has(name)) return additions(open, unknown);
   const text = open.text(place.path) ?? '';
   const lines = text.split('\n');
   const line = lines[place.line - 1] ?? '';
-  const near = kind === 'file' ? (known[0] ?? null) : meant(name, known);
+  const near = kind === 'file' ? (known[0] ?? null) : kind === 'sound' ? nearSound(open, name) : meant(name, known);
   const more = additions(open, unknown, line);
   if (near === null) return more;
   const before = lines.slice(0, place.line - 1).join('\n').length + (place.line > 1 ? 1 : 0);
@@ -261,7 +277,10 @@ function inScript(open: OpenProject, place: ScriptPlace, unknown: Unknown): Reme
   const match = all.find(({ index }) => index >= before && index <= before + line.length) ?? (all.length === 1 ? all[0] : undefined);
   if (match === undefined) return more;
   const from = match.index + match[0].length - name.length;
-  return [fix(open, `Change it to “${near}”`, `Changed “${name}” to “${near}” in ${nameOf(place.path)}`, () => open.history.change(open.textDoc(place.path), `Change ${name} to ${near}`, text.slice(0, from) + near + text.slice(from + name.length))), ...more];
+  return [fix(open, `Change it to “${near}”`, `Changed “${name}” to “${near}” in ${nameOf(place.path)}`, () => {
+    open.history.change(open.textDoc(place.path), `Change ${name} to ${near}`, text.slice(0, from) + near + text.slice(from + name.length));
+    if (kind === 'sound') listClip(near);
+  }), ...more];
 }
 
 /** Makes the class of a script be for another kind of node. */
@@ -331,6 +350,7 @@ function solve(open: OpenProject | null, chain: readonly Error[], { place, node 
       if (change !== null) found.push(change);
     } else if (spot !== null) found.push(...inData(open, spot, unknown));
     else if (place != null) found.push(...inScript(open, place, unknown));
+    else if (unknown.kind === 'sound') found.push(...additions(open, unknown));
   } else if (spot !== null && bad !== undefined && bad.cause === undefined && load?.isMissing !== true) found.push(...takeOut(open, spot));
 
   // Where it is, from the most exact place on.

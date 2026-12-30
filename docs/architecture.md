@@ -112,7 +112,9 @@ and has one maintainer, so its version is pinned and none of its objects leave `
   the buses, and the limiter after it. For that, `master.ts` uses the one private field of zvuk that we touch.
 - Sound starts with the first click or key press, because browsers demand it. Music and loops wait
   for that, other sounds are left out.
-- A sound that fails to load gives a warning in the console, and the game goes on without it.
+- A sound that fails to load gives a warning, and so does one that a script names and that isn't on the list. The game goes on
+  without it. Warnings go to `onWarning` of whoever starts the game, or else to the browser's console. The editor shows them in its
+  own console, with a way out, because an export that is silent for no visible reason looks like a mistake of the export.
 - MP3 and WAV play in every browser. Ogg does not in Safari before 18.4.
 
 ### Songs are exact to the sample, and their clock is what is heard
@@ -538,6 +540,7 @@ where it is. This holds for new messages too, and the types ask for it where the
 - All changes go through the history of the project, and the message that says so has an Undo. Scripts are built
   at once, and a running game gets them.
 - `toast` doesn't compile for a failure without an action, and `attempt` offers "Try again" where nothing better is known.
+  Messages about something that is still to be done stay until they are closed, others go after some seconds.
   An error that knows what helps in its own case is a `SolvableError`.
 - `ui/ways.tsx` shows all of it: in messages, the console, the inspector, the scene, Export, and where a game doesn't start.
 - Names and messages can have any length, and only what is shown of them is limited (`src/brief.ts`). `Long` in `ui/long.tsx`

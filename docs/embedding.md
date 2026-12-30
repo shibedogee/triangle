@@ -34,6 +34,7 @@ game keeps to that too. The game gets keys only while it has the focus, which a 
 | `onMessage(name, data)` | Hears `Host.send`. |
 | `onProgress(done)` | From 0 to 1 while it loads. |
 | `onError(error)` | Errors in scripts. By default they go to the console. |
+| `onWarning(warning)` | Why a sound can't be heard, such as a file that the browser can't read. By default that goes to the console. |
 | `onEnd()` | After `game.destroy()`. |
 | `renderer` | `'webgpu'`, `'webgl2'` or `'auto'`, in place of the project's own setting. |
 | `keys` | `'page'` gives the game all keys of the page. |

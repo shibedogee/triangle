@@ -114,6 +114,12 @@ function reportError(error: unknown): void {
   log('error', isScript ? `${cause?.name ?? 'Error'}: ${cause?.message ?? messageOf(error.cause)}  (${error.hook} of "${error.node}")` : messageOf(error), place, { error });
 }
 
+/** Why something can't be heard. If a script asked for it just now, its place is known. */
+function reportWarning(warning: Error): void {
+  console.warn(warning.message);
+  log('warn', warning.message, places.ofError(new Error()), { error: warning });
+}
+
 // Starting and stopping
 
 /** The engine wants what each shader needs beside it. Here that is made when it is asked for. */
@@ -180,6 +186,7 @@ export async function start(fromScene = false, physics = false): Promise<void> {
       renderer: renderer.peek() === 'auto' ? rendererOf(file) : renderer.peek(),
       onProgress: (value) => { if (own === run) progress.value = value; },
       onError: reportError,
+      onWarning: (warning) => { if (own === run) reportWarning(warning); },
       onLog: logValues,
     });
     if (own !== run) return started.destroy();
