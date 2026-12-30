@@ -83,6 +83,9 @@ start file for Windows adds what needs no Node: it says when it is still inside 
 - Views smaller than the game's resolution: `tests/scene/small.spec.ts` measures eleven lines of one pixel at six sizes, with both
   texture filters and on both renderers. From the full size on, pictures with text, light, effects and pixel art were the same
   to the last bit as before this was added.
+- Pictures that aren't shown for minutes: `tests/render/renderer.spec.ts` moves the clock and draws 2,000 frames without them, for images,
+  pixels, normal maps and the textures of cameras. Once, PixiJS also threw away all that it may after every single frame, and the tests in
+  `tests/render` and `tests/scene` still passed. Games that were exported before this was fixed, on 2026-12-30, have to be exported again.
 
 Never tested: `packages/host` with Visual Studio's compiler or on macOS; Safari and phones, and the touch buttons on a touch screen.
 The code was never reviewed as a whole.

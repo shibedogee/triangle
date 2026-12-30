@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { LightItem } from '../../packages/engine/src/render/index.ts';
+import type { Color } from './inPage.ts';
 import { BACKENDS, collectProblems, openPage } from './page.ts';
 
 /** Tries to make a renderer and tells what came of it. */
@@ -283,6 +285,44 @@ for (const backend of BACKENDS) {
       }, backend);
       expect(pixels).toEqual([0, 0, 0, 255, 255, 255, 255, 255]);
       expect(stats).toEqual({ drawCalls: 1, sprites: 1 });
+      expect(problems).toEqual([]);
+    });
+
+    test('keeps textures that nothing has drawn for minutes', async ({ page }) => {
+      const [before, after] = await page.evaluate(async (backend) => {
+        const t = window.renderTest;
+        const size = { width: 1, height: 1 };
+        const renderer = await t.createRenderer(t.makeCanvas(5, 1), backend);
+        const make = (as: 'pixels' | 'premultiplied bitmap' | 'straight bitmap', color: Color) =>
+          t.makeTexture(renderer, { ...size, pixels: [color], as });
+        const target = renderer.createTarget(1, 1);
+        const shown = [
+          await make('pixels', [255, 0, 0]),
+          await make('premultiplied bitmap', [0, 255, 0]),
+          await make('straight bitmap', [0, 0, 255]),
+          target,
+          await make('pixels', [255, 255, 255]),
+        ];
+        // The last one is lit from its right, and its normal map faces there.
+        const normalMap = await make('straight bitmap', [218, 128, 218]);
+        const items = shown.map((texture, tx) => t.makeSprite(texture, { tx, ...(tx === 4 && { normalMap }) }));
+        const lamp = { ...t.makeSprite(shown[4]!, { tx: -20, ty: -25, width: 50, height: 50, blend: 'add', tint: 0x606060 }), distance: 0.1 } as LightItem;
+        const picture = { views: [{ camera: t.pixelCamera(5, 1), items, light: { ambient: 0x808080, lights: [lamp] } }], background: 0 };
+        const yellow = { camera: t.pixelCamera(1, 1), items: [t.makeSprite(shown[4]!, { tint: 0xffff00 })] };
+        renderer.render({ ...picture, textures: [{ target, view: yellow, seesItself: false, background: null }] });
+        const before = await renderer.capture(picture);
+
+        // Much later, and after so many frames that the renderer has cleaned up.
+        const now = performance.now.bind(performance);
+        performance.now = () => now() + 600_000;
+        for (let frame = 0; frame < 2000; frame++) renderer.render(t.pictureOf([], t.pixelCamera(5, 1), 0));
+        const after = await renderer.capture(picture);
+        renderer.destroy();
+        return [[...before.data], [...after.data]];
+      }, backend);
+      expect(after).toEqual(before);
+      // None of them was invisible from the start.
+      for (let x = 0; x < 5; x++) expect(Math.max(...before!.slice(4 * x, 4 * x + 3))).toBeGreaterThan(100);
       expect(problems).toEqual([]);
     });
 

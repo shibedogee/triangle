@@ -63,6 +63,8 @@ the engine only sees `render/types.ts`, so another renderer could still replace 
   API gets a message that says so.
 - The scene tree is ours. PixiJS gets one container with our own batcher and shader, which draws a
   list of sprites. Our shader keeps the neighboring frames of a sprite sheet from bleeding in.
+- PixiJS throws away what wasn't drawn for a minute, and makes it again from what it was made of. The engine doesn't keep the pixels of
+  its textures, so that must never happen to them: `SpriteTexture` and `CanvasTexture` turn it off, and nothing else makes textures.
 - The PixiJS version is pinned, because the custom batcher uses its internals.
 
 ### Upstream Box2D, built here

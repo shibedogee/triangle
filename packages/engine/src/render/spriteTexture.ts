@@ -28,8 +28,6 @@ export class SpriteTexture implements Texture {
       height: source.height,
       format: 'rgba8unorm',
       scaleMode: filter,
-      // The game decides how long a texture lives.
-      autoGarbageCollect: false,
     } as const;
     const pixiSource = isPixelSource(source)
       ? new BufferImageSource({
@@ -42,6 +40,9 @@ export class SpriteTexture implements Texture {
           resource: backend.toUploadable(source),
           alphaMode: 'premultiply-alpha-on-upload',
         });
+    // The game decides how long a texture lives. PixiJS would throw away what wasn't drawn for a minute, and
+    // the pixels are gone by then. `ImageSource` ignores this as an option, so it has to be set here.
+    pixiSource.autoGarbageCollect = false;
     this.pixi = new PixiTexture({ source: pixiSource });
     // The caller may close the bitmap or change the pixels after this, so they can't wait for the
     // first frame that shows them.
