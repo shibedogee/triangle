@@ -68,6 +68,7 @@ export const SETTINGS: readonly Setting[] = [
   setting('Display', 'On other screens', null, undefined, 'phone tablet monitor ultrawide laptop'),
   setting('Input actions', 'Input actions', 'project.input.actions', undefined, 'keys bindings gamepad mouse touch buttons axis controls', true),
   setting('Layers and tags', 'Layers', 'project.layers', undefined, 'draw order z sorting', true),
+  setting('Layers and tags', 'Tags', null, undefined, 'names groups nodes find'),
   setting('Scripting', 'Default language', 'project.scripting.language', undefined, 'TypeScript JavaScript CoffeeScript Dart'),
   setting('Scripting', 'On save', 'editor.formats', true, 'format build hot reload'),
   setting('Scripting', 'On save', 'editor.builds', true),

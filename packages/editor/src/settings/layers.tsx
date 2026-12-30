@@ -1,9 +1,14 @@
-/** The layers that nodes can be on. */
+/** The layers that nodes can be on, and the tags that they have. */
 import { asDrawOrder, type LayerDef, type ProjectFile } from 'triangle/files';
+import { batch } from '@preact/signals';
+import { nodesThat } from '../files.ts';
 import { withKey } from '../project/nodes.ts';
-import { askName } from '../state.ts';
+import { nameOf } from '../project/project.ts';
+import { tagsOf } from '../scene/prefabs.ts';
+import { filterNodes } from '../scene/tree.tsx';
+import { askName, openScene, workspace } from '../state.ts';
 import { Button, OrderField, Select, TextField } from '../ui/controls.tsx';
-import { Section } from './parts.tsx';
+import { isFound, Section } from './parts.tsx';
 import { draft } from './unsaved.ts';
 
 export function Layers({ file }: { file: ProjectFile }) {
@@ -27,6 +32,29 @@ export function Layers({ file }: { file: ProjectFile }) {
           <Button small flat icon="close" title="Take it out" class="remove" onClick={() => set('Remove layer', layers.toSpliced(index, 1))} />
         </div>
       ))}
+      {isFound('Layers and tags', 'Tags') && <Tags />}
     </Section>
+  );
+}
+
+/** All tags with the scenes and prefabs that have nodes with them. */
+function Tags() {
+  const tags = new Map<string, string[]>();
+  for (const { scene, def } of nodesThat((def) => tagsOf(def).length > 0)) for (const tag of new Set(tagsOf(def))) tags.set(tag, [...(tags.get(tag) ?? []), scene]);
+  const show = (tag: string, scene: string): void => batch(() => { openScene(scene); filterNodes(`#${tag}`); workspace.value = 'Scene'; });
+  return (
+    <>
+      <h2 id="settings-Tags" class="under">Tags</h2>
+      <div class="mut">All tags of the scenes and prefabs. They are typed at a node, in the inspector, and scripts find nodes by them.</div>
+      <div role="list" aria-label="Tags">
+        {[...tags].toSorted(([a], [b]) => a.localeCompare(b)).map(([tag, scenes]) => (
+          <div key={tag} class="tag-row" role="listitem">
+            <span class="mono cut" title={tag}>#{tag}</span><span class="mut">{scenes.length} {scenes.length === 1 ? 'node' : 'nodes'}</span>
+            <span class="files">{[...new Set(scenes)].toSorted((a, b) => Number(b.endsWith('.scene')) - Number(a.endsWith('.scene'))).map((scene) => <a key={scene} class="cut" title={`Open ${scene} with these nodes`} onClick={() => show(tag, scene)}>{nameOf(scene)}</a>)}</span>
+          </div>
+        ))}
+        {tags.size === 0 && <div class="mut">No node has a tag yet.</div>}
+      </div>
+    </>
   );
 }

@@ -169,6 +169,7 @@ function NowPlaying({ buses }: { buses: Buses }) {
       <div class="sounding" role="group" aria-label="Now playing">
         {sounding.map(({ clip, bus, time, duration, loops }, index) => <div key={index} class="row mono"><span class="grow cut" title={clip}>{nameOf(clip)}</span><span style={`color: ${busColor(buses, bus)}`}>{bus}</span><span class="mut">{loops && duration < LONG ? 'loop' : `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`}</span></div>)}
         <div class="row mut">{sounding.length} of {room} voices in use</div>
+        <div class="row mut" style="padding-top: 4px">Browsers allow no sound before the first click or key press. The game waits for it by itself.</div>
       </div>
     </>
   );

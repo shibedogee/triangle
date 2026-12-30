@@ -189,6 +189,12 @@ export function AnimationPanel({ tools, children }: { tools: OpenSheet; children
   const { animations = {} } = tools.sheet;
   const last = names.length === 0 ? null : name;
   useEffect(() => { now.value = 0; }, [last]);
+  /** To the frame before or after the one that is shown, and around at the ends. */
+  const step = (by: number): void => {
+    const index = (now.peek() + by + animation!.frames.length) % animation!.frames.length;
+    choose(index, { shiftKey: false });
+    showFrame(index);
+  };
   const menu = (at: Element | { x: number; y: number }, own: string): void => openMenu(at, [
     { label: 'Rename…', icon: 'rename', key: 'F2', run: () => void all.rename(own) }, { label: 'Duplicate', icon: 'duplicate', run: () => all.duplicate(own) },
     { label: `Use all ${all.all.length} frames of the image`, icon: 'select-all', disabled: all.all.length === 0, run: () => all.useAll(own) },
@@ -201,7 +207,9 @@ export function AnimationPanel({ tools, children }: { tools: OpenSheet; children
         <span class="title grow cut">Animation · {nameOf(tools.image).replace(/\.[^.]+$/, '')}</span>
         {animation !== null && (
           <>
+            <Button small icon="previous" title="The frame before (←)" onClick={() => step(-1)} />
             <Button small icon={isPlaying.value ? 'pause' : 'play'} title={`${isPlaying.value ? 'Pause' : 'Play'} (Space)`} onClick={() => { isPlaying.value = !isPlaying.value; }}>{isPlaying.value ? 'Pause' : 'Play'}</Button>
+            <Button small icon="next" title="The next frame (→)" onClick={() => step(1)} />
             <Check value={animation.loop !== false} title={animation.loop === 'pingPong' ? 'It goes back and forth' : 'Starts over after the last frame. Right-click the animation to have it go back and forth'} onChange={(value) => { const { loop: _old, ...rest } = animation; all.set(value ? rest : { ...rest, loop: false }, 'Change loop'); }}>Loop</Check>
             <span style="width: 64px"><NumberField label="Frames per second" unit="fps" step={1} min={0.1} value={fpsOf(animation)} onChange={(value, dragging) => all.set(withFps(animation, value ?? 10), 'Change speed', dragging ? 'fps' : null)} /></span>
           </>

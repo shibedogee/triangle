@@ -1243,6 +1243,15 @@ test('the preview plays, steps, and shows the frame before faintly', async ({ pa
   expect(alphas).toEqual([0, 255]);
   await page.keyboard.press('ArrowRight');
   await expect(now).toHaveAttribute('title', 'Frame 1');
+  // So do the buttons beside "Play", and they go around at the ends.
+  await page.getByTitle('The frame before (←)').click();
+  await expect(now).toHaveAttribute('title', 'Frame 0');
+  await page.getByTitle('The frame before (←)').click();
+  await expect(page.getByRole('option', { name: 'Frame 0' })).toHaveAttribute('aria-selected', 'false');
+  await page.getByTitle('The next frame (→)').click();
+  await page.getByTitle('The next frame (→)').click();
+  await expect(page.getByRole('option', { name: 'Frame 1' })).toHaveAttribute('aria-selected', 'true');
+  await expect(now).toHaveAttribute('title', 'Frame 1');
   // Each frame is a pixel further to the right, as large as the preview shows it.
   await expect(async () => expect((await look()).left).toBeGreaterThan(left + 1)).toPass();
   await page.getByRole('button', { name: /^Onion skin/ }).click();
@@ -1729,6 +1738,33 @@ test('a layer is renamed and removed in all scenes and prefabs at once, and the 
   await expect(page.locator('.console .line.error')).toHaveCount(0);
 });
 
+test('tags stand beside the names in the tree, and the settings list them all with their scenes', async ({ page }) => {
+  await create(page, 'Physics toy');
+  const nodes = page.getByRole('tree', { name: 'Nodes' }).getByRole('treeitem');
+  const tag = async (name: string, tags: string) => {
+    await nodes.filter({ hasText: name }).first().click();
+    await page.getByLabel('Tags', { exact: true }).fill(tags);
+    await page.getByLabel('Tags', { exact: true }).press('Enter');
+  };
+  const [, first, second] = (await nodes.locator('.cut').allTextContents()) as [string, string, string];
+  await tag(first, 'enemy, boss');
+  await tag(second, 'enemy');
+  await expect(nodes.filter({ hasText: first }).first()).toContainText(/#enemy.*#boss/);
+  // A node of a prefab has the tags of the prefab.
+  await page.locator('.item, .tile, .file').filter({ hasText: /^prefabs$/ }).first().click();
+  await page.locator('.item, .tile, .file').filter({ hasText: /\.prefab$/ }).first().dblclick();
+  await expect(nodes).not.toHaveCount(0);
+  await tag((await nodes.locator('.cut').first().textContent())!, 'dropped');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Layers and tags' }).click();
+  const list = page.getByRole('list', { name: 'Tags' }).getByRole('listitem');
+  await expect(list).toHaveText([/^#boss1 node\w+\.scene$/, /^#dropped2 nodes\w+\.scene\w+\.prefab$/, /^#enemy2 nodes\w+\.scene$/]);
+  await page.screenshot({ path: 'test-results/pictures/editor-tags.png' });
+  await list.filter({ hasText: '#enemy' }).locator('a').click();
+  await expect(page.getByLabel('Filter nodes')).toHaveValue('#enemy');
+  await expect(nodes.filter({ hasText: '#enemy' })).toHaveCount(2);
+});
+
 test('the console shows what scripts write and what fails later, with the lines', async ({ page }) => {
   await create(page, 'Top-down');
   await tab(page, 'Script');
@@ -1930,7 +1966,15 @@ test('the mixer sets the ceiling of the whole game, and lights up while the limi
   const limiter = page.getByRole('status', { name: 'Limiter' });
   await expect(limiter).toHaveText('Limiter');
   await page.getByRole('slider', { name: 'Limiter ceiling' }).fill('-30');
-  await page.getByRole('slider', { name: 'Volume of Master' }).fill('-6');
+  // The slider counts how high it stands, with more room for what is loud.
+  const master = page.getByRole('slider', { name: 'Volume of Master' });
+  await master.fill('100');
+  await expect(master).toHaveAttribute('aria-valuetext', '6.0 dB');
+  await master.fill('72');
+  await expect(master).toHaveAttribute('aria-valuetext', '0.0 dB');
+  await master.press('PageDown');
+  for (let i = 0; i < 6; i++) await master.press('ArrowDown');
+  await expect(master).toHaveAttribute('aria-valuetext', '-6.0 dB');
   await page.getByRole('button', { name: 'Play coin.wav', exact: true }).click();
   await expect(limiter).toHaveText(/^Limiter −\d+\.\d$/);
   await expect(limiter).toHaveText('Limiter');
@@ -2094,10 +2138,11 @@ test('a bus leads to one side and through another one, is muted or heard alone, 
   await expect(async () => expect(await level('Radio, left')).toBeGreaterThan(0.05)).toPass();
   await button('Radio', 'Mute').click();
   await expect(async () => expect(await level('Radio, left')).toBeLessThan(0.001)).toPass();
-  await page.getByRole('slider', { name: 'Volume of SFX' }).fill('-20');
+  await page.getByRole('slider', { name: 'Volume of SFX' }).fill('38');
+  await expect(page.getByRole('slider', { name: 'Volume of SFX' })).toHaveAttribute('aria-valuetext', '-20.5 dB');
   await page.getByRole('button', { name: 'Reset levels' }).click();
   await expect(button('Radio', 'Mute')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('slider', { name: 'Volume of SFX' })).toHaveValue('0');
+  await expect(page.getByRole('slider', { name: 'Volume of SFX' })).toHaveAttribute('aria-valuetext', '0.0 dB');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
 
   await page.getByLabel('Fade in').fill('1500');

@@ -492,12 +492,12 @@ export async function createScript(path: string, node: EditNode | null, type?: N
 }
 
 /** The nodes of all scenes and prefabs that something is true of. */
-export function nodesThat(isMeant: (def: EditNode['def']) => boolean): { readonly scene: string; readonly id: string; readonly name: string }[] {
+export function nodesThat(isMeant: (def: EditNode['def']) => boolean): { readonly scene: string; readonly id: string; readonly name: string; readonly def: EditNode['def'] }[] {
   const open = project.value!;
   return open.filesOfKind('scene', 'prefab').flatMap((scene) => {
     try {
       const { nodes } = open.scene(scene).value.value;
-      return [...walk(nodes)].filter(({ node }) => isMeant(node.def)).map(({ node }) => ({ scene, id: node.id, name: pathOf(nodes, node.id) }));
+      return [...walk(nodes)].filter(({ node }) => isMeant(node.def)).map(({ node }) => ({ scene, id: node.id, name: pathOf(nodes, node.id), def: node.def }));
     } catch { return []; }
   });
 }

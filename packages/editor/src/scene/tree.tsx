@@ -6,6 +6,7 @@ import { typeOf } from '../parts.ts';
 import { editNodes, moveNodes, project, runCommand, scene, scenePath, select, selection, written } from '../state.ts';
 import { Button } from '../ui/controls.tsx';
 import { Icon } from '../ui/icon.tsx';
+import { tagsOf } from './prefabs.ts';
 import { DRAG_FILE, openNodeMenu, placeFile } from './viewport.tsx';
 import { stage } from './stage.ts';
 
@@ -15,6 +16,8 @@ const TOP = 'the scene';
 const filter = signal('');
 /** The node whose name is being typed. */
 export const renaming = signal<string | null>(null);
+/** Shows only the nodes that fit, such as those with a `#tag`. */
+export const filterNodes = (text: string): void => { filter.value = text; };
 /** The field of the filter, for Ctrl+F. */
 let filterField: HTMLInputElement | null = null;
 export function focusFilter(): void {
@@ -63,7 +66,7 @@ export function SceneTree() {
   const add = (nodes: readonly EditNode[], depth: number): void => {
     for (const node of nodes) {
       const { def, children } = node;
-      const fits = search === '' || def.name.toLowerCase().includes(search) || typeOf(def).label.toLowerCase().includes(search) || (def.tags ?? []).some((tag) => `#${tag}`.toLowerCase().includes(search));
+      const fits = search === '' || def.name.toLowerCase().includes(search) || typeOf(def).label.toLowerCase().includes(search) || tagsOf(def).some((tag) => `#${tag}`.toLowerCase().includes(search));
       if (fits) rows.push({ node, depth: search === '' ? depth : 0 });
       if (search !== '' || !folded.value.has(node.id)) add(children, depth + 1);
     }
@@ -124,10 +127,10 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
   const where = target.value?.id === id ? target.value.where : '';
   const isLocked = stage.locked.value.has(id);
   const isHidden = def.visible === false;
-  const tags = (def.tags ?? []).map((tag) => `#${tag}`).join(' ');
+  const tags = tagsOf(def);
   return (
     <div
-      title={[def.script?.file, tags].filter(Boolean).join('\n') || undefined}
+      title={[def.script?.file, tags.map((tag) => `#${tag}`).join(' ')].filter(Boolean).join('\n') || undefined}
       class={`item ${selection.value.includes(id) ? 'selected' : ''} ${isHidden || def.enabled === false ? 'off' : ''} ${where}`} style={`padding-left: ${10 + depth * 14}px`} data-id={id}
       role="treeitem" aria-level={depth + 1} aria-selected={selection.value.includes(id)} aria-expanded={children.length > 0 ? !folded.value.has(id) : undefined} draggable={renaming.value !== id}
       onPointerDown={(event) => {
@@ -178,7 +181,7 @@ function TreeRow({ node, depth, rows }: { node: EditNode; depth: number; rows: r
       {renaming.value === id
         ? <input class="field" style="height: 20px" aria-label="Name" value={def.name} ref={(field) => { if (field && document.activeElement !== field) { field.focus(); field.select(); } }}
           onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter') rename(id, event.currentTarget.value); if (event.key === 'Escape') { event.currentTarget.value = def.name; renaming.value = null; } }} onBlur={(event) => { if (renaming.value === id) rename(id, event.currentTarget.value); }} />
-        : <span class="cut grow">{def.name}</span>}
+        : <span class="cut grow">{def.name}{tags.map((tag) => <span key={tag} class="mut small">&nbsp; #{tag}</span>)}</span>}
       {' '}<span class="kind">{label}</span>
       <span class={`acts ${isLocked || isHidden ? 'set' : ''}`}><button type="button" tabIndex={-1} class={`act ${isLocked ? 'set' : ''}`} title={isLocked ? 'Unlock' : 'Lock against clicks in the picture'} onClick={() => { stage.locked.value = toggled(stage.locked.value, id); }}><Icon name={isLocked ? 'lock' : 'unlock'} size={14} /></button>
       <button type="button" tabIndex={-1} class={`act ${isHidden ? 'set' : ''}`} title={isHidden ? 'Show' : 'Hide (also in the game)'} onClick={() => setVisible([id], isHidden)}><Icon name={isHidden ? 'hidden' : 'shown'} size={14} /></button></span>

@@ -30,6 +30,17 @@ export function inheritedDef(node: EditNode): Partial<NodeDef> {
   }
 }
 
+/** The tags of a node. Those of its prefab hold as long as it has none of its own. */
+export function tagsOf({ tags, prefab }: EditNode['def']): readonly string[] {
+  if (tags !== undefined || prefab === undefined) return tags ?? [];
+  const open = project.peek()!;
+  try {
+    return open.has(prefab) ? tagsOf(open.scene(prefab).value.value.nodes[0]!.def) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Which element of the user interface a node is, or null for one in the world. */
 export function elementOf(node: Pick<EditNode, 'def'>): UiType | null {
   const { type, prefab } = node.def;
