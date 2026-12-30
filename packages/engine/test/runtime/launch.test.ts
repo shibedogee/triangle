@@ -128,6 +128,24 @@ describe('loading', () => {
 });
 
 describe('files that are missing or wrong', () => {
+  test('a start that is given up runs no script, and everything made so far is freed', async () => {
+    log.length = 0;
+    for (const at of ['at once', 'while files load']) {
+      const starting = new AbortController();
+      if (at === 'at once') starting.abort();
+      const made = await failToStart({
+        images: { 'ball.png': [32, 32] },
+        scripts: { 'a.ts': { default: Logger } },
+        nodes: [{ name: 'A', ...sprite('ball.png'), script: { file: 'a.ts' } }],
+        options: { signal: starting.signal, onProgress: () => starting.abort() },
+      });
+      expect(made.error, at).toBe(starting.signal.reason);
+      expect(made.renderers, at).toHaveLength(1);
+      expectAllFreed(made);
+    }
+    expect(log).toEqual([]);
+  });
+
   test('a missing image says where it is used, and everything made so far is freed', async () => {
     const result = await failToStart({
       images: { 'there.png': [8, 8] },

@@ -1,7 +1,7 @@
 /** What is shown while the game runs: its picture with the tools above it, and what is beside and below it. */
-import { batch, computed, signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
-import { automatic, backend } from '../bars.tsx';
+import { backend, usual } from '../bars.tsx';
 import { troublesOf } from '../remedies.ts';
 import { displayOf, screenBox } from '../project/aspect.ts';
 import { API_NAMES, AUTOMATIC, type GraphicsApi, rendererOf } from '../project/graphics.ts';
@@ -13,7 +13,7 @@ import { PlayDock } from '../panels/dock.tsx';
 import { Problem, solving, useWays, Ways } from '../ui/ways.tsx';
 import { LiveInspector, LiveTree, megabytes, Watches } from './live.tsx';
 import { openInTab } from './open-tab.ts';
-import { failure, game, holder, isMuted, progress, renderer, restart, scriptMemory, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
+import { failure, game, holder, isMuted, progress, renderer, restart, restartWith, scriptMemory, setColliders, setMuted, setNavigation, showColliders, showNavigation, showStats, state, step, stop, tick, togglePause, tryAgain } from './play.ts';
 
 /** Folds the panels around the game, and brings them back. */
 function fillWindow(): void {
@@ -41,19 +41,15 @@ function ViewportSize() {
   );
 }
 
-/** What the game would draw with if nobody chose anything here. */
-const usual = computed(() => { const choice = project.value === null ? 'auto' : rendererOf(project.value.settings.value.value); return choice === 'auto' ? automatic.value : choice; });
-
 /** Changes what draws the game, which has to start again for that. */
 function drawWith(api: GraphicsApi): void {
   if (backend.peek() === api && failure.peek() === null) return;
-  renderer.value = usual.peek() === api ? 'auto' : api;
-  void restart();
+  void restartWith(usual.peek() === api ? 'auto' : api);
 }
 
 export function PlayScreen() {
   const isRunning = game.value !== null;
-  const now = state.value === 'stopped' || renderer.value === 'auto' ? backend.value : renderer.value;
+  const now = backend.value;
   const { left, right, bottom } = playRoom;
   return (
     <>

@@ -4,7 +4,7 @@ import { useEffect } from 'preact/hooks';
 import { saveProblem, savesItself } from './autosave.ts';
 import { closeProject } from './files.ts';
 import { git } from './git.ts';
-import { failure, frames, game, played, state } from './play/play.ts';
+import { failure, frames, game, played, renderer, state } from './play/play.ts';
 import { API_NAMES, type GraphicsApi, rendererOf } from './project/graphics.ts';
 import { nameOf } from './project/project.ts';
 import { stage } from './scene/stage.ts';
@@ -12,7 +12,7 @@ import { problems as buildProblems } from './scripts/build.ts';
 import { dartState, isDartNeeded } from './scripts/dart.ts';
 import { goTo } from './scripts/goto.ts';
 import { isReady, problemsOf } from './scripts/language.ts';
-import { attempt, commands, project, runCommand, sceneProblem, SHEET_ICONS, sheetStatus, TABS, view, workspace } from './state.ts';
+import { attempt, commands, inGame, project, runCommand, sceneProblem, SHEET_ICONS, sheetStatus, TABS, view, workspace } from './state.ts';
 import { Icon, Logo } from './ui/icon.tsx';
 import type { IconName } from './ui/icons.ts';
 import { forCommand, type MenuEntry, menuOwner, openMenu } from './ui/overlays.tsx';
@@ -36,12 +36,21 @@ const askBrowser = async (): Promise<void> => {
   automatic.value = adapter ? 'webgpu' : 'webgl2';
 };
 
-/** What draws the running game, or the scene, or would if it were shown. */
-export const backend = computed((): GraphicsApi | null => {
-  const drawing = game.value?.backend ?? stage.view.value?.backend;
-  if (drawing !== undefined) return drawing;
+/** What the project draws with in this browser if nobody chose anything else in the editor. */
+export const usual = computed((): GraphicsApi | null => {
   const choice = project.value === null ? 'auto' : rendererOf(project.value.settings.value.value);
   return choice === 'auto' ? automatic.value : choice;
+});
+
+/** Whether someone told the editor to draw the game, or the scene, with WebGL2. */
+export const isWebGl2Chosen = computed(() => (inGame.value ? renderer.value : view.graphics.value) === 'webgl2');
+
+/** What draws the running game, or the scene. Until one of them is there, what it is going to be drawn with. */
+export const backend = computed((): GraphicsApi | null => {
+  const drawing = inGame.value ? game.value?.backend : stage.view.value?.backend;
+  if (drawing !== undefined) return drawing;
+  if (isWebGl2Chosen.value) return 'webgl2';
+  return inGame.value && renderer.value !== 'auto' ? renderer.value : usual.value;
 });
 
 const RUNNING = { starting: 'Starting…', running: 'Running', paused: 'Paused' } as const;

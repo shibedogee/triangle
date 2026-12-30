@@ -307,6 +307,8 @@ All other parts of the editor write into the open project at once, and save by t
   scene began, and how many bytes its textures and sounds have (`Renderer.textureBytes`, `AudioSystem.bufferBytes`). An exported game counts none of that but the bytes, which
   only take time when someone asks. So the editor can say why one frame took longer, and which nodes are new.
 - The time for sound is only what the page's own code takes. The mixing runs beside it, in the browser.
+- Choosing the other graphics API gives up a start that is still under way (`signal` of `startGame`), before a script of it runs. The buttons, the top bar and the
+  bar at the bottom all ask `backend` in `bars.tsx`, which is what draws the game, or what is starting.
 - A line in the console and a value in the Watch list run in the same way (`play/scope.ts`): with the names of Incline, `game`, `scene` and `selected`, and each node by its own name.
 - What is kept from a running game is what differs from the scene in the fields of the script, and the place only if someone has changed it in the inspector. Where the game
   has taken a node by itself is no change of the scene.
