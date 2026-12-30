@@ -17,6 +17,10 @@ export async function deflate(data: Uint8Array<ArrayBuffer>, format: Compression
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+export async function inflate(data: Uint8Array<ArrayBuffer>, format: CompressionFormat): Promise<Uint8Array<ArrayBuffer>> {
+  return new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream(format))).arrayBuffer());
+}
+
 const UTF8 = 1 << 11;
 
 /** Fields of 1, 2 or 4 bytes, one after the other. */

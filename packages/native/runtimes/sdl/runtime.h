@@ -19,7 +19,8 @@ void sound_close(void);
 bool fonts_find(void *user, const char *family, TriangleGive give, void *give_user);
 
 /* events.c: tells the game what the player does, and has what the game asks of the window. */
-const TriangleWindow *window_open(SDL_Window *window);
+/* `fullscreen_key` is whether F11 fills the screen. */
+const TriangleWindow *window_open(SDL_Window *window, bool fullscreen_key);
 /* False when the player wants to close the window. */
 bool window_event(TriangleGame *game, const SDL_Event *event);
 void window_gamepads(TriangleGame *game);

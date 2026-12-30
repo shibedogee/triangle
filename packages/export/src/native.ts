@@ -10,6 +10,10 @@ export interface NativeInfo {
   readonly version: string;
   readonly width: number;
   readonly height: number;
+  /** Whether the window begins as large as the screen. Default false. */
+  readonly fullscreen?: boolean;
+  /** Whether the player can change that with a key. Default false. */
+  readonly fullscreenKey?: boolean;
 }
 
 interface NativeOptions {
@@ -29,7 +33,7 @@ interface NativeOptions {
 const HEAD = 512;
 const FORMAT = 1;
 /** Where each thing is in the head, and how long a text may be, with a zero at its end. */
-const PLACES = { format: 8, width: 12, height: 16, count: 20, list: 24, listSize: 32, id: [40, 64], title: [104, 256], version: [360, 32] } as const;
+const PLACES = { format: 8, width: 12, height: 16, count: 20, list: 24, listSize: 32, id: [40, 64], title: [104, 256], version: [360, 32], flags: 392 } as const;
 const encoder = new TextEncoder();
 
 /** The scripts of the game and the engine as one script, which isn't a module. */
@@ -100,6 +104,7 @@ export function packFiles(info: NativeInfo, files: ReadonlyMap<string, Uint8Arra
   view.setUint32(PLACES.count, entries.length, true);
   view.setBigUint64(PLACES.list, BigInt(list), true);
   view.setBigUint64(PLACES.listSize, BigInt(listSize), true);
+  view.setUint32(PLACES.flags, (info.fullscreen === true ? 1 : 0) | (info.fullscreenKey === true ? 2 : 0), true);
   for (const name of ['id', 'title', 'version'] as const) bytes.set(fitting(info[name], PLACES[name][1] - 1), PLACES[name][0]);
   for (const [index, { path, data }] of entries.entries()) {
     bytes.set(data, places[index]);

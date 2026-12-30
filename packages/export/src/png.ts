@@ -1,5 +1,5 @@
-/** Writes PNG files. Browsers can too, but they multiply the colors with the alpha first, which loses some of them. */
-import { checksum, deflate } from './zip.ts';
+/** Writes and reads PNG files. Browsers can too, but they multiply the colors with the alpha first, which loses some of them. */
+import { checksum, deflate, inflate } from './zip.ts';
 
 /** RGBA with 8 bits each, not multiplied with alpha. */
 export interface Pixels {
@@ -70,4 +70,67 @@ export async function encodePng(pixels: Pixels): Promise<Uint8Array<ArrayBuffer>
     chunk('IEND', new Uint8Array(0)),
   ];
   return new Uint8Array(await new Blob(parts as BlobPart[]).arrayBuffer());
+}
+
+const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** How many numbers a pixel has, by the kind of colors: gray, colors, places in a list of colors, and the first two with alpha. */
+const NUMBERS: Readonly<Record<number, number>> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+/** Null for what isn't a PNG, or one of the rare kinds: with 16 bits, or in several passes. */
+export async function decodePng(file: Uint8Array): Promise<Pixels | null> {
+  if (!SIGNATURE.every((byte, index) => file[index] === byte)) return null;
+  const view = new DataView(file.buffer, file.byteOffset, file.length);
+  const chunks = new Map<string, Uint8Array[]>();
+  for (let at = 8; at + 12 <= file.length; at += view.getUint32(at) + 12) {
+    const type = String.fromCharCode(...file.subarray(at + 4, at + 8));
+    chunks.set(type, [...(chunks.get(type) ?? []), file.subarray(at + 8, at + 8 + view.getUint32(at))]);
+  }
+  const [header] = chunks.get('IHDR') ?? [];
+  if (header === undefined || header.length < 13) return null;
+  const read = new DataView(header.buffer, header.byteOffset, header.length);
+  const [width, height, bits, kind, passes] = [read.getUint32(0), read.getUint32(4), header[8]!, header[9]!, header[12]!];
+  const numbers = NUMBERS[kind];
+  if (numbers === undefined || bits > 8 || passes !== 0 || width === 0 || height === 0) return null;
+  const stride = Math.ceil((width * numbers * bits) / 8);
+  const step = Math.max((numbers * bits) >> 3, 1);
+  const rows = await inflate(new Uint8Array(await new Blob((chunks.get('IDAT') ?? []) as BlobPart[]).arrayBuffer()), 'deflate').catch(() => null);
+  if (rows === null || rows.length < (stride + 1) * height) return null;
+
+  const plain = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const [from, to] = [y * (stride + 1) + 1, y * stride];
+    const guess = GUESSES[rows[from - 1]!];
+    if (guess === undefined) return null;
+    for (let x = 0; x < stride; x++) {
+      const left = x < step ? 0 : plain[to + x - step]!;
+      const above = y === 0 ? 0 : plain[to + x - stride]!;
+      const corner = x < step || y === 0 ? 0 : plain[to + x - stride - step]!;
+      plain[to + x] = rows[from + x]! + guess(left, above, corner);
+    }
+  }
+
+  const [colors, alphas] = [chunks.get('PLTE')?.[0], chunks.get('tRNS')?.[0]];
+  const most = 2 ** bits - 1;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    /** The number at a place of the row, however many bits it has. */
+    const at = (index: number): number => (bits === 8 ? plain[y * stride + index]! : (plain[y * stride + ((index * bits) >> 3)]! >> (8 - bits - ((index * bits) & 7))) & most);
+    for (let x = 0; x < width; x++) {
+      const value = Array.from({ length: numbers }, (_, index) => at(x * numbers + index));
+      const to = (y * width + x) * 4;
+      if (kind === 3) {
+        const [color] = value as [number];
+        data.set([...(colors?.subarray(color * 3, color * 3 + 3) ?? []), alphas?.[color] ?? 255], to);
+        continue;
+      }
+      const isGray = kind === 0 || kind === 4;
+      const [red, green, blue] = isGray ? [value[0]!, value[0]!, value[0]!] : (value as [number, number, number]);
+      // One color can stand for what is empty.
+      const isEmpty = alphas !== undefined && (isGray ? [red] : [red, green, blue]).every((color, index) => color === alphas[index * 2 + 1]);
+      const alpha = kind === 4 ? value[1]! : kind === 6 ? value[3]! : isEmpty ? 0 : 255;
+      data.set([red, green, blue].map((color) => Math.round((color / most) * 255)), to);
+      data[to + 3] = alpha;
+    }
+  }
+  return { width, height, data };
 }

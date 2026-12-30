@@ -457,8 +457,18 @@ typedef struct TriangleGameInfo {
   char id[64];
   char title[256];
   char version[32];
+  /* What the developer wants: whether the window begins as large as the screen, and whether a key may change that. */
+  bool fullscreen;
+  bool fullscreen_key;
 } TriangleGameInfo;
 TRIANGLE_API bool triangle_read_info(const TriangleFiles *files, TriangleGameInfo *info);
+
+/*
+ * Copies up to `size` bytes of a file of the game, and gives how many it has, or -1 if there is none. Besides the
+ * project's own files, `triangle/icon.png` is the picture for the window, if there is one, and
+ * `triangle/THIRD-PARTY-NOTICES.txt` the licenses, if the game is inside of the program.
+ */
+TRIANGLE_API int64_t triangle_read_file(const TriangleFiles *files, const char *path, void *bytes, size_t size);
 
 /* -------------------------------------------------------------------------------------------------- events */
 

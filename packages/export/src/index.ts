@@ -3,9 +3,8 @@ import type { BuildOptions } from '@triangle/scripts';
 import type { RendererPreference } from 'triangle/files';
 import { addCopies, type CompressBrotli } from './copies.ts';
 import { pageHtml } from './html.ts';
-import { isPackable, isRawSound, type Packed, type PackOptions, packPictures, packSounds, type PictureWishes } from './pack.ts';
-import { type FileSource, type GameCounts, type Problem, readGame } from './project.ts';
-import type { PictureSize } from './picture-size.ts';
+import { isPackable, isRawSound, packGame, type PackOptions } from './pack.ts';
+import { type CheckedGame, checkedOf, type FileSource, readGame } from './project.ts';
 import { bundlePage } from './single.ts';
 import { type OnSteps, readInSteps, type StepKind, Steps } from './steps.ts';
 import { counted, encode, withNotice } from './texts.ts';
@@ -14,9 +13,9 @@ export type { CompressBrotli } from './copies.ts';
 export { type PackOptions, type PackTools, type PictureWishes, planAtlases } from './pack.ts';
 export type { PictureSize } from './picture-size.ts';
 export type { Pixels } from './png.ts';
-export { exportNative, type NativeExportOptions, type NativeGame, type NativeRuntime, type NativeTarget, readRuntime } from './native-export.ts';
+export { checkNative, exportNative, type NativeExportOptions, type NativeGame, type NativeRuntime, type NativeTarget, readRuntime } from './native-export.ts';
 export { fileNameOf, FIRST_PRESETS, optionsOf } from './preset.ts';
-export { ExportError, type FileSource, type GameCounts, type Problem } from './project.ts';
+export { type CheckedGame, ExportError, type FileSource, type GameCounts, type Problem } from './project.ts';
 export type { ExportStep, StepKind } from './steps.ts';
 export { zip } from './zip.ts';
 
@@ -81,18 +80,6 @@ export interface ExportOptions {
   readonly signal?: AbortSignal;
 }
 
-export interface CheckedGame {
-  readonly warnings: readonly Problem[];
-  /** What is good to know, but nothing to change. */
-  readonly notes: readonly string[];
-  /** Files of the project that nothing names. */
-  readonly unused: readonly string[];
-  readonly counts: GameCounts;
-  /** Pictures that are part of the game, by path, as they are in the project. */
-  readonly pictures: ReadonlyMap<string, PictureSize>;
-  readonly wishes: PictureWishes;
-}
-
 export interface ExportedGame extends CheckedGame {
   /** What to put on a web server, by path. */
   readonly files: ReadonlyMap<string, Uint8Array<ArrayBuffer>>;
@@ -135,12 +122,6 @@ function engineFor(engine: FileSource, renderer: RendererPreference, isWhole = f
   };
 }
 
-const checkedOf = ({ problems, scripts, unused, counts, pictures, wishes }: Awaited<ReturnType<typeof readGame>>): CheckedGame => ({
-  warnings: problems,
-  notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
-  ...{ unused, counts, pictures, wishes },
-});
-
 /** Everything that an export looks at, without making one. Errors are among the `warnings`. `sizes` are those in a folder. */
 export async function checkGame(options: ExportOptions): Promise<CheckedGame & Pick<ExportedGame, 'sizes'>> {
   const game = await readGame(readOptions(options));
@@ -182,21 +163,11 @@ export async function exportGame(options: ExportOptions): Promise<ExportedGame> 
   const background = `#${project.display.background.toString(16).padStart(6, '0')}`;
   // The game finds files by their name alone only if it knows all of them. GLSL beside WGSL is by hand if it is listed.
   const listed = [...game.files.keys()].filter((path) => !game.made.has(path));
-  const files = new Map(game.files);
   const noSupport = options.noSupport === undefined ? null : await options.source.read(options.noSupport);
 
-  const packed: Packed = { packed: new Map(), files: new Map() };
-  if (pack?.atlases === true || pack?.webp === true) {
-    // A picture that the page itself shows has to stay a file of its own.
-    const keep = new Set([...game.wishes.keep, ...[options.icon, options.loadingImage].flatMap((path) => path ?? [])]);
-    if ([...files.keys()].some(isPackable)) await steps.run('textures', (tell) => packPictures(files, { ...game.wishes, keep }, pack, packed, tell));
-  }
-  const sounds = new Map([...files].filter(([path]) => isRawSound(path) && project.audio.clips[path]?.encode !== false));
-  if (pack?.vorbis === true && sounds.size > 0) await steps.run('audio', (tell) => packSounds(sounds, new Set(files.keys()), pack, packed, tell));
-  for (const path of packed.packed.keys()) files.delete(path);
-  for (const [path, data] of packed.files) files.set(path, data);
-
-  const changed = { ...game.json, files: listed, ...(packed.packed.size > 0 && { packed: Object.fromEntries(packed.packed) }) };
+  // A picture that the page itself shows has to stay a file of its own.
+  const { packed, files } = await packGame(game, pack, steps, { keep: [options.icon, options.loadingImage].flatMap((path) => path ?? []) });
+  const changed = { ...game.json, files: listed, ...(packed.size > 0 && { packed: Object.fromEntries(packed) }) };
   const gameFiles = new Map([[projectFile, encode(JSON.stringify(changed))], ...files]);
   let notices!: Uint8Array<ArrayBuffer>;
   await steps.run('licenses', async () => {

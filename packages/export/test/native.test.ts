@@ -1,8 +1,9 @@
 import * as esbuild from 'esbuild';
 import { expect, test } from 'vitest';
-import { exportNative, type FileSource, readRuntime, zip } from '../src/index.ts';
+import { checkNative, exportNative, type FileSource, type PackTools, readRuntime, zip } from '../src/index.ts';
 import { packParts, putInside } from '../src/inside.ts';
 import { packFiles } from '../src/native.ts';
+import { encodePng } from '../src/png.ts';
 
 const encode = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
 const folder = (files: Readonly<Record<string, string>>): FileSource => ({
@@ -120,6 +121,37 @@ test('says which files a native game can’t read, by what is in them', async ()
   await expect(make({ source })).rejects.toThrow('pictures/a.webp: Native games can’t read this format. Use a PNG or JPEG file\nc.woff2: Native games can’t read this format. Use a TTF or OTF file');
   // Some runtimes bring decoders of their own.
   await expect(make({ source, runtime: runtimeWith({ reads: ['webp', 'woff2'] }) })).resolves.toBeDefined();
+});
+
+test('pictures and sounds that a native game can’t read get another format where the export can read them', async () => {
+  const pixels = { width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 4) };
+  const tools: PackTools = {
+    readPicture: async (data) => (new TextDecoder().decode(data).startsWith('RIFF') ? pixels : null),
+    encodeWebp: async () => { throw new Error('A native game can’t read WebP'); },
+    encodeVorbis: async (_, always) => (always === true ? { file: encode('OggS'), seconds: 1.5 } : null),
+  };
+  const pack = { tools, atlases: true, webp: true, vorbis: true };
+  const source = folder({ ...PROJECT, 'a.webp': 'RIFF\0\0\0\0WEBPVP8 ', 'b.m4a': '\0\0\0\0ftypM4A ' });
+  expect(await checkNative({ esbuild, engine, source, runtime: runtimeWith(), target: 'windows-x64', pack })).toMatchObject({ warnings: [], anew: ['a.webp', 'b.m4a'] });
+  const inside = unpack((await make({ source, pack })).files.get('game.pack')!);
+  expect([...inside.keys()]).toEqual(['a.png', 'a.scene', 'b.ogg', 'game.js', 'project.triangle', 'triangle/box2d.wasm']);
+  expect(JSON.parse(inside.get('project.triangle')!)).toMatchObject({ files: ['a.scene', 'a.webp', 'b.m4a'], packed: { 'a.webp': { file: 'a.png' }, 'b.m4a': { file: 'b.ogg', seconds: 1.5 } } });
+
+  // Not each browser reads each format, and none gives the letters of a font.
+  const wrong = folder({ ...PROJECT, 'a.avif': '\0\0\0\0ftypavif', 'c.woff2': 'wOF2' });
+  expect((await checkNative({ esbuild, engine, source: wrong, runtime: runtimeWith(), target: 'windows-x64', pack })).warnings.map(({ message }) => message)).toEqual(['c.woff2: Native games can’t read this format. Use a TTF or OTF file']);
+  await expect(make({ source: folder({ ...PROJECT, 'a.avif': '\0\0\0\0ftypavif' }), pack })).rejects.toThrow('a.avif: Native games can’t read this format');
+});
+
+test('a native game knows its icon, and how its window begins', async () => {
+  const flagsOf = async (changes: Parameters<typeof make>[0]): Promise<number> => new DataView((await make(changes)).files.get('game.pack')!.buffer).getUint32(392, true);
+  expect(await Promise.all([{}, { startsFullscreen: true }, { fullscreen: false }].map(flagsOf))).toEqual([2, 3, 0]);
+  const picture = await encodePng({ width: 1, height: 1, data: Uint8Array.of(1, 2, 3, 4) });
+  const sourceWith = (icon: Uint8Array<ArrayBuffer>): FileSource => ({ list: async () => [...Object.keys(PROJECT), 'icon.png'], read: async (path) => (path === 'icon.png' ? icon : folder(PROJECT).read(path)) });
+  const { files } = await make({ source: sourceWith(picture), icon: 'icon.png' });
+  expect([...unpack(files.get('game.pack')!).keys()]).toContain('triangle/icon.png');
+  await expect(make({ source: sourceWith(encode('GIF89a')), icon: 'icon.png' })).rejects.toThrow('icon.png: The icon of a native game has to be a PNG');
+  await expect(make({ icon: 'other.png' })).rejects.toThrow('The icon other.png is not in the project');
 });
 
 test('a folder that is no runtime, or a wrong one, says so', async () => {

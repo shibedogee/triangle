@@ -10,9 +10,12 @@ export function sampleRateOf(data: Bytes): number | null {
   return isRaw ? (readSoundFacts(data)?.rate ?? null) : null;
 }
 
-/** The samples of a sound as they are in the file, with nothing in between made up for another rate. */
-async function readSound(data: Bytes): Promise<AudioBuffer | null> {
-  const rate = sampleRateOf(data);
+/**
+ * The samples of a sound as they are in the file, with nothing in between made up for another rate. The other formats don't
+ * say their rate as easily, and `always` gives those as a sound card with 48 kHz would play them.
+ */
+async function readSound(data: Bytes, always: boolean): Promise<AudioBuffer | null> {
+  const rate = sampleRateOf(data) ?? (always ? 48_000 : null);
   if (rate === null) return null;
   try {
     // It takes the memory of what it reads.
@@ -67,8 +70,8 @@ export function startPacker(): Packer {
   return {
     readPicture: (data) => ask({ kind: 'read', data }),
     encodeWebp: (pixels) => ask({ kind: 'webp', pixels }),
-    async encodeVorbis(data) {
-      const sound = await readSound(data);
+    async encodeVorbis(data, always = false) {
+      const sound = await readSound(data, always);
       // What more than two channels are for is different in each format.
       if (sound === null || sound.numberOfChannels > 2 || sound.length === 0) return null;
       const channels = Array.from({ length: sound.numberOfChannels }, (_, index) => goingOn(sound.getChannelData(index)));

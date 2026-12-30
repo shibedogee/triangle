@@ -2,6 +2,8 @@
 import { kindOf, type PackedFile, type SheetFile } from 'triangle/files';
 import { pictureSize, type PictureSize } from './picture-size.ts';
 import { encodePng, type Pixels } from './png.ts';
+import type { GameFiles } from './project.ts';
+import type { Steps } from './steps.ts';
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
@@ -11,8 +13,11 @@ export interface PackTools {
   readPicture(data: Bytes): Promise<Pixels | null>;
   /** Null if it wouldn't look exactly the same. */
   encodeWebp(pixels: Pixels): Promise<Bytes | null>;
-  /** The same sound as Ogg Vorbis, and how long it is, since the file may have a bit more. Null if the browser can't read it. */
-  encodeVorbis(data: Bytes): Promise<{ readonly file: Bytes; readonly seconds: number } | null>;
+  /**
+   * The same sound as Ogg Vorbis, and how long it is, since the file may have a bit more. Null if the browser can't read it,
+   * or if it has a loss already, which a second one would add to. `always` does those too.
+   */
+  encodeVorbis(data: Bytes, always?: boolean): Promise<{ readonly file: Bytes; readonly seconds: number } | null>;
 }
 
 export interface PackOptions {
@@ -210,4 +215,62 @@ export async function packSounds(wanted: ReadonlyMap<string, Bytes>, names: Read
   const without = unread === 0 ? '' : `. ${count(unread, 'clip')} can’t be encoded and ${unread === 1 ? 'stays' : 'stay'} as before`;
   if (made === 0) return without === '' ? 'Audio clips stay as they are, since they would not get smaller' : `Audio clips stay as they are${without}`;
   return `Encode ${count(made, 'audio clip')} · ${Math.round((1 - after / before) * 100)} % smaller${without}`;
+}
+
+/** Writes files that a native game can't read in a format that it can. Gives how many. */
+async function convert(paths: readonly string[], all: ReadonlyMap<string, Bytes>, tools: PackTools, to: Packed, tell: Tell): Promise<number> {
+  const taken = new Set([...all.keys(), ...to.files.keys()]);
+  let made = 0;
+  for (const [index, path] of paths.entries()) {
+    await tell(index / paths.length);
+    const isPicture = kindOf(path) === 'texture';
+    const pixels = isPicture ? await tools.readPicture(all.get(path)!) : null;
+    const sound = isPicture ? null : await tools.encodeVorbis(all.get(path)!, true);
+    const data = pixels !== null ? await encodePng(pixels) : sound?.file;
+    if (data === undefined) continue;
+    const file = freeName(path, isPicture ? 'png' : 'ogg', taken);
+    to.packed.set(path, { file, ...(sound !== null && { seconds: sound.seconds }) });
+    to.files.set(file, data);
+    taken.add(file);
+    made += 1;
+  }
+  return made;
+}
+
+/**
+ * Makes the files of a game smaller, as two of the steps. Gives all files that there are then, and what the project has to
+ * say about them. `keep` has pictures that something else than the game needs, and `unread` files that have to get another format.
+ */
+export async function packGame(
+  { files: all, wishes, project }: Pick<GameFiles, 'files' | 'wishes' | 'project'>,
+  pack: PackOptions | undefined,
+  steps: Steps,
+  { keep = [], unread = [] }: { readonly keep?: readonly string[]; readonly unread?: readonly string[] } = {},
+): Promise<Packed> {
+  const files = new Map(all);
+  const packed: Packed = { packed: new Map(), files: new Map() };
+  if (pack === undefined) return { packed: packed.packed, files };
+  const isPicture = (path: string): boolean => kindOf(path) === 'texture';
+  const [pictures, sounds] = [unread.filter(isPicture), unread.filter((path) => !isPicture(path))];
+  const left = new Map([...files].filter(([path]) => !unread.includes(path)));
+
+  const hasPictures = (pack.atlases || pack.webp) && [...left.keys()].some(isPackable);
+  if (hasPictures || pictures.length > 0) {
+    await steps.run('textures', async (tell) => {
+      const made = await convert(pictures, files, pack.tools, packed, tell);
+      const text = hasPictures ? await packPictures(left, { ...wishes, keep: new Set([...wishes.keep, ...keep]) }, pack, packed, tell) : null;
+      return [...(text === null ? [] : [text]), ...(made === 0 ? [] : [`Write ${count(made, 'texture')} anew as PNG`])].join(' · ');
+    });
+  }
+  const raw = new Map([...left].filter(([path]) => isRawSound(path) && project.audio.clips[path]?.encode !== false));
+  if ((pack.vorbis && raw.size > 0) || sounds.length > 0) {
+    await steps.run('audio', async (tell) => {
+      const made = await convert(sounds, files, pack.tools, packed, tell);
+      const text = pack.vorbis && raw.size > 0 ? await packSounds(raw, new Set(files.keys()), pack, packed, tell) : null;
+      return [...(text === null ? [] : [text]), ...(made === 0 ? [] : [`Write ${count(made, 'audio clip')} anew as Ogg Vorbis`])].join(' · ');
+    });
+  }
+  for (const path of packed.packed.keys()) files.delete(path);
+  for (const [path, data] of packed.files) files.set(path, data);
+  return { packed: packed.packed, files };
 }

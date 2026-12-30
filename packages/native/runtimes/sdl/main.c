@@ -20,7 +20,7 @@
 static const volatile TriangleInside inside = TRIANGLE_INSIDE;
 static SDL_Window *window;
 static TriangleGame *game;
-static FILE *log_file;
+static SDL_IOStream *log_file;
 static double period = 1000.0 / 60, last_frame, started;
 static bool is_over, is_told;
 
@@ -28,8 +28,8 @@ void write_line(TriangleLevel level, const char *text) {
   static const char *const names[] = {"debug", "info", "warning", "problem", "fatal"};
   fprintf(level >= TRIANGLE_WARNING ? stderr : stdout, "%s\n", text);
   if (log_file == NULL) return;
-  fprintf(log_file, "%10.3f  %-7s  %s\n", (triangle_now() - started) / 1000, names[level], text);
-  fflush(log_file);
+  SDL_IOprintf(log_file, "%10.3f  %-7s  %s\n", (triangle_now() - started) / 1000, names[level], text);
+  SDL_FlushIO(log_file);
 }
 
 /* The player has to know why the game doesn't go on, once. */
@@ -52,6 +52,37 @@ static void on_log(void *user, TriangleLevel level, const char *text) {
 }
 
 /* As large as the game is made for, or smaller where the screen is. */
+/* A file of the game, which has to be freed, or NULL. */
+static void *read_file(const TriangleFiles *files, const char *path, size_t *size) {
+  int64_t length = triangle_read_file(files, path, NULL, 0);
+  void *bytes = length > 0 ? SDL_malloc((size_t)length) : NULL;
+  if (bytes != NULL && triangle_read_file(files, path, bytes, (size_t)length) != length) SDL_free(bytes), bytes = NULL;
+  *size = bytes == NULL ? 0 : (size_t)length;
+  return bytes;
+}
+
+static void set_icon(const TriangleFiles *files) {
+  size_t size;
+  void *bytes = read_file(files, "triangle/icon.png", &size);
+  SDL_Surface *icon = bytes == NULL ? NULL : SDL_LoadPNG_IO(SDL_IOFromConstMem(bytes, size), true);
+  if (icon != NULL) SDL_SetWindowIcon(window, icon);
+  SDL_DestroySurface(icon);
+  SDL_free(bytes);
+}
+
+/* Whoever gets the program alone finds the licenses of what is in it beside the saved games. */
+static void write_notices(const TriangleFiles *files, const char *folder) {
+  char path[2048];
+  SDL_PathInfo there;
+  SDL_snprintf(path, sizeof path, "%sTHIRD-PARTY-NOTICES.txt", folder);
+  int64_t length = triangle_read_file(files, "triangle/THIRD-PARTY-NOTICES.txt", NULL, 0);
+  if (length <= 0 || (SDL_GetPathInfo(path, &there) && there.size == (Uint64)length)) return;
+  size_t size;
+  void *bytes = read_file(files, "triangle/THIRD-PARTY-NOTICES.txt", &size);
+  if (bytes != NULL && !SDL_SaveFile(path, bytes, size)) write_line(TRIANGLE_WARNING, SDL_GetError());
+  SDL_free(bytes);
+}
+
 static SDL_Window *make_window(const TriangleGameInfo *info) {
   SDL_DisplayID display = SDL_GetPrimaryDisplay();
   float scale = SDL_GetDisplayContentScale(display);
@@ -182,15 +213,20 @@ static bool start(int count, char **values) {
   if (folder == NULL) return tell(SDL_GetError()), false;
   SDL_strlcpy(saves, folder, sizeof saves);
   SDL_free(folder);
-  char log_path[2048];
-  SDL_snprintf(log_path, sizeof log_path, "%slog.txt", saves);
-  log_file = SDL_strlen(log_path) < 260 ? fopen(log_path, "w") : NULL;
+  char path_beside[2048];
+  SDL_snprintf(path_beside, sizeof path_beside, "%slog.txt", saves);
+  log_file = SDL_IOFromFile(path_beside, "w");
+  char notes[2048];
+  SDL_strlcpy(notes, saves, sizeof notes);
   SDL_strlcat(saves, "saves", sizeof saves);
   files = triangle_disk_files(path, place, saves);
+  if (files != NULL) write_notices(files, notes);
   if (files == NULL || !find_library(saves, library, sizeof library)) return tell(triangle_error()), false;
 
   window = make_window(&info);
   if (window == NULL) return tell(SDL_GetError()), false;
+  set_icon(files);
+  if (info.fullscreen) SDL_SetWindowFullscreen(window, true);
   const TriangleGraphics *graphics = graphics_open(window, option(count, values, "--graphics"));
   if (graphics == NULL) return tell("This computer has no graphics driver for Vulkan or OpenGL that works. A newer one may help."), false;
   const TriangleScripts *scripts = triangle_v8(library);
@@ -203,7 +239,7 @@ static bool start(int count, char **values) {
   find_languages(languages, sizeof languages);
   find_pace();
   static TriangleRuntime runtime;
-  runtime = (TriangleRuntime){.size = sizeof runtime, .version = TRIANGLE_NATIVE_VERSION, .scripts = scripts, .graphics = graphics, .window = window_open(window),
+  runtime = (TriangleRuntime){.size = sizeof runtime, .version = TRIANGLE_NATIVE_VERSION, .scripts = scripts, .graphics = graphics, .window = window_open(window, info.fullscreen_key),
                               .files = files, .find_font = fonts_find, .log = on_log, .width = (uint32_t)width, .height = (uint32_t)height,
                               .pixel_ratio = SDL_GetWindowDisplayScale(window), .sound_rate = sound_open(), .languages = languages};
   game = triangle_open(&runtime);

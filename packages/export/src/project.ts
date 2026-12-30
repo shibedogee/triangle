@@ -68,6 +68,24 @@ export interface GameFiles {
   readonly wishes: PictureWishes;
 }
 
+export interface CheckedGame {
+  readonly warnings: readonly Problem[];
+  /** What is good to know, but nothing to change. */
+  readonly notes: readonly string[];
+  /** Files of the project that nothing names. */
+  readonly unused: readonly string[];
+  readonly counts: GameCounts;
+  /** Pictures that are part of the game, by path, as they are in the project. */
+  readonly pictures: ReadonlyMap<string, PictureSize>;
+  readonly wishes: PictureWishes;
+}
+
+export const checkedOf = ({ problems, scripts, unused, counts, pictures, wishes }: GameFiles): CheckedGame => ({
+  warnings: problems,
+  notes: scripts.ignored.map(({ path, line, message }) => `${path}:${line}: ${message}`),
+  ...{ unused, counts, pictures, wishes },
+});
+
 export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | 'sourceMap' | 'incline' | 'dart'> {
   readonly source: FileSource;
   readonly projectFile: string;
@@ -76,6 +94,8 @@ export interface ReadOptions extends Pick<BuildOptions, 'esbuild' | 'minify' | '
   /** Files that the page needs, apart from the game, by what they are for. The names are those of a preset. */
   readonly needed: Readonly<Partial<Record<'icon' | 'loadingImage' | 'noSupport', string | undefined>>>;
   readonly startScene?: string | undefined;
+  /** What else is wrong with the files, for the place where the game will run. */
+  readonly checkFiles?: ((files: GameFiles['files']) => readonly Problem[]) | undefined;
   /** Called when all but the scripts is checked, and before they are built. */
   readonly onChecked?: ((game: Pick<GameFiles, 'files' | 'problems'>, scripts: number) => Promise<void>) | undefined;
   /** Whether the game may draw with WebGL2, which has shaders of its own. */
@@ -273,6 +293,7 @@ export async function readGame(options: ReadOptions): Promise<GameFiles> {
       }
     }
   }
+  problems.push(...(options.checkFiles?.(files) ?? []));
   await options.onChecked?.({ files, problems }, scripts.size);
 
   let built: BuiltScripts = { code: '', map: null, warnings: [], ignored: [], files: [] };

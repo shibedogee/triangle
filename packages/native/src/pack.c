@@ -7,6 +7,7 @@
  *  20  u32 how many files
  *  24  u64 where the list is, and its bytes
  *  40  id (64), title (256) and version (32), each with a zero at its end
+ * 392  u32 with bits: 1 begins in full screen, 2 has a key for it
  *
  * The list has for each file, sorted by path: u64 place, u64 bytes, u32 bytes of the path, and the path.
  */
@@ -53,6 +54,8 @@ static bool read_head(const TriangleFiles *files, uint8_t *head, TriangleGameInf
     memcpy(info->id, head + 40, sizeof info->id);
     memcpy(info->title, head + 104, sizeof info->title);
     memcpy(info->version, head + 360, sizeof info->version);
+    info->fullscreen = (u32_at(head + 392) & 1) != 0;
+    info->fullscreen_key = (u32_at(head + 392) & 2) != 0;
     info->id[sizeof info->id - 1] = info->title[sizeof info->title - 1] = info->version[sizeof info->version - 1] = 0;
   }
   return true;
@@ -135,4 +138,13 @@ const char *pack_path(const Pack *pack, uint32_t index, size_t *length) {
   if (index >= pack->count) return NULL;
   *length = pack->entries[index].length;
   return pack->entries[index].path;
+}
+
+int64_t triangle_read_file(const TriangleFiles *files, const char *path, void *bytes, size_t size) {
+  Pack *pack = pack_open(files, NULL);
+  if (pack == NULL) return -1;
+  int64_t all = pack_size(pack, path, strlen(path));
+  if (all > 0 && size > 0 && !pack_read(pack, path, strlen(path), bytes, size < (size_t)all ? size : (size_t)all)) all = -1;
+  pack_close(pack);
+  return all;
 }

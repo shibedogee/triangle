@@ -59,9 +59,9 @@ const targets = (positionals.length > 0 ? positionals : Object.keys(TARGETS)) as
 for (const target of targets) if (!(target in TARGETS)) throw new Error(`There is no ${target}, only ${Object.keys(TARGETS).join(' and ')}`);
 
 const inCache = (...path: string[]): string => join(cache, ...path);
-const run = (command: string, args: readonly string[], options: { readonly cwd?: string; readonly env?: Record<string, string> } = {}): void => {
+const run = (command: string, args: readonly string[], options: { readonly cwd?: string; readonly env?: Record<string, string>; readonly input?: string } = {}): void => {
   console.log(`> ${command} ${args.join(' ').slice(0, 160)}`);
-  execFileSync(command, args, { cwd: options.cwd ?? cache, env: { ...process.env, ...options.env }, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(command, args, { cwd: options.cwd ?? cache, env: { ...process.env, ...options.env }, input: options.input ?? '', stdio: ['pipe', 'ignore', 'inherit'] });
 };
 const hashOf = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -137,14 +137,18 @@ function buildProgram(target: Target, to: string): void {
   const [sdl, wgpu, headers, stb, dr] = [buildSdl(target), buildWgpu(target), join(clone('wgpu-native'), 'ffi'), clone('stb'), clone('dr_libs')];
   const files = (folder: string): string[] => readdirSync(folder).filter((file) => file.endsWith('.c')).map((file) => join(folder, file));
   mkdirSync(to, { recursive: true });
+  // The exporter paints the icon of a game over this one.
+  const icon = join(to, 'icon.o');
+  if (target === 'windows-x64') run(`${tools}windres`, ['-o', icon], { cwd: here, input: '1 ICON "icon.ico"\n' });
   run(compiler, [
     ...['-std=c17', '-D_GNU_SOURCE', '-O2', '-ffp-contract=off', '-Wall', '-Wextra', '-DTRIANGLE_STATIC', '-s', '-o', join(to, program)],
     // No paths of this computer.
     ...[`-ffile-prefix-map=${native}=native`, `-ffile-prefix-map=${cache}=cache`],
     ...[join(native, 'include'), join(sdl, 'include')].flatMap((folder) => ['-I', folder]),
     ...[stb, dr, headers, join(headers, 'webgpu-headers')].flatMap((folder) => ['-isystem', folder]),
-    ...[...files(join(native, 'src')), ...files(here), join(sdl, 'lib/libSDL3.a'), wgpu, ...libraries],
+    ...[...files(join(native, 'src')), ...files(here), ...(existsSync(icon) ? [icon] : []), join(sdl, 'lib/libSDL3.a'), wgpu, ...libraries],
   ]);
+  rmSync(icon, { force: true });
   const v8 = unpack(`microsoft.clearscript.v8.native.${name}`, hash);
   cpSync(join(v8, 'runtimes', name, 'native', script), join(to, script));
   run(`${tools}strip`, ['--strip-unneeded', join(to, script)]);

@@ -18,8 +18,8 @@ const HELP = `Exports a game for the web, or as a native program.
   --preset <name>   A preset of the Export window: Release, Debug or Kiosk, unless the project has
                     others. What else is given here goes first. Pictures and sounds stay as they
                     are, since only the editor can pack them. Default for --out: in build
-  --title <text>    Title of the page. Default: the name of the project
-  --icon <path>     A picture of the project for the browser's tab
+  --title <text>    Title of the page or window. Default: the name of the project
+  --icon <path>     A picture of the project for the browser's tab, or a PNG for a native program
   --renderer <name> auto, webgpu or webgl2. Default: the one of the project
   --only-used       Leaves out files that no other file names
   --debug           Lets Debug work and keeps the scripts readable
@@ -92,7 +92,7 @@ async function run(): Promise<void> {
   console.log(`${out}: ${files.size} files, ${(size / 1e6).toFixed(1)} MB`);
 }
 
-async function runNative(root: string, runtimeFolder: string, values: { readonly [name in 'out' | 'title' | 'target']?: string } & { readonly [name in 'debug' | 'only-used']?: boolean }): Promise<void> {
+async function runNative(root: string, runtimeFolder: string, values: { readonly [name in 'out' | 'title' | 'icon' | 'target']?: string } & { readonly [name in 'debug' | 'only-used']?: boolean }): Promise<void> {
   const runtime = openFolder(runtimeFolder);
   const { targets } = await readRuntime(runtime);
   const target = values.target ?? (targets.length === 1 ? targets[0]!.id : undefined);
@@ -101,6 +101,7 @@ async function runNative(root: string, runtimeFolder: string, values: { readonly
   const { files, program, ...found } = await exportNative({
     ...{ esbuild, dart: dartTools, source: openProject(root), engine: openFolder(join(import.meta.dirname, '../../native/dist')), runtime, target },
     ...(values.title !== undefined && { title: values.title }),
+    ...(values.icon !== undefined && { icon: values.icon }),
     ...(values['only-used'] === true && { onlyUsedFiles: true }),
     ...(values.debug === true && { debug: true }),
   });

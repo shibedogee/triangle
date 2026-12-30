@@ -7,7 +7,7 @@
 #define NOTCH 100
 
 static SDL_Window *window;
-static bool is_visible = true, ends = false, is_typing = false;
+static bool is_visible = true, ends = false, is_typing = false, has_key = false;
 static SDL_Cursor *cursors[SDL_SYSTEM_CURSOR_COUNT];
 static struct {
   SDL_Gamepad *pad;
@@ -89,10 +89,11 @@ static void end_game(void *user) {
   ends = true;
 }
 
-const TriangleWindow *window_open(SDL_Window *of) {
+const TriangleWindow *window_open(SDL_Window *of, bool fullscreen_key) {
   static const TriangleWindow table = {.size = sizeof table, .set_title = set_title, .set_fullscreen = set_fullscreen, .set_cursor = set_cursor,
                                        .set_typing = set_typing, .copy_text = copy_text, .open_url = open_url, .rumble = rumble, .close = end_game};
   window = of;
+  has_key = fullscreen_key;
   return &table;
 }
 
@@ -131,7 +132,7 @@ static void show(TriangleGame *game, bool on, Uint64 timestamp) {
 
 static void press_key(TriangleGame *game, const SDL_KeyboardEvent *key) {
   /* Full screen, as in browsers. */
-  if (key->scancode == SDL_SCANCODE_F11) {
+  if (has_key && key->scancode == SDL_SCANCODE_F11) {
     if (key->down && !key->repeat) SDL_SetWindowFullscreen(window, (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) == 0);
     return;
   }
